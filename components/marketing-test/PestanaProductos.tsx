@@ -74,14 +74,18 @@ export function PestanaProductos({ perfilId, pais, moneda }: { perfilId: string;
   const [detectados, setDetectados] = useState<Array<{ asin: string; sku: string | null; titulo: string | null; precio: number | null; campanas: { activas: number; pausadas: number } }>>([])
   const [anadiendo, setAnadiendo] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
+  // Los costes que ya están en Productos de Sellerboard para los que aquí no tienen (no se aplican solos: el agente los usa para pujar)
+  const [costesSellerboard, setCostesSellerboard] = useState<Record<string, number>>({})
+  const [trayendo, setTrayendo] = useState(false)
 
   const cargar = useCallback(async () => {
     try {
-      const r = await llamar<{ productos: ProductoDeAds[]; estructuras: EstructuraCreada[]; campanasPorAsin: Record<string, { activas: number; pausadas: number }> | null; detectados: typeof detectados }>(`/api/ads/cuenta/productos?perfilId=${perfilId}`)
+      const r = await llamar<{ productos: ProductoDeAds[]; estructuras: EstructuraCreada[]; campanasPorAsin: Record<string, { activas: number; pausadas: number }> | null; detectados: typeof detectados; costesSellerboard?: Record<string, number> }>(`/api/ads/cuenta/productos?perfilId=${perfilId}`)
       setProductos(r.productos)
       setEstructuras(r.estructuras)
       setCampanasPorAsin(r.campanasPorAsin)
       setDetectados(r.detectados ?? [])
+      setCostesSellerboard(r.costesSellerboard ?? {})
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se han podido cargar los productos.')
@@ -121,6 +125,20 @@ export function PestanaProductos({ perfilId, pais, moneda }: { perfilId: string;
     }
   }
 
+  async function traerCostes() {
+    setTrayendo(true)
+    try {
+      const r = await llamar<{ actualizados: number }>('/api/ads/cuenta/productos', { metodo: 'POST', cuerpo: { perfilId, accion: 'traer-costes' } })
+      toast.success(`${r.actualizados} ${r.actualizados === 1 ? 'coste puesto' : 'costes puestos'} desde Productos de Sellerboard. Ya se ven su margen y su ACoS de equilibrio.`)
+      await cargar()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se han podido traer los costes.')
+    } finally {
+      setTrayendo(false)
+    }
+  }
+  const nCostesSellerboard = Object.keys(costesSellerboard).length
+
   async function quitar(p: ProductoDeAds) {
     if (!window.confirm(`¿Quitar «${p.resumen}» (${p.asin}) de la lista?`)) return
     try {
@@ -136,7 +154,7 @@ export function PestanaProductos({ perfilId, pais, moneda }: { perfilId: string;
   if (!productos) return <Cargando />
 
   return (
-    <div className="flex max-w-[1100px] flex-col gap-2 pb-6">
+    <div className="flex max-w-[1280px] flex-col gap-2 pb-6">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => { setEligiendo(true); setEditor(null) }} className={`${BOTON.base} ${BOTON.alto} ${BOTON.primario}`}>
           <Plus className="h-3 w-3" /> Añadir producto de la cuenta
@@ -147,6 +165,11 @@ export function PestanaProductos({ perfilId, pais, moneda }: { perfilId: string;
         <button type="button" onClick={() => { setPegando((x) => !x); setEditor(null); setEligiendo(false) }} className={`${BOTON.base} ${BOTON.alto} ${BOTON.secundario}`} title="Copia dos columnas de Excel (SKU y coste) y pégalas">
           Pegar costes
         </button>
+        {nCostesSellerboard > 0 && (
+          <button type="button" disabled={trayendo} onClick={() => void traerCostes()} className={`${BOTON.base} ${BOTON.alto} ${BOTON.secundario}`} title="Pone a los productos SIN coste el que tienen en Productos de Sellerboard (en la moneda de la cuenta). Los que ya tienen coste no se tocan">
+            {trayendo ? 'Trayendo…' : `Traer ${nCostesSellerboard} ${nCostesSellerboard === 1 ? 'coste' : 'costes'} de Sellerboard`}
+          </button>
+        )}
         <span className={`${TIPO.xs} ${TEXTO.t3}`}>Elige el producto y ponle su ACoS objetivo: el precio, el IVA y las comisiones los trae el ERP de Amazon.</span>
       </div>
 
@@ -213,7 +236,7 @@ export function PestanaProductos({ perfilId, pais, moneda }: { perfilId: string;
                         </div>
                       </td>
                       <td className={`${TABLA.celda} ${TABLA.numero}`}>{fmt(p.precio)}</td>
-                      <td className={`${TABLA.celda} ${TABLA.numero}`}>{p.costeProducto == null ? <span className={TEXTO.t4}>falta</span> : fmt(p.costeProducto)}</td>
+                      <td className={`${TABLA.celda} ${TABLA.numero}`}>{p.costeProducto == null ? (costesSellerboard[p.sku.trim()] != null ? <span style={{ color: COLOR_ESTADO.ambar }} title="Está en Productos de Sellerboard: pulsa «Traer costes de Sellerboard» para usarlo">falta · SB {fmt(costesSellerboard[p.sku.trim()])}</span> : <span className={TEXTO.t4} title="Sin coste no hay margen ni ACoS de equilibrio: ponlo editando el producto o con «Pegar costes»">falta</span>) : fmt(p.costeProducto)}</td>
                       <td className={`${TABLA.celda} ${TABLA.numero}`} style={m && m.margen < 0 ? { color: COLOR_ESTADO.rojo } : undefined}>{m ? fmt(m.margen) : '—'}</td>
                       <td className={`${TABLA.celda} ${TABLA.numero}`}>{m ? (m.acosEquilibrioPct > 0 ? `${fmt(m.acosEquilibrioPct, 1)} %` : <span style={{ color: COLOR_ESTADO.rojo }}>pierde sin publicidad</span>) : '—'}</td>
                       <td className={`${TABLA.celda} ${TABLA.numero}`}>

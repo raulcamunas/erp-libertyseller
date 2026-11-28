@@ -6,6 +6,7 @@
  */
 
 import { createServiceClient } from '@/lib/supabase/service'
+import { tiposDeCambio } from '@/lib/divisas/servidor'
 
 export interface CostePegado {
   sku: string
@@ -44,7 +45,7 @@ export function leerCostesPegados(texto: string): { costes: CostePegado[]; desca
   return { costes: [...costes].map(([sku, coste]) => ({ sku, coste })), descartadas }
 }
 
-export async function guardarCostesPegados(cuenta: { id: string; clienteAmazonId: string | null; moneda: string | null }, costes: readonly CostePegado[], userId: string): Promise<{ actualizados: number; sinProducto: string[] }> {
+export async function guardarCostesPegados(cuenta: { id: string; clienteAmazonId: string | null; moneda: string | null }, costes: readonly CostePegado[], userId: string, fuente = 'Marketing Test · costes pegados'): Promise<{ actualizados: number; sinProducto: string[] }> {
   const service = createServiceClient()
   const { data } = await service.from('ads_productos').select('id, sku').eq('perfil_id', cuenta.id)
   const porSku = new Map(((data ?? []) as Array<{ id: string; sku: string }>).map((p) => [p.sku.trim(), p.id]))
@@ -64,10 +65,48 @@ export async function guardarCostesPegados(cuenta: { id: string; clienteAmazonId
   if (cuenta.clienteAmazonId && costes.length > 0) {
     const hoy = new Date().toISOString().slice(0, 10)
     const { error } = await service.from('amazon_costes_producto').upsert(
-      costes.map((c) => ({ client_id: cuenta.clienteAmazonId, sku: c.sku, coste: c.coste, moneda: cuenta.moneda ?? 'EUR', valido_desde: hoy, origen: 'fichero', fuente_ref: 'Marketing Test · costes pegados', created_by: userId })),
+      costes.map((c) => ({ client_id: cuenta.clienteAmazonId, sku: c.sku, coste: c.coste, moneda: cuenta.moneda ?? 'EUR', valido_desde: hoy, origen: 'fichero', fuente_ref: fuente, created_by: userId })),
       { onConflict: 'client_id,sku,valido_desde' }
     )
     if (error) console.error('Ads: no se han podido guardar los costes en amazon_costes_producto:', error.message)
   }
   return { actualizados, sinProducto }
+}
+
+/**
+ * Los costes que el ERP YA SABE (la ficha de Productos de Sellerboard propio, `ventas_costes`, en euros; y si no, el coste por SKU de
+ * `amazon_costes_producto`) para los productos de esta cuenta que aún
+ * no tienen coste, pasados a la moneda de la cuenta. NO se aplican solos: el agente PPC usa el coste para decidir pujas, así que los pone una persona
+ * con el botón «Traer de Sellerboard» de la pestaña Productos.
+ */
+export async function costesDeSellerboard(cuenta: { clienteAmazonId: string | null; moneda: string | null }, productos: ReadonlyArray<{ sku: string; costeProducto: number | null }>): Promise<Record<string, number>> {
+  const sinCoste = [...new Set(productos.filter((p) => p.costeProducto == null && p.sku).map((p) => p.sku.trim()))]
+  if (!cuenta.clienteAmazonId || sinCoste.length === 0) return {}
+  const service = createServiceClient()
+  const { data: conexiones } = await service.from('amazon_connections').select('id').eq('client_id', cuenta.clienteAmazonId)
+  const ids = ((conexiones ?? []) as Array<{ id: string }>).map((c) => c.id)
+  if (ids.length === 0) return {}
+  const skus = sinCoste.slice(0, 300)
+  const [{ data, error }, { data: otros }, tipos] = await Promise.all([
+    service.from('ventas_costes').select('sku, coste').in('connection_id', ids).in('sku', skus),
+    // El coste por SKU del ERP (el de Remesas y los costes pegados), el más reciente de cada SKU, en su moneda
+    service.from('amazon_costes_producto').select('sku, coste, moneda, valido_desde').eq('client_id', cuenta.clienteAmazonId).in('sku', skus).order('valido_desde', { ascending: false }),
+    tiposDeCambio(),
+  ])
+  const aCuenta = (importe: number, moneda: string) => {
+    const desde = moneda === 'EUR' ? 1 : tipos.porEuro[moneda]
+    const hasta = !cuenta.moneda || cuenta.moneda === 'EUR' ? 1 : tipos.porEuro[cuenta.moneda]
+    return desde && hasta ? Math.round((importe / desde) * hasta * 100) / 100 : null
+  }
+  const out: Record<string, number> = {}
+  if (!error) for (const c of (data ?? []) as Array<{ sku: string; coste: number | null }>) {
+    const v = c.coste != null && Number(c.coste) > 0 ? aCuenta(Number(c.coste), 'EUR') : null
+    if (v != null) out[c.sku] = v
+  }
+  for (const c of (otros ?? []) as Array<{ sku: string; coste: number | null; moneda: string | null }>) {
+    if (out[c.sku] != null || c.coste == null || !(Number(c.coste) > 0)) continue
+    const v = aCuenta(Number(c.coste), c.moneda ?? 'EUR')
+    if (v != null) out[c.sku] = v
+  }
+  return out
 }

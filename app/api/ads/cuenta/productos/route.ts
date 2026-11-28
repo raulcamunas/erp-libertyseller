@@ -3,7 +3,7 @@ import { UUID, fail } from '@/lib/amazon/api'
 import { actualizarProducto, crearProducto, estructurasDeCuenta, productosDeCuenta, quitarProducto } from '@/lib/ads/cuenta'
 import { productoDesdeCuerpo } from '@/lib/ads/validar'
 import { abrirCuenta, errorDeRuta } from '@/lib/ads/ruta'
-import { guardarCostesPegados, leerCostesPegados } from '@/lib/ads/costes-pegados'
+import { costesDeSellerboard, guardarCostesPegados, leerCostesPegados } from '@/lib/ads/costes-pegados'
 import { anadirDetectados, olvidarCampanasPorAsin, productosConCampanas } from '@/lib/ads/productos-detectados'
 
 /**
@@ -35,7 +35,8 @@ export async function GET(request: NextRequest) {
       console.error('Ads: no se han podido leer las campañas por producto:', e instanceof Error ? e.message : e)
       return null
     })
-    return NextResponse.json({ productos, estructuras, campanasPorAsin: campanas?.porAsin ?? null, detectados: campanas?.detectados ?? [] })
+    const costesSellerboard = await costesDeSellerboard(a.cuenta, productos).catch(() => ({}))
+    return NextResponse.json({ productos, estructuras, campanasPorAsin: campanas?.porAsin ?? null, detectados: campanas?.detectados ?? [], costesSellerboard })
   } catch (error) {
     return errorDeRuta(error, 'Ads: leer los productos')
   }
@@ -50,6 +51,13 @@ export async function POST(request: NextRequest) {
     if (body.accion === 'anadir-detectados') {
       const asins = Array.isArray(body.asins) ? body.asins.filter((x): x is string => typeof x === 'string' && /^[A-Z0-9]{10}$/.test(x)) : null
       return NextResponse.json({ ok: true, ...(await anadirDetectados(a.cuenta, asins, a.sesion.userId)) })
+    }
+    if (body.accion === 'traer-costes') {
+      // Los costes de la ficha de Productos de Sellerboard propio, solo para los que no tienen (los que tienen no se tocan)
+      const conocidos = await costesDeSellerboard(a.cuenta, await productosDeCuenta(a.cuenta.id))
+      const costes = Object.entries(conocidos).map(([sku, coste]) => ({ sku, coste }))
+      if (costes.length === 0) return fail(400, 'No hay costes en Productos de Sellerboard para los productos que no tienen.')
+      return NextResponse.json({ ok: true, ...(await guardarCostesPegados(a.cuenta, costes, a.sesion.userId, 'Marketing Test · desde Sellerboard')) })
     }
     if (body.accion === 'pegar-costes') {
       const leido = leerCostesPegados(typeof body.texto === 'string' ? body.texto.slice(0, 200_000) : '')

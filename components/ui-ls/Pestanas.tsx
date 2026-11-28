@@ -102,9 +102,19 @@ export function Pestanas<T extends string | number>({ opciones, valor, onCambio,
     const y = b.offsetTop + b.offsetHeight
     setLinea((prev) => (prev && prev.x === b.offsetLeft && prev.w === b.offsetWidth && prev.y === y ? prev : { x: b.offsetLeft, w: b.offsetWidth, y }))
   }, [botones, valor])
+  // ¿Quedan pestañas escondidas a un lado? Entonces ese borde se difumina: así se ve que la barra sigue (antes se cortaba en seco: «Log de camb…»)
+  const [bordes, setBordes] = useState<{ izq: boolean; der: boolean }>({ izq: false, der: false })
+  const medirBordes = useCallback(() => {
+    const c = barra.current
+    if (!c || envolver) return
+    const izq = c.scrollLeft > 2
+    const der = c.scrollLeft + c.clientWidth < c.scrollWidth - 2
+    setBordes((b) => (b.izq === izq && b.der === der ? b : { izq, der }))
+  }, [envolver])
   useLayoutSeguro(() => {
     medir()
-  }, [medir, opciones])
+    medirBordes()
+  }, [medir, medirBordes, opciones])
   // La pestaña elegida, a la vista dentro de la barra (en el móvil puede quedar fuera). Solo en horizontal: scrollIntoView movería también la página.
   // SOLO cuando cambia la pestaña elegida, no en cada render: casi todas las pantallas pasan `opciones` como un array nuevo en cada render, y antes cualquier
   // re-render del padre (escribir en un campo, cambiar el periodo) devolvía la barra a la pestaña elegida mientras el dedo la estaba deslizando (15 nov 2026:
@@ -123,12 +133,12 @@ export function Pestanas<T extends string | number>({ opciones, valor, onCambio,
   useEffect(() => {
     const c = barra.current
     if (!c || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => medir())
+    const ro = new ResizeObserver(() => { medir(); medirBordes() })
     ro.observe(c)
     for (const b of Array.from(c.querySelectorAll('[role=tab]'))) ro.observe(b)
     document.fonts?.ready.then(() => medir()).catch(() => {})
     return () => ro.disconnect()
-  }, [medir, idsDeOpciones])
+  }, [medir, medirBordes, idsDeOpciones])
   // La primera vez aparece en su sitio; a partir de ahí se desliza
   useEffect(() => {
     if (linea && !deslizar) {
@@ -143,13 +153,19 @@ export function Pestanas<T extends string | number>({ opciones, valor, onCambio,
         role="tablist"
         aria-label={etiqueta}
         onKeyDown={alPulsarTecla}
+        onScroll={envolver ? undefined : medirBordes}
         // La raya de abajo es una sombra interior y no un border-b: así el subrayado se pinta ENCIMA de ella, dentro de la barra, y el overflow no lo recorta
         className={cn(
           'ls-sin-barra relative flex max-w-full items-end gap-1 shadow-[inset_0_-1px_0_var(--ls-linea)]',
           envolver ? 'flex-wrap overflow-visible' : 'overflow-x-auto overflow-y-hidden',
           className,
         )}
-        style={{ ['--ls-acento' as string]: colorDeAcento(acento) }}
+        style={{
+          ['--ls-acento' as string]: colorDeAcento(acento),
+          ...(bordes.izq || bordes.der
+            ? { maskImage: `linear-gradient(to right, ${bordes.izq ? 'transparent 0, #000 40px' : '#000 0'}, ${bordes.der ? '#000 calc(100% - 40px), transparent 100%' : '#000 100%'})`, WebkitMaskImage: `linear-gradient(to right, ${bordes.izq ? 'transparent 0, #000 40px' : '#000 0'}, ${bordes.der ? '#000 calc(100% - 40px), transparent 100%' : '#000 100%'})` }
+            : {}),
+        }}
       >
         {linea && (
           <span
