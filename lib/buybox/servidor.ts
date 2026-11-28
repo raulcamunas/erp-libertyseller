@@ -128,10 +128,12 @@ const canalDe = (codigo: string | null | undefined): Canal => (!codigo ? 'descon
 const sembradoEn = new Map<string, number>()
 
 export async function mercadosDe(s: Servicio, connectionId: string, cfg: ConfigBB): Promise<string[]> {
-  if (cfg.mercados.length > 0) return cfg.mercados
+  // Solo tiendas de Amazon: la cuenta trae también identificadores de mercados que no lo son (y no tienen ofertas)
+  const deAmazon = (ids: string[]) => ids.filter((m) => marketplaceById(m))
+  if (cfg.mercados.length > 0) return deAmazon(cfg.mercados)
   const { data } = await s.from('amazon_connections').select('marketplace_ids, marketplaces_activos').eq('id', connectionId).maybeSingle()
   const c = data as { marketplace_ids: string[] | null; marketplaces_activos: string[] | null } | null
-  return (c?.marketplaces_activos?.length ? c.marketplaces_activos : c?.marketplace_ids) ?? []
+  return deAmazon((c?.marketplaces_activos?.length ? c.marketplaces_activos : c?.marketplace_ids) ?? [])
 }
 
 /** Mete en bb_estado los listings con stock que aún no están (para que les toque leerse). Como mucho una vez por hora por cuenta */
@@ -464,9 +466,16 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
   }
 
   // ---------- guardar (en lote) ----------
-  for (let i = 0; i < filasEstado.length; i += 200) {
-    const { error: e } = await s.from('bb_estado').upsert(filasEstado.slice(i, i + 200), { onConflict: 'connection_id,marketplace_id,sku' })
-    if (e) res.errores.push(`guardar estado: ${e.message}`)
+  // Cada fila COMPLETA: en un upsert por lote, una columna que falta en una fila se manda como NULL (no como «dejar lo que hay») y una columna
+  // NOT NULL tumba el lote entero. Por eso se parte de la fila leída y se pisan solo los campos nuevos.
+  const previoDe = new Map(estados.map((e) => [`${e.marketplace_id}|${e.sku}`, e as unknown as Record<string, unknown>]))
+  const completas = filasEstado.map((f) => ({ ...(previoDe.get(`${f.marketplace_id}|${f.sku}`) ?? {}), ...f }))
+  for (let i = 0; i < completas.length; i += 200) {
+    const { error: e } = await s.from('bb_estado').upsert(completas.slice(i, i + 200), { onConflict: 'connection_id,marketplace_id,sku' })
+    if (e) {
+      res.errores.push(`guardar estado: ${e.message}`)
+      console.error('[buybox] guardar estado', e.message)
+    }
   }
   if (eventos.length > 0) {
     const { error: e } = await s.from('bb_eventos').insert(eventos)

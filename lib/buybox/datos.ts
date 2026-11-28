@@ -4,7 +4,7 @@ import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { marketplaceById } from '@/lib/types/amazon'
 import { compararCanales, precioParaGanar, type Canal, type Comisiones, type Estrategia, type Lectura, type Oferta, type Producto } from './motor'
 import { configDeFila, configPorDefecto, reglasDe, type ConfigBB } from './servidor'
-import { perfilDeRival, type CompetidorBB, type ConfigUI, type CuentaBB, type EventoBB, type FilaBB, type PuntoEvolucion, type RespuestaBB } from './tipos-ui'
+import { perfilDeRival, type CompetidorBB, type ConfigUI, type CuentaBB, type EventoBB, type FilaBB, type PuntoEvolucion, type RespuestaBB, type VendedorInfo } from './tipos-ui'
 
 /**
  * BUY BOX · LO QUE LEE Y GUARDA LA PANTALLA. SOLO SERVIDOR. El cliente se traduce a SUS conexiones aquí; nada cruza clientes.
@@ -133,7 +133,16 @@ export async function datosDeCliente(amazonClientId: string): Promise<RespuestaB
   if (deHoy.lecturas > 0) porDia.set(hoy, deHoy)
   const evolucion: PuntoEvolucion[] = [...porDia.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dia, x]) => ({ dia, ...x, pct: x.lecturas ? Math.round((x.ganadas / x.lecturas) * 1000) / 10 : 0 }))
 
-  return { cuentas, filas, evolucion }
+  return { cuentas, filas, evolucion, vendedores: await vendedoresInfo(s) }
+}
+
+/** Nombre y valoración de los rivales (Keepa, migración 359). Sin la tabla, vacío */
+async function vendedoresInfo(s: Servicio): Promise<Record<string, VendedorInfo>> {
+  const out: Record<string, VendedorInfo> = {}
+  const { data, error } = await s.from('bb_vendedores').select('vendedor, nombre, valoracion, valoraciones').limit(20_000)
+  if (error) return out
+  for (const v of (data ?? []) as Array<{ vendedor: string; nombre: string | null; valoracion: number | null; valoraciones: number | null }>) out[v.vendedor] = { nombre: v.nombre, valoracion: num(v.valoracion), valoraciones: num(v.valoraciones) }
+  return out
 }
 
 export async function eventosDeCliente(amazonClientId: string, f: { tipo?: string | null; sku?: string | null; antesDe?: number | null; limite?: number }): Promise<EventoBB[]> {
@@ -159,6 +168,7 @@ export async function competidoresDeCliente(amazonClientId: string): Promise<Com
   if (ids.length === 0) return []
   const { data, error } = await s.from('bb_competidores').select('*').in('connection_id', ids).order('lecturas', { ascending: false }).limit(500)
   if (error) { if (esFaltaTabla(error.message)) return []; throw error }
+  const info = await vendedoresInfo(s)
   return ((data ?? []) as Array<Record<string, unknown>>).map((c) => {
     const lecturas = Number(c.lecturas ?? 0)
     const fba = Number(c.fba_veces ?? 0)
@@ -173,7 +183,8 @@ export async function competidoresDeCliente(amazonClientId: string): Promise<Com
       productos: ((c.skus as string[] | null) ?? []).length, skus: (c.skus as string[] | null) ?? [], horas: (c.horas as number[] | null) ?? [],
       primeraVez: String(c.primera_vez), ultimaVez: String(c.ultima_vez),
     }
-    return { ...base, perfil: perfilDeRival(base) }
+    const v = info[base.vendedor]
+    return { ...base, perfil: perfilDeRival(base), nombre: v?.nombre ?? null, valoracion: v?.valoracion ?? null, valoraciones: v?.valoraciones ?? null }
   })
 }
 

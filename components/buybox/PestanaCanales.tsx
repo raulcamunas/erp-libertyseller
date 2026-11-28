@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { ArrowLeftRight, Coins, Package, Truck } from 'lucide-react'
 import { Boton } from '@/components/ui-ls/Boton'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
@@ -30,10 +31,10 @@ export function PestanaCanales({ filas }: { filas: FilaBB[] }) {
   return (
     <div className="min-w-0 space-y-4">
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Cifra etiqueta="Dejan más con FBM" valor={entero(mejorFbm.length)} nota="Y la Buy Box se puede ganar sin Prime" />
-        <Cifra etiqueta="Dejan más con FBA" valor={entero(mejorFba.length)} nota="O los rivales van con Prime" />
-        <Cifra etiqueta="Están en el canal que deja menos" valor={entero(cambiar.length)} tono={cambiar.length ? 'ambar' : 'verde'} nota="Cambiar de canal sumaría margen por unidad" />
-        <Cifra etiqueta="Margen extra por unidad si se cambian" valor={dinero(extra, 'EUR', 0)} nota="Suma de lo que gana cada uno (una unidad de cada)" />
+        <Cifra i={0} icono={Truck} tono="violeta" etiqueta="Dejan más con FBM" valor={entero(mejorFbm.length)} nota="Y la Buy Box se puede ganar sin Prime" />
+        <Cifra i={1} icono={Package} tono="cian" etiqueta="Dejan más con FBA" valor={entero(mejorFba.length)} nota="O los rivales van con Prime" />
+        <Cifra i={2} icono={ArrowLeftRight} etiqueta="En el canal que deja menos" valor={entero(cambiar.length)} tono={cambiar.length ? 'ambar' : 'verde'} nota="Cambiar de canal sumaría margen por unidad" />
+        <Cifra i={3} icono={Coins} tono="verde" etiqueta="Margen extra si se cambian" valor={dinero(extra, 'EUR', 0)} nota="Por unidad, sumando una de cada producto" />
       </div>
       <p className="text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">
         Se compara al <b className="text-[var(--ls-t1)]">precio de ganar la Buy Box</b>: FBA paga la tarifa de Amazon; FBM paga el envío propio que pongas en Ajustes. Sin el coste del producto o las comisiones no se compara. Es una estimación por unidad: no cuenta el almacenaje ni el flete hasta Amazon.

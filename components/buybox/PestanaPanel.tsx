@@ -1,11 +1,11 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Crown, TrendingDown, TrendingUp } from 'lucide-react'
+import { ArrowRight, Crown, Percent, Target, TrendingDown, TrendingUp, UserX, Zap } from 'lucide-react'
 import { Boton } from '@/components/ui-ls/Boton'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import type { EventoBB, FilaBB, PuntoEvolucion } from '@/lib/buybox/tipos-ui'
-import { bandera, Cifra, cx, dinero, entero, hace, MargenTexto, nombrePais, pct, Seccion } from './piezas'
+import { Anillo, bandera, Cifra, cx, dinero, entero, MargenTexto, NombreVendedor, nombrePais, pct, Seccion } from './piezas'
 import { FilaEvento } from './PestanaRegistro'
 import type { PestanaBB } from './BuyBoxApp'
 
@@ -52,12 +52,11 @@ export function PestanaPanel({ filas, evolucion, cliente, onIr }: { filas: FilaB
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <Cifra etiqueta="Buy Box nuestra" valor={leidas.length ? pct((nuestras.length / leidas.length) * 100, 0) : '—'} nota={`${entero(nuestras.length)} de ${entero(leidas.length)} productos leídos`} tono={leidas.length && nuestras.length / leidas.length >= 0.7 ? 'verde' : 'ambar'} />
-        <Cifra etiqueta="La tiene otro" valor={entero(perdidas.length)} nota={<><b className="text-[var(--ls-t1)]">{entero(ganables.length)}</b> se podrían ganar con margen</>} tono={perdidas.length ? 'rojo' : undefined} />
-        <Cifra etiqueta="Hoy, % de las lecturas" valor={hoy.l ? pct((hoy.g / hoy.l) * 100, 0) : '—'} nota={`${entero(hoy.l)} lecturas hoy`} />
-        <Cifra etiqueta="Margen medio al precio actual" valor={margenMedio != null ? pct(margenMedio, 1) : '—'} nota={sinCoste.length ? `${entero(sinCoste.length)} productos sin coste (no cuentan)` : 'Todos con coste'} />
-        <Cifra etiqueta="Con precio dinámico" valor={entero(dinamicos.length)} nota={`de ${entero(filas.length)} vigilados`} />
+      <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))]">
+        <Heroe pct={leidas.length ? (nuestras.length / leidas.length) * 100 : 0} nuestras={nuestras.length} leidas={leidas.length} hoyPct={hoy.l ? (hoy.g / hoy.l) * 100 : null} ganables={ganables.length} sinLeer={filas.length - leidas.length} />
+        <Cifra i={1} icono={UserX} etiqueta="La tiene otro" valor={entero(perdidas.length)} nota={<><b className="text-[var(--ls-t1)]">{entero(ganables.length)}</b> se podrían ganar con margen · <b className="text-[var(--ls-t1)]">{entero(sinRemedio.length)}</b> sin remedio</>} tono={perdidas.length ? 'rojo' : 'verde'} />
+        <Cifra i={2} icono={Percent} etiqueta="Margen medio hoy" valor={margenMedio != null ? pct(margenMedio, 1) : '—'} nota={sinCoste.length ? `${entero(sinCoste.length)} productos sin coste (no cuentan)` : 'Todos con coste'} tono={margenMedio == null ? undefined : margenMedio >= 15 ? 'verde' : margenMedio >= 8 ? 'ambar' : 'rojo'} />
+        <Cifra i={3} icono={Zap} etiqueta="Precio dinámico" valor={entero(dinamicos.length)} nota={`de ${entero(filas.length)} productos vigilados`} />
       </div>
 
       <Seccion titulo="Evolución del % de Buy Box" subtitulo="De todas las lecturas de cada día, en cuántas la oferta destacada era la nuestra. Últimos 30 días.">
@@ -127,6 +126,28 @@ export function PestanaPanel({ filas, evolucion, cliente, onIr }: { filas: FilaB
   )
 }
 
+function Heroe({ pct: p, nuestras, leidas, hoyPct, ganables, sinLeer }: { pct: number; nuestras: number; leidas: number; hoyPct: number | null; ganables: number; sinLeer: number }) {
+  const c = p >= 70 ? 'var(--ls-e-verde)' : p >= 40 ? 'var(--ls-e-ambar)' : 'var(--ls-e-rojo)'
+  return (
+    <div className="ls-aparecer relative flex min-w-0 items-center gap-5 overflow-hidden rounded-[18px] border p-5 shadow-[var(--ls-sombra-1)]" style={{ borderColor: `color-mix(in srgb, ${c} 28%, transparent)`, background: `radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, ${c} 16%, transparent) 0%, transparent 55%), radial-gradient(90% 120% at 100% 100%, color-mix(in srgb, var(--ls-mod-marketing) 10%, transparent) 0%, transparent 60%), var(--ls-sup)` }}>
+      <Anillo pct={p}>
+        <span>
+          <span className="block text-[30px] font-semibold leading-none tracking-[-0.03em] tabular-nums" style={{ color: c }}>{leidas ? Math.round(p) : '—'}<span className="text-[16px]"> %</span></span>
+          <span className="mt-1 block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--ls-t4)]">Buy Box</span>
+        </span>
+      </Anillo>
+      <div className="min-w-0 space-y-2">
+        <p className="flex items-center gap-2 text-[15px] font-semibold text-[var(--ls-t1)]"><Crown className="h-4 w-4 text-[var(--ls-mod-marketing)]" />Nuestra en {entero(nuestras)} de {entero(leidas)} productos</p>
+        <div className="flex flex-wrap gap-2 text-[12px]">
+          {hoyPct != null && <span className="rounded-full border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-2.5 py-1 text-[var(--ls-t2)]">Hoy <b className="text-[var(--ls-t1)]">{pct(hoyPct, 0)}</b> de las lecturas</span>}
+          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-2.5 py-1 text-[var(--ls-t2)]"><Target className="h-3 w-3 text-[var(--ls-e-verde)]" /><b className="text-[var(--ls-t1)]">{entero(ganables)}</b> ganables con margen</span>
+          {sinLeer > 0 && <span className="rounded-full border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-2.5 py-1 text-[var(--ls-t3)]">{entero(sinLeer)} aún sin leer</span>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function Barra({ pct: p }: { pct: number }) {
   const color = p >= 70 ? 'var(--ls-e-verde)' : p >= 40 ? 'var(--ls-e-ambar)' : 'var(--ls-e-rojo)'
   return (
@@ -145,7 +166,7 @@ function ListaCorta({ filas, derecha, vacio }: { filas: FilaBB[]; derecha: (f: F
           <ImagenDeProducto asin={f.asin} mkt={f.mkt} lado={36} redondeo={7} titulo={f.titulo ?? f.sku} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] text-[var(--ls-t1)]" title={f.titulo ?? undefined}>{f.titulo ?? f.sku}</span>
-            <span className="block truncate font-mono text-[11px] text-[var(--ls-t4)]">{bandera(f.mkt)} {f.asin ?? '—'} · {f.sku}{f.vendedorBuybox ? ` · la tiene ${f.vendedorBuybox}` : ''}</span>
+            <span className="block truncate text-[11px] text-[var(--ls-t4)]"><span className="font-mono">{bandera(f.mkt)} {f.asin ?? '—'} · {f.sku}</span>{f.vendedorBuybox && <> · la tiene <NombreVendedor id={f.vendedorBuybox} className="text-[var(--ls-t2)]" /></>}</span>
           </span>
           {derecha(f)}
         </li>

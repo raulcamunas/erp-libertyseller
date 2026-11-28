@@ -6,7 +6,8 @@ import { Boton } from '@/components/ui-ls/Boton'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import type { EventoBB, FilaBB } from '@/lib/buybox/tipos-ui'
-import { bandera, cx, dinero, hace } from './piezas'
+import { AlertOctagon, ArrowDownUp, Crown as Corona, UserX as Perdida } from 'lucide-react'
+import { bandera, Cifra, cx, dinero, hace } from './piezas'
 
 type FiltroReg = 'todo' | 'buybox' | 'precios' | 'simulados' | 'fallos' | 'rivales' | 'manual'
 const TIPOS: Record<FiltroReg, string | null> = {
@@ -105,12 +106,10 @@ export function PestanaRegistro({ cliente, filas }: { cliente: string; filas: Fi
   return (
     <div className="min-w-0 space-y-3">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {[['Ganadas (24 h)', resumen.gana, 'var(--ls-e-verde)'], ['Perdidas (24 h)', resumen.pierde, 'var(--ls-e-rojo)'], ['Cambios de precio (24 h)', resumen.precio, 'var(--ls-e-azul)'], ['Fallos (24 h)', resumen.fallo, resumen.fallo ? 'var(--ls-e-rojo)' : 'var(--ls-t1)']].map(([t, v, c]) => (
-          <div key={String(t)} className="rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-4 shadow-[var(--ls-sombra-1)]">
-            <p className="text-[12px] text-[var(--ls-t4)]">{t}</p>
-            <p className="mt-1 text-[24px] font-semibold tabular-nums" style={{ color: String(c) }}>{Number(v).toLocaleString('es-ES')}</p>
-          </div>
-        ))}
+        <Cifra i={0} icono={Corona} tono="verde" etiqueta="Ganadas · 24 h" valor={resumen.gana.toLocaleString('es-ES')} />
+        <Cifra i={1} icono={Perdida} tono="rojo" etiqueta="Perdidas · 24 h" valor={resumen.pierde.toLocaleString('es-ES')} />
+        <Cifra i={2} icono={ArrowDownUp} tono="azul" etiqueta="Cambios de precio · 24 h" valor={resumen.precio.toLocaleString('es-ES')} />
+        <Cifra i={3} icono={AlertOctagon} tono={resumen.fallo ? 'rojo' : 'verde'} etiqueta="Fallos · 24 h" valor={resumen.fallo.toLocaleString('es-ES')} />
       </div>
       {motivos.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-2 text-[12.5px]">

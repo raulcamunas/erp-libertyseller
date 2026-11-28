@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { conRegistro, lanzadoPorDe } from '@/lib/sistema/cron'
 import { createServiceClient } from '@/lib/supabase/service'
 import { pasadaDeCuenta, purgar, type ResultadoPasada } from '@/lib/buybox/servidor'
+import { rellenarNombres } from '@/lib/buybox/vendedores'
 
 /**
  * BUY BOX · LA PASADA DE CADA MINUTO (scripts/buybox.sh). Recorre las cuentas con «vigilar» encendido y, en cada una, lee lo que toca y decide
@@ -14,6 +15,7 @@ export const maxDuration = 160
 
 let enMarcha = false
 let ultimaPurga = 0
+let ultimosNombres = 0
 
 export async function POST(request: NextRequest) {
   const secret = process.env.CRON_SECRET
@@ -37,12 +39,19 @@ export async function POST(request: NextRequest) {
             resultados.push({ connectionId: c, leidos: 0, cambios: 0, simulados: 0, fallos: 0, eventos: 0, errores: [String((e as Error)?.message ?? e).slice(0, 300)] })
           }
         }
+        // El nombre de los rivales (Keepa), cada 5 minutos como mucho y solo con tokens de sobra
+        let nombres: Awaited<ReturnType<typeof rellenarNombres>> | null = null
+        if (Date.now() - ultimosNombres > 5 * 60_000) {
+          ultimosNombres = Date.now()
+          nombres = await rellenarNombres().catch((e) => ({ pedidos: 0, nombres: 0, motivo: String((e as Error)?.message ?? e).slice(0, 120) }))
+        }
         if (Date.now() - ultimaPurga > 86_400_000) {
           ultimaPurga = Date.now()
           await purgar(s).catch(() => undefined)
         }
         const suma = (k: 'leidos' | 'cambios' | 'simulados' | 'fallos') => resultados.reduce((a, r) => a + r[k], 0)
-        return { resumen: `${suma('leidos')} leídos, ${suma('cambios')} precios cambiados, ${suma('simulados')} simulados, ${suma('fallos')} fallos`, resultados }
+        const errores = resultados.flatMap((r) => r.errores)
+        return { resumen: `${suma('leidos')} leídos, ${suma('cambios')} precios cambiados, ${suma('simulados')} simulados, ${suma('fallos')} fallos${nombres?.pedidos ? ` · ${nombres.nombres} nombres de rivales` : ''}${errores.length ? ` · ${errores.length} errores: ${errores[0].slice(0, 200)}` : ''}`, resultados, nombres }
       })
     )
   } finally {

@@ -133,11 +133,18 @@ export interface CompetidorBB {
   ultimaVez: string
   /** Lo que se deduce del patrón, en una frase */
   perfil: string
+  nombre: string | null
+  valoracion: number | null
+  valoraciones: number | null
 }
 
 export interface PuntoEvolucion { dia: string; lecturas: number; ganadas: number; pct: number }
 
+export interface VendedorInfo { nombre: string | null; valoracion: number | null; valoraciones: number | null }
+
 export interface RespuestaBB {
+  /** Nombre y valoración de los vendedores rivales (Keepa), por ID */
+  vendedores?: Record<string, VendedorInfo>
   cuentas: CuentaBB[]
   filas: FilaBB[]
   evolucion: PuntoEvolucion[]

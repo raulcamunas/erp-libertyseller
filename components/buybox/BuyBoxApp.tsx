@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { CabeceraDeModulo, EstadoVacio, Boton, Pestanas, PanelDePestana, Segmentado, type Opcion } from '@/components/ui-ls'
 import { EsqueletoTabla, EsqueletoTarjeta } from '@/components/ui-ls/Esqueleto'
 import type { RespuestaBB } from '@/lib/buybox/tipos-ui'
-import { hace, Pastilla } from './piezas'
+import { hace, Pastilla, VendedoresCtx } from './piezas'
 import { PestanaPanel } from './PestanaPanel'
 import { PestanaProductos } from './PestanaProductos'
 import { PestanaCanales } from './PestanaCanales'
@@ -158,6 +158,7 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
         }
       />
 
+      <VendedoresCtx.Provider value={datos?.vendedores ?? {}}>
       <PanelDePestana id="panel-buybox" key={`${slug}:${pestana}`}>
         {cargando && !datos ? (
           <div className="space-y-4" role="status" aria-label="Cargando">
@@ -191,6 +192,7 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
           <PestanaRegistro cliente={cliente.amazonClientId} filas={filas} />
         )}
       </PanelDePestana>
+      </VendedoresCtx.Provider>
     </div>
   )
 }

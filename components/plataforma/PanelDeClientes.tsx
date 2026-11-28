@@ -3,11 +3,11 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { AlertTriangle, ArrowRight, ArrowUpDown, ChevronLeft, ClipboardCheck, LayoutGrid, Megaphone, Rows3, Search, SearchCheck, Truck } from 'lucide-react'
+import { Crown, AlertTriangle, ArrowRight, ArrowUpDown, ChevronLeft, ClipboardCheck, LayoutGrid, Megaphone, Rows3, Search, SearchCheck, Truck } from 'lucide-react'
 import { CabeceraDeModulo, Segmentado } from '@/components/ui-ls'
 
 /** El icono va por nombre: un componente no puede viajar del servidor (la página) al navegador */
-const ICONOS = { ppc: Megaphone, seo: SearchCheck, remesas: Truck, cumplimiento: ClipboardCheck } as const
+const ICONOS = { ppc: Megaphone, seo: SearchCheck, remesas: Truck, cumplimiento: ClipboardCheck, buybox: Crown } as const
 export type IconoDelPanel = keyof typeof ICONOS
 
 /**

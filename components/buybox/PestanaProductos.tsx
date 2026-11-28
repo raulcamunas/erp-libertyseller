@@ -11,7 +11,7 @@ import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { ESTRATEGIAS, type Estrategia } from '@/lib/buybox/motor'
 import type { CuentaBB, EventoBB, FilaBB } from '@/lib/buybox/tipos-ui'
 import { IVA_DE_PAIS } from '@/lib/ventas/panel'
-import { bandera, cx, dinero, EstadoBuyBox, hace, Interruptor, MargenTexto, nombrePais, Pastilla, pct, urlOfertas, urlProducto, urlVendedor } from './piezas'
+import { bandera, cx, dinero, EstadoBuyBox, hace, Interruptor, MargenTexto, NombreVendedor, nombrePais, Pastilla, pct, urlOfertas, urlProducto, urlVendedor, useVendedor, Valoracion } from './piezas'
 import { FilaEvento } from './PestanaRegistro'
 
 type Filtro = 'todos' | 'nuestra' | 'otro' | 'ganables' | 'sin_remedio' | 'dinamicos' | 'sin_coste'
@@ -215,6 +215,7 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
                     <td className="px-2 py-2">
                       <EstadoBuyBox f={f} />
                       {f.precioBuybox != null && f.buybox !== 'nuestra' && <span className="mt-1 block text-[11.5px] tabular-nums text-[var(--ls-t3)]">{dinero(f.precioBuybox, f.moneda)}{f.envioBuybox ? ` + ${dinero(f.envioBuybox, f.moneda)}` : ''}</span>}
+                      {f.vendedorBuybox && f.buybox === 'de_otro' && <NombreVendedor id={f.vendedorBuybox} className="mt-0.5 block max-w-[160px] truncate text-[11px] text-[var(--ls-t4)]" />}
                       {f.buybox === 'nuestra' && f.buyboxDesde && <span className="mt-1 block text-[11px] text-[var(--ls-t4)]">desde {hace(f.buyboxDesde).replace('hace ', '')}</span>}
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums font-medium text-[var(--ls-t1)]">{dinero(f.precio, f.moneda)}</td>
@@ -403,7 +404,7 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
             <tbody>
               {[...f.ofertas].sort((a, b) => (a.p ?? 0) + (a.e ?? 0) - ((b.p ?? 0) + (b.e ?? 0))).map((o) => (
                 <tr key={o.v} className={cx('border-b border-[var(--ls-linea)] last:border-b-0', o.n && 'bg-[var(--ls-sel)]')}>
-                  <td className="px-3 py-1.5">{o.g && <Crown className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-[var(--ls-mod-marketing)]" />}{o.n ? <b className="text-[var(--ls-t1)]">Nosotros</b> : <a href={urlVendedor(f.mkt, o.v)} target="_blank" rel="noreferrer" className="font-mono text-[11.5px] text-[var(--ls-acc)] hover:underline">{o.v}</a>}</td>
+                  <td className="px-3 py-1.5">{o.g && <Crown className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-[var(--ls-mod-marketing)]" />}{o.n ? <b className="text-[var(--ls-t1)]">Nosotros</b> : <OfertaVendedor mkt={f.mkt} id={o.v} />}</td>
                   <td className="px-3 py-1.5 text-[var(--ls-t3)]">{o.c}</td>
                   <td className="px-3 py-1.5 text-right text-[var(--ls-t1)]">{dinero(o.p, f.moneda)}</td>
                   <td className="px-3 py-1.5 text-right text-[var(--ls-t4)]">{o.e ? `+ ${dinero(o.e, f.moneda)}` : ''}</td>
@@ -424,6 +425,16 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
         </div>
       </div>
     </PanelLateral>
+  )
+}
+
+function OfertaVendedor({ mkt, id }: { mkt: string; id: string }) {
+  const v = useVendedor(id)
+  return (
+    <span className="inline-flex flex-col">
+      <a href={urlVendedor(mkt, id)} target="_blank" rel="noreferrer" className="text-[12.5px] text-[var(--ls-acc)] hover:underline">{v?.nombre ?? <span className="font-mono text-[11.5px]">{id}</span>}</a>
+      <Valoracion v={v} />
+    </span>
   )
 }
 
