@@ -139,6 +139,7 @@ interface FilaListingVentas {
   currency: string | null
   updated_at: string | null
   fba_fulfillable_quantity: number | null
+  asin?: string | null
 }
 
 /**
@@ -153,16 +154,17 @@ export async function preciosYNombres(
   moneda: Moneda,
   skus: string[],
   hoy: string
-): Promise<{ precios: Map<string, number | null>; nombres: Map<string, string | null> }> {
+): Promise<{ precios: Map<string, number | null>; nombres: Map<string, string | null>; asins: Map<string, string | null> }> {
   const precios = new Map<string, number | null>()
   const nombres = new Map<string, string | null>()
-  if (skus.length === 0) return { precios, nombres }
+  const asins = new Map<string, string | null>()
+  if (skus.length === 0) return { precios, nombres, asins }
 
   const filas: FilaListingVentas[] = []
   for (let i = 0; i < skus.length; i += 150) {
     const { data, error } = await service
       .from('amazon_listings')
-      .select('sku, marketplace_id, title, price, currency, updated_at, fba_fulfillable_quantity')
+      .select('sku, marketplace_id, title, price, currency, updated_at, fba_fulfillable_quantity, asin')
       .eq('connection_id', conexionId)
       .in('sku', skus.slice(i, i + 150))
     if (error) throw error
@@ -192,11 +194,12 @@ export async function preciosYNombres(
   for (const [sku, f] of Array.from(elegidas.entries())) precios.set(sku, f.precio)
 
   for (const f of filas) {
+    if (f.asin && (f.marketplace_id === mercado || !asins.has(f.sku))) asins.set(f.sku, f.asin)
     const t = f.title?.trim() || null
     if (!t) continue
     if (f.marketplace_id === mercado || !nombres.has(f.sku)) nombres.set(f.sku, t)
   }
-  return { precios, nombres }
+  return { precios, nombres, asins }
 }
 
 /* ------------------------------------------------------------------ */
@@ -288,9 +291,9 @@ export async function calcularVentasDeCliente(service: Servicio, clienteId: stri
     : libro
 
   const vendidos = Array.from(new Set(movs.filter((m) => m.tipo === 'Shipments').map((m) => m.sku)))
-  const { precios, nombres } = await preciosYNombres(service, conexion.id, mercado, moneda, vendidos, hoy)
+  const { precios, nombres, asins } = await preciosYNombres(service, conexion.id, mercado, moneda, vendidos, hoy)
 
-  const ventas = ventasFba(movs, precios, hoy, dias, lectura.leidoDesde, { moneda, nombres, leidoHasta: lectura.leidoHasta })
+  const ventas = ventasFba(movs, precios, hoy, dias, lectura.leidoDesde, { moneda, nombres, asins, leidoHasta: lectura.leidoHasta })
   return { ...ventas, mercado, leidoHasta: lectura.leidoHasta, leidoDesde: lectura.leidoDesde, aviso: lectura.aviso }
 }
 

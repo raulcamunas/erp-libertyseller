@@ -937,6 +937,12 @@ export function calcularAlertas(entrada: EntradaAlertas): AlertaFba[] {
     salida.push(...alertasDeVentas(entrada))
   }
   salida.push(...alertasDeParado(entrada))
+  // El ASIN de la referencia va en los datos: la pantalla enseña la foto del producto
+  const asinDe = new Map(inv.skus.map((s) => [s.sku, s.asin]))
+  for (const a of salida) {
+    const asin = a.sku ? asinDe.get(a.sku) : null
+    if (asin && a.datos.asin === undefined) a.datos = { ...a.datos, asin }
+  }
   return salida.sort(compararAlertas)
 }
 

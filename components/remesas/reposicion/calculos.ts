@@ -61,6 +61,7 @@ export const TEXTO_ACCION_EXCESO: Record<AccionExceso, string> = {
 
 export interface FilaExceso {
   sku: string
+  asin: string | null
   nombre: string | null
   /** Días que dura el stock; Infinity si no vende */
   dias: number
@@ -100,7 +101,7 @@ export function filaExceso(l: LineaPlan, coberturaMaxima: number, hoy: string): 
       : accion === 'promocion'
         ? `${cuanto}${antiguo ? ' y tiene stock antiguo' : ''}: una promoción lo hace rotar antes de que suba el recargo.`
         : `${cuanto} con ${ritmo(c)}: no le mandes más hasta que baje de ${entero(coberturaMaxima)} días.`
-  return { sku: l.sku, nombre: l.nombre, dias: d, sobrantes, costeMes, accion, porque, linea: l }
+  return { sku: l.sku, asin: l.asin, nombre: l.nombre, dias: d, sobrantes, costeMes, accion, porque, linea: l }
 }
 
 /* ------------------------------------------------------------------ */

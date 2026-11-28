@@ -2,7 +2,7 @@
 import type { SaludCliente } from '@/lib/fba/plan-tipos'
 
 export type VistaRemesas = 'hoy' | 'plan' | 'cliente' | 'tablero' | 'alertas'
-export type SeccionCliente = 'resumen' | 'stock' | 'ventas' | 'reposicion' | 'envios' | 'lotes' | 'propuestas' | 'base'
+export type SeccionCliente = 'planificador' | 'resumen' | 'stock' | 'ventas' | 'reposicion' | 'envios' | 'lotes' | 'propuestas' | 'base'
 
 export interface SesionRemesas {
   usuarioId: string

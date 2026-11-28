@@ -22,6 +22,9 @@ export interface LineaParaEncajar {
   unidades: number
   /** Cómo lo conoce el cliente, de su catálogo (fba_catalogo, migración 226): REF, nombre y color, y talla. Así encaja por modelo-color como en su Excel (ShoesF). null si no está */
   modelo?: { ref: string; color: string; talla: string } | null
+  /** El ASIN y la foto principal (solo en la página pública, que no puede pedirlas por su cuenta) */
+  asin?: string | null
+  imagen?: string | null
 }
 
 export interface CajaEnEdicion {

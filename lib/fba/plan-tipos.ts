@@ -343,7 +343,7 @@ export interface LoteEnvio {
   hitos: { d50: number | null; d80: number | null; d100: number | null }
   duracionDias: number | null; duracionEstimada: number | null; agotaraElEstimado: string | null; estimado: boolean
   curva: Array<{ dia: number; pctVendido: number }>
-  porSku: Array<{ sku: string; nombre: string | null; enviadas: number; recibidas: number; vendidas: number
+  porSku: Array<{ sku: string; nombre: string | null; asin?: string | null; enviadas: number; recibidas: number; vendidas: number
     retiradasYMermas: number; quedan: number; d100: number | null; estimada: number | null; loteVivo: boolean }>
   vivo: boolean
 }
@@ -363,7 +363,7 @@ export interface VentasFba {
   anteriorCompleto: boolean
   totales: { unidades: number; euros: number | null; udDia: number; devoluciones: number
     variacionUnidades: number | null; variacionEuros: number | null }
-  top: Array<{ sku: string; nombre: string | null; unidades: number; euros: number | null; serie30: number[]; udDia: number }>
+  top: Array<{ sku: string; nombre: string | null; asin?: string | null; unidades: number; euros: number | null; serie30: number[]; udDia: number }>
   /** País del ALMACÉN de Amazon (columna Country del libro), no del comprador */
   salidasPorAlmacen: Array<{ pais: string; unidades: number }>
 }

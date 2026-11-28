@@ -1,5 +1,6 @@
 'use client'
 
+import { Producto } from '../comun/Producto'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, Calendar, Check, ChevronDown, ClipboardList, History, Pencil, StickyNote, Trash2, X } from 'lucide-react'
@@ -420,18 +421,11 @@ function ResumenLineas({ remesa, abierto = false }: { remesa: RemesaDePanel; abi
         <div className="max-h-[360px] overflow-auto border-t border-[var(--ls-linea)]">
           <ul className="divide-y divide-[var(--ls-linea)]">
             {remesa.lineas.map((l) => (
-              <li key={l.sku} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)_minmax(0,120px)_64px]">
-                <span className="truncate font-mono text-[12px] text-[var(--ls-t3)] max-sm:col-start-1 max-sm:row-start-2" title={l.sku}>
-                  {l.sku}
-                </span>
-                <span className="min-w-0 truncate text-[13px] text-[var(--ls-t1)] max-sm:col-start-1 max-sm:row-start-1" title={[l.referencia, l.nombre].filter(Boolean).join(' · ')}>
-                  {/* La REF delante cuando la hay (ShoesF): «8412 · CUERO», como en su hoja */}
-                  {l.referencia && <span className="mr-[6px] text-[var(--ls-t3)]">{l.referencia}</span>}
-                  {l.nombre ?? (l.referencia ? '' : '—')}
-                  {l.variante && <span className="ml-[6px] text-[var(--ls-t3)] sm:hidden">· {l.variante}</span>}
-                </span>
+              <li key={l.sku} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,120px)_64px]">
+                {/* La REF delante cuando la hay (ShoesF): «8412 · CUERO», como en su hoja */}
+                <Producto asin={l.asin} sku={l.sku} nombre={[l.referencia, l.nombre].filter(Boolean).join(' · ') || null} variante={l.variante} lado={38} />
                 <span className="hidden truncate text-[12.5px] text-[var(--ls-t3)] sm:block">{l.variante ?? '—'}</span>
-                <span className="text-right text-[13px] font-semibold tabular-nums text-[var(--ls-t1)] max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1">{l.enviadas}</span>
+                <span className="text-right text-[13px] font-semibold tabular-nums text-[var(--ls-t1)]">{l.enviadas}</span>
               </li>
             ))}
           </ul>

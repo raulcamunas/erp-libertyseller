@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { Check, GripVertical, Plus, Search } from 'lucide-react'
 import type { LineaParaEncajar, ResumenDeEncaje } from '@/lib/fba/encaje-resumen'
+import { FotoProducto } from './FotoProducto'
 import { FUENTE_TITULO, cx, n0 } from './marca'
 
 /**
@@ -114,9 +115,11 @@ export function ListaPorEncajar({
               )}
             >
               <GripVertical className={cx('h-4 w-4 shrink-0 text-[#B8AE9F]', !arrastrable && 'opacity-0')} aria-hidden />
+              <FotoProducto url={l.imagen} titulo={l.nombre ?? l.sku} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <span className="text-[13px] font-semibold text-[#141414]">{l.sku}</span>
+                  {l.asin && <span className="font-mono text-[10.5px] text-[#B8AE9F]">{l.asin}</span>}
                   {l.variante && <span className="text-[11.5px] text-[#5E5852]">{l.variante}</span>}
                 </div>
                 {l.nombre && (

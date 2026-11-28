@@ -120,15 +120,16 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
     const estado = idRemesa ? (panel?.remesas.find((r) => r.id === idRemesa)?.estado ?? (remesa?.id === idRemesa ? remesa.estado : null)) : null
     const pedida: VistaPedida = enRutaAlertas ? { vista: 'alertas', abrirIa: false } : vistaDesdeUrl(params, sesion.actor, estado)
     let vista = pedida.vista
-    let seccion: SeccionCliente = pedida.seccion ?? 'resumen'
+    const entrada: SeccionCliente = sesion.actor === 'agencia' ? 'planificador' : 'resumen'
+    let seccion: SeccionCliente = pedida.seccion ?? entrada
     if (!vistas.includes(vista)) {
       vista = 'cliente'
-      seccion = 'resumen'
+      seccion = entrada
     }
     // ACOTADO a la lista, como la página: un id que no esté cae al que resolvió el servidor o al primero
     const cliente = clienteDe(pedida.clienteId) ?? clienteDe(clienteInicial) ?? clientes[0]
     const posibles = seccionesDe(sesion, cliente)
-    if (!posibles.includes(seccion)) seccion = seccion === 'base' ? 'envios' : 'resumen'
+    if (!posibles.includes(seccion)) seccion = seccion === 'base' ? 'envios' : posibles.includes(entrada) ? entrada : 'resumen'
     return { vista, seccion, cliente, modo: pedida.modo === 'fases' && sesion.actor === 'agencia' ? 'fases' : 'envios', pedida }
   }, [params, panel, remesa, enRutaAlertas, sesion, vistas, clienteDe, clienteInicial, clientes])
 
@@ -147,13 +148,13 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
       p.set('vista', v)
       if (v === 'cliente') {
         p.set('cliente', extra.cliente ?? cliente.id)
-        const conSeccion = s ?? (extra.remesa ? undefined : vista === 'cliente' ? seccion : 'resumen')
+        const conSeccion = s ?? (extra.remesa ? undefined : vista === 'cliente' ? seccion : sesion.actor === 'agencia' ? 'planificador' : 'resumen')
         if (conSeccion) p.set('seccion', conSeccion)
       }
       for (const [k, val] of Object.entries(extra)) if (val && !(v === 'cliente' && k === 'cliente')) p.set(k, val)
       return `${RUTA}?${p.toString()}`
     },
-    [cliente.id, vista, seccion]
+    [cliente.id, vista, seccion, sesion.actor]
   )
 
   /** Cambia la URL sin ir al servidor (y sin historial). `null` como estado: así Next sincroniza useSearchParams y el router (14.2) */

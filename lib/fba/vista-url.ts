@@ -40,7 +40,7 @@ export interface VistaPedida {
 type Params = Record<string, string | string[] | undefined>
 
 const VISTAS: readonly VistaRemesas[] = ['hoy', 'plan', 'cliente', 'tablero', 'alertas']
-const SECCIONES: readonly SeccionCliente[] = ['resumen', 'stock', 'ventas', 'reposicion', 'envios', 'lotes', 'propuestas', 'base']
+const SECCIONES: readonly SeccionCliente[] = ['planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'envios', 'lotes', 'propuestas', 'base']
 
 /** Los valores viejos de `?vista=` que eran secciones de un cliente */
 const VISTAS_VIEJAS: Readonly<Record<string, SeccionCliente>> = {
@@ -52,7 +52,7 @@ const VISTAS_VIEJAS: Readonly<Record<string, SeccionCliente>> = {
 
 /** Lo que el cliente externo no puede abrir */
 const VISTAS_SOLO_AGENCIA: readonly VistaRemesas[] = ['hoy', 'plan', 'alertas']
-const SECCIONES_SOLO_AGENCIA: readonly SeccionCliente[] = ['reposicion']
+const SECCIONES_SOLO_AGENCIA: readonly SeccionCliente[] = ['planificador', 'reposicion']
 
 /** El primer valor de un parámetro, recortado; vacío = no está */
 function uno(v: string | string[] | undefined): string | undefined {
@@ -130,7 +130,8 @@ export function vistaDesdeUrl(
   // 4. Las vistas de ahora
   if (esVista(vistaTxt)) {
     if (esCliente && VISTAS_SOLO_AGENCIA.includes(vistaTxt)) return aCliente('resumen')
-    if (vistaTxt === 'cliente') return aCliente(remesaId ? seccionDeRemesa(estadoRemesa) : 'resumen')
+    // La agencia entra a un cliente por su Planificador; el cliente externo, por su resumen
+    if (vistaTxt === 'cliente') return aCliente(remesaId ? seccionDeRemesa(estadoRemesa) : esCliente ? 'resumen' : 'planificador')
     if (vistaTxt === 'tablero') {
       return !esCliente && modoTxt === 'fases' ? { vista: 'tablero', ...base, abrirIa: false, modo: 'fases' } : { vista: 'tablero', ...base, abrirIa: false }
     }

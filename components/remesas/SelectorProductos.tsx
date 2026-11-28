@@ -1,5 +1,6 @@
 'use client'
 
+import { Producto } from './comun/Producto'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Loader2, Package, RefreshCw, Search, TriangleAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -178,17 +179,20 @@ export function SelectorProductos({
           <ul className="max-h-48 space-y-[2px] overflow-y-auto">
             {elegidos.map((e) => (
               <li key={e.sku} className="flex items-center gap-2 rounded-[8px] px-1 py-1">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-mono text-[12px] text-[var(--ls-t1)]">{e.sku}</span>
-                  <span className="block truncate text-[11.5px] text-[var(--ls-t3)]">
-                    {e.titulo ?? ''}
-                    {!e.fnsku && (
-                      <span className="ml-1 font-medium" style={{ color: COLOR_ESTADO.ambar }} title="Sin FNSKU no se puede imprimir su etiqueta. La pasada de esta noche lo rellena">
-                        · sin FNSKU
+                <Producto
+                  asin={e.asin}
+                  sku={e.sku}
+                  nombre={e.titulo}
+                  lado={34}
+                  className="flex-1"
+                  extra={
+                    !e.fnsku ? (
+                      <span className="text-[11px] font-medium" style={{ color: COLOR_ESTADO.ambar }} title="Sin FNSKU no se puede imprimir su etiqueta. La pasada de esta noche lo rellena">
+                        sin FNSKU
                       </span>
-                    )}
-                  </span>
-                </span>
+                    ) : undefined
+                  }
+                />
                 <input
                   type="number"
                   inputMode="numeric"
@@ -235,10 +239,7 @@ export function SelectorProductos({
               >
                 {elegido && <Check className="h-3 w-3" strokeWidth={3} />}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-mono text-[12px] text-[var(--ls-t2)]">{p.sku}</span>
-                <span className="block truncate text-[12px] text-[var(--ls-t3)]">{p.titulo ?? '—'}</span>
-              </span>
+              <Producto asin={p.asin} sku={p.sku} nombre={p.titulo} lado={34} sinCopiar className="flex-1" />
               {p.stock !== null && (
                 <span className="shrink-0 text-[11.5px] tabular-nums text-[var(--ls-t4)]" title="Lo que hay hoy en Amazon">
                   {p.stock} en FBA

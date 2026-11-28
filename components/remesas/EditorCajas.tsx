@@ -1,5 +1,6 @@
 'use client'
 
+import { Producto } from './comun/Producto'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
@@ -343,10 +344,7 @@ export function EditorCajas({
                     const restantes = (f?.diferencia ?? 0) + dentro
                     return (
                       <li key={l.sku} className="flex items-center gap-3 py-[6px]">
-                        <div className="min-w-0 flex-1">
-                          <span className="block truncate font-mono text-[12px] text-[var(--ls-t2)]">{l.sku}</span>
-                          <span className="block truncate text-[11.5px] text-[var(--ls-t4)]">{[l.nombre, l.variante].filter(Boolean).join(' · ')}</span>
-                        </div>
+                        <Producto asin={l.asin} sku={l.sku} nombre={l.nombre} variante={l.variante} lado={34} className="flex-1" />
                         {puedeEditar && restantes > dentro && (
                           <button
                             type="button"

@@ -1,5 +1,6 @@
 'use client'
 
+import { Producto } from '../comun/Producto'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, Info, Loader2, Sparkles, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -593,14 +594,7 @@ function Revision({
                     <input type="checkbox" checked={f.incluir} onChange={(e) => cambia(l.sku, { incluir: e.target.checked })} aria-label={`Incluir ${l.sku}`} />
                   </td>
                   <td className={cx(TABLA.celda, 'max-w-[300px]')}>
-                    <div className="flex items-baseline gap-2 overflow-hidden">
-                      <span className="shrink-0 font-mono text-[11.5px] text-[var(--ls-t3)]">{l.sku}</span>
-                      <span className="truncate text-[var(--ls-t1)]" title={l.nombre ?? ''}>
-                        {l.referencia && <span className="mr-1 text-[var(--ls-t3)]">{l.referencia}</span>}
-                        {l.nombre ?? '—'}
-                        {l.variante && <span className="ml-1 text-[var(--ls-t3)]">· {l.variante}</span>}
-                      </span>
-                    </div>
+                    <Producto asin={l.asin} sku={l.sku} nombre={[l.referencia, l.nombre].filter(Boolean).join(' · ') || null} variante={l.variante} lado={32} />
                   </td>
                   <td className={cx(TABLA.celda, TABLA.numero)} title={`${ESTADO_SKU[l.estado].texto}${l.comprometido > 0 ? ` · ${l.comprometido} en otras propuestas` : ''}`}>
                     {n0(l.vendibles)}
@@ -669,12 +663,7 @@ function Revision({
                 <div className="flex items-start gap-3">
                   <input type="checkbox" checked={f.incluir} onChange={(e) => cambia(l.sku, { incluir: e.target.checked })} aria-label={`Incluir ${l.sku}`} className="mt-[3px] h-5 w-5 shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] text-[var(--ls-t1)]" title={l.nombre ?? ''}>
-                      {l.referencia && <span className="mr-1 text-[var(--ls-t3)]">{l.referencia}</span>}
-                      {l.nombre ?? '—'}
-                      {l.variante && <span className="ml-1 text-[var(--ls-t3)]">· {l.variante}</span>}
-                    </p>
-                    <p className="truncate font-mono text-[11.5px] text-[var(--ls-t4)]">{l.sku}</p>
+                    <Producto asin={l.asin} sku={l.sku} nombre={[l.referencia, l.nombre].filter(Boolean).join(' · ') || null} variante={l.variante} lado={40} />
                     <p className="mt-1 flex flex-wrap gap-x-3 gap-y-[2px] text-[12px] tabular-nums text-[var(--ls-t3)]">
                       <span>
                         Stock {n0(l.vendibles)}

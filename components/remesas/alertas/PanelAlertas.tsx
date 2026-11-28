@@ -1,5 +1,6 @@
 'use client'
 
+import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { useMemo, useState, useTransition, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -501,7 +502,17 @@ function FilaAlerta({
               </span>
             )}
           </span>
-          <span className="mt-[5px] block text-[13.5px] font-medium leading-snug text-[var(--ls-t1)]">{a.titulo}</span>
+          {a.sku ? (
+            <span className="mt-[6px] flex min-w-0 items-center gap-3">
+              <ImagenDeProducto asin={typeof a.datos?.asin === 'string' ? a.datos.asin : null} lado={36} redondeo={7} titulo={a.titulo} />
+              <span className="min-w-0">
+                <span className="block text-[13.5px] font-medium leading-snug text-[var(--ls-t1)]">{a.titulo}</span>
+                <span className="block truncate font-mono text-[11px] text-[var(--ls-t4)]">{[typeof a.datos?.asin === 'string' ? a.datos.asin : null, a.sku].filter(Boolean).join(' · ')}</span>
+              </span>
+            </span>
+          ) : (
+            <span className="mt-[5px] block text-[13.5px] font-medium leading-snug text-[var(--ls-t1)]">{a.titulo}</span>
+          )}
           {a.impacto >= 1 && (
             <span className="mt-[3px] block text-[11.5px] text-[var(--ls-t3)] sm:hidden">
               <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{impacto(a)}</b> en juego

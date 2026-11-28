@@ -1,5 +1,6 @@
 'use client'
 
+import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { useMemo, useState } from 'react'
 import { ChevronRight, PackageCheck, PackageX, Timer } from 'lucide-react'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
@@ -187,14 +188,17 @@ function FilaReponer({ f, escala, plazo, hoy, moneda, envio, onAbrirSku, onAbrir
   return (
     <li className="grid min-w-0 gap-x-4 gap-y-1.5 px-4 py-2.5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
       {/* Producto */}
-      <button type="button" onClick={() => onAbrirSku(f.skus[0])} className="min-w-0 text-left">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />
-          <span className="truncate text-[13px] font-semibold text-[var(--ls-t1)]">{f.titulo}</span>
+      <button type="button" onClick={() => onAbrirSku(f.skus[0])} className="flex min-w-0 items-start gap-3 text-left">
+        <span className="relative shrink-0">
+          <ImagenDeProducto asin={f.asin} lado={40} redondeo={8} titulo={f.titulo} />
+          <span aria-hidden className="absolute -left-1 -top-1 h-3 w-3 rounded-full border-2 border-[var(--ls-sup)]" style={{ background: color }} />
         </span>
-        {f.subtitulo && <span className="block truncate pl-[14px] text-[11.5px] text-[var(--ls-t4)]">{f.subtitulo}</span>}
+        <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-semibold text-[var(--ls-t1)]">{f.titulo}</span>
+        {f.subtitulo && <span className="block truncate text-[11.5px] text-[var(--ls-t3)]">{f.subtitulo}</span>}
+        <span className="block truncate font-mono text-[11px] text-[var(--ls-t4)]">{[f.asin, f.sku !== f.titulo ? f.sku : null].filter(Boolean).join(' · ')}</span>
         {f.tallas.length > 0 && (
-          <span className="mt-1 flex flex-wrap gap-1 pl-[14px]">
+          <span className="mt-1 flex flex-wrap gap-1">
             {f.tallas.map((t) => (
               <span key={t.talla} className="rounded-[4px] px-1 text-[10.5px] font-semibold tabular-nums" style={{ color: COLOR_TRAMO[t.tramo], background: `color-mix(in srgb, ${COLOR_TRAMO[t.tramo]} 14%, transparent)` }}>
                 {t.talla}
@@ -202,6 +206,7 @@ function FilaReponer({ f, escala, plazo, hoy, moneda, envio, onAbrirSku, onAbrir
             ))}
           </span>
         )}
+        </span>
       </button>
 
       {/* Barra de cobertura */}

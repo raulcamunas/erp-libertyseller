@@ -1,5 +1,6 @@
 'use client'
 
+import { Producto } from '../comun/Producto'
 import { useMemo, useState } from 'react'
 import { Ban, Copy, Download, Eye, PackageX, Ruler, Warehouse } from 'lucide-react'
 import { toast } from 'sonner'
@@ -164,6 +165,7 @@ export function GruposDeAtencion({ lineas, ajustes, hoy, clienteId, clienteNombr
                 <FilaSimple
                   key={l.sku}
                   sku={l.sku}
+                  asin={l.asin}
                   nombre={l.nombre}
                   onVer={onElegirSku ? () => onElegirSku(l.sku) : undefined}
                   derecha={<Insignia tono="ambar" tamano="sm">{unidades(l.entranteSinRemesa)} sin remesa</Insignia>}
@@ -275,13 +277,8 @@ function Grupo<T>({
   )
 }
 
-function Cabeza({ sku, nombre, onVer }: { sku: string; nombre: string | null; onVer?: () => void }) {
-  const contenido = (
-    <>
-      <span className="block truncate text-[13px] font-semibold text-[var(--ls-t1)]">{sku}</span>
-      {nombre && <span className="block truncate text-[11.5px] text-[var(--ls-t4)]">{nombre}</span>}
-    </>
-  )
+function Cabeza({ sku, asin, nombre, onVer }: { sku: string; asin?: string | null; nombre: string | null; onVer?: () => void }) {
+  const contenido = <Producto asin={asin ?? null} sku={sku} nombre={nombre} lado={36} sinCopiar={!!onVer} />
   return onVer ? (
     <button type="button" onClick={onVer} className="min-w-0 flex-1 rounded-[6px] text-left hover:underline focus-visible:outline-2 focus-visible:outline-[var(--ls-acc-graf)]" title="Ver en la tabla del plan">
       {contenido}
@@ -291,11 +288,11 @@ function Cabeza({ sku, nombre, onVer }: { sku: string; nombre: string | null; on
   )
 }
 
-function FilaSimple({ sku, nombre, derecha, detalle, boton, onVer }: { sku: string; nombre: string | null; derecha?: React.ReactNode; detalle?: React.ReactNode; boton?: React.ReactNode; onVer?: () => void }) {
+function FilaSimple({ sku, asin, nombre, derecha, detalle, boton, onVer }: { sku: string; asin?: string | null; nombre: string | null; derecha?: React.ReactNode; detalle?: React.ReactNode; boton?: React.ReactNode; onVer?: () => void }) {
   return (
     <li className="min-w-0 rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-[10px]">
       <div className="flex min-w-0 items-start gap-2">
-        <Cabeza sku={sku} nombre={nombre} onVer={onVer} />
+        <Cabeza sku={sku} asin={asin} nombre={nombre} onVer={onVer} />
         {derecha}
       </div>
       {(detalle || boton) && (
@@ -328,6 +325,7 @@ function FilaAgotado({
   return (
     <FilaSimple
       sku={l.sku}
+      asin={l.asin}
       nombre={l.nombre}
       onVer={onVer}
       derecha={
@@ -361,7 +359,7 @@ function FilaDeExceso({ fila: x, onVer }: { fila: FilaExceso; onVer?: () => void
   return (
     <li className="min-w-0 rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-[10px]">
       <div className="flex min-w-0 items-start gap-2">
-        <Cabeza sku={x.sku} nombre={x.nombre} onVer={onVer} />
+        <Cabeza sku={x.sku} asin={x.asin} nombre={x.nombre} onVer={onVer} />
         <Insignia tono={TONO_ACCION[x.accion]} tamano="sm">
           {TEXTO_ACCION_EXCESO[x.accion]}
         </Insignia>

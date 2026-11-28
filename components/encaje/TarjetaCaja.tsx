@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Copy, GripVertical, Minus, Plus, Search, Trash2, TriangleAlert, X } from 'lucide-react'
 import { maximoEnCaja, type CampoDeMedida } from '@/lib/fba/encaje-operaciones'
 import { KG_DE_CARGA_PESADA, cajaCompleta, leerMedida, unidadesDeCaja, type CajaEnEdicion, type LineaParaEncajar, type ResumenDeEncaje } from '@/lib/fba/encaje-resumen'
+import { FotoProducto } from './FotoProducto'
 import { FUENTE_TITULO, cx, medidaATexto, n0 } from './marca'
 import { esCajaPesada, fueraDeLimites } from '@/lib/fba/limites-caja'
 
@@ -197,6 +198,7 @@ export function TarjetaCaja({
               className="flex items-center gap-2.5 border-b border-[#EFEBE5] px-3 py-2 last:border-b-0"
             >
               <GripVertical className={cx('h-4 w-4 shrink-0 text-[#B8AE9F]', editable ? 'cursor-grab' : 'opacity-0')} aria-hidden />
+              <FotoProducto url={l?.imagen} lado={38} titulo={l?.nombre ?? x.sku} />
               <div className="min-w-0 flex-1">
                 {l?.modelo ? (
                   <>
@@ -434,6 +436,7 @@ function SelectorDeReferencia({ lineas, resumen, onElegir, onCerrar }: { lineas:
           return (
             <li key={l.sku}>
               <button type="button" onClick={() => onElegir(l.sku)} className="flex w-full items-center gap-3 px-3 py-2 text-left transition hover:bg-[#FBEFE8]">
+                <FotoProducto url={l.imagen} lado={36} titulo={l.nombre ?? l.sku} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline gap-x-2">
                     <span className="text-[13px] font-semibold text-[#141414]">{l.sku}</span>

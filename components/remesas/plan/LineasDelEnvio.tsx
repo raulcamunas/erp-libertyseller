@@ -5,6 +5,7 @@ import { AlertTriangle, ChevronDown, ChevronRight, CircleSlash, LineChart, Packa
 import { Insignia } from '@/components/ui-ls'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import type { EnvioPropuestoGuardado, LineaPlan, LlegadaPrevista, MotivoFuera, PlazoEtapas } from '@/lib/fba/plan-tipos'
+import { Producto } from '../comun/Producto'
 import { ProyeccionStock } from '../comun/ProyeccionStock'
 import {
   AVISO_LINEA, CONFIANZA, MOTIVO_FUERA, PRIORIDAD, dinero, dias, entero, fechaCorta, ritmo, sumarDias,
@@ -195,17 +196,7 @@ function TarjetaLinea({ fila, hoy, plazo, aLaVenta, moneda }: { fila: FilaEnvio;
       <div className="flex min-w-0 flex-col gap-[9px] p-3">
         {/* Cabecera */}
         <div className="flex min-w-0 items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="truncate font-mono text-[12.5px] font-semibold text-[var(--ls-t1)]" title={l.sku}>
-              {l.sku}
-            </p>
-            {(l.nombre || l.talla) && (
-              <p className="truncate text-[12px] text-[var(--ls-t3)]" title={l.nombre ?? undefined}>
-                {l.nombre}
-                {l.talla ? ` · talla ${l.talla}` : ''}
-              </p>
-            )}
-          </div>
+          <Producto asin={l.asin} sku={l.sku} nombre={l.nombre} variante={l.talla ? `talla ${l.talla}` : null} lado={44} className="flex-1" />
           <div className="flex shrink-0 flex-col items-end gap-1">
             <span className="text-[15px] font-semibold tabular-nums text-[var(--ls-t1)]">{entero(cantidad)} ud</span>
             <Insignia tono={p.tono} variante={p.variante} tamano="sm">

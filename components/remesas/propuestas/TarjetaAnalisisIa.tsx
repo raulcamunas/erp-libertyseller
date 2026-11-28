@@ -1,5 +1,6 @@
 'use client'
 
+import { Producto } from '../comun/Producto'
 import { useMemo, useState } from 'react'
 import { AlertTriangle, ArrowUpRight, CalendarRange, ChevronDown, Sparkles } from 'lucide-react'
 import { Insignia } from '@/components/ui-ls'
@@ -161,14 +162,7 @@ export function TarjetaAnalisisIa({ analisis, lineas, abierto = false, clienteId
                       return (
                         <tr key={l.sku} className={TABLA.fila}>
                           <td className={cx(TABLA.celda, 'max-w-[280px]')}>
-                            <div className="flex items-baseline gap-2 overflow-hidden">
-                              <span className="shrink-0 font-mono text-[11.5px] text-[var(--ls-t3)]">{l.sku}</span>
-                              <span className="truncate text-[var(--ls-t1)]" title={l.nombre ?? ''}>
-                                {l.referencia && <span className="mr-1 text-[var(--ls-t3)]">{l.referencia}</span>}
-                                {l.nombre ?? '—'}
-                                {l.variante && <span className="ml-1 text-[var(--ls-t3)]">· {l.variante}</span>}
-                              </span>
-                            </div>
+                            <Producto asin={l.asin} sku={l.sku} nombre={[l.referencia, l.nombre].filter(Boolean).join(' · ') || null} variante={l.variante} lado={32} />
                           </td>
                           <td className={cx(TABLA.celda, TABLA.numero, 'text-[var(--ls-t3)]')}>{n0(a.base)}</td>
                           <td className={cx(TABLA.celda, TABLA.numero)}>{n0(a.propuestas)}</td>
@@ -200,14 +194,7 @@ export function TarjetaAnalisisIa({ analisis, lineas, abierto = false, clienteId
                   return (
                     <li key={l.sku} className="px-3 py-[10px]">
                       <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="truncate text-[13px] text-[var(--ls-t1)]">
-                            {l.referencia && <span className="mr-1 text-[var(--ls-t3)]">{l.referencia}</span>}
-                            {l.nombre ?? l.sku}
-                            {l.variante && <span className="ml-1 text-[var(--ls-t3)]">· {l.variante}</span>}
-                          </p>
-                          <p className="truncate font-mono text-[11.5px] text-[var(--ls-t4)]">{l.sku}</p>
-                        </div>
+                        <Producto asin={l.asin} sku={l.sku} nombre={[l.referencia, l.nombre].filter(Boolean).join(' · ') || null} variante={l.variante} lado={36} className="min-w-0" />
                         <span className="shrink-0 text-right text-[12px] tabular-nums text-[var(--ls-t3)]">
                           {n0(a.propuestas)} →{' '}
                           <b className="font-semibold" style={{ color: cambiada ? COLOR_ESTADO.ambar : 'var(--ls-t1)' }}>

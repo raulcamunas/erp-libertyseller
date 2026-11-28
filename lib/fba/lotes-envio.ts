@@ -330,6 +330,7 @@ function loteDeRemesa(
     porSku.push({
       sku: l.sku,
       nombre: l.nombre,
+      asin: l.asin ?? null,
       enviadas: l.enviadas,
       recibidas: c.recibidas,
       vendidas: Math.round(c.ventas),

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
-  BarChart3, Boxes, ClipboardList, Database, GanttChartSquare, LayoutDashboard, Loader2, Package, PackagePlus, Plus, RefreshCcw, Sparkles,
+  BarChart3, Boxes, ClipboardList, Database, GanttChartSquare, LayoutDashboard, Loader2, Package, Info, PackagePlus, Plus, RefreshCcw, Sparkles, Target,
 } from 'lucide-react'
 import { Boton, EstadoVacio, Pestanas, type Opcion } from '@/components/ui-ls'
 import type { PanelRemesas, RemesaDePanel } from '@/lib/fba/datos'
@@ -20,6 +20,7 @@ import { VistaLotes } from '../lotes/VistaLotes'
 import { SelectorDeCliente } from '../navegacion/SelectorDeCliente'
 import { EspacioPropuesta } from '../propuestas/EspacioPropuesta'
 import { ListaPropuestas } from '../propuestas/ListaPropuestas'
+import { VistaPlanificador } from '../planificador/VistaPlanificador'
 import { VistaReposicion } from '../reposicion/VistaReposicion'
 import { VistaVentas } from '../ventas/VistaVentas'
 import { ResumenCliente } from './ResumenCliente'
@@ -74,6 +75,7 @@ export interface EspacioClienteProps {
 }
 
 const SECCION: Record<SeccionCliente, { texto: string; icono: typeof Package }> = {
+  planificador: { texto: 'Planificador', icono: Target },
   resumen: { texto: 'Resumen', icono: LayoutDashboard },
   stock: { texto: 'Stock', icono: Boxes },
   ventas: { texto: 'Ventas', icono: BarChart3 },
@@ -84,10 +86,23 @@ const SECCION: Record<SeccionCliente, { texto: string; icono: typeof Package }> 
   base: { texto: 'Base de datos', icono: Database },
 }
 
+/** Qué hay en cada sección, en una frase: va debajo de las pestañas para que nadie tenga que adivinarlo */
+const AYUDA: Record<SeccionCliente, { agencia: string; cliente?: string }> = {
+  planificador: { agencia: 'Qué mandar a Amazon, cuándo y cuánto dinero hace falta. Marca los productos y crea la propuesta en un clic.' },
+  resumen: { agencia: 'Cómo está el cliente hoy: stock, ventas, envíos en marcha y lo que pide atención.', cliente: 'Cómo está tu cuenta hoy: stock, ventas y envíos en marcha.' },
+  stock: { agencia: 'Lo que hay en Amazon y cuánto tiempo lleva allí (antigüedad y coste de almacenaje).', cliente: 'Lo que tienes en Amazon y cuánto tiempo lleva allí.' },
+  ventas: { agencia: 'A qué ritmo se vende cada producto y qué productos tiran más.', cliente: 'A qué ritmo se vende cada producto.' },
+  reposicion: { agencia: 'El plan con todo detalle: plazos, cobertura, ajustes por producto y la revisión de la IA.' },
+  envios: { agencia: 'Lo que ya ha salido hacia Amazon: seguimiento, lo recibido y lo vendido de cada envío.', cliente: 'Tus envíos a Amazon: seguimiento, lo recibido y lo vendido.' },
+  lotes: { agencia: 'Cómo se va vaciando cada envío con el tiempo (lo primero que entra es lo primero que se vende).' },
+  propuestas: { agencia: 'Los envíos que se están preparando: borrador → aprobada → encajando → lista para enviar.', cliente: 'Los envíos que estamos preparando contigo: revisar, aprobar y encajar.' },
+  base: { agencia: 'El catálogo del cliente: referencia, color y talla de cada SKU.' },
+}
+
 /** Las secciones que ve quien mira, en orden (reposición solo la agencia; base si hay catálogo) */
 export function seccionesDe(sesion: Pick<SesionRemesas, 'actor'>, cliente: Pick<ClienteRemesas, 'tieneCatalogo'>): SeccionCliente[] {
-  const todas: SeccionCliente[] = ['resumen', 'stock', 'ventas', 'reposicion', 'envios', 'lotes', 'propuestas', 'base']
-  return todas.filter((s) => (s !== 'reposicion' || sesion.actor === 'agencia') && (s !== 'base' || cliente.tieneCatalogo))
+  const todas: SeccionCliente[] = ['planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'envios', 'lotes', 'propuestas', 'base']
+  return todas.filter((s) => ((s !== 'reposicion' && s !== 'planificador') || sesion.actor === 'agencia') && (s !== 'base' || cliente.tieneCatalogo))
 }
 
 /** ¿Esta sección usa el panel que calcula la página? (D25) */
@@ -223,6 +238,10 @@ export function EspacioCliente({
 
       {/* ================= SECCIONES ================= */}
       <Pestanas etiqueta={`Secciones de ${cliente.nombre}`} opciones={opciones} valor={seccion} onCambio={onSeccion} acento="remesas" idPanel="panel-seccion-cliente" />
+      <p className="-mt-1 flex min-w-0 items-start gap-2 text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">
+        <Info className="mt-[3px] h-3.5 w-3.5 shrink-0 text-[var(--ls-mod-remesas)]" aria-hidden />
+        <span className="min-w-0">{(!esAgencia && AYUDA[seccion].cliente) || AYUDA[seccion].agencia}</span>
+      </p>
 
       <motion.div
         key={`${cliente.id}:${seccion}`}
@@ -233,6 +252,7 @@ export function EspacioCliente({
         transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
         className={cx('min-w-0', cambiando && cambiando !== cliente.id && 'opacity-70 transition-opacity')}
       >
+        {seccion === 'planificador' && esAgencia && <VistaPlanificador sesion={sesion} cliente={cliente} callbacks={callbacks} onLeerAmazon={leerAmazon} leyendo={lector.leyendo} />}
         {seccion === 'resumen' && <ResumenCliente sesion={sesion} cliente={cliente} hoy={hoy} callbacks={callbacks} />}
         {seccion === 'stock' && <PanelInventario sesion={sesion} cliente={cliente} hoy={hoy} callbacks={callbacks} />}
         {seccion === 'ventas' && <VistaVentas sesion={sesion} cliente={cliente} onLeerAmazon={leerAmazon} leyendo={lector.leyendo} />}

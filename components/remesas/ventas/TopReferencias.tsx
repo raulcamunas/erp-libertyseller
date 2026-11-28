@@ -1,5 +1,6 @@
 'use client'
 
+import { Producto } from '../comun/Producto'
 import { useMemo } from 'react'
 import { Download, PackageSearch } from 'lucide-react'
 import { Chispa, TablaAdaptable, type Columna } from '@/components/ui-ls'
@@ -43,12 +44,7 @@ export function TopReferencias({ ventas, clienteNombre }: { ventas: RespuestaVen
             {f.puesto}
           </span>
           {/* El ancho máximo va en el contenido: en una tabla automática el de la celda no limita y el nombre empujaba las columnas fuera */}
-          <span className="min-w-0 lg:max-w-[34ch]">
-            <span className="block truncate text-[13px] font-medium text-[var(--ls-t1)]" title={f.nombre ?? f.sku}>
-              {f.nombre ?? f.sku}
-            </span>
-            {f.nombre && <span className="block truncate font-mono text-[11px] text-[var(--ls-t4)]">{f.sku}</span>}
-          </span>
+          <Producto asin={f.asin} sku={f.sku} nombre={f.nombre} lado={34} className="lg:max-w-[40ch]" />
         </span>
       ),
       className: 'max-w-[320px]',

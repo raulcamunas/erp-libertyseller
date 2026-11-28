@@ -14,7 +14,7 @@ export type Tramo = 'ya' | 'pronto' | 'no' | 'aparte'
 
 type Linea = Pick<
   LineaPlan,
-  | 'sku' | 'nombre' | 'modelo' | 'talla' | 'prioridad' | 'fuera' | 'cantidad' | 'cajas' | 'avisos' | 'fechaRotura' | 'fechaPrimerHueco' | 'salirAntesDe' | 'decidirAntesDe'
+  | 'sku' | 'asin' | 'nombre' | 'modelo' | 'talla' | 'prioridad' | 'fuera' | 'cantidad' | 'cajas' | 'avisos' | 'fechaRotura' | 'fechaPrimerHueco' | 'salirAntesDe' | 'decidirAntesDe'
   | 'coberturaDias' | 'coberturaConLoQueViene' | 'vendibles' | 'deCamino' | 'comprometido' | 'eurosEnRiesgo' | 'eurosSiVaTarde'
 >
 
@@ -66,6 +66,10 @@ export function semaforo(lineas: readonly Linea[], hoy: string): Semaforo {
 
 export interface FilaDeReposicion {
   clave: string
+  /** El ASIN de la referencia que manda (para la foto) */
+  asin: string | null
+  /** El SKU de la referencia que manda */
+  sku: string
   /** SKU, o el modelo si agrupa tallas */
   titulo: string
   subtitulo: string | null
@@ -112,6 +116,8 @@ export function filasDeReposicion(lineas: readonly Linea[], hoy: string, tramos:
     const delTramo = conTramo.filter((x) => x.t === 'ya' || x.t === 'pronto').map((x) => x.l)
     filas.push({
       clave,
+      asin: peor.asin ?? ls.find((l) => l.asin)?.asin ?? null,
+      sku: peor.sku,
       titulo: modelo && peor.modelo ? peor.modelo : peor.sku,
       subtitulo: modelo && peor.modelo ? (ls.length > 1 ? `${ls.length} tallas` : peor.sku) : peor.nombre,
       tallas: ls.length > 1 ? conTramo.filter((x) => x.l.talla).map((x) => ({ talla: x.l.talla as string, tramo: x.t })) : [],

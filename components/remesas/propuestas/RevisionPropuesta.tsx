@@ -1,5 +1,6 @@
 'use client'
 
+import { Producto } from '../comun/Producto'
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ClipboardCheck, MessageSquare, RotateCcw, Send, Sparkles, Undo2 } from 'lucide-react'
@@ -122,12 +123,9 @@ export function RevisionPropuesta({ remesa, puedeEditar, clienteId }: { remesa: 
               const d = diferenciaDe(l)
               return (
                 <li key={l.sku} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_80px_80px_88px] sm:items-center">
-                  <div className="min-w-0">
-                    <p className={cx('truncate text-[13px]', d.tipo === 'quitada' ? 'text-[var(--ls-t4)] line-through' : 'text-[var(--ls-t1)]')} title={l.nombre ?? l.sku}>
-                      {l.nueva && <span className="mr-1.5 rounded-full bg-[var(--ls-mod-remesas)] px-1.5 py-[1px] text-[10px] font-bold uppercase text-[var(--ls-fondo)]">Nuevo</span>}
-                      {l.nombre ?? l.sku}
-                    </p>
-                    <p className="truncate font-mono text-[11px] text-[var(--ls-t4)]">{l.sku}{l.variante ? ` · ${l.variante}` : ''}</p>
+                  <div className={cx('min-w-0', d.tipo === 'quitada' && 'opacity-55 line-through')}>
+                    {l.nueva && <span className="mb-1 inline-block rounded-full bg-[var(--ls-mod-remesas)] px-1.5 py-[1px] text-[10px] font-bold uppercase text-[var(--ls-fondo)]">Nuevo</span>}
+                    <Producto asin={l.asin} sku={l.sku} nombre={l.nombre} variante={l.variante} lado={38} />
                     {l.comentario && (
                       <p className="mt-0.5 flex items-start gap-1 text-[12px] text-[var(--ls-t2)]">
                         <MessageSquare className="mt-[2px] h-3 w-3 shrink-0 text-[var(--ls-mod-remesas)]" />

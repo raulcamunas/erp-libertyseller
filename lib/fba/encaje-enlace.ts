@@ -288,13 +288,37 @@ export async function datosParaEncajar(r: Extract<ResolucionDeEnlace, { ok: true
 }
 
 async function lineasDeLaRemesa(remesaId: string, service: ClienteDeBase, clienteId?: string): Promise<LineaParaEncajar[]> {
-  const { data, error } = await service.from('fba_remesa_lineas').select('sku, unidades, nombre, variante, referencia').eq('remesa_id', remesaId)
+  const { data, error } = await service.from('fba_remesa_lineas').select('sku, unidades, nombre, variante, referencia, asin').eq('remesa_id', remesaId)
   if (error) throw error
-  const filas = (data ?? []) as Array<{ sku: string; unidades: number; nombre: string | null; variante: string | null; referencia: string | null }>
+  const filas = (data ?? []) as Array<{ sku: string; unidades: number; nombre: string | null; variante: string | null; referencia: string | null; asin?: string | null }>
   const modelos = clienteId ? await modelosDelCatalogo(clienteId, filas.map((l) => l.sku), service) : new Map<string, NonNullable<LineaParaEncajar['modelo']>>()
+  const imagenes = await fotosDeLasLineas(remesaId, filas.map((l) => l.asin ?? null), service)
   return filas
-    .map((l) => ({ sku: l.sku, nombre: l.nombre, variante: l.variante, referencia: l.referencia, unidades: l.unidades, ...(modelos.has(l.sku.toUpperCase()) ? { modelo: modelos.get(l.sku.toUpperCase()) } : {}) }))
+    .map((l) => ({
+      sku: l.sku, nombre: l.nombre, variante: l.variante, referencia: l.referencia, unidades: l.unidades,
+      ...(l.asin ? { asin: l.asin, imagen: imagenes[l.asin.toUpperCase()] ?? null } : {}),
+      ...(modelos.has(l.sku.toUpperCase()) ? { modelo: modelos.get(l.sku.toUpperCase()) } : {}),
+    }))
     .sort((a, b) => a.sku.localeCompare(b.sku, 'es', { numeric: true, sensitivity: 'base' }))
+}
+
+/**
+ * LA FOTO DE CADA PRODUCTO para la página pública (el cliente no tiene sesión y no puede pedirlas a /api/productos/imagenes). Del país de
+ * la remesa; como mucho 6 s: si tarda o falla, la página sale igual, sin fotos.
+ */
+async function fotosDeLasLineas(remesaId: string, asinsCrudos: Array<string | null>, service: ClienteDeBase): Promise<Record<string, string | null>> {
+  const asins = [...new Set(asinsCrudos.filter((a): a is string => !!a && /^[A-Z0-9]{10}$/i.test(a)).map((a) => a.toUpperCase()))]
+  if (asins.length === 0) return {}
+  try {
+    const { data } = await service.from('fba_remesas').select('marketplace_id').eq('id', remesaId).maybeSingle()
+    const mkt = ((data as { marketplace_id?: string | null } | null)?.marketplace_id) || 'A1RKKUPIHCS9HS'
+    const { imagenesDe } = await import('@/lib/productos/imagenes-servidor')
+    const tope = new Promise<Record<string, string | null>>((r) => setTimeout(() => r({}), 6000))
+    return await Promise.race([imagenesDe(mkt, asins), tope])
+  } catch (e) {
+    console.error('Encaje: fotos de los productos:', e instanceof Error ? e.message : e)
+    return {}
+  }
 }
 
 /**

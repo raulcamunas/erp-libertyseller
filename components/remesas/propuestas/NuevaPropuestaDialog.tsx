@@ -1,5 +1,6 @@
 'use client'
 
+import { Producto } from '../comun/Producto'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, ClipboardPaste, Database, ListChecks, Plus } from 'lucide-react'
@@ -276,12 +277,7 @@ export function NuevaPropuestaDialog({
               <ul className="max-h-[240px] divide-y divide-[var(--ls-linea)] overflow-auto rounded-[10px] border border-[var(--ls-linea)]">
                 {lineas.map((l) => (
                   <li key={l.sku} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-[7px]">
-                    <span className="min-w-0">
-                      <span className="block truncate font-mono text-[12px] text-[var(--ls-t2)]">{l.sku}</span>
-                      <span className="block truncate text-[12px] text-[var(--ls-t3)]">
-                        {[l.referencia, l.nombre, l.variante].filter(Boolean).join(' · ') || '—'}
-                      </span>
-                    </span>
+                    <Producto asin={l.asin} sku={l.sku} nombre={[l.referencia, l.nombre].filter(Boolean).join(' · ') || null} variante={l.variante} lado={32} />
                     <span className="text-[13px] font-semibold tabular-nums text-[var(--ls-t1)]">{l.unidades}</span>
                   </li>
                 ))}

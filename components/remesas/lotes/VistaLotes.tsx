@@ -1,5 +1,6 @@
 'use client'
 
+import { Producto } from '../comun/Producto'
 import { useMemo, useState } from 'react'
 import { ArrowUpRight, Boxes, Clock, GanttChartSquare, Info, PackageX, RefreshCw, Timer, Truck } from 'lucide-react'
 import { Boton, EstadoVacio, EsqueletoTarjeta, FilaDeKpis, Insignia, Kpi, TablaAdaptable, Tarjeta, type Columna } from '@/components/ui-ls'
@@ -131,11 +132,8 @@ export function DetalleLote({
       id: 'sku',
       cabecera: 'Referencia',
       celda: (s) => (
-        <span className="flex min-w-0 flex-col lg:flex-row lg:items-baseline lg:gap-2">
-          <span className="shrink-0 whitespace-nowrap font-mono text-[12px] text-[var(--ls-t3)]">{s.sku}</span>
-          {/* El ancho máximo va en el contenido: el «truncate» dentro de una celda de tabla automática no limita y escondía «Quedan» y «Duración» */}
-          <span className="block min-w-0 truncate font-normal text-[var(--ls-t1)] lg:max-w-[32ch]" title={s.nombre ?? undefined}>{s.nombre ?? '—'}</span>
-        </span>
+        // El ancho máximo va en el contenido: el «truncate» dentro de una celda de tabla automática no limita y escondía «Quedan» y «Duración»
+        <Producto asin={s.asin} sku={s.sku} nombre={s.nombre} lado={34} className="lg:max-w-[42ch]" />
       ),
       ordenar: (s) => s.sku,
       movil: 'titulo',

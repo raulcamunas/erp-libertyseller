@@ -35,6 +35,8 @@ export type DiasVentas = VentasFba['dias']
 export interface OpcionesVentas {
   moneda?: Moneda
   nombres?: Map<string, string | null>
+  /** El ASIN de cada SKU (para la foto) */
+  asins?: Map<string, string | null>
   /** Último día leído del libro: si es anterior a `hoy`, el periodo acaba ahí */
   leidoHasta?: string | null
   /** Cuántas referencias salen en el top (20) */
@@ -201,6 +203,7 @@ export function ventasFba(
       return {
         sku,
         nombre: nombres.get(sku) ?? null,
+        asin: opciones.asins?.get(sku) ?? null,
         unidades,
         euros: p !== null ? redondear(unidades * p) : null,
         serie30,
