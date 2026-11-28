@@ -1,6 +1,8 @@
 'use client'
 
-import { ArrowDownRight, ArrowUpRight, LogOut, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowDownRight, ArrowUpRight, ChevronDown, LogOut, TriangleAlert } from 'lucide-react'
+import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { CAJA } from '@/components/marketing-test/piezas'
 import { entero } from '@/components/marketing-test/formato'
@@ -41,21 +43,49 @@ export function FranjaDeMovimientos({
       </div>
     )
   }
-  const conAlgo = porProducto.filter((p) => p.mov.suben.length + p.mov.bajan.length + p.mov.salen.length > 0)
+  return <ListaDeMovimientos porProducto={porProducto} nombreDe={nombreDe} gastoSemanal={gastoSemanal} sinVentas={sinVentas} verBusqueda={verBusqueda} />
+}
+
+/** Cuántos productos se ven de entrada: el resto, con «Ver todos» (con 20 productos la lista empujaba las tareas fuera de la pantalla) */
+const DE_ENTRADA = 6
+
+function ListaDeMovimientos({ porProducto, nombreDe, gastoSemanal, sinVentas, verBusqueda }: {
+  porProducto: ReadonlyArray<{ asin: string; mov: Movimientos }>
+  nombreDe: (asin: string) => string
+  gastoSemanal: GastoSemanal[] | null
+  sinVentas: Record<string, TramoSinVentas[]> | null
+  verBusqueda: (asin: string, consulta: string) => void
+}) {
+  const [todos, setTodos] = useState(false)
+  // Primero las caídas generales y después lo que más se ha movido (antes iban en el orden de la lista de productos)
+  const conAlgo = porProducto
+    .filter((p) => p.mov.suben.length + p.mov.bajan.length + p.mov.salen.length > 0)
+    .sort((a, b) => Number(b.mov.caidaGeneral) - Number(a.mov.caidaGeneral) || (b.mov.bajan.length + b.mov.salen.length) - (a.mov.bajan.length + a.mov.salen.length) || b.mov.suben.length - a.mov.suben.length)
+  const enPantalla = todos ? conAlgo : conAlgo.slice(0, DE_ENTRADA)
+  const resumen = conAlgo.reduce((r, p) => ({ suben: r.suben + p.mov.suben.length, bajan: r.bajan + p.mov.bajan.length, salen: r.salen + p.mov.salen.length }), { suben: 0, bajan: 0, salen: 0 })
   return (
     <section className={`${CAJA} px-4 py-3`} aria-label="Movimientos de la semana">
-      <h3 className="text-[13px] font-semibold text-[var(--ls-t1)]">Movimientos de la semana</h3>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-[13px] font-semibold text-[var(--ls-t1)]">Movimientos de la semana</h3>
+        {conAlgo.length > 0 && (
+          <span className="text-[12px] tabular-nums text-[var(--ls-t3)]" title="Búsquedas que se han movido más del 40 % frente a la media de las 4 semanas anteriores, sumando todos los productos">
+            {conAlgo.length} {conAlgo.length === 1 ? 'producto' : 'productos'} · <span style={{ color: COLOR_ESTADO.verde }}>▲ {resumen.suben}</span> · <span style={{ color: COLOR_ESTADO.rojo }}>▼ {resumen.bajan}</span> · {resumen.salen} salen
+          </span>
+        )}
+      </div>
       {conAlgo.length === 0 ? (
         <p className="mt-1 text-[12.5px] text-[var(--ls-t3)]">Semana estable: ninguna búsqueda se ha movido más del 40 %.</p>
       ) : (
-        <ul className="mt-2 flex flex-col gap-2.5">
-          {conAlgo.map(({ asin, mov }) => {
+        <ul className="mt-2 flex flex-col divide-y divide-[var(--ls-linea)]">
+          {enPantalla.map(({ asin, mov }) => {
             const top = [...mov.suben, ...mov.bajan, ...mov.salen].sort((a, b) => b.comprasTotalMedia - a.comprasTotalMedia).slice(0, 3)
             const gasto = gastoSemanal ? semanasDeGasto(gastoSemanal, asin, mov.semana) : null
             const sv = sinVentas?.[asin] && mov.semana ? sinVentasEnPeriodo(sinVentas[asin], mov.semana, new Date(Date.parse(`${mov.semana}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10)) : null
             const sinStock = sv != null && sv.dias >= 3
             return (
-              <li key={asin} className="min-w-0">
+              <li key={asin} className="flex min-w-0 gap-3 py-2.5 first:pt-1">
+                <ImagenDeProducto asin={asin} lado={38} redondeo={8} titulo={nombreDe(asin)} />
+                <div className="min-w-0 flex-1">
                 {mov.caidaGeneral && (
                   <p className="mb-1.5 flex items-start gap-1.5 rounded-[8px] px-2.5 py-1.5 text-[12.5px]" style={{ color: COLOR_ESTADO.rojo, background: `color-mix(in srgb, ${COLOR_ESTADO.rojo} 10%, transparent)` }}>
                     <TriangleAlert className="mt-[2px] h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -68,7 +98,8 @@ export function FranjaDeMovimientos({
                   </p>
                 )}
                 <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[12.5px]">
-                  <span className="min-w-0 truncate font-semibold text-[var(--ls-t1)]">{nombreDe(asin)}</span>
+                  <span className="min-w-0 truncate font-semibold text-[var(--ls-t1)]" title={nombreDe(asin)}>{nombreDe(asin)}</span>
+                  <span className="font-mono text-[11px] text-[var(--ls-t4)]">{asin}</span>
                   <span className="tabular-nums text-[var(--ls-t3)]">
                     <span style={{ color: COLOR_ESTADO.verde }}>▲ {mov.suben.length}</span> suben · <span style={{ color: COLOR_ESTADO.rojo }}>▼ {mov.bajan.length}</span> bajan · {mov.salen.length} salen del informe
                   </span>
@@ -78,10 +109,17 @@ export function FranjaDeMovimientos({
                     <ChipDeMovimiento key={m.consulta} m={m} tipo={mov.suben.includes(m) ? 'sube' : mov.bajan.includes(m) ? 'baja' : 'sale'} onClick={() => verBusqueda(asin, m.consulta)} />
                   ))}
                 </div>
+                </div>
               </li>
             )
           })}
         </ul>
+      )}
+      {conAlgo.length > DE_ENTRADA && (
+        <button type="button" onClick={() => setTodos((t) => !t)} className="mt-1 inline-flex items-center gap-1 text-[12px] text-[var(--ls-acc)] hover:underline">
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${todos ? 'rotate-180' : ''}`} aria-hidden />
+          {todos ? 'Ver menos' : `Ver los ${conAlgo.length} productos`}
+        </button>
       )}
     </section>
   )

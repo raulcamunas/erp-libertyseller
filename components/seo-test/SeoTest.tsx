@@ -18,6 +18,7 @@ import { PestanaSeoCompetencia } from './PestanaSeoCompetencia'
 import { PestanaSeoCambios } from './PestanaSeoCambios'
 import { useHistorial } from './useHistorial'
 import { GuiaDeEtiquetas } from './GuiaDeEtiquetas'
+import { consultasDe } from './comun'
 
 const PESTANAS = [
   { id: 'hoy', texto: 'Qué hacer hoy', icono: ListChecks },
@@ -145,7 +146,17 @@ function CuerpoDeCuenta({ cuentaId, cliente, cuenta, activa, irA, asin, setAsin 
     irA('busquedas', a)
   }
   const productos = datos?.productos ?? []
-  const asinElegido = asin && productos.some((p) => p.asin === asin) ? asin : (productos[0]?.asin ?? null)
+  // Sin producto elegido, el que más búsquedas tiene en Brand Analytics (antes, el primero de la lista: a menudo uno sin búsquedas y la pestaña salía vacía)
+  const porDefecto = useMemo(() => {
+    if (!datos || productos.length === 0) return null
+    let mejor: { asin: string; n: number } | null = null
+    for (const p of productos) {
+      const n = consultasDe(datos, p.asin, 'MONTH').length
+      if (!mejor || n > mejor.n) mejor = { asin: p.asin, n }
+    }
+    return mejor?.asin ?? productos[0].asin
+  }, [datos, productos])
+  const asinElegido = asin && productos.some((p) => p.asin === asin) ? asin : porDefecto
 
   return (
     <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">

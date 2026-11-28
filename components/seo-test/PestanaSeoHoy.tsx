@@ -123,7 +123,7 @@ export function PestanaSeoHoy({
 
   return (
     <ProveedorDeTareas cliente={amazonClientId} modulo="seo" refs={delProducto.map((t) => `${cuentaId}:${t.id}`)}>
-    <div className="flex max-w-[1240px] flex-col gap-3 pb-8">
+    <div className="flex w-full min-w-0 flex-col gap-3 pb-8">
       <TiraDeCifrasSeo
         cifras={[
           { etiqueta: 'Urgentes', valor: entero(pendientes.filter((t) => t.gravedad === 'grave').length), nota: 'fuera de norma o caídas fuertes', color: pendientes.some((t) => t.gravedad === 'grave') ? COLOR_ESTADO.rojo : undefined },
