@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Crown, Percent, Target, TrendingDown, TrendingUp, UserX, Zap } from 'lucide-react'
+import { ArrowRight, Crown, Percent, ShieldAlert, ShieldCheck, Target, TrendingDown, TrendingUp, UserX, Zap } from 'lucide-react'
 import { Boton } from '@/components/ui-ls/Boton'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import type { EventoBB, FilaBB, PuntoEvolucion } from '@/lib/buybox/tipos-ui'
@@ -46,7 +46,7 @@ export function PestanaPanel({ filas, evolucion, cliente, onIr }: { filas: FilaB
 
   const [eventos, setEventos] = useState<EventoBB[] | null>(null)
   useEffect(() => {
-    void fetch(`/api/buybox/eventos?cliente=${cliente}&tipo=gana,pierde,precio,simulado,fallo`, { cache: 'no-store' }).then((r) => r.json()).then((j) => setEventos(j.eventos ?? [])).catch(() => setEventos([]))
+    void fetch(`/api/buybox/eventos?cliente=${cliente}&tipo=gana,pierde,precio,simulado,fallo,aviso`, { cache: 'no-store' }).then((r) => r.json()).then((j) => setEventos(j.eventos ?? [])).catch(() => setEventos([]))
   }, [cliente])
   const tituloDe = useMemo(() => new Map(filas.map((f) => [`${f.mkt}|${f.sku}`, f])), [filas])
 
@@ -58,6 +58,8 @@ export function PestanaPanel({ filas, evolucion, cliente, onIr }: { filas: FilaB
         <Cifra i={2} icono={Percent} etiqueta="Margen medio hoy" valor={margenMedio != null ? pct(margenMedio, 1) : '—'} nota={sinCoste.length ? `${entero(sinCoste.length)} productos sin coste (no cuentan)` : 'Todos con coste'} tono={margenMedio == null ? undefined : margenMedio >= 15 ? 'verde' : margenMedio >= 8 ? 'ambar' : 'rojo'} />
         <Cifra i={3} icono={Zap} etiqueta="Precio dinámico" valor={entero(dinamicos.length)} nota={`de ${entero(filas.length)} productos vigilados`} />
       </div>
+
+      <SaludMotor filas={filas} eventos={eventos} onIr={onIr} />
 
       <Seccion titulo="Evolución del % de Buy Box" subtitulo="De todas las lecturas de cada día, en cuántas la oferta destacada era la nuestra. Últimos 30 días.">
         <Grafico puntos={evolucion} />
@@ -212,6 +214,50 @@ function Grafico({ puntos }: { puntos: PuntoEvolucion[] }) {
         <Crown className="mr-1 inline h-3 w-3 align-[-1px] text-[var(--ls-mod-marketing)]" />
         Hoy {pct(ultimo.pct, 0)} · media del periodo {pct(puntos.reduce((a, p) => a + p.pct, 0) / puntos.length, 0)}
       </p>
+    </div>
+  )
+}
+
+/**
+ * SALUD DEL MOTOR: lo que necesita a una persona. Si todo está bien, una línea verde; si no, cada cosa con su número y adónde ir.
+ */
+function SaludMotor({ filas, eventos, onIr }: { filas: FilaBB[]; eventos: EventoBB[] | null; onIr: (t: PestanaBB) => void }) {
+  const din = filas.filter((f) => f.dinamico)
+  const desde = Date.now() - 86_400_000
+  const avisos = (eventos ?? []).filter((e) => e.tipo === 'aviso' && Date.parse(e.at) >= desde)
+  const fuera = avisos.filter((e) => /fuera del motor/.test(e.motivo ?? '')).length
+  const noAplicados = avisos.filter((e) => /no ha aplicado/.test(e.motivo ?? '')).length
+  type Punto = { n: number; t: string; d: string; ir: PestanaBB; grave?: boolean }
+  const todos: Punto[] = [
+    { n: din.filter((f) => f.decision === 'fallo').length, t: 'dinámicos con fallo al cambiar el precio', d: 'Amazon rechazó el precio o falta el tipo de producto. Míralos en Registro → Fallos.', ir: 'registro', grave: true },
+    { n: din.filter((f) => f.coste == null).length, t: 'dinámicos sin coste', d: 'Sin coste no hay suelo: el motor no los toca. Ponlo en la ficha o en Productos de Sellerboard.', ir: 'productos', grave: true },
+    { n: fuera, t: 'precios cambiados fuera del motor (24 h)', d: 'A mano, en Seller Central o por los precios automáticos de Amazon. Si son los de Amazon, quítalos en esos productos o se pisarán.', ir: 'registro', grave: true },
+    { n: noAplicados, t: 'precios que Amazon no aplicó (24 h)', d: 'Lo mandamos y a los 20 min seguía el anterior. Suele ser una regla de precios de Amazon encima.', ir: 'registro', grave: true },
+    { n: din.filter((f) => f.precioEnviado != null).length, t: 'precios mandados, esperando a Amazon', d: 'Amazon tarda de 5 a 15 min en aplicarlos. Es normal.', ir: 'productos' },
+    { n: din.filter((f) => /Freno a la guerra/.test(f.motivo ?? '')).length, t: 'frenados por guerra de precios', d: 'Ya han bajado las veces máximas de hoy. Mañana siguen.', ir: 'productos' },
+    { n: din.filter((f) => /con tan poco stock/.test(f.motivo ?? '')).length, t: 'sin bajar por poco stock', d: 'Las últimas unidades no se malvenden. Subir sí pueden.', ir: 'productos' },
+    { n: din.filter((f) => f.precioOrigen === 'listing').length, t: 'dinámicos fuera de las 20 ofertas más baratas', d: 'Amazon no devuelve nuestra oferta: el precio sale del catálogo.', ir: 'productos' },
+  ]
+  const puntos = todos.filter((p) => p.n > 0)
+  const graves = puntos.filter((p) => p.grave).length
+  if (din.length === 0) return null
+  return (
+    <div className={cx('min-w-0 rounded-[14px] border px-4 py-3', graves ? 'border-[color-mix(in_srgb,var(--ls-e-ambar)_45%,transparent)] bg-[color-mix(in_srgb,var(--ls-e-ambar)_6%,var(--ls-sup))]' : 'border-[var(--ls-linea)] bg-[var(--ls-sup)]')}>
+      <p className="flex items-center gap-2 text-[13px] font-medium text-[var(--ls-t1)]">
+        {graves ? <ShieldAlert className="h-4 w-4 text-[var(--ls-e-ambar)]" /> : <ShieldCheck className="h-4 w-4 text-[var(--ls-e-verde)]" />}
+        {graves ? `Salud del motor · ${graves} ${graves === 1 ? 'cosa necesita' : 'cosas necesitan'} que las mires` : `Salud del motor · todo en orden en los ${entero(din.length)} dinámicos`}
+      </p>
+      {puntos.length > 0 && (
+        <ul className="mt-2 grid gap-x-6 gap-y-1.5 lg:grid-cols-2">
+          {puntos.map((p) => (
+            <li key={p.t} className="flex min-w-0 items-start gap-2 text-[12.5px]">
+              <b className="min-w-[28px] text-right tabular-nums" style={{ color: p.grave ? 'var(--ls-e-ambar)' : 'var(--ls-t2)' }}>{entero(p.n)}</b>
+              <span className="min-w-0 flex-1"><span className="text-[var(--ls-t1)]">{p.t}</span> <span className="text-[var(--ls-t4)]">· {p.d}</span></span>
+              <button type="button" onClick={() => onIr(p.ir)} className="shrink-0 text-[12px] text-[var(--ls-acc)] hover:underline">Ver</button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

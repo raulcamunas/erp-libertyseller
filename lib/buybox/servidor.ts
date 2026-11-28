@@ -55,13 +55,17 @@ export interface ConfigBB {
   lecturaRestoMin: number
   lecturaSinStockMin: number
   mercados: string[]
+  maxBajadasDia: number
+  bajadaMaxDiaPct: number
+  stockMinimo: number
+  maxCambiosPasada: number
   existe: boolean
 }
 
 export function configPorDefecto(connectionId: string): ConfigBB {
   return {
     connectionId, vigilar: false, modo: 'activo', ...REGLAS_POR_DEFECTO, vendedoresIgnorados: [], vendedoresAmazon: [], envioFbm: null, ivaPorPais: true,
-    lecturaDisputadosMin: 5, lecturaGanadosMin: 15, lecturaRestoMin: 60, lecturaSinStockMin: 360, mercados: [], existe: false,
+    lecturaDisputadosMin: 5, lecturaGanadosMin: 15, lecturaRestoMin: 60, lecturaSinStockMin: 360, mercados: [], maxCambiosPasada: 150, existe: false,
   }
 }
 
@@ -92,6 +96,10 @@ export function configDeFila(f: Record<string, unknown>): ConfigBB {
     lecturaRestoMin: num(f.lectura_resto_min) ?? 60,
     lecturaSinStockMin: num(f.lectura_sin_stock_min) ?? 360,
     mercados: (f.mercados as string[] | null) ?? [],
+    maxBajadasDia: num(f.max_bajadas_dia) ?? 6,
+    bajadaMaxDiaPct: num(f.bajada_max_dia_pct) ?? 25,
+    stockMinimo: num(f.stock_minimo) ?? 2,
+    maxCambiosPasada: num(f.max_cambios_pasada) ?? 150,
     existe: true,
   }
 }
@@ -116,6 +124,7 @@ export function reglasDe(cfg: ConfigBB, mkt: string, ivaCuenta: number | null, p
     noCompetirAmazon: cfg.noCompetirAmazon, vendedoresIgnorados: cfg.vendedoresIgnorados, comisionesConIva: cfg.comisionesConIva,
     envioFbm: cfg.envioFbm != null ? Math.round(cfg.envioFbm * fx * 100) / 100 : null,
     ivaPct: ivaDe(mkt, cfg, ivaCuenta),
+    maxBajadasDia: cfg.maxBajadasDia, bajadaMaxDiaPct: cfg.bajadaMaxDiaPct, stockMinimo: cfg.stockMinimo,
   }
 }
 
@@ -177,6 +186,8 @@ export interface ResultadoPasada {
   fallos: number
   eventos: number
   errores: string[]
+  /** Había otra pasada de esta cuenta en marcha: no se ha hecho nada */
+  ocupada?: boolean
 }
 
 const ultimaFoep = new Map<string, number>()
@@ -195,7 +206,50 @@ interface FilaListing { marketplace_id: string; sku: string; asin: string | null
 
 const hoyEnEspana = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
 
+/** ¿Está la migración 360 (prioridad y blindajes)? Se mira una vez por proceso: sin ella no se mandan sus columnas */
+let tiene360: boolean | null = null
+async function hay360(s: Servicio): Promise<boolean> {
+  if (tiene360 != null) return tiene360
+  const { error } = await s.from('bb_estado').select('prioridad').limit(1)
+  tiene360 = !error
+  return tiene360
+}
+
+/** Lee TODAS las filas de una consulta, de 1.000 en 1.000 (el tope de PostgREST: pasarse corta en silencio) */
+async function paginado<T>(f: (desde: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, tope = 20_000): Promise<T[]> {
+  const out: T[] = []
+  for (let d = 0; d < tope; d += 1000) {
+    const { data, error } = await f(d)
+    if (error) throw error
+    const filas = (data ?? []) as T[]
+    out.push(...filas)
+    if (filas.length < 1000) break
+  }
+  return out
+}
+
+/** La prioridad en la cola: lo que se juega dinero primero */
+export function prioridadDe(dinamico: boolean, buybox: string | null | undefined, conStock: boolean): number {
+  if (dinamico && buybox !== 'nuestra') return 0
+  if (dinamico) return 1
+  return conStock ? 2 : 3
+}
+
+/** Una sola pasada por cuenta a la vez (el cron y «Leer ahora» podrían cruzarse y pisarse las filas o mandar dos precios) */
+const enCurso = new Set<string>()
+export const pasadaEnCurso = (connectionId: string) => enCurso.has(connectionId)
+
 export async function pasadaDeCuenta(connectionId: string, opciones: { presupuestoMs: number; forzar?: boolean; skus?: string[] } = { presupuestoMs: 40_000 }): Promise<ResultadoPasada> {
+  if (enCurso.has(connectionId)) return { connectionId, leidos: 0, cambios: 0, simulados: 0, fallos: 0, eventos: 0, errores: [], ocupada: true }
+  enCurso.add(connectionId)
+  try {
+    return await pasadaSinCandado(connectionId, opciones)
+  } finally {
+    enCurso.delete(connectionId)
+  }
+}
+
+async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs: number; forzar?: boolean; skus?: string[] }): Promise<ResultadoPasada> {
   const arranque = Date.now()
   const s = createServiceClient()
   const res: ResultadoPasada = { connectionId, leidos: 0, cambios: 0, simulados: 0, fallos: 0, eventos: 0, errores: [] }
@@ -203,27 +257,32 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
   if (!cfg.vigilar && !opciones.forzar) return res
   const conexion = await conexionDeTrabajo(connectionId)
   const mercados = await mercadosDe(s, connectionId, cfg)
+  if (mercados.length === 0) return res
+  const con360 = await hay360(s)
   await sembrar(s, connectionId, mercados, opciones.forzar).catch((e) => res.errores.push(`siembra: ${String(e?.message ?? e).slice(0, 160)}`))
 
-  // ---------- a quién le toca ----------
+  // ---------- a quién le toca: lo que se juega dinero primero (dinámicos sin Buy Box, dinámicos, con stock, sin stock) ----------
+  // Cuántos caben: Amazon da una lectura de 20 cada 2 s por cuenta; se deja margen para el FOEP, las comisiones y las escrituras
+  const limite = Math.max(20, Math.min(1000, Math.floor(opciones.presupuestoMs / 2600) * 20))
   let q = s.from('bb_estado').select('*').eq('connection_id', connectionId).in('marketplace_id', mercados)
   q = opciones.skus?.length ? q.in('sku', opciones.skus.slice(0, 200)) : q.lte('proxima_at', new Date().toISOString())
-  const { data: tocan, error } = await q.order('proxima_at').limit(400)
+  const { data: tocan, error } = await (con360 ? q.order('prioridad').order('proxima_at') : q.order('proxima_at')).limit(limite)
   if (error) throw error
   const estados = (tocan ?? []) as unknown as FilaEstado[]
   if (estados.length === 0) return res
 
   const skus = [...new Set(estados.map((e) => e.sku))]
-  const [{ data: listings }, { data: prods }, { data: costes }, { data: cuenta }, tipos] = await Promise.all([
-    s.from('amazon_listings').select('marketplace_id, sku, asin, title, product_type, fulfillment_channel_code, currency, price, quantity, fba_fulfillable_quantity').eq('connection_id', connectionId).in('sku', skus.slice(0, 400)),
-    s.from('bb_productos').select('*').eq('connection_id', connectionId).in('sku', skus.slice(0, 400)),
-    s.from('ventas_costes').select('sku, coste').eq('connection_id', connectionId).in('sku', skus.slice(0, 400)),
+  const mktsLote = [...new Set(estados.map((e) => e.marketplace_id))]
+  const [listings, prods, costes, { data: cuenta }, tipos] = await Promise.all([
+    paginado<FilaListing>((d) => s.from('amazon_listings').select('marketplace_id, sku, asin, title, product_type, fulfillment_channel_code, currency, price, quantity, fba_fulfillable_quantity').eq('connection_id', connectionId).in('marketplace_id', mktsLote).in('sku', skus).order('id').range(d, d + 999)),
+    paginado<Record<string, unknown>>((d) => s.from('bb_productos').select('*').eq('connection_id', connectionId).in('marketplace_id', mktsLote).in('sku', skus).order('marketplace_id').order('sku').range(d, d + 999)),
+    paginado<{ sku: string; coste: number }>((d) => s.from('ventas_costes').select('sku, coste').eq('connection_id', connectionId).in('sku', skus).order('sku').range(d, d + 999)),
     s.from('ventas_cuentas').select('iva_pct').eq('connection_id', connectionId).maybeSingle(),
     tiposDeCambio(),
   ])
-  const listingDe = new Map(((listings ?? []) as FilaListing[]).map((l) => [`${l.marketplace_id}|${l.sku}`, l]))
-  const prodDe = new Map(((prods ?? []) as Array<Record<string, unknown>>).map((p) => [`${p.marketplace_id}|${p.sku}`, p]))
-  const costeEur = new Map(((costes ?? []) as Array<{ sku: string; coste: number }>).map((c) => [c.sku, Number(c.coste)]))
+  const listingDe = new Map(listings.map((l) => [`${l.marketplace_id}|${l.sku}`, l]))
+  const prodDe = new Map(prods.map((p) => [`${p.marketplace_id}|${p.sku}`, p]))
+  const costeEur = new Map(costes.map((c) => [c.sku, Number(c.coste)]))
   const ivaCuenta = num((cuenta as { iva_pct?: number } | null)?.iva_pct)
 
   const porMercado = new Map<string, FilaEstado[]>()
@@ -234,13 +293,18 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
   const serie: Record<string, unknown>[] = []
   const rivalesPasada = new Map<string, { mkt: string; v: string; lecturas: number; buybox: number; fba: number; fbm: number; porDebajo: number; diffPct: number; bajadas: number; subidas: number; reacciones: number; skus: Set<string>; hora: number | null }>()
   const ahora = Date.now()
+  const iso = new Date(ahora).toISOString()
   const hoy = hoyEnEspana()
-  const hora = Number(new Date().toLocaleString('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', hour12: false }))
+  const hora = Number(new Date().toLocaleString('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', hour12: false })) % 24
+  let escritos = 0
+  const CONOCIDOS = new Set(['nuestra', 'de_otro', 'nadie'])
 
-  for (const [mkt, grupo] of porMercado) {
-    const moneda = marketplaceById(mkt)?.currency ?? grupo[0]?.moneda ?? 'EUR'
+  for (const [mkt, grupoSinOrden] of porMercado) {
+    const moneda = marketplaceById(mkt)?.currency ?? grupoSinOrden[0]?.moneda ?? 'EUR'
     const reglas = reglasDe(cfg, mkt, ivaCuenta, tipos.porEuro, moneda)
     const fx = tipos.porEuro[moneda] ?? 1
+    // Los dinámicos van en los primeros lotes de su país: si el presupuesto se acaba, que se quede fuera lo que no se juega dinero
+    const grupo = [...grupoSinOrden].sort((a, b) => Number(Boolean(prodDe.get(`${mkt}|${b.sku}`)?.dinamico)) - Number(Boolean(prodDe.get(`${mkt}|${a.sku}`)?.dinamico)))
 
     for (let i = 0; i < grupo.length; i += MAX_SKUS_OFERTAS) {
       if (Date.now() - arranque > opciones.presupuestoMs) break
@@ -249,7 +313,7 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
       let lectura: ReturnType<typeof leerLoteOfertas>
       try {
         const r = await leerOfertas(conexion.credenciales, { marketplaceId: mkt, skus: skusLote })
-        lectura = leerLoteOfertas(r.datos, skusLote, { nuestroSellerId: conexion.sellingPartnerId, sellersAmazon: cfg.vendedoresAmazon, maxOfertasGuardadas: 12 })
+        lectura = leerLoteOfertas(r.datos, skusLote, { nuestroSellerId: conexion.sellingPartnerId, sellersAmazon: cfg.vendedoresAmazon, maxOfertasGuardadas: 20 })
       } catch (e) {
         res.errores.push(`${mkt} ofertas: ${String((e as Error)?.message ?? e).slice(0, 200)}`)
         // No se reintenta en bucle: a estos les toca en 10 min
@@ -257,13 +321,12 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
         continue
       }
 
-      // ---------- FOEP (una llamada como mucho, cada 35 s por cuenta) ----------
+      // ---------- FOEP (una llamada como mucho cada 35 s por cuenta): primero los dinámicos SIN la Buy Box ----------
       const foepDe = new Map<string, number | null>()
-      const necesitanFoep = lote.filter((est) => {
-        const p = prodDe.get(`${mkt}|${est.sku}`)
-        const viejo = !est.foep_at || ahora - Date.parse(est.foep_at) > 30 * 60_000
-        return Boolean(p?.dinamico) && viejo
-      }).map((e) => e.sku).slice(0, MAX_SKUS_FOEP)
+      const necesitanFoep = lote
+        .filter((est) => Boolean(prodDe.get(`${mkt}|${est.sku}`)?.dinamico) && (!est.foep_at || ahora - Date.parse(est.foep_at) > 30 * 60_000))
+        .sort((a, b) => Number(lectura.porSku.get(a.sku)?.buybox === 'nuestra') - Number(lectura.porSku.get(b.sku)?.buybox === 'nuestra'))
+        .map((e) => e.sku).slice(0, MAX_SKUS_FOEP)
       if (necesitanFoep.length > 0 && ahora - (ultimaFoep.get(connectionId) ?? 0) > 35_000) {
         ultimaFoep.set(connectionId, Date.now())
         try {
@@ -278,10 +341,11 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
         }
       }
 
-      // ---------- comisiones (cada 3 días, 20 por llamada) ----------
+      // ---------- comisiones (cada 3 días; lo que falla se reintenta al día siguiente, no en cada pasada) ----------
       const tarifaDe = new Map<string, { refPct: number | null; fba: number | null; otras: number | null; fbaSiFba?: number | null }>()
+      const tarifaFallida = new Set<string>()
       const sinTarifa = lote.filter((est) => !est.fees_at || ahora - Date.parse(est.fees_at) > 3 * 86_400_000)
-      if (sinTarifa.length > 0 && ahora - (ultimaTarifa.get(connectionId) ?? 0) > 2_500) {
+      if (sinTarifa.length > 0 && Date.now() - (ultimaTarifa.get(connectionId) ?? 0) > 2_500 && Date.now() - arranque < opciones.presupuestoMs * 0.8) {
         ultimaTarifa.set(connectionId, Date.now())
         const peticiones: PeticionTarifa[] = []
         for (const est of sinTarifa.slice(0, MAX_SKUS_TARIFAS)) {
@@ -294,14 +358,16 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
           try {
             const t = await leerTarifas(conexion.credenciales, { marketplaceId: mkt, peticiones })
             for (const [sku, x] of t.porSku) tarifaDe.set(sku, { refPct: x.referral != null && x.precioReferencia > 0 ? (x.referralBruto ?? x.referral) / x.precioReferencia : null, fba: x.fba, otras: x.otras })
+            for (const p of peticiones) if (!t.porSku.has(p.sku)) tarifaFallida.add(p.sku)
             // La tarifa FBA «si fuera FBA» de los que hoy son FBM, para comparar canales
-            const fbm = peticiones.filter((p) => !p.esFba).map((p) => ({ ...p, esFba: true }))
+            const fbm = peticiones.filter((p) => !p.esFba && tarifaDe.has(p.sku)).map((p) => ({ ...p, esFba: true }))
             if (fbm.length > 0) {
               const t2 = await leerTarifas(conexion.credenciales, { marketplaceId: mkt, peticiones: fbm })
               for (const [sku, x] of t2.porSku) { const a = tarifaDe.get(sku); if (a) a.fbaSiFba = x.fba }
             }
           } catch (e) {
             res.errores.push(`${mkt} comisiones: ${String((e as Error)?.message ?? e).slice(0, 160)}`)
+            for (const p of peticiones) tarifaFallida.add(p.sku)
           }
         }
       }
@@ -311,8 +377,14 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
         const lo = lectura.porSku.get(est.sku)
         const l = listingDe.get(`${mkt}|${est.sku}`)
         const p = prodDe.get(`${mkt}|${est.sku}`)
+        const stock = l ? Number(l.quantity ?? 0) + Number(l.fba_fulfillable_quantity ?? 0) : null
+        const conStock = (stock ?? 0) > 0
+        const dinamico = Boolean(p?.dinamico)
         if (!lo) {
-          filasEstado.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, leido_at: new Date(ahora).toISOString(), proxima_at: new Date(ahora + cfg.lecturaRestoMin * 60_000).toISOString(), error: 'Amazon no ha devuelto este SKU', hay_oferta: false })
+          filasEstado.push({
+            connection_id: connectionId, marketplace_id: mkt, sku: est.sku, leido_at: iso, proxima_at: new Date(ahora + cfg.lecturaRestoMin * 60_000).toISOString(), error: 'Amazon no ha devuelto este SKU', hay_oferta: false,
+            ...(con360 ? { stock, prioridad: prioridadDe(dinamico, null, conStock) } : {}),
+          })
           continue
         }
         res.leidos++
@@ -330,66 +402,119 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
         const costeManualEur = num(p?.coste)
         const cEur = costeManualEur ?? costeEur.get(est.sku) ?? null
         const producto: Producto = {
-          sku: est.sku, dinamico: Boolean(p?.dinamico), estrategia: ((p?.estrategia as Estrategia) ?? 'ganar'),
+          sku: est.sku, dinamico, estrategia: ((p?.estrategia as Estrategia) ?? 'ganar'),
           suelo: num(p?.suelo), techo: num(p?.techo), sueloAuto: p ? p.suelo_auto !== false : true, techoAuto: p ? p.techo_auto !== false : true,
           margenMinPct: num(p?.margen_min_pct), coste: cEur != null ? Math.round(cEur * fx * 100) / 100 : null,
         }
-        const lect: Lectura = {
-          precioNuestro: lo.precioPropio, envioNuestro: lo.envioPropio, canalNuestro: canal, hayOferta: lo.hayOfertaPropia,
-          buybox: lo.buybox as EstadoBuyBox, precioBuybox: lo.precioBuybox, envioBuybox: lo.envioBuybox, canalBuybox: (lo.canalGanador as Canal) ?? null,
-          vendedorBuybox, ofertas, foep, amazonVende: lo.amazon, buyboxMax30: num(est.buybox_max_30),
+        // Nuestro precio: el de Amazon si nuestra oferta viene en la respuesta; si no (Amazon solo devuelve las 20 más baratas), el del listing
+        let precioNuestro = lo.precioPropio
+        let precioOrigen: 'amazon' | 'listing' = 'amazon'
+        let hayOferta = lo.hayOfertaPropia
+        if (precioNuestro == null && num(l?.price) != null && conStock) {
+          // El catálogo se sincroniza de tarde en tarde: si el motor puso un precio hace menos de un día, ese es más fiable que el del listing
+          const reciente = est.cambiado_at && ahora - Date.parse(est.cambiado_at) < 86_400_000 && est.precio_nuestro != null
+          precioNuestro = reciente ? Number(est.precio_nuestro) : num(l?.price)
+          precioOrigen = 'listing'
+          hayOferta = true
         }
-        const d = decidir(producto, lect, com, reglas, { ahora, cambiadoAt: est.cambiado_at ? Date.parse(est.cambiado_at) : null, subidoAt: est.subido_at ? Date.parse(est.subido_at) : null })
+        const lect: Lectura = {
+          precioNuestro, envioNuestro: lo.envioPropio, canalNuestro: canal, hayOferta,
+          buybox: lo.buybox as EstadoBuyBox, precioBuybox: lo.precioBuybox, envioBuybox: lo.envioBuybox, canalBuybox: (lo.canalGanador as Canal) ?? null,
+          vendedorBuybox, ofertas, foep, amazonVende: lo.amazon, buyboxMax30: num(est.buybox_max_30), stock, precioOrigen,
+        }
+
+        // ---------- el día (se cierra la fila del día anterior al cambiar de fecha) ----------
+        const nuevoDia = est.dia !== hoy
+        const extra = est as unknown as { dia_bajadas?: number; precio_enviado?: number | null; enviado_at?: string | null }
+        const bajadasHoy = nuevoDia ? 0 : Number(extra.dia_bajadas ?? 0)
+        const precioMaxHoy = nuevoDia ? null : num(est.dia_precio_max)
+
+        const d = decidir(producto, lect, com, reglas, { ahora, cambiadoAt: est.cambiado_at ? Date.parse(est.cambiado_at) : null, subidoAt: est.subido_at ? Date.parse(est.subido_at) : null, bajadasHoy, precioMaxHoy })
         const mActual = margenA(lect.precioNuestro, producto.coste, com, reglas, canal)
         const mGanar = margenA(d.ganar.precio, producto.coste, com, reglas, canal)
-        const conStock = (l?.quantity ?? 0) > 0 || (l?.fba_fulfillable_quantity ?? 0) > 0
         let precioNuevo = lect.precioNuestro
         let cambiadoAt = est.cambiado_at
         let subidoAt = est.subido_at
         let decisionTexto: string = d.accion
-        let motivo = d.motivo
+        let motivo: string = d.motivo
+        let precioEnviado = extra.precio_enviado ?? null
+        let enviadoAt = extra.enviado_at ?? null
+        let bajadas = bajadasHoy
+
+        // ---------- BLINDAJE: ¿aplicó Amazon lo que mandamos? ¿ha cambiado alguien el precio por fuera? ----------
+        if (con360 && dinamico && lo.precioPropio != null) {
+          if (precioEnviado != null && enviadoAt) {
+            if (Math.abs(lo.precioPropio - precioEnviado) < 0.01) {
+              precioEnviado = null
+              enviadoAt = null
+            } else if (ahora - Date.parse(enviadoAt) > 20 * 60_000) {
+              eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'aviso', precio_antes: precioEnviado, precio_despues: lo.precioPropio, motivo: `Amazon no ha aplicado el precio que mandamos (${precioEnviado.toFixed(2)}): sigue en ${lo.precioPropio.toFixed(2)}. Revisa si hay reglas de precios automáticos de Amazon en este producto` })
+              precioEnviado = null
+              enviadoAt = null
+            }
+          } else if (est.precio_nuestro != null && (est as unknown as { precio_origen?: string | null }).precio_origen !== 'listing' && Math.abs(lo.precioPropio - est.precio_nuestro) >= 0.01 && est.cambiado_at && ahora - Date.parse(est.cambiado_at) > 20 * 60_000) {
+            eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'aviso', precio_antes: est.precio_nuestro, precio_despues: lo.precioPropio, motivo: `El precio ha cambiado fuera del motor (de ${est.precio_nuestro.toFixed(2)} a ${lo.precioPropio.toFixed(2)}): a mano, en Seller Central o por los precios automáticos de Amazon. Si son los de Amazon, quítalos en este producto o se pisarán` })
+          }
+        }
 
         // ---------- escribir ----------
+        const esperandoAmazon = precioEnviado != null && enviadoAt != null && ahora - Date.parse(enviadoAt) < 20 * 60_000
         if (d.precio != null && d.accion !== 'mantener') {
-          if (cfg.modo === 'activo' && l?.product_type) {
+          if (cfg.modo === 'activo' && esperandoAmazon) {
+            // No se manda otro precio encima del que Amazon aún no ha aplicado: se pisarían y no sabríamos cuál quedó
+            motivo = `Esperando a que Amazon aplique ${precioEnviado!.toFixed(2)} (mandado ${Math.round((ahora - Date.parse(enviadoAt!)) / 60_000)} min); luego: ${d.motivo}`
+            decisionTexto = 'esperando'
+          } else if (escritos >= cfg.maxCambiosPasada) {
+            motivo = `${d.motivo} · pendiente: tope de ${cfg.maxCambiosPasada} cambios por pasada (sale en la siguiente)`
+            decisionTexto = 'pendiente'
+          } else if (cfg.modo === 'activo' && l?.product_type) {
+            escritos++
             try {
               const r = await fijarLimitesPrecio(conexion.credenciales, { sku: est.sku, marketplaceId: mkt, productType: l.product_type, fulfillmentChannelCode: l.fulfillment_channel_code }, { precio: d.precio, currency: moneda, minimo: d.limites.suelo, maximo: d.limites.techo })
               if (r.status === 'aceptado') {
                 res.cambios++
                 eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin ?? l?.asin ?? null, tipo: 'precio', precio_antes: lect.precioNuestro, precio_despues: d.precio, precio_buybox: lect.precioBuybox, vendedor: vendedorBuybox, canal: lect.canalBuybox, motivo: d.motivo })
                 precioNuevo = d.precio
-                cambiadoAt = new Date(ahora).toISOString()
+                cambiadoAt = iso
+                precioEnviado = d.precio
+                enviadoAt = iso
                 if (d.accion === 'subir') subidoAt = cambiadoAt
+                if (d.accion === 'bajar') bajadas++
               } else {
                 res.fallos++
                 eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'fallo', precio_antes: lect.precioNuestro, precio_despues: d.precio, motivo: `Amazon no aceptó el precio: ${(r.message ?? r.issues.map((x) => x.message).join(' · ')).slice(0, 300)}` })
                 motivo = `Amazon no aceptó ${d.precio.toFixed(2)}: ${(r.message ?? '').slice(0, 160)}`
                 decisionTexto = 'fallo'
+                // Que no lo reintente en cada pasada: cuenta como cambio para la espera
+                cambiadoAt = iso
               }
             } catch (e) {
               res.fallos++
               eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'fallo', precio_antes: lect.precioNuestro, precio_despues: d.precio, motivo: String((e as Error)?.message ?? e).slice(0, 400) })
               decisionTexto = 'fallo'
               motivo = `No se pudo cambiar: ${String((e as Error)?.message ?? e).slice(0, 200)}`
+              cambiadoAt = iso
             }
           } else if (cfg.modo === 'activo') {
             res.fallos++
-            motivo = 'Falta el tipo de producto en el catálogo: no se puede cambiar el precio todavía'
+            motivo = 'Falta el tipo de producto en el catálogo: no se puede cambiar el precio todavía (se rellena con la sincronización del catálogo)'
             decisionTexto = 'fallo'
           } else {
             res.simulados++
             eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'simulado', precio_antes: lect.precioNuestro, precio_despues: d.precio, precio_buybox: lect.precioBuybox, vendedor: vendedorBuybox, canal: lect.canalBuybox, motivo: d.motivo })
-            // En simulación el «cambio» cuenta para las esperas: así se ve cómo se movería de verdad
-            cambiadoAt = new Date(ahora).toISOString()
+            // En simulación el «cambio» cuenta para las esperas y los frenos: así se ve cómo se movería de verdad
+            cambiadoAt = iso
             if (d.accion === 'subir') subidoAt = cambiadoAt
+            if (d.accion === 'bajar') bajadas++
           }
         }
+        if (precioOrigen === 'listing') motivo += ' · nuestro precio sale del listing (nuestra oferta no está entre las 20 más baratas)'
 
-        // ---------- gana / pierde ----------
+        // ---------- gana / pierde (solo entre estados conocidos: «sin dato» no es ganar ni perder) ----------
         let buyboxDesde = est.buybox_desde
-        if (est.buybox && est.buybox !== lect.buybox && (lect.buybox === 'nuestra' || est.buybox === 'nuestra')) {
+        if (est.buybox && CONOCIDOS.has(est.buybox) && CONOCIDOS.has(lect.buybox) && est.buybox !== lect.buybox && (lect.buybox === 'nuestra' || est.buybox === 'nuestra')) {
           const gana = lect.buybox === 'nuestra'
-          buyboxDesde = new Date(ahora).toISOString()
+          buyboxDesde = iso
           eventos.push({
             connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: gana ? 'gana' : 'pierde', precio_antes: est.precio_nuestro, precio_despues: lect.precioNuestro, precio_buybox: lect.precioBuybox,
             vendedor: gana ? null : vendedorBuybox, canal: lect.canalBuybox,
@@ -397,14 +522,15 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
               ? `Ganamos la Buy Box a ${lect.precioNuestro?.toFixed(2) ?? '?'}${est.vendedor_buybox ? ` (la tenía ${est.vendedor_buybox})` : ''}`
               : porQuePerdemos(lect, est),
           })
-        } else if (!est.buybox) buyboxDesde = new Date(ahora).toISOString()
+        } else if (!est.buybox || !buyboxDesde) buyboxDesde = iso
 
-        // ---------- rivales que entran y salen (solo en los dinámicos: lo demás sería ruido) ----------
-        if (producto.dinamico && est.ofertas) {
-          const antes = new Set(est.ofertas.filter((o) => !o.n).map((o) => o.v))
-          const ahoraSet = new Set(ofertas.filter((o) => !o.n).map((o) => o.v))
-          for (const v of ahoraSet) if (!antes.has(v)) eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'competidor_entra', vendedor: v, precio_buybox: lect.precioBuybox, canal: ofertas.find((o) => o.v === v)?.c ?? null, motivo: `Entra un vendedor nuevo a ${ofertas.find((o) => o.v === v)?.p?.toFixed(2) ?? '?'}` })
-          for (const v of antes) if (!ahoraSet.has(v)) eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'competidor_sale', vendedor: v, motivo: 'Este vendedor ya no tiene oferta' })
+        // ---------- rivales que entran y salen (solo en los dinámicos y entre los que compiten de verdad: ±30 % de nuestro precio) ----------
+        if (dinamico && est.ofertas && lect.precioNuestro != null) {
+          const cerca = (o: Oferta) => !o.n && o.p != null && Math.abs(o.p - lect.precioNuestro!) / lect.precioNuestro! <= 0.3
+          const antes = new Set(est.ofertas.filter(cerca).map((o) => o.v))
+          const ahoraSet = new Set(ofertas.filter(cerca).map((o) => o.v))
+          for (const v of ahoraSet) if (!antes.has(v) && !est.ofertas.some((o) => o.v === v)) eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'competidor_entra', vendedor: v, precio_buybox: lect.precioBuybox, canal: ofertas.find((o) => o.v === v)?.c ?? null, motivo: `Entra un vendedor nuevo a ${ofertas.find((o) => o.v === v)?.p?.toFixed(2) ?? '?'}` })
+          for (const v of antes) if (!ofertas.some((o) => o.v === v)) eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'competidor_sale', vendedor: v, motivo: 'Este vendedor ya no tiene oferta' })
         }
 
         // ---------- patrón de los rivales ----------
@@ -420,7 +546,7 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
           const suyo = o.p + (o.e ?? 0)
           if (nuestro > 0) { if (suyo < nuestro) r.porDebajo++; r.diffPct += (suyo - nuestro) / nuestro }
           const previo = est.ofertas?.find((x) => x.v === o.v)
-          if (previo?.p != null && o.p !== previo.p) {
+          if (previo?.p != null && Math.abs(o.p - previo.p) >= 0.01) {
             if (o.p < previo.p) {
               r.bajadas++
               if (est.cambiado_at && ahora - Date.parse(est.cambiado_at) < 60 * 60_000) r.reacciones++
@@ -435,31 +561,42 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
         let diaLect = est.dia_lecturas ?? 0
         let diaGan = est.dia_ganadas ?? 0
         let pMin = num(est.dia_precio_min), pMax = num(est.dia_precio_max), bMin = num(est.dia_buybox_min), bMax = num(est.dia_buybox_max)
-        if (dia && dia !== hoy && diaLect > 0) {
-          serie.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, dia, lecturas: diaLect, ganadas: diaGan, precio_min: pMin, precio_max: pMax, buybox_min: bMin, buybox_max: bMax })
+        let max30 = num(est.buybox_max_30)
+        if (nuevoDia) {
+          if (dia && diaLect > 0) serie.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, dia, lecturas: diaLect, ganadas: diaGan, precio_min: pMin, precio_max: pMax, buybox_min: bMin, buybox_max: bMax })
+          // El máximo «de 30 días» se va olvidando: un 3 % al día (un pico de hace un mes ya no infla el techo)
+          if (max30 != null) max30 = Math.round(Math.max(bMax ?? 0, max30 * 0.97) * 100) / 100 || null
+          dia = hoy; diaLect = 0; diaGan = 0; pMin = pMax = bMin = bMax = null
         }
-        if (dia !== hoy) { dia = hoy; diaLect = 0; diaGan = 0; pMin = pMax = bMin = bMax = null }
         diaLect++
         if (lect.buybox === 'nuestra') diaGan++
-        if (lect.precioNuestro != null) { pMin = Math.min(pMin ?? Infinity, lect.precioNuestro); pMax = Math.max(pMax ?? -Infinity, lect.precioNuestro) }
+        for (const x of [lect.precioNuestro, precioNuevo]) if (x != null) { pMin = Math.min(pMin ?? Infinity, x); pMax = Math.max(pMax ?? -Infinity, x) }
         if (lect.precioBuybox != null) { bMin = Math.min(bMin ?? Infinity, lect.precioBuybox); bMax = Math.max(bMax ?? -Infinity, lect.precioBuybox) }
-        // El máximo de 30 días se aproxima con el máximo que se va viendo; la serie diaria guarda el de verdad
-        const max30 = Math.max(num(est.buybox_max_30) ?? 0, lect.precioBuybox ?? 0) || null
+        max30 = Math.max(max30 ?? 0, lect.precioBuybox ?? 0) || null
 
         const canales = compararCanales(lect, d.ganar, producto, com, reglas)
+        const proxima = d.precio != null && cfg.modo === 'activo' && decisionTexto !== 'fallo'
+          ? ahora + 6 * 60_000
+          : decisionTexto === 'pendiente'
+            ? ahora + 60_000
+            : decisionTexto === 'esperando'
+              ? ahora + 3 * 60_000
+            : proximaLectura(dinamico, lect, conStock, { disputadosMin: cfg.lecturaDisputadosMin, ganadosMin: cfg.lecturaGanadosMin, restoMin: cfg.lecturaRestoMin, sinStockMin: cfg.lecturaSinStockMin }, ahora)
         filasEstado.push({
           connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin ?? l?.asin ?? null, moneda,
           precio_nuestro: precioNuevo, envio_nuestro: lect.envioNuestro, canal_nuestro: canal, hay_oferta: lect.hayOferta,
           buybox: lect.buybox, precio_buybox: lect.precioBuybox, envio_buybox: lect.envioBuybox, canal_buybox: lect.canalBuybox, vendedor_buybox: vendedorBuybox,
           competidores: lo.competidores, competidores_prime: lo.competidoresPrime, precio_min_rival: lo.precioCompetidorMin, amazon_vende: lo.amazon, ofertas,
-          foep, foep_estado: foep != null ? 'disponible' : est.foep_at ? 'no_disponible' : null, foep_at: foepDe.has(est.sku) ? new Date(ahora).toISOString() : est.foep_at,
-          fee_ref_pct: com.refPct, fee_fba: com.fba, fee_fba_si_fba: com.fbaSiFba, fee_otras: com.otras, fees_at: t ? new Date(ahora).toISOString() : est.fees_at,
+          foep, foep_estado: foep != null ? 'disponible' : est.foep_at || foepDe.has(est.sku) ? 'no_disponible' : null, foep_at: foepDe.has(est.sku) ? iso : est.foep_at,
+          fee_ref_pct: com.refPct, fee_fba: com.fba, fee_fba_si_fba: com.fbaSiFba, fee_otras: com.otras,
+          fees_at: t ? iso : tarifaFallida.has(est.sku) ? new Date(ahora - 2 * 86_400_000).toISOString() : est.fees_at,
           suelo_calc: d.limites.suelo, techo_calc: d.limites.techo, precio_ganar: d.ganar.precio,
           margen_actual: mActual?.importe ?? null, margen_actual_pct: mActual?.pct ?? null, margen_ganar: mGanar?.importe ?? null, margen_ganar_pct: mGanar?.pct ?? null,
-          decision: decisionTexto, precio_objetivo: d.precio, motivo: `${motivo}${canales.mejor ? ` · ${canales.texto}` : ''}`.slice(0, 600),
-          leido_at: new Date(ahora).toISOString(), proxima_at: new Date(d.precio != null && cfg.modo === 'activo' ? ahora + 6 * 60_000 : proximaLectura(producto.dinamico, lect, conStock, { disputadosMin: cfg.lecturaDisputadosMin, ganadosMin: cfg.lecturaGanadosMin, restoMin: cfg.lecturaRestoMin, sinStockMin: cfg.lecturaSinStockMin }, ahora)).toISOString(),
+          decision: decisionTexto, precio_objetivo: d.precio, motivo: `${motivo}${canales.mejor ? ` · ${canales.texto}` : ''}`.slice(0, 700),
+          leido_at: iso, proxima_at: new Date(proxima).toISOString(),
           cambiado_at: cambiadoAt, subido_at: subidoAt, buybox_desde: buyboxDesde,
           dia, dia_lecturas: diaLect, dia_ganadas: diaGan, dia_precio_min: pMin, dia_precio_max: pMax, dia_buybox_min: bMin, dia_buybox_max: bMax, buybox_max_30: max30, error: null,
+          ...(con360 ? { stock, prioridad: prioridadDe(dinamico, lect.buybox, conStock), precio_enviado: precioEnviado, enviado_at: enviadoAt, dia_bajadas: bajadas, precio_origen: precioOrigen } : {}),
         })
       }
     }
@@ -478,8 +615,10 @@ export async function pasadaDeCuenta(connectionId: string, opciones: { presupues
     }
   }
   if (eventos.length > 0) {
-    const { error: e } = await s.from('bb_eventos').insert(eventos)
-    if (e) res.errores.push(`guardar eventos: ${e.message}`)
+    for (let i = 0; i < eventos.length; i += 500) {
+      const { error: e } = await s.from('bb_eventos').insert(eventos.slice(i, i + 500))
+      if (e) res.errores.push(`guardar eventos: ${e.message}`)
+    }
     res.eventos = eventos.length
   }
   if (serie.length > 0) {

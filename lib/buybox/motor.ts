@@ -80,6 +80,12 @@ export interface Reglas {
   envioFbm: number | null
   /** IVA del país, en % (0 si el precio no lo lleva) */
   ivaPct: number
+  /** BLINDAJE · Cuántas bajadas como mucho al día por producto (freno a las guerras de precio) */
+  maxBajadasDia: number
+  /** BLINDAJE · Cuánto puede bajar en total en el día, en % sobre el precio más alto de hoy */
+  bajadaMaxDiaPct: number
+  /** BLINDAJE · Con este stock o menos no se baja (las últimas unidades no se malvenden) */
+  stockMinimo: number
 }
 
 export const REGLAS_POR_DEFECTO: Omit<Reglas, 'ivaPct' | 'envioFbm'> = {
@@ -95,6 +101,9 @@ export const REGLAS_POR_DEFECTO: Omit<Reglas, 'ivaPct' | 'envioFbm'> = {
   noCompetirAmazon: true,
   vendedoresIgnorados: [],
   comisionesConIva: false,
+  maxBajadasDia: 6,
+  bajadaMaxDiaPct: 25,
+  stockMinimo: 2,
 }
 
 export interface Producto {
@@ -125,6 +134,10 @@ export interface Lectura {
   foep: number | null
   amazonVende: 'si' | 'no' | 'indeterminado'
   buyboxMax30: number | null
+  /** Unidades a la venta. null = no se sabe */
+  stock?: number | null
+  /** De dónde sale nuestro precio: de la respuesta de Amazon o del listing (si nuestra oferta no está entre las 20 que devuelve Amazon) */
+  precioOrigen?: 'amazon' | 'listing'
 }
 
 export interface Comisiones {
@@ -141,6 +154,10 @@ export interface Tiempos {
   ahora: number
   cambiadoAt: number | null
   subidoAt: number | null
+  /** Cuántas veces ha bajado hoy */
+  bajadasHoy?: number
+  /** El precio más alto que ha tenido hoy (para la bajada máxima del día) */
+  precioMaxHoy?: number | null
 }
 
 /* ------------------------------------------------------------------ */
@@ -195,11 +212,13 @@ export function precioParaMargen(margenPct: number, coste: number | null, com: C
 
 export interface Limites { suelo: number | null; techo: number | null; sueloAuto: boolean; techoAuto: boolean; sueloMotivo: string | null }
 
-export function limites(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas): Limites {
+export function limites(pIn: Producto, l: Lectura, com: Comisiones, reglas: Reglas): Limites {
+  // Un coste a cero o negativo es un dato mal puesto, no un producto gratis: sin él no hay suelo (si no, el suelo serían solo las comisiones)
+  const p = pIn.coste != null && !(pIn.coste > 0) ? { ...pIn, coste: null } : pIn
   const margenMin = (p.margenMinPct ?? reglas.margenMinPct) * (p.estrategia === 'margen' ? 2 : 1)
   let suelo: number | null = p.sueloAuto ? precioParaMargen(margenMin, p.coste, com, reglas, l.canalNuestro) : p.suelo
   let sueloMotivo: string | null = null
-  if (p.sueloAuto && suelo == null) sueloMotivo = p.coste == null ? 'falta el coste del producto' : com.refPct == null ? 'faltan las comisiones de Amazon' : 'las comisiones no dejan margen a ningún precio'
+  if (p.sueloAuto && suelo == null) sueloMotivo = pIn.coste != null && !(pIn.coste > 0) ? 'el coste está a cero (revísalo en Productos)' : p.coste == null ? 'falta el coste del producto' : com.refPct == null ? 'faltan las comisiones de Amazon' : 'las comisiones no dejan margen a ningún precio'
   // Un suelo a mano nunca puede quedar por debajo de perder dinero si se sabe el coste: se avisa, pero manda la persona
   if (!p.sueloAuto && suelo == null) sueloMotivo = 'no hay suelo puesto'
   let techo: number | null
@@ -313,6 +332,9 @@ export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas
   if (l.amazonVende === 'si' && reglas.noCompetirAmazon) return mantener('Amazon vende en este producto: no se compite con él (Ajustes)')
   if (l.buybox === 'de_otro' && l.vendedorBuybox && reglas.vendedoresIgnorados.includes(l.vendedorBuybox)) return mantener('La Buy Box la tiene un vendedor que se ignora (Ajustes)')
   if (p.estrategia === 'solo_subir') return mantener('No tenemos la Buy Box (estrategia «Solo subir»: no baja)')
+  // BLINDAJE: las últimas unidades no se malvenden, y una guerra de precios no se alimenta
+  if (reglas.stockMinimo > 0 && l.stock != null && l.stock <= reglas.stockMinimo) return mantener(`Quedan ${l.stock} ${l.stock === 1 ? 'unidad' : 'unidades'}: con tan poco stock no se baja`)
+  if ((t.bajadasHoy ?? 0) >= reglas.maxBajadasDia) return mantener(`Freno a la guerra de precios: ya ha bajado ${t.bajadasHoy} veces hoy (máx. ${reglas.maxBajadasDia}); mañana sigue`)
 
   let objetivo: number | null
   let motivo: string
@@ -342,10 +364,20 @@ export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas
     return mantener(`Para ganar habría que bajar a ${objetivo.toFixed(2)}, por debajo del suelo (${lim.suelo.toFixed(2)}): no se baja`)
   }
   objetivo = Math.min(objetivo, lim.techo)
+  // BLINDAJE: en un día no baja más del X % sobre el precio más alto de hoy (un dato malo o una guerra no lo hunden en una tarde)
+  let notaDia = ''
+  if (t.precioMaxHoy != null && t.precioMaxHoy > 0 && objetivo < actual) {
+    const minDia = arribaCent(t.precioMaxHoy * (1 - reglas.bajadaMaxDiaPct / 100))
+    if (objetivo < minDia) {
+      if (minDia >= actual) return mantener(`Ya ha bajado hoy el máximo del día (${reglas.bajadaMaxDiaPct} % desde ${t.precioMaxHoy.toFixed(2)}); mañana sigue`)
+      objetivo = Math.max(minDia, lim.suelo)
+      notaDia = ` (limitado a la bajada máxima del día, ${reglas.bajadaMaxDiaPct} %)`
+    }
+  }
   if (Math.abs(objetivo - actual) < 0.01) return mantener('Ya está al precio para ganar; esperando a que Amazon la dé')
   // Sin la Buy Box nunca se SUBE para «ganarla»: si el precio de ganar está por encima, ya somos baratos y lo que falta no es precio
   if (objetivo > actual && p.estrategia !== 'igualar') return mantener(`Ya estamos por debajo del precio de ganar (${objetivo.toFixed(2)}): no se pierde por precio`)
-  return paso(actual, objetivo, reglas, lim, ganar, motivo)
+  return paso(actual, objetivo, reglas, lim, ganar, motivo + notaDia)
 }
 
 /** Va hacia `objetivo` respetando el cambio máximo de golpe */

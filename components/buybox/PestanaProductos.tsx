@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, CheckSquare, Crown, ExternalLink, Minus, Pause, Play, Search, Square, Tag, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Calculator, CheckSquare, Hourglass, Crown, ExternalLink, Minus, Pause, Play, Search, Square, Tag, X, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import { Boton } from '@/components/ui-ls/Boton'
 import { Confirmacion } from '@/components/ui-ls/Confirmacion'
@@ -10,7 +10,7 @@ import { Segmentado } from '@/components/ui-ls/Pestanas'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { ESTRATEGIAS, type Estrategia } from '@/lib/buybox/motor'
 import type { CuentaBB, EventoBB, FilaBB } from '@/lib/buybox/tipos-ui'
-import { IVA_DE_PAIS } from '@/lib/ventas/panel'
+import type { Oferta } from '@/lib/buybox/motor'
 import { bandera, cx, dinero, EstadoBuyBox, hace, Interruptor, MargenTexto, NombreVendedor, nombrePais, Pastilla, pct, urlOfertas, urlProducto, urlVendedor, useVendedor, Valoracion } from './piezas'
 import { FilaEvento } from './PestanaRegistro'
 
@@ -276,7 +276,7 @@ const ORDEN_BB: Record<string, number> = { de_otro: 0, nadie: 1, nuestra: 2, des
 const orden = (f: FilaBB) => (f.buybox == null ? 4 : ORDEN_BB[f.buybox] ?? 3)
 
 function Decision({ f }: { f: FilaBB }) {
-  const icono = f.decision === 'bajar' ? <ArrowDown className="h-3.5 w-3.5 text-[var(--ls-e-azul)]" /> : f.decision === 'subir' ? <ArrowUp className="h-3.5 w-3.5 text-[var(--ls-e-verde)]" /> : f.decision === 'fallo' ? <AlertTriangle className="h-3.5 w-3.5 text-[var(--ls-e-rojo)]" /> : <Minus className="h-3.5 w-3.5 text-[var(--ls-t4)]" />
+  const icono = f.decision === 'bajar' ? <ArrowDown className="h-3.5 w-3.5 text-[var(--ls-e-azul)]" /> : f.decision === 'subir' ? <ArrowUp className="h-3.5 w-3.5 text-[var(--ls-e-verde)]" /> : f.decision === 'fallo' ? <AlertTriangle className="h-3.5 w-3.5 text-[var(--ls-e-rojo)]" /> : f.decision === 'esperando' || f.decision === 'pendiente' ? <Hourglass className="h-3.5 w-3.5 text-[var(--ls-e-ambar)]" /> : <Minus className="h-3.5 w-3.5 text-[var(--ls-t4)]" />
   return (
     <span className="flex min-w-0 items-start gap-1.5" title={f.motivo ?? undefined}>
       <span className="mt-[2px] shrink-0">{icono}</span>
@@ -303,18 +303,48 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
     void fetch(`/api/buybox/eventos?cliente=${cliente}&sku=${encodeURIComponent(f.sku)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => setEventos((j.eventos ?? []).filter((e: EventoBB) => e.mkt === f.mkt))).catch(() => setEventos([]))
   }, [cliente, f.sku, f.mkt])
 
-  const iva = IVA_DE_PAIS[f.mkt] ?? 21
+  // Las ofertas no vienen en la lista (pesan mucho): se piden al abrir la ficha
+  const [ofertas, setOfertas] = useState<Oferta[] | null>(null)
+  useEffect(() => {
+    setOfertas(null)
+    void fetch(`/api/buybox/ofertas?cliente=${cliente}&c=${f.connectionId}&mkt=${encodeURIComponent(f.mkt)}&sku=${encodeURIComponent(f.sku)}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => setOfertas(j.ofertas ?? [])).catch(() => setOfertas([]))
+  }, [cliente, f.connectionId, f.mkt, f.sku, f.leidoAt])
+
+  // El desglose en la moneda del país, con las mismas cuentas que el motor (IVA del país o de la cuenta, comisiones con o sin IVA, otras tarifas)
+  const iva = f.calc.ivaPct
   const desglose = (precio: number | null) => {
-    if (precio == null || f.coste == null || f.feeRefPct == null || f.moneda !== 'EUR') return null
+    const c = f.calc.costeLocal
+    if (precio == null || !(precio > 0) || c == null || f.feeRefPct == null) return null
     const base = precio / (1 + iva / 100)
-    const factor = cfg?.comisionesConIva ? 1 / (1 + iva / 100) : 1
+    const factor = f.calc.comisionesConIva ? 1 / (1 + iva / 100) : 1
     const comision = f.feeRefPct * precio * factor
     const fba = f.canal === 'FBA' ? (f.feeFba ?? 0) * factor : 0
-    const envio = f.canal !== 'FBA' ? (cfg?.envioFbm ?? 0) : 0
-    return { precio, iva: precio - base, coste: f.coste, comision, fba, envio, margen: base - f.coste - comision - fba - envio }
+    const otras = (f.calc.otras ?? 0) * factor
+    const envio = f.canal !== 'FBA' ? (f.calc.envioFbm ?? 0) : 0
+    const margen = base - c - comision - fba - otras - envio
+    return { precio, iva: precio - base, coste: c, comision, fba, otras, envio, margen, pct: base > 0 ? (margen / base) * 100 : 0 }
   }
   const dHoy = desglose(f.precio)
   const dGanar = f.buybox !== 'nuestra' ? desglose(f.precioGanar) : null
+
+  // SIMULADOR: ¿y si lo pongo a X? Margen, si ganaría (comparando con el envío incluido) y en qué puesto quedaría
+  const [sim, setSim] = useState('')
+  const precioSim = sim.trim() === '' ? null : Number(sim.replace(',', '.'))
+  const dSim = precioSim != null && Number.isFinite(precioSim) ? desglose(precioSim) : null
+  const simulacion = (() => {
+    if (precioSim == null || !Number.isFinite(precioSim) || precioSim <= 0) return null
+    const nuestroEnvio = (ofertas ?? []).find((o) => o.n)?.e ?? 0
+    const total = precioSim + nuestroEnvio
+    const rivales = (ofertas ?? []).filter((o) => !o.n && o.p != null).map((o) => (o.p ?? 0) + (o.e ?? 0))
+    const puesto = 1 + rivales.filter((x) => x < total - 0.004).length
+    const bb = f.precioBuybox != null ? f.precioBuybox + (f.envioBuybox ?? 0) : null
+    return {
+      puesto, de: rivales.length + 1,
+      ganaria: bb == null ? null : f.buybox === 'nuestra' ? total <= (f.foep ?? Infinity) : total < bb,
+      bajoSuelo: f.suelo != null && precioSim < f.suelo,
+      sobreTecho: f.techo != null && precioSim > f.techo,
+    }
+  })()
 
   return (
     <PanelLateral
@@ -356,22 +386,41 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
             <table className="w-full text-[12.5px] tabular-nums">
               <thead><tr className="text-[11px] text-[var(--ls-t4)]"><th className="px-3 py-1 text-left font-normal" />{dHoy && <th className="px-3 py-1 text-right font-normal">Hoy</th>}{dGanar && <th className="px-3 py-1 text-right font-normal">Si gana</th>}</tr></thead>
               <tbody>
-                {([['Precio', 'precio', 1], [`IVA (${iva} %)`, 'iva', -1], ['Coste', 'coste', -1], [`Comisión (${pct((f.feeRefPct ?? 0) * 100, 1)})`, 'comision', -1], ['Tarifa FBA', 'fba', -1], ['Envío propio', 'envio', -1]] as Array<[string, keyof NonNullable<typeof dHoy>, number]>).map(([t, k, signo]) => (
+                {([['Precio', 'precio', 1], [`IVA (${iva} %)`, 'iva', -1], ['Coste', 'coste', -1], [`Comisión (${pct((f.feeRefPct ?? 0) * 100, 1)})`, 'comision', -1], ['Tarifa FBA', 'fba', -1], ['Otras tarifas', 'otras', -1], ['Envío propio', 'envio', -1]] as Array<[string, keyof NonNullable<typeof dHoy>, number]>).map(([t, k, signo]) => (
                   <tr key={k} className="border-t border-[var(--ls-linea)]">
                     <td className="px-3 py-1.5 text-[var(--ls-t3)]">{t}</td>
-                    {dHoy && <td className="px-3 py-1.5 text-right text-[var(--ls-t2)]">{signo < 0 && dHoy[k] ? '−' : ''}{dinero(dHoy[k], 'EUR')}</td>}
-                    {dGanar && <td className="px-3 py-1.5 text-right text-[var(--ls-t2)]">{signo < 0 && dGanar[k] ? '−' : ''}{dinero(dGanar[k], 'EUR')}</td>}
+                    {dHoy && <td className="px-3 py-1.5 text-right text-[var(--ls-t2)]">{signo < 0 && dHoy[k] ? '−' : ''}{dinero(dHoy[k], f.moneda)}</td>}
+                    {dGanar && <td className="px-3 py-1.5 text-right text-[var(--ls-t2)]">{signo < 0 && dGanar[k] ? '−' : ''}{dinero(dGanar[k], f.moneda)}</td>}
                   </tr>
                 ))}
                 <tr className="border-t border-[var(--ls-linea2)] font-semibold">
                   <td className="px-3 py-1.5 text-[var(--ls-t1)]">Margen</td>
-                  {dHoy && <td className="px-3 py-1.5 text-right" style={{ color: dHoy.margen < 0 ? 'var(--ls-e-rojo)' : 'var(--ls-e-verde)' }}>{dinero(dHoy.margen, 'EUR')}</td>}
-                  {dGanar && <td className="px-3 py-1.5 text-right" style={{ color: dGanar.margen < 0 ? 'var(--ls-e-rojo)' : 'var(--ls-e-verde)' }}>{dinero(dGanar.margen, 'EUR')}</td>}
+                  {dHoy && <td className="px-3 py-1.5 text-right" style={{ color: dHoy.margen < 0 ? 'var(--ls-e-rojo)' : 'var(--ls-e-verde)' }}>{dinero(dHoy.margen, f.moneda)}</td>}
+                  {dGanar && <td className="px-3 py-1.5 text-right" style={{ color: dGanar.margen < 0 ? 'var(--ls-e-rojo)' : 'var(--ls-e-verde)' }}>{dinero(dGanar.margen, f.moneda)}</td>}
                 </tr>
               </tbody>
             </table>
           </div>
         )}
+
+        <div className="space-y-2 rounded-[12px] border border-[var(--ls-linea)] p-3">
+          <p className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--ls-t2)]"><Calculator className="h-3.5 w-3.5 text-[var(--ls-t4)]" />¿Y si lo pongo a…?</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="relative flex items-center">
+              <input value={sim} onChange={(e) => setSim(e.target.value)} inputMode="decimal" placeholder={f.precio != null ? f.precio.toFixed(2) : '0,00'} className="h-9 w-[130px] rounded-[9px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] pl-3 pr-10 text-[13px] tabular-nums text-[var(--ls-t1)]" aria-label="Precio a simular" />
+              <span className="pointer-events-none absolute right-3 text-[11.5px] text-[var(--ls-t4)]">{f.moneda}</span>
+            </label>
+            {simulacion ? (
+              <span className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                {dSim ? <MargenTexto importe={Math.round(dSim.margen * 100) / 100} pctV={Math.round(dSim.pct * 10) / 10} moneda={f.moneda} /> : <span className="text-[var(--ls-t4)]">sin coste o comisiones: no hay margen</span>}
+                {simulacion.ganaria != null && <Pastilla tono={simulacion.ganaria ? 'verde' : 'rojo'}>{simulacion.ganaria ? (f.buybox === 'nuestra' ? 'Mantendría la Buy Box' : 'Ganaría por precio') : 'No ganaría por precio'}</Pastilla>}
+                {ofertas && ofertas.length > 0 && <span className="text-[var(--ls-t3)]">Puesto {simulacion.puesto} de {simulacion.de}</span>}
+                {simulacion.bajoSuelo && <Pastilla tono="ambar">Por debajo del suelo</Pastilla>}
+                {simulacion.sobreTecho && <Pastilla tono="ambar">Por encima del techo</Pastilla>}
+              </span>
+            ) : <span className="text-[12px] text-[var(--ls-t4)]">Escribe un precio y verás el margen, si ganaría y en qué puesto quedaría. No cambia nada en Amazon.</span>}
+          </div>
+        </div>
 
         <div className="space-y-3 rounded-[12px] border border-[var(--ls-linea)] p-3">
           <p className="text-[12px] font-medium text-[var(--ls-t2)]">Reglas de este producto</p>
@@ -399,10 +448,10 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
         </div>
 
         <div className="rounded-[12px] border border-[var(--ls-linea)]">
-          <p className="border-b border-[var(--ls-linea)] px-3 py-2 text-[12px] font-medium text-[var(--ls-t2)]">Ofertas ahora ({f.ofertas.length})</p>
+          <p className="border-b border-[var(--ls-linea)] px-3 py-2 text-[12px] font-medium text-[var(--ls-t2)]">Ofertas ahora{ofertas ? ` (${ofertas.length})` : ''}</p>
           <table className="w-full text-[12.5px] tabular-nums">
             <tbody>
-              {[...f.ofertas].sort((a, b) => (a.p ?? 0) + (a.e ?? 0) - ((b.p ?? 0) + (b.e ?? 0))).map((o) => (
+              {[...(ofertas ?? [])].sort((a, b) => (a.p ?? 0) + (a.e ?? 0) - ((b.p ?? 0) + (b.e ?? 0))).map((o) => (
                 <tr key={o.v} className={cx('border-b border-[var(--ls-linea)] last:border-b-0', o.n && 'bg-[var(--ls-sel)]')}>
                   <td className="px-3 py-1.5">{o.g && <Crown className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-[var(--ls-mod-marketing)]" />}{o.n ? <b className="text-[var(--ls-t1)]">Nosotros</b> : <OfertaVendedor mkt={f.mkt} id={o.v} />}</td>
                   <td className="px-3 py-1.5 text-[var(--ls-t3)]">{o.c}</td>
@@ -410,7 +459,8 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
                   <td className="px-3 py-1.5 text-right text-[var(--ls-t4)]">{o.e ? `+ ${dinero(o.e, f.moneda)}` : ''}</td>
                 </tr>
               ))}
-              {f.ofertas.length === 0 && <tr><td className="px-3 py-4 text-center text-[var(--ls-t4)]">Sin ofertas leídas</td></tr>}
+              {ofertas == null && <tr><td className="px-3 py-4 text-center text-[var(--ls-t4)]">Cargando…</td></tr>}
+              {ofertas?.length === 0 && <tr><td className="px-3 py-4 text-center text-[var(--ls-t4)]">Sin ofertas leídas{f.precioOrigen === 'listing' ? ' (nuestra oferta no está entre las 20 más baratas de Amazon)' : ''}</td></tr>}
             </tbody>
           </table>
         </div>

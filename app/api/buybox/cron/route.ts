@@ -3,10 +3,12 @@ import { conRegistro, lanzadoPorDe } from '@/lib/sistema/cron'
 import { createServiceClient } from '@/lib/supabase/service'
 import { pasadaDeCuenta, purgar, type ResultadoPasada } from '@/lib/buybox/servidor'
 import { rellenarNombres } from '@/lib/buybox/vendedores'
+import { olvidarMemo } from '@/lib/buybox/datos'
 
 /**
  * BUY BOX · LA PASADA DE CADA MINUTO (scripts/buybox.sh). Recorre las cuentas con «vigilar» encendido y, en cada una, lee lo que toca y decide
- * (lib/buybox/servidor.ts). El presupuesto se reparte entre las cuentas: 100 s en total, así nunca se monta una pasada encima de la siguiente.
+ * (lib/buybox/servidor.ts). Las cuentas van EN PARALELO (cada una tiene su propio cupo en Amazon), con 50 s cada una: así cada minuto se lee todo lo
+ * que cabe y nunca se monta una pasada encima de la siguiente.
  * Sin cuentas vigiladas (o sin la migración 358) contesta enseguida sin abrir registro: una línea por minuto en el historial no diría nada.
  */
 export const dynamic = 'force-dynamic'
@@ -30,15 +32,14 @@ export async function POST(request: NextRequest) {
   try {
     return NextResponse.json(
       await conRegistro('buybox', lanzadoPorDe(request.headers), async () => {
-        const presupuesto = Math.max(15_000, Math.floor(100_000 / cuentas.length))
+        // De 4 en 4 cuentas a la vez: cada una tiene su cupo en Amazon, pero la base de datos es la misma para todas
         const resultados: ResultadoPasada[] = []
-        for (const c of cuentas) {
-          try {
-            resultados.push(await pasadaDeCuenta(c, { presupuestoMs: presupuesto }))
-          } catch (e) {
-            resultados.push({ connectionId: c, leidos: 0, cambios: 0, simulados: 0, fallos: 0, eventos: 0, errores: [String((e as Error)?.message ?? e).slice(0, 300)] })
-          }
+        for (let i = 0; i < cuentas.length; i += 4) {
+          resultados.push(...(await Promise.all(cuentas.slice(i, i + 4).map((c) =>
+            pasadaDeCuenta(c, { presupuestoMs: 50_000 }).catch((e): ResultadoPasada => ({ connectionId: c, leidos: 0, cambios: 0, simulados: 0, fallos: 0, eventos: 0, errores: [String((e as Error)?.message ?? e).slice(0, 300)] })),
+          ))))
         }
+        olvidarMemo()
         // El nombre de los rivales (Keepa), cada 5 minutos como mucho y solo con tokens de sobra
         let nombres: Awaited<ReturnType<typeof rellenarNombres>> | null = null
         if (Date.now() - ultimosNombres > 5 * 60_000) {

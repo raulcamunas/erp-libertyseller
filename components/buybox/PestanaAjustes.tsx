@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
-import { Clock, FlaskConical, Info, Radar, Save, ShieldCheck, Zap } from 'lucide-react'
+import { Clock, FlaskConical, Info, Radar, Save, ShieldAlert, ShieldCheck, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import { Boton } from '@/components/ui-ls/Boton'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
@@ -108,6 +108,19 @@ function AjustesCuenta({ cliente, cuenta, alGuardar, unica }: { cliente: string;
         </Seccion>
       </div>
 
+      <Seccion titulo={<span className="inline-flex items-center gap-2"><ShieldAlert className="h-4 w-4" />Blindaje</span>} subtitulo="Frenos que paran al motor aunque las demás reglas digan que baje. Protegen de guerras de precio, de malvender las últimas unidades y de errores en cadena.">
+        <div className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Num t="Bajadas máximas al día" v={c.maxBajadasDia} on={n('maxBajadasDia')} ayuda="Por producto y país. Si un rival responde a cada bajada, a la sexta se para hasta mañana. Recomendado: 6." />
+          <Num t="Bajada máxima en el día (%)" v={c.bajadaMaxDiaPct} on={n('bajadaMaxDiaPct')} ayuda="Sobre el precio más alto de hoy. Aunque el suelo lo permita, no baja más que esto en un día. Recomendado: 25." />
+          <Num t="Stock mínimo para bajar" v={c.stockMinimo} on={n('stockMinimo')} ayuda="Con estas unidades o menos no se baja: las últimas no se malvenden (subir sí). 0 = sin freno. Recomendado: 2." />
+          <Num t="Precios por pasada (máx.)" v={c.maxCambiosPasada} on={n('maxCambiosPasada')} ayuda="Cuántos precios como mucho se mandan a Amazon cada minuto. Si algo va mal, el daño se queda acotado. Recomendado: 150." />
+        </div>
+        <p className="flex gap-2 border-t border-[var(--ls-linea)] px-4 py-3 text-[12px] leading-[1.5] text-[var(--ls-t3)]">
+          <Info className="mt-[2px] h-3.5 w-3.5 shrink-0" />
+          Además, siempre: nunca por debajo del suelo ni sin coste, cada precio va a Amazon con su mínimo y su máximo (si algo raro llega, Amazon lo rechaza), y si el precio cambia por fuera del motor (a mano, en Seller Central o por los precios automáticos de Amazon) o Amazon no aplica lo que mandamos, se avisa en el Registro.
+        </p>
+      </Seccion>
+
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
         <Seccion titulo={<span className="inline-flex items-center gap-2"><Clock className="h-4 w-4" />Cada cuánto</span>} subtitulo="Lo recomendado para estar encima sin gastar de más (los valores de partida).">
           <div className="grid gap-4 p-4 sm:grid-cols-2">
@@ -120,7 +133,7 @@ function AjustesCuenta({ cliente, cuenta, alGuardar, unica }: { cliente: string;
           </div>
           <p className="flex gap-2 border-t border-[var(--ls-linea)] px-4 py-3 text-[12px] leading-[1.5] text-[var(--ls-t3)]">
             <Info className="mt-[2px] h-3.5 w-3.5 shrink-0" />
-            Amazon deja leer 20 productos cada 2 segundos por cuenta (unos 600 por minuto) y el FOEP, una vez cada 30 s. Con estos valores, 500 productos disputados se miran cada 5 minutos sin acercarse al límite. Lo más rápido posible sin las notificaciones de Amazon (que necesitan una cola en AWS) son unos 2–3 minutos.
+            Amazon deja leer 20 productos cada 2 segundos por cuenta (unos 450 por pasada de un minuto, contando comisiones y escrituras) y el FOEP, una vez cada 30 s. El motor lee siempre primero los dinámicos sin la Buy Box, luego los dinámicos que la tienen, luego lo que tiene stock y por último lo agotado: si no da tiempo a todo, lo que espera es lo que no se juega dinero. Lo más rápido posible sin las notificaciones de Amazon (que necesitan una cola en AWS) son unos 2–3 minutos.
           </p>
         </Seccion>
 

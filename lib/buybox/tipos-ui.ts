@@ -35,6 +35,11 @@ export interface ConfigUI {
   lecturaRestoMin: number
   lecturaSinStockMin: number
   mercados: string[]
+  /** BLINDAJES (migración 360) */
+  maxBajadasDia: number
+  bajadaMaxDiaPct: number
+  stockMinimo: number
+  maxCambiosPasada: number
   existe: boolean
 }
 
@@ -83,7 +88,17 @@ export interface FilaBB {
   feeRefPct: number | null
   feeFba: number | null
   feeFbaSiFba: number | null
-  ofertas: Oferta[]
+  /** Las ofertas del producto: NO van en la lista (pesan mucho); la ficha las pide a /api/buybox/ofertas */
+  ofertas?: Oferta[]
+  /** Para el simulador de la ficha: con esto el navegador calcula el margen de cualquier precio */
+  calc: { ivaPct: number; comisionesConIva: boolean; envioFbm: number | null; otras: number | null; costeLocal: number | null }
+  /** 0 = dinámico sin la Buy Box … 3 = sin stock (el orden en que el motor los lee) */
+  prioridad: number | null
+  /** 'listing' = nuestra oferta no venía entre las 20 de Amazon y el precio sale del catálogo */
+  precioOrigen: string | null
+  bajadasHoy: number
+  /** Lo último que mandó el motor y Amazon aún no ha aplicado */
+  precioEnviado: number | null
   diaLecturas: number
   diaGanadas: number
   margenFba: number | null

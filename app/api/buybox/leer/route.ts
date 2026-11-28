@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { fail } from '@/lib/amazon/api'
 import { requireAppDeCuentas } from '@/lib/cuentas/acceso'
 import { createServiceClient } from '@/lib/supabase/service'
-import { conexionDelCliente } from '@/lib/buybox/datos'
+import { conexionDelCliente, olvidarMemo } from '@/lib/buybox/datos'
 import { pasadaDeCuenta } from '@/lib/buybox/servidor'
 
 /**
@@ -20,6 +20,8 @@ export async function POST(request: NextRequest) {
   if (!(await conexionDelCliente(createServiceClient(), b.cliente, b.connectionId))) return fail(403, 'Esa cuenta no es de este cliente')
   try {
     const r = await pasadaDeCuenta(b.connectionId, { presupuestoMs: 50_000, forzar: true, skus: b.skus?.slice(0, 200) })
+    if (r.ocupada) return fail(409, 'El motor está leyendo esta cuenta ahora mismo. Espera unos segundos y vuelve a probar')
+    olvidarMemo()
     return NextResponse.json({ ok: true, ...r })
   } catch (e) {
     return fail(500, e instanceof Error ? e.message : 'No se ha podido leer')

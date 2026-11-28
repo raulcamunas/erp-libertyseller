@@ -101,6 +101,21 @@ console.log('\nDecisiones')
   ok('«Proteger margen»: suelo al 20 % (22,50) y sube a él en vez de bajar a 20,99', margen.precio === 22.5 && (margen.limites.suelo ?? 0) === 22.5, margen)
 }
 
+console.log('\nBlindajes')
+{
+  const poco = decidir(P(), L({ stock: 2 }), COM, R, T)
+  ok('con 2 unidades no baja', poco.accion === 'mantener' && /stock/.test(poco.motivo), poco)
+  ok('con 3 unidades sí', decidir(P(), L({ stock: 3 }), COM, R, T).accion === 'bajar')
+  const guerra = decidir(P(), L(), COM, R, { ...T, bajadasHoy: 6 })
+  ok('6 bajadas hoy: freno a la guerra', guerra.accion === 'mantener' && /guerra/.test(guerra.motivo), guerra)
+  const dia = decidir(P({ sueloAuto: false, suelo: 10 }), L({ precioNuestro: 26, precioBuybox: 18, ofertas: [] }), COM, R, { ...T, precioMaxHoy: 30 })
+  ok('bajada del día: de 30 como mucho a 22,50', dia.precio === 22.5 && /máxima del día/.test(dia.motivo), dia)
+  const tope = decidir(P({ sueloAuto: false, suelo: 10 }), L({ precioNuestro: 22.5, precioBuybox: 18, ofertas: [] }), COM, R, { ...T, precioMaxHoy: 30 })
+  ok('y si ya está ahí, espera a mañana', tope.accion === 'mantener' && /máximo del día/.test(tope.motivo), tope)
+  const cero = limites(P({ coste: 0 }), L(), COM, R)
+  ok('coste a cero: sin suelo y lo dice', cero.suelo === null && /cero/.test(cero.sueloMotivo ?? ''), cero)
+}
+
 console.log('\nFBA o FBM')
 {
   const l = L({ canalBuybox: 'FBM', ofertas: [{ v: 'RIVAL', p: 21, e: 0, c: 'FBM', g: true, n: false }] })

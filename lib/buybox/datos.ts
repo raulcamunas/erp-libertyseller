@@ -43,7 +43,32 @@ async function todas<T>(f: (desde: number) => PromiseLike<{ data: unknown; error
   return out
 }
 
+/**
+ * Lo que se manda a la pantalla se guarda 30 s por cliente: con varias pestañas abiertas (o el refresco automático) no se relee la tabla entera cada vez.
+ * Cualquier escritura (productos, ajustes, «Leer ahora») lo olvida al momento.
+ */
+const memo = new Map<string, { at: number; datos: Promise<RespuestaBB> }>()
+export function olvidarMemo() { memo.clear() }
+
 export async function datosDeCliente(amazonClientId: string): Promise<RespuestaBB> {
+  const m = memo.get(amazonClientId)
+  if (m && Date.now() - m.at < 30_000) return m.datos
+  const datos = leerDatosDeCliente(amazonClientId)
+  memo.set(amazonClientId, { at: Date.now(), datos })
+  datos.catch(() => memo.delete(amazonClientId))
+  if (memo.size > 50) for (const [k, v] of memo) if (Date.now() - v.at > 30_000) memo.delete(k)
+  return datos
+}
+
+/** Las ofertas de UN producto (para la ficha) */
+export async function ofertasDe(amazonClientId: string, connectionId: string, mkt: string, sku: string): Promise<Oferta[] | null> {
+  const s = createServiceClient()
+  if (!(await conexionDelCliente(s, amazonClientId, connectionId))) return null
+  const { data } = await s.from('bb_estado').select('ofertas').eq('connection_id', connectionId).eq('marketplace_id', mkt).eq('sku', sku).maybeSingle()
+  return ((data as { ofertas: Oferta[] | null } | null)?.ofertas ?? [])
+}
+
+async function leerDatosDeCliente(amazonClientId: string): Promise<RespuestaBB> {
   const s = createServiceClient()
   const conexiones = await conexionesDe(s, amazonClientId)
   if (conexiones.length === 0) return { cuentas: [], filas: [], evolucion: [] }
@@ -75,6 +100,7 @@ export async function datosDeCliente(amazonClientId: string): Promise<RespuestaB
   const listingDe = new Map(listings.map((l) => [k(l.connection_id, l.marketplace_id, l.sku), l]))
   const ivaDeCuenta = new Map(((cuentasVentas.data ?? []) as Array<{ connection_id: string; iva_pct: number }>).map((c) => [c.connection_id, num(c.iva_pct)]))
 
+  const hoyMadrid = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
   const filas: FilaBB[] = estados.map((e) => {
     const cid = String(e.connection_id)
     const mkt = String(e.marketplace_id)
@@ -113,7 +139,9 @@ export async function datosDeCliente(amazonClientId: string): Promise<RespuestaB
       leidoAt: (e.leido_at as string | null) ?? null, cambiadoAt: (e.cambiado_at as string | null) ?? null, buyboxDesde: (e.buybox_desde as string | null) ?? null,
       dinamico: producto.dinamico, estrategia: producto.estrategia, margenMinPct: producto.margenMinPct,
       coste, costeOrigen: costeManual != null ? 'manual' : costeSb != null ? 'sellerboard' : null,
-      feeRefPct: com.refPct, feeFba: com.fba, feeFbaSiFba: com.fbaSiFba, ofertas,
+      feeRefPct: com.refPct, feeFba: com.fba, feeFbaSiFba: com.fbaSiFba,
+      calc: { ivaPct: reglas.ivaPct, comisionesConIva: reglas.comisionesConIva, envioFbm: reglas.envioFbm, otras: num(e.fee_otras), costeLocal: producto.coste },
+      prioridad: num(e.prioridad), precioOrigen: (e.precio_origen as string | null) ?? null, bajadasHoy: e.dia === hoyMadrid ? Number(e.dia_bajadas ?? 0) : 0, precioEnviado: num(e.precio_enviado),
       diaLecturas: Number(e.dia_lecturas ?? 0), diaGanadas: Number(e.dia_ganadas ?? 0),
       margenFba: cmp?.fba?.importe ?? null, margenFbm: cmp?.fbm?.importe ?? null, mejorCanal: cmp?.mejor ?? null, fbmPuedeGanar: cmp?.fbmPuedeGanar ?? false, canalTexto: cmp?.texto ?? null,
       error: (e.error as string | null) ?? null,
@@ -243,11 +271,15 @@ export async function guardarProductos(connectionId: string, items: Array<{ mkt:
   // Que se lean ya (y el motor actúe con lo nuevo)
   const porMkt = new Map<string, string[]>()
   for (const i of items) porMkt.set(i.mkt, [...(porMkt.get(i.mkt) ?? []), i.sku])
+  // Encender el dinámico lo pone el primero de la cola (prioridad 0, migración 360); apagarlo lo devuelve con los demás
+  const cambio: Record<string, unknown> = { proxima_at: new Date().toISOString(), ...(cambios.dinamico !== undefined ? { prioridad: cambios.dinamico ? 0 : 2 } : {}) }
   for (const [mkt, skus] of porMkt) {
     for (let i = 0; i < skus.length; i += 300) {
-      await s.from('bb_estado').update({ proxima_at: new Date().toISOString() }).eq('connection_id', connectionId).eq('marketplace_id', mkt).in('sku', skus.slice(i, i + 300))
+      const { error } = await s.from('bb_estado').update(cambio).eq('connection_id', connectionId).eq('marketplace_id', mkt).in('sku', skus.slice(i, i + 300))
+      if (error && 'prioridad' in cambio) await s.from('bb_estado').update({ proxima_at: cambio.proxima_at }).eq('connection_id', connectionId).eq('marketplace_id', mkt).in('sku', skus.slice(i, i + 300))
     }
   }
+  olvidarMemo()
   const texto = Object.entries(cambios).map(([k, v]) => `${k}: ${v === null ? 'automático/vacío' : String(v)}`).join(', ')
   const eventos = items.slice(0, 300).map((i) => ({ connection_id: connectionId, marketplace_id: i.mkt, sku: i.sku, tipo: 'manual', motivo: `Cambio a mano: ${texto}`.slice(0, 500), usuario }))
   if (eventos.length > 0) await s.from('bb_eventos').insert(eventos)
@@ -277,6 +309,11 @@ const CAMPOS_CONFIG: Record<string, { col: string; tipo: 'bool' | 'num' | 'txt' 
   lecturaRestoMin: { col: 'lectura_resto_min', tipo: 'num', min: 15, max: 2880 },
   lecturaSinStockMin: { col: 'lectura_sin_stock_min', tipo: 'num', min: 60, max: 10080 },
   mercados: { col: 'mercados', tipo: 'arr' },
+  // Blindajes (migración 360)
+  maxBajadasDia: { col: 'max_bajadas_dia', tipo: 'num', min: 1, max: 100 },
+  bajadaMaxDiaPct: { col: 'bajada_max_dia_pct', tipo: 'num', min: 1, max: 90 },
+  stockMinimo: { col: 'stock_minimo', tipo: 'num', min: 0, max: 1000 },
+  maxCambiosPasada: { col: 'max_cambios_pasada', tipo: 'num', min: 1, max: 2000 },
 }
 
 export async function guardarConfig(connectionId: string, cambios: Record<string, unknown>, usuario: string | null): Promise<string | null> {
@@ -294,7 +331,15 @@ export async function guardarConfig(connectionId: string, cambios: Record<string
       fila[c.col] = n
     }
   }
-  const { error } = await createServiceClient().from('bb_config').upsert(fila, { onConflict: 'connection_id' })
+  const s = createServiceClient()
+  let { error } = await s.from('bb_config').upsert(fila, { onConflict: 'connection_id' })
+  // Sin la migración 360 se guarda todo lo demás (los blindajes se quedan en sus valores de partida hasta que se lance)
+  const BLINDAJE = ['max_bajadas_dia', 'bajada_max_dia_pct', 'stock_minimo', 'max_cambios_pasada']
+  if (error && BLINDAJE.some((c) => error!.message.includes(c))) {
+    for (const c of BLINDAJE) delete fila[c]
+    ;({ error } = await s.from('bb_config').upsert(fila, { onConflict: 'connection_id' }))
+  }
   if (error) throw error
+  olvidarMemo()
   return null
 }
