@@ -123,6 +123,17 @@ export const TAREAS_CRON = [
       'han cambiado. La cadencia se ajusta en el motor de precios, no aquí.',
   },
   {
+    // Buy Box: el motor de precios dinámicos propio (lib/buybox/servidor.ts). Cada minuto lee lo que toca de cada cuenta vigilada (lo disputado cada 5 min,
+    // lo ganado cada 15, el resto cada hora) y mueve los precios de los productos en dinámico. Sin cuentas vigiladas contesta al momento sin hacer nada
+    id: 'buybox',
+    nombre: 'Buy Box: precios dinámicos',
+    ruta: '/api/buybox/cron',
+    cadaMinutos: 1,
+    que:
+      'Lee quién tiene la Buy Box de los productos de las cuentas vigiladas y, en los que tienen el precio dinámico encendido, baja lo justo para ' +
+      'ganarla o sube poco a poco cuando la tiene, siempre entre el suelo y el techo. Lo apunta todo en el registro del módulo Buy Box.',
+  },
+  {
     // Precios dinámicos de Entrais en PcComponentes (lib/pccomponentes/dinamico-servidor.ts). El reloj está en su configuración (30 min por defecto)
     id: 'pcc-precios',
     nombre: 'Precios dinámicos de PcComponentes',
@@ -621,6 +632,8 @@ export const POLITICA_DE_CARGA: Record<TareaCron, { prioridad: PrioridadDeTarea;
   'auditor-stock': { prioridad: 'baja', pesada: true, ayunoMaxMin: 120 },
   'entrais-precios': { prioridad: 'esencial' },
   'pcc-precios': { prioridad: 'normal' },
+  // Escribe precios y persigue la Buy Box: no puede quedarse parado aunque la base vaya justa (sus escrituras son pequeñas)
+  buybox: { prioridad: 'esencial' },
   'fba-remesas': { prioridad: 'baja', pesada: true, ayunoMaxMin: 12 * 60 },
   'fba-seguimiento': { prioridad: 'normal' },
   'fba-pedidos': { prioridad: 'baja', ayunoMaxMin: 6 * 60 },

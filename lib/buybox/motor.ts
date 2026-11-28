@@ -1,0 +1,424 @@
+/**
+ * BUY BOX · EL MOTOR DE PRECIOS DINÁMICOS. PURO: sin base de datos, sin red, sin reloj (la hora entra por parámetro). Se prueba con motor.prueba.ts.
+ *
+ * Por cada SKU y país decide UNA cosa: a qué precio ponerlo ahora, o dejarlo como está, y POR QUÉ (el motivo va al registro tal cual).
+ *
+ * ============ EL DINERO DE UNA VENTA (el mismo criterio que el análisis FBM/FBA de la plataforma) ============
+ *
+ *   margen = precio / (1 + IVA)            el IVA no es nuestro (en EE. UU. el precio no lo lleva: IVA 0)
+ *            − coste                       el COGS de la ficha de Productos (Sellerboard), en la moneda del país
+ *            − comisión de referencia      un % del precio CON IVA (Amazon la cobra así)
+ *            − tarifa FBA                  si lo envía Amazon
+ *            − otras tarifas
+ *            − envío propio                si lo envía el cliente (FBM) y se ha puesto cuánto cuesta
+ *   (las comisiones se dividen por 1 + IVA solo si la cuenta dice que llevan IVA dentro)
+ *
+ * SIN COSTE O SIN COMISIONES NO HAY MARGEN NI SUELO: el motor no toca un precio que no sabe si pierde dinero.
+ *
+ * ============ SUELO Y TECHO ============
+ *
+ *   suelo automático = el precio al que el margen es exactamente el margen mínimo (se despeja de la fórmula de arriba)
+ *   techo automático = el mayor de (suelo, Buy Box, nuestro precio, máximo de la Buy Box en 30 días) + un % de holgura
+ *   A mano manda lo que ponga una persona. Nunca se escribe un precio fuera de [suelo, techo].
+ *
+ * ============ A QUÉ PRECIO SE GANA ============
+ *
+ *   · La tenemos           el precio actual; y el FOEP (si Amazon lo da) es hasta dónde se puede SUBIR sin perderla.
+ *   · No la tenemos + FOEP el FOEP: Amazon dice que a ese precio de listing (o menos) la oferta destacada sería la nuestra.
+ *   · Sin FOEP             el precio puesto en casa de la Buy Box − un paso, menos nuestro envío. Si nosotros vamos con Prime y
+ *                          quien la tiene no, se permite ir por encima un % («ventaja Prime»). Es una estimación y se dice.
+ *
+ * ============ CÓMO SE MUEVE (para no entrar en guerras ni llamar la atención de Amazon) ============
+ *
+ *   · Como mucho un cambio cada `esperaCambioMin` por SKU, y las subidas cada `esperaSubidaMin`.
+ *   · Una bajada como mucho de `maxCambioPct` de golpe (si hace falta más, se llega en varios pasos).
+ *   · Subir: solo con la Buy Box en la mano, de `pasoSubidaPct` en `pasoSubidaPct`, hasta el FOEP, el techo o justo por debajo del
+ *     siguiente rival. Si al subir se pierde, la siguiente lectura la recupera bajando a lo que ya funcionaba.
+ *   · Amazon vendiendo en el ASIN (si se sabe) y «no competir con Amazon»: no se baja.
+ */
+
+export type Canal = 'FBA' | 'SFP' | 'FBM' | 'desconocido'
+export type EstadoBuyBox = 'nuestra' | 'de_otro' | 'nadie' | 'desconocido'
+export type Estrategia = 'ganar' | 'agresiva' | 'igualar' | 'solo_subir' | 'margen'
+
+export const ESTRATEGIAS: Record<Estrategia, { nombre: string; explicacion: string }> = {
+  ganar: { nombre: 'Ganar y subir', explicacion: 'Baja lo justo para ganar la Buy Box y, con ella, sube poco a poco hasta donde se pueda sin perderla.' },
+  agresiva: { nombre: 'Agresiva', explicacion: 'Como «Ganar y subir», pero baja un 1 % más por debajo del rival para asegurar la Buy Box.' },
+  igualar: { nombre: 'Igualar', explicacion: 'Se pone al precio de la Buy Box, sin bajar de él. No sube cuando la gana.' },
+  solo_subir: { nombre: 'Solo subir', explicacion: 'Nunca baja. Si tiene la Buy Box, sube hasta donde se pueda. Para productos que se venden solos.' },
+  margen: { nombre: 'Proteger margen', explicacion: 'Compite, pero con el suelo al doble del margen mínimo: prefiere vender menos a vender sin margen.' },
+}
+
+export interface Oferta {
+  /** Vendedor */
+  v: string
+  /** Precio de listing, sin envío */
+  p: number | null
+  /** Envío */
+  e: number | null
+  c: Canal
+  /** ¿Es la destacada? */
+  g: boolean
+  /** ¿Es la nuestra? */
+  n: boolean
+}
+
+export interface Reglas {
+  margenMinPct: number
+  techoExtraPct: number
+  pasoBajada: number
+  pasoSubidaPct: number
+  maxCambioPct: number
+  esperaCambioMin: number
+  esperaSubidaMin: number
+  siNoAlcanza: 'mantener' | 'suelo'
+  ventajaPrimePct: number
+  noCompetirAmazon: boolean
+  vendedoresIgnorados: readonly string[]
+  comisionesConIva: boolean
+  /** Lo que cuesta mandar un pedido propio (FBM), en la moneda del país. null = no se ha puesto */
+  envioFbm: number | null
+  /** IVA del país, en % (0 si el precio no lo lleva) */
+  ivaPct: number
+}
+
+export const REGLAS_POR_DEFECTO: Omit<Reglas, 'ivaPct' | 'envioFbm'> = {
+  margenMinPct: 10,
+  techoExtraPct: 25,
+  pasoBajada: 0.01,
+  pasoSubidaPct: 2,
+  maxCambioPct: 15,
+  esperaCambioMin: 10,
+  esperaSubidaMin: 45,
+  siNoAlcanza: 'mantener',
+  ventajaPrimePct: 0,
+  noCompetirAmazon: true,
+  vendedoresIgnorados: [],
+  comisionesConIva: false,
+}
+
+export interface Producto {
+  sku: string
+  dinamico: boolean
+  estrategia: Estrategia
+  suelo: number | null
+  techo: number | null
+  sueloAuto: boolean
+  techoAuto: boolean
+  margenMinPct: number | null
+  /** Coste por unidad en la moneda del país. null = sin coste */
+  coste: number | null
+}
+
+export interface Lectura {
+  precioNuestro: number | null
+  envioNuestro: number | null
+  canalNuestro: Canal
+  hayOferta: boolean
+  buybox: EstadoBuyBox
+  precioBuybox: number | null
+  envioBuybox: number | null
+  canalBuybox: Canal | null
+  vendedorBuybox: string | null
+  ofertas: readonly Oferta[]
+  /** FOEP de Amazon (precio de listing). Con la Buy Box es hasta dónde subir; sin ella, a cuánto bajar */
+  foep: number | null
+  amazonVende: 'si' | 'no' | 'indeterminado'
+  buyboxMax30: number | null
+}
+
+export interface Comisiones {
+  /** Comisión de referencia como fracción del precio con IVA (0,15 = 15 %) */
+  refPct: number | null
+  /** Tarifa FBA del canal actual (null si no es FBA o no se sabe) */
+  fba: number | null
+  /** Tarifa FBA si se mandara por FBA (para comparar FBA y FBM) */
+  fbaSiFba: number | null
+  otras: number | null
+}
+
+export interface Tiempos {
+  ahora: number
+  cambiadoAt: number | null
+  subidoAt: number | null
+}
+
+/* ------------------------------------------------------------------ */
+/* Céntimos: todo se redondea aquí                                      */
+/* ------------------------------------------------------------------ */
+
+const c = (x: number) => Math.round(x * 100)
+const e = (cent: number) => cent / 100
+const redondear = (x: number) => e(c(x))
+const arribaCent = (x: number) => e(Math.ceil(x * 100 - 1e-6))
+const abajoCent = (x: number) => e(Math.floor(x * 100 + 1e-6))
+const esPrime = (canal: Canal | null) => canal === 'FBA' || canal === 'SFP'
+
+/* ------------------------------------------------------------------ */
+/* Margen                                                              */
+/* ------------------------------------------------------------------ */
+
+export interface Margen { importe: number; pct: number }
+
+export type Escenario = 'actual' | 'fba' | 'fbm'
+
+/** El margen a un precio. null si falta el coste o la comisión: sin dato no hay número */
+export function margenA(precio: number | null, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm'>, canal: Canal, escenario: Escenario = 'actual'): Margen | null {
+  if (precio == null || !(precio > 0) || coste == null || com.refPct == null) return null
+  const k = 1 / (1 + reglas.ivaPct / 100)
+  const f = reglas.comisionesConIva ? k : 1
+  const base = precio * k
+  const fba = escenario === 'fba' ? com.fbaSiFba : escenario === 'fbm' ? 0 : canal === 'FBA' ? com.fba : 0
+  if (fba == null) return null
+  const envio = escenario === 'fbm' || (escenario === 'actual' && (canal === 'FBM' || canal === 'SFP')) ? (reglas.envioFbm ?? 0) : 0
+  const importe = base - coste - com.refPct * precio * f - fba * f - (com.otras ?? 0) * f - envio
+  return { importe: redondear(importe), pct: Math.round((importe / base) * 1000) / 10 }
+}
+
+/** El precio al que el margen es exactamente `margenPct`. null si no se puede (falta un dato o las comisiones se lo comen todo) */
+export function precioParaMargen(margenPct: number, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm'>, canal: Canal): number | null {
+  if (coste == null || com.refPct == null) return null
+  const k = 1 / (1 + reglas.ivaPct / 100)
+  const f = reglas.comisionesConIva ? k : 1
+  const fba = canal === 'FBA' ? com.fba : 0
+  if (fba == null) return null
+  const envio = canal === 'FBM' || canal === 'SFP' ? (reglas.envioFbm ?? 0) : 0
+  const fijos = coste + fba * f + (com.otras ?? 0) * f + envio
+  const den = k * (1 - margenPct / 100) - com.refPct * f
+  if (!(den > 0)) return null
+  return arribaCent(fijos / den)
+}
+
+/* ------------------------------------------------------------------ */
+/* Suelo y techo                                                       */
+/* ------------------------------------------------------------------ */
+
+export interface Limites { suelo: number | null; techo: number | null; sueloAuto: boolean; techoAuto: boolean; sueloMotivo: string | null }
+
+export function limites(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas): Limites {
+  const margenMin = (p.margenMinPct ?? reglas.margenMinPct) * (p.estrategia === 'margen' ? 2 : 1)
+  let suelo: number | null = p.sueloAuto ? precioParaMargen(margenMin, p.coste, com, reglas, l.canalNuestro) : p.suelo
+  let sueloMotivo: string | null = null
+  if (p.sueloAuto && suelo == null) sueloMotivo = p.coste == null ? 'falta el coste del producto' : com.refPct == null ? 'faltan las comisiones de Amazon' : 'las comisiones no dejan margen a ningún precio'
+  // Un suelo a mano nunca puede quedar por debajo de perder dinero si se sabe el coste: se avisa, pero manda la persona
+  if (!p.sueloAuto && suelo == null) sueloMotivo = 'no hay suelo puesto'
+  let techo: number | null
+  if (p.techoAuto) {
+    const ref = Math.max(l.precioBuybox ?? 0, l.precioNuestro ?? 0, l.buyboxMax30 ?? 0)
+    const base = Math.max(ref, suelo ?? 0)
+    techo = base > 0 ? arribaCent(base * (1 + reglas.techoExtraPct / 100)) : null
+  } else techo = p.techo
+  if (suelo != null && techo != null && techo < suelo) techo = suelo
+  if (suelo != null) suelo = redondear(suelo)
+  return { suelo, techo, sueloAuto: p.sueloAuto, techoAuto: p.techoAuto, sueloMotivo }
+}
+
+/* ------------------------------------------------------------------ */
+/* A qué precio se gana                                                */
+/* ------------------------------------------------------------------ */
+
+export type ComoSeGana = 'la_tenemos' | 'foep' | 'estimado' | 'no_es_precio' | 'sin_rivales' | 'sin_dato'
+
+export interface PrecioGanar { precio: number | null; como: ComoSeGana; texto: string }
+
+/** Las ofertas que cuentan como rivales: ni la nuestra, ni las ignoradas, ni sin precio */
+export function rivales(l: Lectura, reglas: Pick<Reglas, 'vendedoresIgnorados'>): Oferta[] {
+  const ign = new Set(reglas.vendedoresIgnorados)
+  return l.ofertas.filter((o) => !o.n && o.p != null && !ign.has(o.v))
+}
+
+export function precioParaGanar(l: Lectura, reglas: Reglas): PrecioGanar {
+  if (l.buybox === 'nuestra' && l.precioNuestro != null) {
+    return { precio: l.precioNuestro, como: 'la_tenemos', texto: l.foep != null && l.foep > l.precioNuestro ? `La tenemos; se podría subir hasta ${l.foep.toFixed(2)} sin perderla` : 'La tenemos' }
+  }
+  if (l.foep != null && l.foep > 0) return { precio: abajoCent(l.foep), como: 'foep', texto: `Amazon dice que se gana a ${l.foep.toFixed(2)} o menos` }
+  const envioNuestro = l.envioNuestro ?? 0
+  const ign = new Set(reglas.vendedoresIgnorados)
+  if (l.precioBuybox != null && !(l.vendedorBuybox && ign.has(l.vendedorBuybox))) {
+    const landed = l.precioBuybox + (l.envioBuybox ?? 0)
+    const ventaja = esPrime(l.canalNuestro) && !esPrime(l.canalBuybox) ? reglas.ventajaPrimePct / 100 : 0
+    const objetivo = ventaja > 0 ? landed * (1 + ventaja) - envioNuestro : landed - reglas.pasoBajada - envioNuestro
+    // Ya somos más baratos puestos en casa y aun así no es nuestra: no se pierde por precio (Prime, métricas, plazo de entrega)
+    if (l.precioNuestro != null && l.precioNuestro + envioNuestro < landed && ventaja === 0) {
+      const porque = esPrime(l.canalBuybox) && !esPrime(l.canalNuestro) ? 'quien la tiene va con Prime y nosotros no' : 'Amazon la da por métricas o plazo de entrega'
+      return { precio: null, como: 'no_es_precio', texto: `Ya somos más baratos y no la tenemos: ${porque}` }
+    }
+    return { precio: objetivo > 0 ? abajoCent(objetivo) : null, como: 'estimado', texto: `Estimado: ${reglas.pasoBajada.toFixed(2)} por debajo de la Buy Box puesta en casa` }
+  }
+  const rs = rivales(l, reglas)
+  if (rs.length === 0) return { precio: null, como: 'sin_rivales', texto: 'No hay rivales: la Buy Box depende solo de nosotros' }
+  const min = Math.min(...rs.map((o) => (o.p ?? 0) + (o.e ?? 0)))
+  const objetivo = min - reglas.pasoBajada - envioNuestro
+  return { precio: objetivo > 0 ? abajoCent(objetivo) : null, como: 'estimado', texto: 'Estimado: por debajo del rival más barato (nadie tiene la Buy Box)' }
+}
+
+/* ------------------------------------------------------------------ */
+/* La decisión                                                          */
+/* ------------------------------------------------------------------ */
+
+export type Accion = 'mantener' | 'bajar' | 'subir'
+
+export interface Decision {
+  accion: Accion
+  /** El precio que se manda (null si se mantiene) */
+  precio: number | null
+  motivo: string
+  limites: Limites
+  ganar: PrecioGanar
+}
+
+const minutos = (ms: number) => Math.round(ms / 60_000)
+
+export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas, t: Tiempos): Decision {
+  const lim = limites(p, l, com, reglas)
+  const ganar = precioParaGanar(l, reglas)
+  const mantener = (motivo: string): Decision => ({ accion: 'mantener', precio: null, motivo, limites: lim, ganar })
+
+  if (!p.dinamico) return mantener('Precio dinámico apagado')
+  if (!l.hayOferta || l.precioNuestro == null) return mantener('No tenemos oferta activa en este país')
+  if (lim.suelo == null) return mantener(`Sin suelo no se toca: ${lim.sueloMotivo ?? 'falta el suelo'}`)
+  if (lim.techo == null) return mantener('Sin techo no se toca')
+
+  const actual = l.precioNuestro
+  const desdeCambio = t.cambiadoAt != null ? t.ahora - t.cambiadoAt : Infinity
+  const desdeSubida = t.subidoAt != null ? t.ahora - t.subidoAt : Infinity
+
+  // Fuera de los límites (alguien lo cambió a mano, o el suelo ha subido porque subió el coste): se corrige primero, sin esperas
+  if (actual < lim.suelo) return { accion: 'subir', precio: lim.suelo, motivo: `Estaba por debajo del suelo (${lim.suelo.toFixed(2)}): se sube al suelo`, limites: lim, ganar }
+  if (actual > lim.techo) return { accion: 'bajar', precio: lim.techo, motivo: `Estaba por encima del techo (${lim.techo.toFixed(2)}): se baja al techo`, limites: lim, ganar }
+
+  if (desdeCambio < reglas.esperaCambioMin * 60_000) return mantener(`Esperando: el último cambio fue hace ${minutos(desdeCambio)} min`)
+
+  /* ---------- con la Buy Box: subir con cuidado ---------- */
+  if (l.buybox === 'nuestra') {
+    if (p.estrategia === 'igualar') return mantener('Tenemos la Buy Box (estrategia «Igualar»: no sube)')
+    if (desdeSubida < reglas.esperaSubidaMin * 60_000) return mantener(`Tenemos la Buy Box; la próxima subida en ${reglas.esperaSubidaMin - minutos(desdeSubida)} min`)
+    // El siguiente rival por encima, puesto en casa: no pasarse de él
+    const envioNuestro = l.envioNuestro ?? 0
+    const porEncima = rivales(l, reglas).map((o) => (o.p ?? 0) + (o.e ?? 0) - envioNuestro).filter((x) => x > actual)
+    let tope = lim.techo
+    let porque = 'el techo'
+    if (l.foep != null && l.foep > actual && l.foep < tope) { tope = abajoCent(l.foep); porque = 'el precio hasta el que Amazon nos la mantiene' }
+    if (porEncima.length > 0) {
+      const siguiente = abajoCent(Math.min(...porEncima) - reglas.pasoBajada)
+      if (siguiente < tope) { tope = siguiente; porque = 'justo por debajo del siguiente rival' }
+    }
+    const unPaso = arribaCent(actual * (1 + reglas.pasoSubidaPct / 100))
+    const nuevo = Math.min(tope, unPaso)
+    if (nuevo - actual < 0.01) return mantener(`Tenemos la Buy Box y no hay hueco para subir (tope: ${porque})`)
+    return { accion: 'subir', precio: redondear(nuevo), motivo: `Tenemos la Buy Box: se sube un paso (hasta ${porque})`, limites: lim, ganar }
+  }
+
+  /* ---------- sin la Buy Box ---------- */
+  if (l.amazonVende === 'si' && reglas.noCompetirAmazon) return mantener('Amazon vende en este producto: no se compite con él (Ajustes)')
+  if (l.buybox === 'de_otro' && l.vendedorBuybox && reglas.vendedoresIgnorados.includes(l.vendedorBuybox)) return mantener('La Buy Box la tiene un vendedor que se ignora (Ajustes)')
+  if (p.estrategia === 'solo_subir') return mantener('No tenemos la Buy Box (estrategia «Solo subir»: no baja)')
+
+  let objetivo: number | null
+  let motivo: string
+  if (p.estrategia === 'igualar') {
+    objetivo = l.precioBuybox
+    motivo = 'Se iguala el precio de la Buy Box'
+  } else {
+    objetivo = ganar.precio
+    motivo = ganar.como === 'foep' ? 'Se baja al precio al que Amazon dice que se gana' : 'Se baja a lo justo para ganar la Buy Box'
+    if (objetivo != null && p.estrategia === 'agresiva') {
+      objetivo = abajoCent(objetivo * 0.99)
+      motivo += ' (agresiva: un 1 % más)'
+    }
+  }
+  if (objetivo == null) {
+    if (ganar.como === 'no_es_precio') return mantener(`${ganar.texto}: bajar no la traería`)
+    if (ganar.como === 'sin_rivales') {
+      // Nadie compite y aun así no es nuestra (p. ej., Amazon no destaca ninguna): se prueba a subir si hay hueco
+      return mantener('Sin rivales y sin Buy Box: Amazon no destaca ninguna oferta (revisar precio de referencia o la ficha)')
+    }
+    return mantener('No se sabe a qué precio se gana')
+  }
+  if (objetivo < lim.suelo) {
+    if (reglas.siNoAlcanza === 'suelo' && actual > lim.suelo) {
+      return paso(actual, lim.suelo, reglas, lim, ganar, `Para ganar habría que bajar a ${objetivo.toFixed(2)}, por debajo del suelo: se queda en el suelo (${lim.suelo.toFixed(2)})`)
+    }
+    return mantener(`Para ganar habría que bajar a ${objetivo.toFixed(2)}, por debajo del suelo (${lim.suelo.toFixed(2)}): no se baja`)
+  }
+  objetivo = Math.min(objetivo, lim.techo)
+  if (Math.abs(objetivo - actual) < 0.01) return mantener('Ya está al precio para ganar; esperando a que Amazon la dé')
+  // Sin la Buy Box nunca se SUBE para «ganarla»: si el precio de ganar está por encima, ya somos baratos y lo que falta no es precio
+  if (objetivo > actual && p.estrategia !== 'igualar') return mantener(`Ya estamos por debajo del precio de ganar (${objetivo.toFixed(2)}): no se pierde por precio`)
+  return paso(actual, objetivo, reglas, lim, ganar, motivo)
+}
+
+/** Va hacia `objetivo` respetando el cambio máximo de golpe */
+function paso(actual: number, objetivo: number, reglas: Reglas, lim: Limites, ganar: PrecioGanar, motivo: string): Decision {
+  const max = reglas.maxCambioPct / 100
+  let precio = objetivo
+  let nota = ''
+  if (objetivo < actual && objetivo < actual * (1 - max)) {
+    precio = arribaCent(actual * (1 - max))
+    nota = ` (por pasos: como mucho un ${reglas.maxCambioPct} % de golpe)`
+  } else if (objetivo > actual && objetivo > actual * (1 + max)) {
+    precio = abajoCent(actual * (1 + max))
+    nota = ` (por pasos: como mucho un ${reglas.maxCambioPct} % de golpe)`
+  }
+  if (lim.suelo != null) precio = Math.max(precio, lim.suelo)
+  if (lim.techo != null) precio = Math.min(precio, lim.techo)
+  precio = redondear(precio)
+  return { accion: precio < actual ? 'bajar' : precio > actual ? 'subir' : 'mantener', precio: precio === actual ? null : precio, motivo: motivo + nota, limites: lim, ganar }
+}
+
+/* ------------------------------------------------------------------ */
+/* FBA o FBM                                                           */
+/* ------------------------------------------------------------------ */
+
+export interface ComparacionCanal {
+  /** El precio de referencia: el de ganar o, si se tiene, el actual */
+  precio: number | null
+  fba: Margen | null
+  fbm: Margen | null
+  /** Qué canal deja más margen al precio de ganar. null = no se puede decir */
+  mejor: 'FBA' | 'FBM' | null
+  /** ¿Puede ganar una oferta sin Prime? Solo si la Buy Box la tiene alguien sin Prime o no hay rivales con Prime */
+  fbmPuedeGanar: boolean
+  texto: string
+}
+
+export function compararCanales(l: Lectura, ganar: PrecioGanar, p: Producto, com: Comisiones, reglas: Reglas): ComparacionCanal {
+  const precio = ganar.precio ?? l.precioBuybox ?? l.precioNuestro
+  const fba = margenA(precio, p.coste, com, reglas, 'FBA', 'fba')
+  const fbm = margenA(precio, p.coste, com, { ...reglas, envioFbm: reglas.envioFbm ?? 0 }, 'FBM', 'fbm')
+  const rs = rivales(l, reglas)
+  const fbmPuedeGanar = (l.canalBuybox != null && !esPrime(l.canalBuybox)) || !rs.some((o) => esPrime(o.c))
+  let mejor: ComparacionCanal['mejor'] = null
+  if (fba && fbm) mejor = fbm.importe > fba.importe && fbmPuedeGanar ? 'FBM' : 'FBA'
+  else if (fba) mejor = 'FBA'
+  else if (fbm && fbmPuedeGanar) mejor = 'FBM'
+  // Si el canal elegido no deja dinero a ese precio, no hay «mejor»: no compensa en ninguno
+  const margenMejor = mejor === 'FBA' ? fba?.importe : mejor === 'FBM' ? fbm?.importe : null
+  const sinMargen = mejor != null && (margenMejor ?? 0) <= 0
+  if (sinMargen) mejor = null
+  const texto =
+    sinMargen
+      ? `A ${precio?.toFixed(2) ?? '?'} no deja margen en ningún canal (FBA ${fba ? fba.importe.toFixed(2) : '—'}, FBM ${fbm ? fbm.importe.toFixed(2) : '—'})`
+      : mejor == null
+      ? 'Falta el coste o las comisiones para comparar'
+      : mejor === 'FBM'
+        ? `Con FBM se gana y deja ${fbm!.importe.toFixed(2)} por unidad (FBA ${fba ? fba.importe.toFixed(2) : '—'})`
+        : fbmPuedeGanar
+          ? `FBA deja más (${fba!.importe.toFixed(2)} frente a ${fbm ? fbm.importe.toFixed(2) : '—'} con FBM)`
+          : `Los rivales van con Prime: sin FBA es difícil ganar. FBA deja ${fba ? fba.importe.toFixed(2) : '—'}`
+  return { precio, fba, fbm, mejor, fbmPuedeGanar, texto }
+}
+
+/* ------------------------------------------------------------------ */
+/* Cada cuánto se vuelve a leer                                         */
+/* ------------------------------------------------------------------ */
+
+export interface Frecuencias { disputadosMin: number; ganadosMin: number; restoMin: number; sinStockMin: number }
+
+/** Lo disputado (dinámico y sin Buy Box, o con rivales pegados) cada pocos minutos; lo ganado y estable, menos; lo que no se vende, poco */
+export function proximaLectura(dinamico: boolean, l: Pick<Lectura, 'buybox' | 'hayOferta'>, conStock: boolean, f: Frecuencias, ahora: number): number {
+  if (!conStock || !l.hayOferta) return ahora + f.sinStockMin * 60_000
+  if (!dinamico) return ahora + f.restoMin * 60_000
+  if (l.buybox === 'nuestra') return ahora + f.ganadosMin * 60_000
+  return ahora + f.disputadosMin * 60_000
+}

@@ -1,0 +1,289 @@
+import 'server-only'
+import { createServiceClient } from '@/lib/supabase/service'
+import { tiposDeCambio } from '@/lib/divisas/servidor'
+import { marketplaceById } from '@/lib/types/amazon'
+import { compararCanales, precioParaGanar, type Canal, type Comisiones, type Estrategia, type Lectura, type Oferta, type Producto } from './motor'
+import { configDeFila, configPorDefecto, reglasDe, type ConfigBB } from './servidor'
+import { perfilDeRival, type CompetidorBB, type ConfigUI, type CuentaBB, type EventoBB, type FilaBB, type PuntoEvolucion, type RespuestaBB } from './tipos-ui'
+
+/**
+ * BUY BOX · LO QUE LEE Y GUARDA LA PANTALLA. SOLO SERVIDOR. El cliente se traduce a SUS conexiones aquí; nada cruza clientes.
+ */
+
+type Servicio = ReturnType<typeof createServiceClient>
+const num = (x: unknown): number | null => (x == null || x === '' ? null : Number.isFinite(Number(x)) ? Number(x) : null)
+const esFaltaTabla = (m: string | undefined) => /does not exist|schema cache|Could not find the table/i.test(m ?? '')
+
+export async function conexionesDe(s: Servicio, amazonClientId: string): Promise<Array<{ id: string; name: string; marketplace_ids: string[]; marketplaces_activos: string[] }>> {
+  const { data, error } = await s.from('amazon_connections').select('id, name, marketplace_ids, marketplaces_activos').eq('client_id', amazonClientId).eq('is_active', true).order('name')
+  if (error) throw error
+  return ((data ?? []) as Array<{ id: string; name: string; marketplace_ids: string[] | null; marketplaces_activos: string[] | null }>).map((c) => ({ ...c, marketplace_ids: c.marketplace_ids ?? [], marketplaces_activos: c.marketplaces_activos ?? [] }))
+}
+
+/** ¿Es esta conexión de este cliente? La única puerta de las escrituras */
+export async function conexionDelCliente(s: Servicio, amazonClientId: string, connectionId: string): Promise<boolean> {
+  const { data } = await s.from('amazon_connections').select('id').eq('id', connectionId).eq('client_id', amazonClientId).maybeSingle()
+  return Boolean(data)
+}
+
+const aUI = (c: ConfigBB): ConfigUI => {
+  const { connectionId: _id, ...resto } = c
+  return resto
+}
+
+async function todas<T>(f: (desde: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, tope = 30_000): Promise<T[]> {
+  const out: T[] = []
+  for (let desde = 0; desde < tope; desde += 1000) {
+    const { data, error } = await f(desde)
+    if (error) throw error
+    const filas = (data ?? []) as T[]
+    out.push(...filas)
+    if (filas.length < 1000) break
+  }
+  return out
+}
+
+export async function datosDeCliente(amazonClientId: string): Promise<RespuestaBB> {
+  const s = createServiceClient()
+  const conexiones = await conexionesDe(s, amazonClientId)
+  if (conexiones.length === 0) return { cuentas: [], filas: [], evolucion: [] }
+  const ids = conexiones.map((c) => c.id)
+
+  const { data: cfgs, error: eCfg } = await s.from('bb_config').select('*').in('connection_id', ids)
+  if (eCfg && esFaltaTabla(eCfg.message)) {
+    return { cuentas: conexiones.map((c) => ({ connectionId: c.id, nombre: c.name, mercados: [], mercadosPosibles: c.marketplace_ids, config: aUI(configPorDefecto(c.id)) })), filas: [], evolucion: [], faltaMigracion: true }
+  }
+  const cfgDe = new Map(((cfgs ?? []) as Array<Record<string, unknown>>).map((f) => [String(f.connection_id), configDeFila(f)]))
+  const cuentas: CuentaBB[] = conexiones.map((c) => {
+    const cfg = cfgDe.get(c.id) ?? configPorDefecto(c.id)
+    const mercados = cfg.mercados.length ? cfg.mercados : c.marketplaces_activos.length ? c.marketplaces_activos : c.marketplace_ids
+    return { connectionId: c.id, nombre: c.name, mercados, mercadosPosibles: c.marketplace_ids, config: aUI(cfg) }
+  })
+
+  const [estados, prods, costes, listings, cuentasVentas, tipos, evo] = await Promise.all([
+    todas<Record<string, unknown>>((d) => s.from('bb_estado').select('*').in('connection_id', ids).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999)),
+    todas<Record<string, unknown>>((d) => s.from('bb_productos').select('*').in('connection_id', ids).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999)),
+    todas<{ connection_id: string; sku: string; coste: number }>((d) => s.from('ventas_costes').select('connection_id, sku, coste').in('connection_id', ids).order('connection_id').order('sku').range(d, d + 999)),
+    todas<Record<string, unknown>>((d) => s.from('amazon_listings').select('connection_id, marketplace_id, sku, title, marca, quantity, fba_fulfillable_quantity, fulfillment_channel_code').in('connection_id', ids).or('quantity.gt.0,fba_fulfillable_quantity.gt.0').order('id').range(d, d + 999)),
+    s.from('ventas_cuentas').select('connection_id, iva_pct').in('connection_id', ids),
+    tiposDeCambio(),
+    s.rpc('bb_evolucion', { p_conexiones: ids, p_dias: 30 }),
+  ])
+  const k = (c: unknown, m: unknown, sku: unknown) => `${c}|${m}|${sku}`
+  const prodDe = new Map(prods.map((p) => [k(p.connection_id, p.marketplace_id, p.sku), p]))
+  const costeDe = new Map(costes.map((c) => [`${c.connection_id}|${c.sku}`, Number(c.coste)]))
+  const listingDe = new Map(listings.map((l) => [k(l.connection_id, l.marketplace_id, l.sku), l]))
+  const ivaDeCuenta = new Map(((cuentasVentas.data ?? []) as Array<{ connection_id: string; iva_pct: number }>).map((c) => [c.connection_id, num(c.iva_pct)]))
+
+  const filas: FilaBB[] = estados.map((e) => {
+    const cid = String(e.connection_id)
+    const mkt = String(e.marketplace_id)
+    const sku = String(e.sku)
+    const p = prodDe.get(k(cid, mkt, sku))
+    const l = listingDe.get(k(cid, mkt, sku))
+    const moneda = (e.moneda as string | null) ?? marketplaceById(mkt)?.currency ?? 'EUR'
+    const costeManual = num(p?.coste)
+    const costeSb = costeDe.get(`${cid}|${sku}`) ?? null
+    const coste = costeManual ?? costeSb
+    const fx = tipos.porEuro[moneda] ?? 1
+    const cfg = cfgDe.get(cid) ?? configPorDefecto(cid)
+    const reglas = reglasDe(cfg, mkt, ivaDeCuenta.get(cid) ?? null, tipos.porEuro, moneda)
+    const ofertas = ((e.ofertas as Oferta[] | null) ?? [])
+    const canal = ((e.canal_nuestro as Canal | null) ?? (/AMAZON/i.test(String(l?.fulfillment_channel_code ?? '')) ? 'FBA' : 'FBM')) as Canal
+    const com: Comisiones = { refPct: num(e.fee_ref_pct), fba: num(e.fee_fba), fbaSiFba: num(e.fee_fba_si_fba), otras: num(e.fee_otras) }
+    const producto: Producto = {
+      sku, dinamico: Boolean(p?.dinamico), estrategia: ((p?.estrategia as Estrategia) ?? 'ganar'), suelo: num(p?.suelo), techo: num(p?.techo),
+      sueloAuto: p ? p.suelo_auto !== false : true, techoAuto: p ? p.techo_auto !== false : true, margenMinPct: num(p?.margen_min_pct),
+      coste: coste != null ? Math.round(coste * fx * 100) / 100 : null,
+    }
+    const lect: Lectura = {
+      precioNuestro: num(e.precio_nuestro), envioNuestro: num(e.envio_nuestro), canalNuestro: canal, hayOferta: e.hay_oferta !== false,
+      buybox: (e.buybox as Lectura['buybox']) ?? 'desconocido', precioBuybox: num(e.precio_buybox), envioBuybox: num(e.envio_buybox), canalBuybox: (e.canal_buybox as Canal | null) ?? null,
+      vendedorBuybox: (e.vendedor_buybox as string | null) ?? null, ofertas, foep: num(e.foep), amazonVende: ((e.amazon_vende as Lectura['amazonVende']) ?? 'indeterminado'), buyboxMax30: num(e.buybox_max_30),
+    }
+    const cmp = e.leido_at ? compararCanales(lect, precioParaGanar(lect, reglas), producto, com, reglas) : null
+    return {
+      connectionId: cid, mkt, sku, asin: (e.asin as string | null) ?? null, titulo: (l?.title as string | null) ?? null, marca: (l?.marca as string | null) ?? null,
+      canal, stock: Number(l?.fba_fulfillable_quantity ?? 0) + Number(l?.quantity ?? 0), moneda,
+      precio: lect.precioNuestro, buybox: e.leido_at ? lect.buybox : null, precioBuybox: lect.precioBuybox, envioBuybox: lect.envioBuybox, canalBuybox: lect.canalBuybox, vendedorBuybox: lect.vendedorBuybox,
+      competidores: num(e.competidores), competidoresPrime: num(e.competidores_prime), precioMinRival: num(e.precio_min_rival), amazonVende: (e.amazon_vende as string | null) ?? null,
+      foep: lect.foep, precioGanar: num(e.precio_ganar), suelo: num(e.suelo_calc) ?? producto.suelo, techo: num(e.techo_calc) ?? producto.techo, sueloAuto: producto.sueloAuto, techoAuto: producto.techoAuto,
+      margenActual: num(e.margen_actual), margenActualPct: num(e.margen_actual_pct), margenGanar: num(e.margen_ganar), margenGanarPct: num(e.margen_ganar_pct),
+      decision: (e.decision as string | null) ?? null, objetivo: num(e.precio_objetivo), motivo: (e.motivo as string | null) ?? null,
+      leidoAt: (e.leido_at as string | null) ?? null, cambiadoAt: (e.cambiado_at as string | null) ?? null, buyboxDesde: (e.buybox_desde as string | null) ?? null,
+      dinamico: producto.dinamico, estrategia: producto.estrategia, margenMinPct: producto.margenMinPct,
+      coste, costeOrigen: costeManual != null ? 'manual' : costeSb != null ? 'sellerboard' : null,
+      feeRefPct: com.refPct, feeFba: com.fba, feeFbaSiFba: com.fbaSiFba, ofertas,
+      diaLecturas: Number(e.dia_lecturas ?? 0), diaGanadas: Number(e.dia_ganadas ?? 0),
+      margenFba: cmp?.fba?.importe ?? null, margenFbm: cmp?.fbm?.importe ?? null, mejorCanal: cmp?.mejor ?? null, fbmPuedeGanar: cmp?.fbmPuedeGanar ?? false, canalTexto: cmp?.texto ?? null,
+      error: (e.error as string | null) ?? null,
+    }
+  })
+
+  const porDia = new Map<string, { lecturas: number; ganadas: number }>()
+  for (const r of ((evo.data ?? []) as Array<{ dia: string; lecturas: number; ganadas: number }>)) {
+    const a = porDia.get(r.dia) ?? { lecturas: 0, ganadas: 0 }
+    a.lecturas += Number(r.lecturas)
+    a.ganadas += Number(r.ganadas)
+    porDia.set(r.dia, a)
+  }
+  // Hoy, de lo que llevan las filas
+  const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
+  const deHoy = estados.filter((e) => e.dia === hoy).reduce<{ lecturas: number; ganadas: number }>((a, e) => ({ lecturas: a.lecturas + Number(e.dia_lecturas ?? 0), ganadas: a.ganadas + Number(e.dia_ganadas ?? 0) }), { lecturas: 0, ganadas: 0 })
+  if (deHoy.lecturas > 0) porDia.set(hoy, deHoy)
+  const evolucion: PuntoEvolucion[] = [...porDia.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dia, x]) => ({ dia, ...x, pct: x.lecturas ? Math.round((x.ganadas / x.lecturas) * 1000) / 10 : 0 }))
+
+  return { cuentas, filas, evolucion }
+}
+
+export async function eventosDeCliente(amazonClientId: string, f: { tipo?: string | null; sku?: string | null; antesDe?: number | null; limite?: number }): Promise<EventoBB[]> {
+  const s = createServiceClient()
+  const ids = (await conexionesDe(s, amazonClientId)).map((c) => c.id)
+  if (ids.length === 0) return []
+  let q = s.from('bb_eventos').select('*').in('connection_id', ids).order('id', { ascending: false }).limit(Math.min(500, f.limite ?? 300))
+  if (f.tipo) q = q.in('tipo', f.tipo.split(','))
+  if (f.sku) q = q.eq('sku', f.sku)
+  if (f.antesDe) q = q.lt('id', f.antesDe)
+  const { data, error } = await q
+  if (error) { if (esFaltaTabla(error.message)) return []; throw error }
+  return ((data ?? []) as Array<Record<string, unknown>>).map((e) => ({
+    id: Number(e.id), connectionId: String(e.connection_id), mkt: String(e.marketplace_id), sku: String(e.sku), asin: (e.asin as string | null) ?? null,
+    tipo: e.tipo as EventoBB['tipo'], precioAntes: num(e.precio_antes), precioDespues: num(e.precio_despues), precioBuybox: num(e.precio_buybox),
+    vendedor: (e.vendedor as string | null) ?? null, canal: (e.canal as string | null) ?? null, motivo: (e.motivo as string | null) ?? null, usuario: (e.usuario as string | null) ?? null, at: String(e.at),
+  }))
+}
+
+export async function competidoresDeCliente(amazonClientId: string): Promise<CompetidorBB[]> {
+  const s = createServiceClient()
+  const ids = (await conexionesDe(s, amazonClientId)).map((c) => c.id)
+  if (ids.length === 0) return []
+  const { data, error } = await s.from('bb_competidores').select('*').in('connection_id', ids).order('lecturas', { ascending: false }).limit(500)
+  if (error) { if (esFaltaTabla(error.message)) return []; throw error }
+  return ((data ?? []) as Array<Record<string, unknown>>).map((c) => {
+    const lecturas = Number(c.lecturas ?? 0)
+    const fba = Number(c.fba_veces ?? 0)
+    const fbm = Number(c.fbm_veces ?? 0)
+    const base = {
+      mkt: String(c.marketplace_id), vendedor: String(c.vendedor), lecturas, buyboxVeces: Number(c.buybox_veces ?? 0),
+      buyboxPct: lecturas ? Math.round((Number(c.buybox_veces ?? 0) / lecturas) * 1000) / 10 : 0,
+      canal: (fba > fbm * 3 ? 'FBA' : fbm > fba * 3 ? 'FBM' : 'mixto') as CompetidorBB['canal'],
+      porDebajoPct: lecturas ? Math.round((Number(c.por_debajo ?? 0) / lecturas) * 1000) / 10 : 0,
+      diffMediaPct: lecturas ? Math.round((Number(c.suma_diff_pct ?? 0) / lecturas) * 1000) / 10 : 0,
+      bajadas: Number(c.bajadas ?? 0), subidas: Number(c.subidas ?? 0), reacciones: Number(c.reacciones ?? 0),
+      productos: ((c.skus as string[] | null) ?? []).length, skus: (c.skus as string[] | null) ?? [], horas: (c.horas as number[] | null) ?? [],
+      primeraVez: String(c.primera_vez), ultimaVez: String(c.ultima_vez),
+    }
+    return { ...base, perfil: perfilDeRival(base) }
+  })
+}
+
+/* ------------------------------------------------------------------ */
+/* Escrituras                                                          */
+/* ------------------------------------------------------------------ */
+
+export interface CambiosProducto {
+  dinamico?: boolean
+  estrategia?: Estrategia
+  suelo?: number | null
+  techo?: number | null
+  sueloAuto?: boolean
+  techoAuto?: boolean
+  margenMinPct?: number | null
+  coste?: number | null
+}
+
+const ESTRATEGIAS_OK = new Set(['ganar', 'agresiva', 'igualar', 'solo_subir', 'margen'])
+
+export function validarCambios(c: Record<string, unknown>): CambiosProducto | string {
+  const out: CambiosProducto = {}
+  if ('dinamico' in c) out.dinamico = Boolean(c.dinamico)
+  if ('estrategia' in c) { if (!ESTRATEGIAS_OK.has(String(c.estrategia))) return 'Estrategia desconocida'; out.estrategia = c.estrategia as Estrategia }
+  for (const k of ['suelo', 'techo', 'margenMinPct', 'coste'] as const) {
+    if (k in c) {
+      const v = c[k] == null || c[k] === '' ? null : Number(c[k])
+      if (v != null && (!Number.isFinite(v) || v < 0 || v > 100_000)) return `Valor no válido en ${k}`
+      out[k] = v == null ? null : Math.round(v * 100) / 100
+    }
+  }
+  if ('sueloAuto' in c) out.sueloAuto = Boolean(c.sueloAuto)
+  if ('techoAuto' in c) out.techoAuto = Boolean(c.techoAuto)
+  if (out.suelo != null && out.techo != null && out.techo < out.suelo) return 'El techo no puede ser menor que el suelo'
+  return out
+}
+
+/** Guarda los cambios de una lista de SKU (uno, una marca, todos…). Encender el dinámico adelanta su lectura para que actúe ya */
+export async function guardarProductos(connectionId: string, items: Array<{ mkt: string; sku: string }>, cambios: CambiosProducto, usuario: string | null): Promise<number> {
+  const s = createServiceClient()
+  const filas = items.map((i) => ({
+    connection_id: connectionId, marketplace_id: i.mkt, sku: i.sku, updated_at: new Date().toISOString(), updated_by: usuario,
+    ...(cambios.dinamico !== undefined ? { dinamico: cambios.dinamico } : {}),
+    ...(cambios.estrategia !== undefined ? { estrategia: cambios.estrategia } : {}),
+    ...(cambios.suelo !== undefined ? { suelo: cambios.suelo } : {}),
+    ...(cambios.techo !== undefined ? { techo: cambios.techo } : {}),
+    ...(cambios.sueloAuto !== undefined ? { suelo_auto: cambios.sueloAuto } : {}),
+    ...(cambios.techoAuto !== undefined ? { techo_auto: cambios.techoAuto } : {}),
+    ...(cambios.margenMinPct !== undefined ? { margen_min_pct: cambios.margenMinPct } : {}),
+    ...(cambios.coste !== undefined ? { coste: cambios.coste } : {}),
+  }))
+  for (let i = 0; i < filas.length; i += 500) {
+    const { error } = await s.from('bb_productos').upsert(filas.slice(i, i + 500), { onConflict: 'connection_id,marketplace_id,sku' })
+    if (error) throw error
+  }
+  // Que se lean ya (y el motor actúe con lo nuevo)
+  const porMkt = new Map<string, string[]>()
+  for (const i of items) porMkt.set(i.mkt, [...(porMkt.get(i.mkt) ?? []), i.sku])
+  for (const [mkt, skus] of porMkt) {
+    for (let i = 0; i < skus.length; i += 300) {
+      await s.from('bb_estado').update({ proxima_at: new Date().toISOString() }).eq('connection_id', connectionId).eq('marketplace_id', mkt).in('sku', skus.slice(i, i + 300))
+    }
+  }
+  const texto = Object.entries(cambios).map(([k, v]) => `${k}: ${v === null ? 'automático/vacío' : String(v)}`).join(', ')
+  const eventos = items.slice(0, 300).map((i) => ({ connection_id: connectionId, marketplace_id: i.mkt, sku: i.sku, tipo: 'manual', motivo: `Cambio a mano: ${texto}`.slice(0, 500), usuario }))
+  if (eventos.length > 0) await s.from('bb_eventos').insert(eventos)
+  return filas.length
+}
+
+const CAMPOS_CONFIG: Record<string, { col: string; tipo: 'bool' | 'num' | 'txt' | 'arr'; min?: number; max?: number; valores?: string[] }> = {
+  vigilar: { col: 'vigilar', tipo: 'bool' },
+  modo: { col: 'modo', tipo: 'txt', valores: ['activo', 'simulacion'] },
+  margenMinPct: { col: 'margen_min_pct', tipo: 'num', min: 0, max: 90 },
+  techoExtraPct: { col: 'techo_extra_pct', tipo: 'num', min: 0, max: 500 },
+  pasoBajada: { col: 'paso_bajada', tipo: 'num', min: 0, max: 50 },
+  pasoSubidaPct: { col: 'paso_subida_pct', tipo: 'num', min: 0, max: 50 },
+  maxCambioPct: { col: 'max_cambio_pct', tipo: 'num', min: 1, max: 90 },
+  esperaCambioMin: { col: 'espera_cambio_min', tipo: 'num', min: 2, max: 1440 },
+  esperaSubidaMin: { col: 'espera_subida_min', tipo: 'num', min: 5, max: 1440 },
+  siNoAlcanza: { col: 'si_no_alcanza', tipo: 'txt', valores: ['mantener', 'suelo'] },
+  ventajaPrimePct: { col: 'ventaja_prime_pct', tipo: 'num', min: 0, max: 50 },
+  noCompetirAmazon: { col: 'no_competir_amazon', tipo: 'bool' },
+  vendedoresIgnorados: { col: 'vendedores_ignorados', tipo: 'arr' },
+  vendedoresAmazon: { col: 'vendedores_amazon', tipo: 'arr' },
+  comisionesConIva: { col: 'comisiones_con_iva', tipo: 'bool' },
+  envioFbm: { col: 'envio_fbm', tipo: 'num', min: 0, max: 500 },
+  ivaPorPais: { col: 'iva_por_pais', tipo: 'bool' },
+  lecturaDisputadosMin: { col: 'lectura_disputados_min', tipo: 'num', min: 2, max: 1440 },
+  lecturaGanadosMin: { col: 'lectura_ganados_min', tipo: 'num', min: 5, max: 1440 },
+  lecturaRestoMin: { col: 'lectura_resto_min', tipo: 'num', min: 15, max: 2880 },
+  lecturaSinStockMin: { col: 'lectura_sin_stock_min', tipo: 'num', min: 60, max: 10080 },
+  mercados: { col: 'mercados', tipo: 'arr' },
+}
+
+export async function guardarConfig(connectionId: string, cambios: Record<string, unknown>, usuario: string | null): Promise<string | null> {
+  const fila: Record<string, unknown> = { connection_id: connectionId, updated_at: new Date().toISOString(), updated_by: usuario }
+  for (const [k, v] of Object.entries(cambios)) {
+    const c = CAMPOS_CONFIG[k]
+    if (!c) continue
+    if (c.tipo === 'bool') fila[c.col] = Boolean(v)
+    else if (c.tipo === 'txt') { if (!c.valores!.includes(String(v))) return `Valor no válido en ${k}`; fila[c.col] = String(v) }
+    else if (c.tipo === 'arr') fila[c.col] = (Array.isArray(v) ? v : String(v ?? '').split(/[\s,;]+/)).map((x) => String(x).trim()).filter(Boolean).slice(0, 200)
+    else {
+      if (v == null || v === '') { if (k === 'envioFbm') { fila[c.col] = null; continue } return `Falta ${k}` }
+      const n = Number(v)
+      if (!Number.isFinite(n) || n < (c.min ?? -Infinity) || n > (c.max ?? Infinity)) return `${k} fuera de rango (${c.min}–${c.max})`
+      fila[c.col] = n
+    }
+  }
+  const { error } = await createServiceClient().from('bb_config').upsert(fila, { onConflict: 'connection_id' })
+  if (error) throw error
+  return null
+}

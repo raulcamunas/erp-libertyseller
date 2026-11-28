@@ -1,5 +1,6 @@
 import {
   MessagesSquare,
+  Crown,
   Boxes,
   Home,
   Users,
@@ -417,6 +418,20 @@ export const apps: AppConfig[] = [
     description: 'Salud de los listings ante Amazon por cliente y país: errores, ocultos, normativa (GPSR, RAP) y su evolución',
     icon: ClipboardCheck,
     route: '/dashboard/cumplimiento',
+    status: 'new',
+    category: 'core'
+  },
+  {
+    // BUY BOX — el motor de precios dinámicos propio (28 nov 2026, para los clientes de arbitraje y para dejar los precios automáticos de Amazon):
+    // quién tiene la Buy Box de cada producto y país, a qué precio se gana y con qué margen, suelo y techo automáticos, precio dinámico por producto,
+    // por marca o todo, el registro de cuándo se gana y se pierde y el patrón de los rivales. ESCRIBE precios (lib/buybox/servidor.ts). Mismo acceso
+    // que el resto de apps de llevar cuentas (lib/cuentas/acceso.ts). El id va letra por letra igual que en middleware.ts.
+    id: 'buybox',
+    name: 'Buy Box',
+    nombreCorto: 'Buy Box',
+    description: 'Precios dinámicos propios: quién tiene la Buy Box, a qué precio se gana, margen, suelo y techo, y el registro de lo que pasa',
+    icon: Crown,
+    route: '/dashboard/buybox',
     status: 'new',
     category: 'core'
   },
@@ -1072,9 +1087,9 @@ export const GRUPOS_DEL_MENU: readonly GrupoDelMenu[] = [
     id: 'gestion-de-cuentas',
     name: 'Gestión de cuentas',
     // Remesas a FBA vive aquí desde el 24 nov 2026 (Raúl): es parte del día a día de quien lleva la cuenta
-    description: 'Cuentas de clientes, Remesas a FBA, PPC, SEO de fichas y Cumplimiento',
+    description: 'Cuentas de clientes, Remesas a FBA, PPC, SEO de fichas, Cumplimiento y Buy Box',
     icon: BriefcaseBusiness,
-    apps: ['cuentas', 'remesas', 'marketing-test', 'seo-test', 'cumplimiento'],
+    apps: ['cuentas', 'remesas', 'marketing-test', 'seo-test', 'cumplimiento', 'buybox'],
     despuesDe: 'correo',
   },
   {

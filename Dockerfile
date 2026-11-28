@@ -96,6 +96,7 @@ RUN { \
       echo "* * * * * /app/scripts/facturas-impagadas.sh"; \
       echo "* * * * * /app/scripts/analisis-keepa.sh"; \
       echo "* * * * * /app/scripts/cuentas-avisos.sh"; \
+      echo "* * * * * /app/scripts/buybox.sh"; \
     } > /etc/crontabs/root
 
 # Exponer el puerto

@@ -299,7 +299,8 @@ export async function middleware(request: NextRequest) {
         pathname.startsWith('/dashboard/cuentas') ||
         pathname.startsWith('/dashboard/marketing-test') ||
         pathname.startsWith('/dashboard/seo-test') ||
-        pathname.startsWith('/dashboard/cumplimiento')
+        pathname.startsWith('/dashboard/cumplimiento') ||
+        pathname.startsWith('/dashboard/buybox')
       ) {
         if (userRole !== 'admin' && userRole !== 'employee') {
           const url = request.nextUrl.clone()
@@ -547,6 +548,7 @@ export async function middleware(request: NextRequest) {
           '/dashboard/marketing-test': 'marketing-test',
           '/dashboard/seo-test': 'seo-test',
           '/dashboard/cumplimiento': 'cumplimiento',
+          '/dashboard/buybox': 'buybox',
         }
 
         const appId = routeToAppId[pathname]

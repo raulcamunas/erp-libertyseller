@@ -1,0 +1,196 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowRight, Crown, TrendingDown, TrendingUp } from 'lucide-react'
+import { Boton } from '@/components/ui-ls/Boton'
+import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
+import type { EventoBB, FilaBB, PuntoEvolucion } from '@/lib/buybox/tipos-ui'
+import { bandera, Cifra, cx, dinero, entero, hace, MargenTexto, nombrePais, pct, Seccion } from './piezas'
+import { FilaEvento } from './PestanaRegistro'
+import type { PestanaBB } from './BuyBoxApp'
+
+export function PestanaPanel({ filas, evolucion, cliente, onIr }: { filas: FilaBB[]; evolucion: PuntoEvolucion[]; cliente: string; onIr: (t: PestanaBB) => void }) {
+  const leidas = filas.filter((f) => f.buybox != null)
+  const nuestras = leidas.filter((f) => f.buybox === 'nuestra')
+  const perdidas = leidas.filter((f) => f.buybox === 'de_otro' || f.buybox === 'nadie')
+  const ganables = perdidas.filter((f) => f.precioGanar != null && f.suelo != null && f.precioGanar >= f.suelo && (f.margenGanar ?? -1) > 0)
+  const sinRemedio = perdidas.filter((f) => f.precioGanar != null && f.suelo != null && f.precioGanar < f.suelo)
+  const dinamicos = filas.filter((f) => f.dinamico)
+  const sinCoste = filas.filter((f) => f.coste == null)
+  const conMargen = leidas.filter((f) => f.margenActualPct != null)
+  const margenMedio = conMargen.length ? conMargen.reduce((a, f) => a + (f.margenActualPct ?? 0), 0) / conMargen.length : null
+  const hoy = filas.reduce((a, f) => ({ l: a.l + f.diaLecturas, g: a.g + f.diaGanadas }), { l: 0, g: 0 })
+
+  const porPais = useMemo(() => {
+    const m = new Map<string, { total: number; nuestras: number; dinamicos: number }>()
+    for (const f of leidas) {
+      const a = m.get(f.mkt) ?? { total: 0, nuestras: 0, dinamicos: 0 }
+      a.total++
+      if (f.buybox === 'nuestra') a.nuestras++
+      if (f.dinamico) a.dinamicos++
+      m.set(f.mkt, a)
+    }
+    return [...m.entries()].sort((a, b) => b[1].total - a[1].total)
+  }, [leidas])
+  const porMarca = useMemo(() => {
+    const m = new Map<string, { total: number; nuestras: number }>()
+    for (const f of leidas) {
+      const k = f.marca?.trim() || 'Sin marca'
+      const a = m.get(k) ?? { total: 0, nuestras: 0 }
+      a.total++
+      if (f.buybox === 'nuestra') a.nuestras++
+      m.set(k, a)
+    }
+    return [...m.entries()].sort((a, b) => b[1].total - a[1].total).slice(0, 10)
+  }, [leidas])
+
+  const [eventos, setEventos] = useState<EventoBB[] | null>(null)
+  useEffect(() => {
+    void fetch(`/api/buybox/eventos?cliente=${cliente}&tipo=gana,pierde,precio,simulado,fallo`, { cache: 'no-store' }).then((r) => r.json()).then((j) => setEventos(j.eventos ?? [])).catch(() => setEventos([]))
+  }, [cliente])
+  const tituloDe = useMemo(() => new Map(filas.map((f) => [`${f.mkt}|${f.sku}`, f])), [filas])
+
+  return (
+    <div className="min-w-0 space-y-4">
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <Cifra etiqueta="Buy Box nuestra" valor={leidas.length ? pct((nuestras.length / leidas.length) * 100, 0) : '—'} nota={`${entero(nuestras.length)} de ${entero(leidas.length)} productos leídos`} tono={leidas.length && nuestras.length / leidas.length >= 0.7 ? 'verde' : 'ambar'} />
+        <Cifra etiqueta="La tiene otro" valor={entero(perdidas.length)} nota={<><b className="text-[var(--ls-t1)]">{entero(ganables.length)}</b> se podrían ganar con margen</>} tono={perdidas.length ? 'rojo' : undefined} />
+        <Cifra etiqueta="Hoy, % de las lecturas" valor={hoy.l ? pct((hoy.g / hoy.l) * 100, 0) : '—'} nota={`${entero(hoy.l)} lecturas hoy`} />
+        <Cifra etiqueta="Margen medio al precio actual" valor={margenMedio != null ? pct(margenMedio, 1) : '—'} nota={sinCoste.length ? `${entero(sinCoste.length)} productos sin coste (no cuentan)` : 'Todos con coste'} />
+        <Cifra etiqueta="Con precio dinámico" valor={entero(dinamicos.length)} nota={`de ${entero(filas.length)} vigilados`} />
+      </div>
+
+      <Seccion titulo="Evolución del % de Buy Box" subtitulo="De todas las lecturas de cada día, en cuántas la oferta destacada era la nuestra. Últimos 30 días.">
+        <Grafico puntos={evolucion} />
+      </Seccion>
+
+      <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+        <Seccion
+          titulo={<span className="inline-flex items-center gap-2"><TrendingUp className="h-4 w-4 text-[var(--ls-e-verde)]" />Se puede ganar con margen</span>}
+          subtitulo="Ahora la tiene otro, pero al precio de ganar seguimos por encima del suelo. Con el dinámico encendido, el motor va a por ellos."
+          acciones={<Boton variante="fantasma" tamano="sm" iconoDerecha={ArrowRight} onClick={() => onIr('productos')}>Ver todos</Boton>}
+        >
+          <ListaCorta filas={[...ganables].sort((a, b) => (b.margenGanar ?? 0) - (a.margenGanar ?? 0)).slice(0, 8)} derecha={(f) => (
+            <span className="text-right">
+              <span className="block text-[13px] font-medium tabular-nums text-[var(--ls-t1)]">{dinero(f.precioGanar, f.moneda)}</span>
+              <MargenTexto importe={f.margenGanar} pctV={f.margenGanarPct} moneda={f.moneda} className="text-[12px]" />
+            </span>
+          )} vacio="Nada que ganar ahora mismo con margen." />
+        </Seccion>
+        <Seccion
+          titulo={<span className="inline-flex items-center gap-2"><TrendingDown className="h-4 w-4 text-[var(--ls-e-rojo)]" />Se pierde sin remedio</span>}
+          subtitulo="Para ganarla habría que bajar del suelo: o el rival vende por debajo de nuestro coste, o el suelo es alto. Revisar coste, proveedor o dejarlo estar."
+        >
+          <ListaCorta filas={[...sinRemedio].sort((a, b) => (a.precioGanar ?? 0) / (a.suelo ?? 1) - (b.precioGanar ?? 0) / (b.suelo ?? 1)).slice(0, 8)} derecha={(f) => (
+            <span className="text-right text-[12px] tabular-nums">
+              <span className="block text-[var(--ls-t2)]">gana a <b className="text-[var(--ls-t1)]">{dinero(f.precioGanar, f.moneda)}</b></span>
+              <span className="block text-[var(--ls-t4)]">suelo {dinero(f.suelo, f.moneda)}</span>
+            </span>
+          )} vacio="Ninguno: todo lo perdido se puede ganar con margen." />
+        </Seccion>
+      </div>
+
+      <div className="grid min-w-0 gap-4 xl:grid-cols-3">
+        <Seccion titulo="Por país">
+          <ul className="divide-y divide-[var(--ls-linea)]">
+            {porPais.map(([mkt, x]) => (
+              <li key={mkt} className="flex items-center gap-3 px-4 py-[10px] text-[13px]">
+                <span className="text-[18px]" aria-hidden>{bandera(mkt)}</span>
+                <span className="min-w-0 flex-1 truncate text-[var(--ls-t1)]">{nombrePais(mkt)}</span>
+                <Barra pct={x.total ? (x.nuestras / x.total) * 100 : 0} />
+                <span className="w-[86px] text-right tabular-nums text-[var(--ls-t3)]">{x.nuestras}/{x.total}</span>
+              </li>
+            ))}
+            {porPais.length === 0 && <li className="px-4 py-6 text-center text-[13px] text-[var(--ls-t4)]">Todavía sin lecturas</li>}
+          </ul>
+        </Seccion>
+        <Seccion titulo="Por marca" subtitulo="Las 10 con más productos">
+          <ul className="divide-y divide-[var(--ls-linea)]">
+            {porMarca.map(([marca, x]) => (
+              <li key={marca} className="flex items-center gap-3 px-4 py-[10px] text-[13px]">
+                <span className="min-w-0 flex-1 truncate text-[var(--ls-t1)]">{marca}</span>
+                <Barra pct={x.total ? (x.nuestras / x.total) * 100 : 0} />
+                <span className="w-[70px] text-right tabular-nums text-[var(--ls-t3)]">{x.nuestras}/{x.total}</span>
+              </li>
+            ))}
+          </ul>
+        </Seccion>
+        <Seccion titulo="Últimos movimientos" acciones={<Boton variante="fantasma" tamano="sm" iconoDerecha={ArrowRight} onClick={() => onIr('registro')}>Registro</Boton>}>
+          <ul className="divide-y divide-[var(--ls-linea)]">
+            {eventos == null && <li className="px-4 py-6 text-center text-[13px] text-[var(--ls-t4)]">Cargando…</li>}
+            {eventos?.slice(0, 7).map((e) => <FilaEvento key={e.id} e={e} fila={tituloDe.get(`${e.mkt}|${e.sku}`)} compacta />)}
+            {eventos?.length === 0 && <li className="px-4 py-6 text-center text-[13px] text-[var(--ls-t4)]">Sin movimientos todavía</li>}
+          </ul>
+        </Seccion>
+      </div>
+    </div>
+  )
+}
+
+function Barra({ pct: p }: { pct: number }) {
+  const color = p >= 70 ? 'var(--ls-e-verde)' : p >= 40 ? 'var(--ls-e-ambar)' : 'var(--ls-e-rojo)'
+  return (
+    <span className="relative h-2 w-[90px] shrink-0 overflow-hidden rounded-full bg-[var(--ls-sup3)]" title={`${Math.round(p)} % con la Buy Box`}>
+      <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.max(2, p)}%`, background: color }} />
+    </span>
+  )
+}
+
+function ListaCorta({ filas, derecha, vacio }: { filas: FilaBB[]; derecha: (f: FilaBB) => React.ReactNode; vacio: string }) {
+  if (filas.length === 0) return <p className="px-4 py-6 text-center text-[13px] text-[var(--ls-t4)]">{vacio}</p>
+  return (
+    <ul className="divide-y divide-[var(--ls-linea)]">
+      {filas.map((f) => (
+        <li key={`${f.connectionId}|${f.mkt}|${f.sku}`} className="flex items-center gap-3 px-4 py-[9px]">
+          <ImagenDeProducto asin={f.asin} mkt={f.mkt} lado={36} redondeo={7} titulo={f.titulo ?? f.sku} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] text-[var(--ls-t1)]" title={f.titulo ?? undefined}>{f.titulo ?? f.sku}</span>
+            <span className="block truncate font-mono text-[11px] text-[var(--ls-t4)]">{bandera(f.mkt)} {f.asin ?? '—'} · {f.sku}{f.vendedorBuybox ? ` · la tiene ${f.vendedorBuybox}` : ''}</span>
+          </span>
+          {derecha(f)}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Grafico({ puntos }: { puntos: PuntoEvolucion[] }) {
+  if (puntos.length < 2) return <p className="px-4 py-10 text-center text-[13px] text-[var(--ls-t4)]">La gráfica aparece a partir del segundo día de lecturas.</p>
+  const W = 1400, H = 200, P = 30
+  const x = (i: number) => P + (i * (W - 2 * P)) / Math.max(1, puntos.length - 1)
+  const y = (v: number) => H - P - (v / 100) * (H - 2 * P)
+  const linea = puntos.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.pct).toFixed(1)}`).join(' ')
+  const area = `${linea} L${x(puntos.length - 1)},${H - P} L${x(0)},${H - P} Z`
+  const ultimo = puntos[puntos.length - 1]
+  return (
+    <div className="px-2 pb-3 pt-2">
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`% de Buy Box por día; el último, ${ultimo.pct} %`}>
+        <defs>
+          <linearGradient id="bb-area" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor="var(--ls-mod-marketing)" stopOpacity="0.35" />
+            <stop offset="100%" stopColor="var(--ls-mod-marketing)" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[0, 25, 50, 75, 100].map((v) => (
+          <g key={v}>
+            <line x1={P} x2={W - P} y1={y(v)} y2={y(v)} stroke="var(--ls-linea)" strokeDasharray={v === 0 ? undefined : '3 5'} />
+            <text x={4} y={y(v) + 4} fontSize="11" fill="var(--ls-t4)">{v}%</text>
+          </g>
+        ))}
+        <path d={area} fill="url(#bb-area)" />
+        <path d={linea} fill="none" stroke="var(--ls-mod-marketing)" strokeWidth="2.5" strokeLinejoin="round" />
+        {puntos.map((p, i) => (
+          <circle key={p.dia} cx={x(i)} cy={y(p.pct)} r={i === puntos.length - 1 ? 4.5 : 2.5} fill="var(--ls-mod-marketing)">
+            <title>{`${p.dia}: ${p.pct} % (${p.ganadas} de ${p.lecturas} lecturas)`}</title>
+          </circle>
+        ))}
+        <text x={x(0)} y={H - 6} fontSize="11" fill="var(--ls-t4)">{puntos[0].dia.slice(5)}</text>
+        <text x={x(puntos.length - 1)} y={H - 6} fontSize="11" fill="var(--ls-t4)" textAnchor="end">{ultimo.dia.slice(5)}</text>
+      </svg>
+      <p className={cx('px-3 text-[12px] text-[var(--ls-t3)]')}>
+        <Crown className="mr-1 inline h-3 w-3 align-[-1px] text-[var(--ls-mod-marketing)]" />
+        Hoy {pct(ultimo.pct, 0)} · media del periodo {pct(puntos.reduce((a, p) => a + p.pct, 0) / puntos.length, 0)}
+      </p>
+    </div>
+  )
+}

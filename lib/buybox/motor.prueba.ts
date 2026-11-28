@@ -1,0 +1,129 @@
+import { compararCanales, decidir, limites, margenA, precioParaGanar, precioParaMargen, proximaLectura, REGLAS_POR_DEFECTO, type Comisiones, type Lectura, type Producto, type Reglas } from './motor'
+
+let fallos = 0
+const ok = (n: string, bien: boolean, d: unknown = '') => {
+  if (!bien) fallos++
+  console.log(`  ${bien ? 'OK   ' : 'FALLA'} ${n}${bien ? '' : ` -> ${JSON.stringify(d)}`}`)
+}
+
+const R: Reglas = { ...REGLAS_POR_DEFECTO, ivaPct: 21, envioFbm: 4 }
+const COM: Comisiones = { refPct: 0.15, fba: 3.5, fbaSiFba: 3.5, otras: 0 }
+const P = (o: Partial<Producto> = {}): Producto => ({ sku: 'A', dinamico: true, estrategia: 'ganar', suelo: null, techo: null, sueloAuto: true, techoAuto: true, margenMinPct: null, coste: 8, ...o })
+const L = (o: Partial<Lectura> = {}): Lectura => ({
+  precioNuestro: 22, envioNuestro: 0, canalNuestro: 'FBA', hayOferta: true, buybox: 'de_otro', precioBuybox: 21, envioBuybox: 0, canalBuybox: 'FBA', vendedorBuybox: 'RIVAL',
+  ofertas: [{ v: 'YO', p: 22, e: 0, c: 'FBA', g: false, n: true }, { v: 'RIVAL', p: 21, e: 0, c: 'FBA', g: true, n: false }], foep: null, amazonVende: 'no', buyboxMax30: null, ...o,
+})
+const AHORA = Date.parse('2026-11-28T12:00:00Z')
+const T = { ahora: AHORA, cambiadoAt: null, subidoAt: null }
+
+console.log('\nMargen')
+{
+  const m = margenA(20, 8, COM, R, 'FBA')!
+  ok('20 € con IVA 21 %, coste 8, 15 % y FBA 3,50 → 2,03 €', m.importe === 2.03, m)
+  ok('sin coste no hay margen', margenA(20, null, COM, R, 'FBA') === null)
+  ok('sin comisión no hay margen', margenA(20, 8, { ...COM, refPct: null }, R, 'FBA') === null)
+  const fbm = margenA(20, 8, COM, R, 'FBM', 'fbm')!
+  ok('como FBM: sin tarifa FBA y con 4 € de envío → 1,53 €', fbm.importe === 1.53, fbm)
+  const s = precioParaMargen(10, 8, COM, R, 'FBA')!
+  ok('suelo al 10 % = 19,37', s === 19.37, s)
+  const mS = margenA(s, 8, COM, R, 'FBA')!
+  ok('al suelo el margen es ≥ 10 %', mS.pct >= 10 && mS.pct < 10.2, mS)
+  ok('comisiones imposibles → sin suelo', precioParaMargen(10, 8, { ...COM, refPct: 0.9 }, R, 'FBA') === null)
+}
+
+console.log('\nLímites')
+{
+  const lim = limites(P(), L(), COM, R)
+  ok('suelo automático 19,37', lim.suelo === 19.37, lim)
+  ok('techo automático = 22 × 1,25 = 27,50', lim.techo === 27.5, lim)
+  const mano = limites(P({ sueloAuto: false, suelo: 15, techoAuto: false, techo: 30 }), L(), COM, R)
+  ok('a mano manda la persona', mano.suelo === 15 && mano.techo === 30, mano)
+  const sinCoste = limites(P({ coste: null }), L(), COM, R)
+  ok('sin coste: sin suelo y dice por qué', sinCoste.suelo === null && /coste/.test(sinCoste.sueloMotivo ?? ''), sinCoste)
+}
+
+console.log('\nA qué precio se gana')
+{
+  ok('con FOEP manda Amazon', precioParaGanar(L({ foep: 20.5 }), R).precio === 20.5)
+  ok('sin FOEP: un céntimo por debajo de la Buy Box', precioParaGanar(L(), R).precio === 20.99)
+  const conEnvio = precioParaGanar(L({ envioBuybox: 2, envioNuestro: 1 }), R)
+  ok('puesto en casa: 21 + 2 − 0,01 − 1 = 21,99', conEnvio.precio === 21.99, conEnvio)
+  const prime = precioParaGanar(L({ canalBuybox: 'FBM' }), { ...R, ventajaPrimePct: 3 })
+  ok('Prime contra FBM con ventaja del 3 % → 21,63', prime.precio === 21.63, prime)
+  ok('la tenemos', precioParaGanar(L({ buybox: 'nuestra' }), R).como === 'la_tenemos')
+}
+
+console.log('\nNo es el precio')
+{
+  const l = L({ precioNuestro: 37.72, canalNuestro: 'FBM', precioBuybox: 37.17, envioBuybox: 3.99, canalBuybox: 'FBA' })
+  const g = precioParaGanar(l, R)
+  ok('más baratos puestos en casa y sin Buy Box → no es precio', g.como === 'no_es_precio' && g.precio === null, g)
+  const d = decidir(P(), l, COM, R, T)
+  ok('y el motor no sube ni baja', d.accion === 'mantener' && /bajar no la traería/.test(d.motivo), d)
+  const foepAlto = decidir(P(), L({ foep: 23, precioNuestro: 22 }), COM, R, T)
+  ok('FOEP por encima de nuestro precio sin Buy Box: no sube', foepAlto.accion === 'mantener', foepAlto)
+}
+
+console.log('\nDecisiones')
+{
+  const d = decidir(P(), L(), COM, R, T)
+  ok('sin la Buy Box baja a 20,99', d.accion === 'bajar' && d.precio === 20.99, d)
+  ok('apagado no hace nada', decidir(P({ dinamico: false }), L(), COM, R, T).accion === 'mantener')
+  const bajo = decidir(P(), L({ precioBuybox: 18, ofertas: [] }), COM, R, T)
+  ok('no baja del suelo (mantener)', bajo.accion === 'mantener' && /suelo/.test(bajo.motivo), bajo)
+  const alSuelo = decidir(P(), L({ precioBuybox: 18, ofertas: [] }), COM, { ...R, siNoAlcanza: 'suelo' }, T)
+  ok('o se queda en el suelo si se pide', alSuelo.accion === 'bajar' && alSuelo.precio === 19.37, alSuelo)
+  const espera = decidir(P(), L(), COM, R, { ...T, cambiadoAt: AHORA - 3 * 60_000 })
+  ok('espera 10 min entre cambios', espera.accion === 'mantener' && /Esperando/.test(espera.motivo), espera)
+  const sube = decidir(P(), L({ buybox: 'nuestra', precioNuestro: 21, ofertas: [{ v: 'RIVAL', p: 23, e: 0, c: 'FBA', g: false, n: false }] }), COM, R, T)
+  ok('con la Buy Box sube un 2 % (21,42)', sube.accion === 'subir' && sube.precio === 21.42, sube)
+  const pegado = decidir(P(), L({ buybox: 'nuestra', precioNuestro: 21, ofertas: [{ v: 'RIVAL', p: 21.2, e: 0, c: 'FBA', g: false, n: false }] }), COM, R, T)
+  ok('no se pasa del siguiente rival (21,19)', pegado.precio === 21.19, pegado)
+  const conFoep = decidir(P(), L({ buybox: 'nuestra', precioNuestro: 21, foep: 21.1, ofertas: [] }), COM, R, T)
+  ok('ni del FOEP defensivo (21,10)', conFoep.precio === 21.1, conFoep)
+  const recien = decidir(P(), L({ buybox: 'nuestra', precioNuestro: 21, ofertas: [] }), COM, R, { ...T, subidoAt: AHORA - 20 * 60_000 })
+  ok('espera 45 min entre subidas', recien.accion === 'mantener', recien)
+  const amazon = decidir(P(), L({ amazonVende: 'si' }), COM, R, T)
+  ok('no compite con Amazon', amazon.accion === 'mantener' && /Amazon/.test(amazon.motivo), amazon)
+  const solo = decidir(P({ estrategia: 'solo_subir' }), L(), COM, R, T)
+  ok('«Solo subir» no baja', solo.accion === 'mantener', solo)
+  const igualar = decidir(P({ estrategia: 'igualar' }), L(), COM, R, T)
+  ok('«Igualar» se pone a 21', igualar.precio === 21, igualar)
+  const agresiva = decidir(P(), L({ precioBuybox: 30, precioNuestro: 32, ofertas: [] }), COM, { ...R }, T)
+  ok('bajada grande por pasos (≤ 15 %)', agresiva.precio === 29.99 || agresiva.precio! >= 32 * 0.85, agresiva)
+  const grande = decidir(P({ sueloAuto: false, suelo: 10 }), L({ precioBuybox: 20, precioNuestro: 30, ofertas: [] }), COM, R, T)
+  ok('de 30 a 19,99 en un paso no: 25,50', grande.precio === 25.5 && /pasos/.test(grande.motivo), grande)
+  const fuera = decidir(P(), L({ precioNuestro: 15 }), COM, R, { ...T, cambiadoAt: AHORA })
+  ok('por debajo del suelo se sube aunque haya espera', fuera.accion === 'subir' && fuera.precio === 19.37, fuera)
+  const ignorado = decidir(P(), L(), COM, { ...R, vendedoresIgnorados: ['RIVAL'] }, T)
+  ok('vendedor ignorado: no se le persigue', ignorado.accion === 'mantener', ignorado)
+  const margen = decidir(P({ estrategia: 'margen' }), L(), COM, R, T)
+  ok('«Proteger margen»: suelo al 20 % (22,50) y sube a él en vez de bajar a 20,99', margen.precio === 22.5 && (margen.limites.suelo ?? 0) === 22.5, margen)
+}
+
+console.log('\nFBA o FBM')
+{
+  const l = L({ canalBuybox: 'FBM', ofertas: [{ v: 'RIVAL', p: 21, e: 0, c: 'FBM', g: true, n: false }] })
+  const g = precioParaGanar(l, R)
+  const cmp = compararCanales(l, g, P(), COM, { ...R, envioFbm: 2 })
+  ok('con rivales FBM y envío barato gana FBM', cmp.mejor === 'FBM' && cmp.fbmPuedeGanar, cmp)
+  const cmp2 = compararCanales(L(), precioParaGanar(L(), R), P(), COM, R)
+  ok('con rivales Prime, FBA', cmp2.mejor === 'FBA' && !cmp2.fbmPuedeGanar, cmp2)
+}
+
+{
+  const cmp3 = compararCanales(L({ precioBuybox: 9 }), precioParaGanar(L({ precioBuybox: 9 }), R), P(), COM, R)
+  ok('a un precio sin margen en ningún canal: sin «mejor»', cmp3.mejor === null && /no deja margen/.test(cmp3.texto), cmp3)
+}
+
+console.log('\nFrecuencia de lectura')
+{
+  const f = { disputadosMin: 5, ganadosMin: 15, restoMin: 60, sinStockMin: 360 }
+  ok('disputado: 5 min', proximaLectura(true, { buybox: 'de_otro', hayOferta: true }, true, f, 0) === 5 * 60_000)
+  ok('ganado: 15 min', proximaLectura(true, { buybox: 'nuestra', hayOferta: true }, true, f, 0) === 15 * 60_000)
+  ok('no dinámico: 60 min', proximaLectura(false, { buybox: 'de_otro', hayOferta: true }, true, f, 0) === 60 * 60_000)
+  ok('sin stock: 6 h', proximaLectura(true, { buybox: 'de_otro', hayOferta: true }, false, f, 0) === 360 * 60_000)
+}
+
+console.log(fallos ? `\n${fallos} FALLOS` : '\nTodo bien')
+if (fallos) process.exit(1)

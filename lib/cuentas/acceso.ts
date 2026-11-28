@@ -22,7 +22,7 @@ import { fail, type AmazonSession } from '@/lib/amazon/api'
 import { esCeo } from '@/lib/usuarios/ceo'
 
 export const APP_CUENTAS = 'cuentas'
-export const APPS_DE_CUENTAS = [APP_CUENTAS, 'marketing-test', 'seo-test', 'cumplimiento'] as const
+export const APPS_DE_CUENTAS = [APP_CUENTAS, 'marketing-test', 'seo-test', 'cumplimiento', 'buybox'] as const
 export type AppDeCuentas = (typeof APPS_DE_CUENTAS)[number]
 
 /** PURO. ¿Abre esta app? `tieneCasilla` = su fila en user_app_permissions con can_access */
