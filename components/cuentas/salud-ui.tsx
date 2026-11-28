@@ -50,7 +50,8 @@ export function SemaforosCompactos({ semaforos }: { semaforos: readonly Semaforo
               <Icono className="h-[13px] w-[13px] text-[var(--ls-t3)]" aria-hidden />
               <PuntoDeSalud tono={s.tono} tamano={7} />
             </span>
-            <span className="w-full truncate text-center text-[10.5px] font-medium leading-none text-[var(--ls-t3)]">{s.texto}</span>
+            {/* Hasta dos renglones: cortado en uno («28 propue…», «119 bloque…») no se leía */}
+            <span className="line-clamp-2 w-full break-words text-center text-[10.5px] font-medium leading-[1.2] text-[var(--ls-t3)] [hyphens:auto]" lang="es">{s.texto}</span>
             <span className="sr-only">
               {NOMBRE_AREA[s.area]}: {TEXTO_TONO[s.tono]}, {s.texto}
             </span>

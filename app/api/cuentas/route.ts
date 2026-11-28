@@ -54,23 +54,30 @@ export async function GET(request: NextRequest) {
         }))
     const nombreDe = new Map(personas.map((p) => [p.id, p.nombre]))
     const permitidosRemesas = await clientesDeRemesasPermitidos(sesion.userId, sesion.role).catch(() => new Set<string>())
-    const remesasLigeras: Map<string, ResumenRemesas> = slug
-      ? new Map()
-      : await remesasDeLista(clientes.map((c) => c.amazonClientId as string), permitidosRemesas).catch((e) => {
+    // Remesas de la lista y las cifras de cada cliente, a la vez (antes, una detrás de otra). De 6 en 6 clientes y no de 3: con 13 clientes
+    // bajaba de ~2,1 s a ~1,1 s sin cargar de golpe la base (que no es grande: ver «Protección de carga»)
+    const remesasPromesa: Promise<Map<string, ResumenRemesas>> = slug
+      ? Promise.resolve(new Map())
+      : remesasDeLista(clientes.map((c) => c.amazonClientId as string), permitidosRemesas).catch((e) => {
           console.error('Cuentas: remesas de la lista:', e)
           return new Map<string, ResumenRemesas>()
         })
-
-    const filas = await enTandas(clientes, 3, async (c) => {
+    const [remesasLigeras, cifras] = await Promise.all([remesasPromesa, enTandas(clientes, 6, async (c) => {
       const id = c.amazonClientId as string
-      const g = porCliente.get(id)
-      const semana = semanas.get(id) ?? null
       const [ppc, cumplimiento, detalle, remesasDetalle] = await Promise.all([
         ppcDeCliente(id),
         cifrasDeCumplimiento(id),
         slug ? Promise.all([seoDeCliente(id), tareasDeCumplimiento(id)]) : Promise.resolve(null),
         slug ? remesasDeCliente(id, permitidosRemesas) : Promise.resolve(null),
       ])
+      return { ppc, cumplimiento, detalle, remesasDetalle }
+    })])
+
+    const filas = clientes.map((c, i) => {
+      const id = c.amazonClientId as string
+      const g = porCliente.get(id)
+      const semana = semanas.get(id) ?? null
+      const { ppc, cumplimiento, detalle, remesasDetalle } = cifras[i]
       return {
         slug: c.slug,
         nombre: c.nombre,
