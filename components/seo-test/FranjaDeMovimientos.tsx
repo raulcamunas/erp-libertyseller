@@ -26,6 +26,7 @@ export function FranjaDeMovimientos({
   gastoSemanal,
   sinVentas = null,
   verBusqueda,
+  mkt = null,
 }: {
   porProducto: ReadonlyArray<{ asin: string; mov: Movimientos }>
   nombreDe: (asin: string) => string
@@ -33,6 +34,8 @@ export function FranjaDeMovimientos({
   /** Por ASIN, los tramos sin ventas en FBA (lib/seo/sin-stock.ts): si la semana tuvo días sin stock, el banner lo dice */
   sinVentas?: Record<string, TramoSinVentas[]> | null
   verBusqueda: (asin: string, consulta: string) => void
+  /** El país de la cuenta, para la foto del producto */
+  mkt?: string | null
 }) {
   if (porProducto.length === 0) return null
   const semanas = Math.max(...porProducto.map((p) => p.mov.semanasLeidas))
@@ -43,18 +46,19 @@ export function FranjaDeMovimientos({
       </div>
     )
   }
-  return <ListaDeMovimientos porProducto={porProducto} nombreDe={nombreDe} gastoSemanal={gastoSemanal} sinVentas={sinVentas} verBusqueda={verBusqueda} />
+  return <ListaDeMovimientos porProducto={porProducto} nombreDe={nombreDe} gastoSemanal={gastoSemanal} sinVentas={sinVentas} verBusqueda={verBusqueda} mkt={mkt} />
 }
 
 /** Cuántos productos se ven de entrada: el resto, con «Ver todos» (con 20 productos la lista empujaba las tareas fuera de la pantalla) */
 const DE_ENTRADA = 6
 
-function ListaDeMovimientos({ porProducto, nombreDe, gastoSemanal, sinVentas, verBusqueda }: {
+function ListaDeMovimientos({ porProducto, nombreDe, gastoSemanal, sinVentas, verBusqueda, mkt }: {
   porProducto: ReadonlyArray<{ asin: string; mov: Movimientos }>
   nombreDe: (asin: string) => string
   gastoSemanal: GastoSemanal[] | null
   sinVentas: Record<string, TramoSinVentas[]> | null
   verBusqueda: (asin: string, consulta: string) => void
+  mkt: string | null
 }) {
   const [todos, setTodos] = useState(false)
   // Primero las caídas generales y después lo que más se ha movido (antes iban en el orden de la lista de productos)
@@ -84,7 +88,7 @@ function ListaDeMovimientos({ porProducto, nombreDe, gastoSemanal, sinVentas, ve
             const sinStock = sv != null && sv.dias >= 3
             return (
               <li key={asin} className="flex min-w-0 gap-3 py-2.5 first:pt-1">
-                <ImagenDeProducto asin={asin} lado={38} redondeo={8} titulo={nombreDe(asin)} />
+                <ImagenDeProducto asin={asin} mkt={mkt} lado={38} redondeo={8} titulo={nombreDe(asin)} />
                 <div className="min-w-0 flex-1">
                 {mov.caidaGeneral && (
                   <p className="mb-1.5 flex items-start gap-1.5 rounded-[8px] px-2.5 py-1.5 text-[12.5px]" style={{ color: COLOR_ESTADO.rojo, background: `color-mix(in srgb, ${COLOR_ESTADO.rojo} 10%, transparent)` }}>

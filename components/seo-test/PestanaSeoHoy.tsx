@@ -139,6 +139,7 @@ export function PestanaSeoHoy({
           gastoSemanal={historial.gastoSemanal}
           sinVentas={historial.sinVentas ?? null}
           verBusqueda={verBusqueda}
+          mkt={cuentaId.split('~')[1] ?? null}
         />
       )}
 
