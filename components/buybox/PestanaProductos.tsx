@@ -13,6 +13,7 @@ import type { CuentaBB, EventoBB, FilaBB } from '@/lib/buybox/tipos-ui'
 import type { Oferta } from '@/lib/buybox/motor'
 import { bandera, cx, dinero, EstadoBuyBox, hace, Interruptor, MargenTexto, NombreVendedor, nombrePais, Pastilla, pct, urlOfertas, urlProducto, urlVendedor, useVendedor, Valoracion } from './piezas'
 import { FilaEvento } from './PestanaRegistro'
+import { HistorialProducto } from './HistorialProducto'
 
 type Filtro = 'todos' | 'nuestra' | 'otro' | 'ganables' | 'sin_remedio' | 'dinamicos' | 'sin_coste'
 
@@ -353,7 +354,7 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
       titulo={f.titulo ?? f.sku}
       descripcion={`${nombrePais(f.mkt)} · ${f.asin ?? '—'} · ${f.sku}`}
       acento="marketing"
-      ancho={620}
+      ancho={760}
       acciones={<Interruptor valor={f.dinamico} etiqueta="Precio dinámico" onCambio={(v) => void onGuardar({ dinamico: v })} />}
     >
       <div className="space-y-4 text-[13px]">
@@ -379,6 +380,8 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
           <Dato t="Margen si gana" v={f.buybox === 'nuestra' ? '—' : <MargenTexto importe={f.margenGanar} pctV={f.margenGanarPct} moneda={f.moneda} />} />
           <Dato t="Hoy con la Buy Box" v={f.diaLecturas ? pct((f.diaGanadas / f.diaLecturas) * 100, 0) : '—'} />
         </div>
+
+        <HistorialProducto f={f} cliente={cliente} />
 
         {(dHoy || dGanar) && (
           <div className="rounded-[12px] border border-[var(--ls-linea)]">

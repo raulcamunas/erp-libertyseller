@@ -165,7 +165,7 @@ async function leerDatosDeCliente(amazonClientId: string): Promise<RespuestaBB> 
 }
 
 /** Nombre y valoración de los rivales (Keepa, migración 359). Sin la tabla, vacío */
-async function vendedoresInfo(s: Servicio): Promise<Record<string, VendedorInfo>> {
+export async function vendedoresInfo(s: Servicio): Promise<Record<string, VendedorInfo>> {
   const out: Record<string, VendedorInfo> = {}
   const { data, error } = await s.from('bb_vendedores').select('vendedor, nombre, valoracion, valoraciones').limit(20_000)
   if (error) return out
@@ -197,23 +197,26 @@ export async function competidoresDeCliente(amazonClientId: string): Promise<Com
   const { data, error } = await s.from('bb_competidores').select('*').in('connection_id', ids).order('lecturas', { ascending: false }).limit(500)
   if (error) { if (esFaltaTabla(error.message)) return []; throw error }
   const info = await vendedoresInfo(s)
-  return ((data ?? []) as Array<Record<string, unknown>>).map((c) => {
-    const lecturas = Number(c.lecturas ?? 0)
-    const fba = Number(c.fba_veces ?? 0)
-    const fbm = Number(c.fbm_veces ?? 0)
-    const base = {
-      mkt: String(c.marketplace_id), vendedor: String(c.vendedor), lecturas, buyboxVeces: Number(c.buybox_veces ?? 0),
-      buyboxPct: lecturas ? Math.round((Number(c.buybox_veces ?? 0) / lecturas) * 1000) / 10 : 0,
-      canal: (fba > fbm * 3 ? 'FBA' : fbm > fba * 3 ? 'FBM' : 'mixto') as CompetidorBB['canal'],
-      porDebajoPct: lecturas ? Math.round((Number(c.por_debajo ?? 0) / lecturas) * 1000) / 10 : 0,
-      diffMediaPct: lecturas ? Math.round((Number(c.suma_diff_pct ?? 0) / lecturas) * 1000) / 10 : 0,
-      bajadas: Number(c.bajadas ?? 0), subidas: Number(c.subidas ?? 0), reacciones: Number(c.reacciones ?? 0),
-      productos: ((c.skus as string[] | null) ?? []).length, skus: (c.skus as string[] | null) ?? [], horas: (c.horas as number[] | null) ?? [],
-      primeraVez: String(c.primera_vez), ultimaVez: String(c.ultima_vez),
-    }
-    const v = info[base.vendedor]
-    return { ...base, perfil: perfilDeRival(base), nombre: v?.nombre ?? null, valoracion: v?.valoracion ?? null, valoraciones: v?.valoraciones ?? null }
-  })
+  return ((data ?? []) as Array<Record<string, unknown>>).map((c) => aCompetidor(c, info))
+}
+
+/** Una fila de bb_competidores, lista para la pantalla (con su perfil, nombre y valoración) */
+export function aCompetidor(c: Record<string, unknown>, info: Record<string, VendedorInfo>): CompetidorBB {
+  const lecturas = Number(c.lecturas ?? 0)
+  const fba = Number(c.fba_veces ?? 0)
+  const fbm = Number(c.fbm_veces ?? 0)
+  const base = {
+    mkt: String(c.marketplace_id), vendedor: String(c.vendedor), lecturas, buyboxVeces: Number(c.buybox_veces ?? 0),
+    buyboxPct: lecturas ? Math.round((Number(c.buybox_veces ?? 0) / lecturas) * 1000) / 10 : 0,
+    canal: (fba > fbm * 3 ? 'FBA' : fbm > fba * 3 ? 'FBM' : 'mixto') as CompetidorBB['canal'],
+    porDebajoPct: lecturas ? Math.round((Number(c.por_debajo ?? 0) / lecturas) * 1000) / 10 : 0,
+    diffMediaPct: lecturas ? Math.round((Number(c.suma_diff_pct ?? 0) / lecturas) * 1000) / 10 : 0,
+    bajadas: Number(c.bajadas ?? 0), subidas: Number(c.subidas ?? 0), reacciones: Number(c.reacciones ?? 0),
+    productos: ((c.skus as string[] | null) ?? []).length, skus: (c.skus as string[] | null) ?? [], horas: (c.horas as number[] | null) ?? [],
+    primeraVez: String(c.primera_vez), ultimaVez: String(c.ultima_vez),
+  }
+  const v = info[base.vendedor]
+  return { ...base, perfil: perfilDeRival(base), nombre: v?.nombre ?? null, valoracion: v?.valoracion ?? null, valoraciones: v?.valoraciones ?? null }
 }
 
 /* ------------------------------------------------------------------ */

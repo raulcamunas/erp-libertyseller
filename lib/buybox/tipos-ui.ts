@@ -180,3 +180,31 @@ export function perfilDeRival(c: Pick<CompetidorBB, 'buyboxPct' | 'porDebajoPct'
   if (c.canal === 'FBM') partes.push('envía él (FBM)')
   return partes.join(', ')
 }
+
+/** HISTORIAL DE UN PRODUCTO (la ficha): a qué precio se ha vendido, cómo se ha movido el precio y quién compite en él */
+export interface VentaBB {
+  fecha: string
+  mkt: string
+  unidades: number
+  /** Precio por unidad en la moneda del país (lo pagado por el comprador, IVA incluido, sin descontar la promoción) */
+  precio: number | null
+  promo: number
+  canal: string | null
+  estado: string | null
+}
+export interface HistorialBB {
+  dias: number
+  moneda: string
+  /** Ventas de ESTE país (las de otros países van aparte, en otraMoneda) */
+  ventas: VentaBB[]
+  otrosPaises: Array<{ mkt: string; unidades: number }>
+  resumen: { unidades: number; pedidos: number; unidades30: number; precioMedio: number | null; precioMin: number | null; precioMax: number | null; ingresos: number; ultimaVenta: string | null }
+  /** Las unidades vendidas en cada precio (redondeado), para ver dónde se vende */
+  porPrecio: Array<{ precio: number; unidades: number }>
+  /** Una fila por día con lo que leyó el motor */
+  serie: Array<{ dia: string; precioMin: number | null; precioMax: number | null; buyboxMin: number | null; buyboxMax: number | null; pct: number | null }>
+  /** Los cambios de precio (del motor, simulados y a mano) */
+  cambios: Array<{ at: string; antes: number | null; despues: number | null; tipo: string }>
+  rivales: CompetidorBB[]
+  movimientosRivales: Array<{ at: string; tipo: 'competidor_entra' | 'competidor_sale'; vendedor: string | null; motivo: string | null }>
+}
