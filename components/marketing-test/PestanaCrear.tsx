@@ -48,7 +48,7 @@ export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; mone
   const cargar = useCallback(async () => {
     try {
       const [p, f] = await Promise.all([
-        llamar<{ productos: ProductoDeAds[]; estructuras: EstructuraCreada[] }>(`/api/ads/cuenta/productos?perfilId=${perfilId}`),
+        llamar<{ productos: ProductoDeAds[]; estructuras: EstructuraCreada[] }>(`/api/ads/cuenta/productos?perfilId=${perfilId}&ligero=1`),
         llamar<{ ficha: FichaDeCuenta }>(`/api/ads/cuenta/ficha?perfilId=${perfilId}`),
       ])
       setProductos(p.productos)

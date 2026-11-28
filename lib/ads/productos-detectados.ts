@@ -30,7 +30,24 @@ export interface ProductoDetectado {
 type Cuenta = { id: string; conexionId: string; profileId: number; clienteAmazonId: string | null; pais: string; moneda: string | null }
 
 /** Las campañas de la cuenta (sin las archivadas) contadas por ASIN, y el SKU que traiga la nomenclatura */
+/**
+ * Las campañas por ASIN se piden a Amazon (todas las de la cuenta, paginadas): para la pantalla se guardan 60 s por cuenta, así abrir y
+ * cerrar «Productos» no repite la lista entera. Cualquier escritura de productos o estructuras la olvida (olvidarCampanasPorAsin).
+ */
+const memoCampanas = new Map<string, { at: number; m: Promise<Map<string, CampanasDeAsin & { sku: string | null }>> }>()
+export function olvidarCampanasPorAsin() { memoCampanas.clear() }
+
 export async function campanasPorAsin(cuenta: Cuenta): Promise<Map<string, CampanasDeAsin & { sku: string | null }>> {
+  const k = `${cuenta.conexionId}|${cuenta.profileId}`
+  const ya = memoCampanas.get(k)
+  if (ya && Date.now() - ya.at < 60_000) return ya.m
+  const m = leerCampanasPorAsin(cuenta)
+  memoCampanas.set(k, { at: Date.now(), m })
+  m.catch(() => memoCampanas.delete(k))
+  return m
+}
+
+async function leerCampanasPorAsin(cuenta: Cuenta): Promise<Map<string, CampanasDeAsin & { sku: string | null }>> {
   const { campanas } = await campanasDe(cuenta.conexionId, cuenta.profileId)
   const m = new Map<string, CampanasDeAsin & { sku: string | null }>()
   for (const c of campanas) {

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { olvidarCampanasPorAsin } from '@/lib/ads/productos-detectados'
 import { UUID, fail } from '@/lib/amazon/api'
 import { productoDeCuenta, productosDeCuenta } from '@/lib/ads/cuenta'
 import { crear, faltantesDeCuenta, previsualizar } from '@/lib/ads/crear-estructura'
@@ -17,6 +18,7 @@ export const maxDuration = 120
 
 export async function POST(request: NextRequest) {
   try {
+    olvidarCampanasPorAsin()
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
     const a = await abrirCuenta(body.perfilId)
     if (a instanceof NextResponse) return a

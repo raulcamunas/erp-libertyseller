@@ -159,7 +159,7 @@ function TablaDelLog({ perfilId, irA }: { perfilId: string; irA?: (pestana: stri
     llamar<{ personas: Array<{ id: string; nombre: string }> }>(`/api/ads/cuenta/log?perfilId=${perfilId}&personas=1`)
       .then((r) => vivo && setPersonas(r.personas))
       .catch(() => undefined)
-    llamar<{ productos: ProductoDeAds[] }>(`/api/ads/cuenta/productos?perfilId=${perfilId}`)
+    llamar<{ productos: ProductoDeAds[] }>(`/api/ads/cuenta/productos?perfilId=${perfilId}&ligero=1`)
       .then((r) => vivo && setProductos(r.productos.map((p) => ({ id: p.id, nombre: `${p.resumen || p.asin} · ${p.asin}` }))))
       .catch(() => undefined)
     return () => {

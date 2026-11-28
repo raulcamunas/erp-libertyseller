@@ -18,7 +18,7 @@ export function useProductosConocidos(perfilId: string): ReadonlyMap<string, Pro
   const [mapa, setMapa] = useState<ReadonlyMap<string, ProductoConocido>>(new Map())
   useEffect(() => {
     let vivo = true
-    llamar<{ productos: ProductoDeAds[] }>(`/api/ads/cuenta/productos?perfilId=${perfilId}`)
+    llamar<{ productos: ProductoDeAds[] }>(`/api/ads/cuenta/productos?perfilId=${perfilId}&ligero=1`)
       .then((r) => {
         if (!vivo) return
         setMapa(

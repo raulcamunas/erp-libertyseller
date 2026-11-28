@@ -4,7 +4,7 @@ import { actualizarProducto, crearProducto, estructurasDeCuenta, productosDeCuen
 import { productoDesdeCuerpo } from '@/lib/ads/validar'
 import { abrirCuenta, errorDeRuta } from '@/lib/ads/ruta'
 import { guardarCostesPegados, leerCostesPegados } from '@/lib/ads/costes-pegados'
-import { anadirDetectados, productosConCampanas } from '@/lib/ads/productos-detectados'
+import { anadirDetectados, olvidarCampanasPorAsin, productosConCampanas } from '@/lib/ads/productos-detectados'
 
 /**
  * LOS PRODUCTOS A LOS QUE SE LES HACE MARKETING, con su coste. Solo administradores.
@@ -23,8 +23,14 @@ export async function GET(request: NextRequest) {
   try {
     const a = await abrirCuenta(request.nextUrl.searchParams.get('perfilId'))
     if (a instanceof NextResponse) return a
+    // ?ligero=1: solo los productos (nombre, coste, ACoS objetivo). Es lo que piden Resumen, Campañas y Propuestas para poner nombres y
+    // equilibrios junto a las cifras: sin esto, cada vez que se abrían pedían a Amazon TODAS las campañas de la cuenta (segundos de espera)
+    if (request.nextUrl.searchParams.get('ligero') === '1') {
+      const [productos, estructuras] = await Promise.all([productosDeCuenta(a.cuenta.id), estructurasDeCuenta(a.cuenta.id)])
+      return NextResponse.json({ productos, estructuras })
+    }
     const [productos, estructuras] = await Promise.all([productosDeCuenta(a.cuenta.id), estructurasDeCuenta(a.cuenta.id)])
-    // Las campañas que ya hay en la cuenta, por ASIN (en vivo). Si Amazon falla, la lista de productos se ve igual
+    // Las campañas que ya hay en la cuenta, por ASIN (en vivo; 60 s en memoria). Si Amazon falla, la lista de productos se ve igual
     const campanas = await productosConCampanas(a.cuenta, productos).catch((e) => {
       console.error('Ads: no se han podido leer las campañas por producto:', e instanceof Error ? e.message : e)
       return null
@@ -37,6 +43,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    olvidarCampanasPorAsin()
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
     const a = await abrirCuenta(body.perfilId)
     if (a instanceof NextResponse) return a
@@ -60,6 +67,7 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
+    olvidarCampanasPorAsin()
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
     const a = await abrirCuenta(body.perfilId)
     if (a instanceof NextResponse) return a
@@ -74,6 +82,7 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
+    olvidarCampanasPorAsin()
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
     const a = await abrirCuenta(body.perfilId)
     if (a instanceof NextResponse) return a
