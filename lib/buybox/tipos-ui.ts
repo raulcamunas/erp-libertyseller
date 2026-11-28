@@ -164,6 +164,28 @@ export interface RespuestaBB {
   filas: FilaBB[]
   evolucion: PuntoEvolucion[]
   faltaMigracion?: boolean
+  /** true = solo vienen los productos leídos desde `desde` (el refresco de cada minuto): se mezclan con los que ya hay */
+  parcial?: boolean
+  /** La lectura más reciente de lo que viene: el próximo refresco pide desde aquí (con un margen) */
+  hasta?: string | null
+}
+
+/**
+ * La lista viaja COMO TABLA: los nombres de los campos una sola vez y cada producto como una fila de valores. Con ~10.000 productos, repetir los
+ * nombres en cada uno era casi la mitad de los 13 MB (y el navegador tardaba en leerlo cada minuto).
+ */
+export interface TablaFilas { k: string[]; v: unknown[][] }
+export function aTabla<T extends object>(filas: T[]): TablaFilas {
+  if (filas.length === 0) return { k: [], v: [] }
+  const k = Object.keys(filas[0])
+  return { k, v: filas.map((f) => k.map((c) => (f as Record<string, unknown>)[c] ?? null)) }
+}
+export function deTabla<T>(t: TablaFilas): T[] {
+  return t.v.map((fila) => {
+    const o: Record<string, unknown> = {}
+    for (let i = 0; i < t.k.length; i++) o[t.k[i]] = fila[i]
+    return o as T
+  })
 }
 
 /** El perfil de un rival a partir de su patrón */

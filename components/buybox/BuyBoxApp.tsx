@@ -1,12 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Activity, BarChart3, Crown, ListChecks, RefreshCcw, ScrollText, Settings2, Swords, Truck } from 'lucide-react'
 import { toast } from 'sonner'
 import { CabeceraDeModulo, EstadoVacio, Boton, Pestanas, PanelDePestana, Segmentado, type Opcion } from '@/components/ui-ls'
 import { EsqueletoTabla, EsqueletoTarjeta } from '@/components/ui-ls/Esqueleto'
-import type { RespuestaBB } from '@/lib/buybox/tipos-ui'
+import { deTabla, type FilaBB, type RespuestaBB, type TablaFilas } from '@/lib/buybox/tipos-ui'
 import { hace, Pastilla, VendedoresCtx } from './piezas'
 import { PestanaPanel } from './PestanaPanel'
 import { PestanaProductos } from './PestanaProductos'
@@ -49,16 +49,36 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
   const [leyendo, setLeyendo] = useState(false)
   const cliente = clientes.find((c) => c.slug === slug) ?? clientes[0]
 
-  const cargar = useCallback(async (silencio = false) => {
+  // El refresco de cada minuto pide SOLO lo leído desde la última vez (con 3 min de margen: el motor guarda al final de su pasada lo que leyó al
+  // principio) y lo mezcla con lo que hay. La carga completa, al abrir, al cambiar de cliente o tras un cambio.
+  const hastaRef = useRef<string | null>(null)
+  const cargar = useCallback(async (silencio = false, soloNuevo = false) => {
     if (!silencio) setCargando(true)
     setError(null)
     try {
-      const r = await fetch(`/api/buybox?cliente=${cliente.amazonClientId}`, { cache: 'no-store' })
+      const desde = soloNuevo && hastaRef.current ? new Date(Date.parse(hastaRef.current) - 3 * 60_000).toISOString() : null
+      const r = await fetch(`/api/buybox?cliente=${cliente.amazonClientId}${desde ? `&desde=${encodeURIComponent(desde)}` : ''}`, { cache: 'no-store' })
       const j = await r.json().catch(() => null)
       if (!r.ok) throw new Error(j?.error ?? `Error ${r.status}`)
-      setDatos(j as RespuestaBB)
+      const { tabla, ...resto } = j as Omit<RespuestaBB, 'filas'> & { tabla: TablaFilas }
+      const nuevas = deTabla<FilaBB>(tabla)
+      if (resto.hasta) hastaRef.current = resto.hasta
+      if (resto.parcial) {
+        if (nuevas.length === 0) return
+        setDatos((prev) => {
+          if (!prev) return prev
+          const clave = (f: FilaBB) => `${f.connectionId}|${f.mkt}|${f.sku}`
+          const cambiadas = new Map(nuevas.map((f) => [clave(f), f]))
+          const filas = prev.filas.map((f) => cambiadas.get(clave(f)) ?? f)
+          const ya = new Set(prev.filas.map(clave))
+          for (const f of nuevas) if (!ya.has(clave(f))) filas.push(f)
+          return { ...prev, cuentas: resto.cuentas, filas }
+        })
+      } else {
+        setDatos({ ...resto, filas: nuevas } as RespuestaBB)
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se han podido leer los datos')
+      if (!silencio) setError(e instanceof Error ? e.message : 'No se han podido leer los datos')
     } finally {
       setCargando(false)
     }
@@ -67,7 +87,7 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
   useEffect(() => { setDatos(null); setCuenta('todas'); void cargar() }, [cargar])
   // Se refresca solo cada minuto mientras la pestaña está a la vista (el motor corre cada minuto)
   useEffect(() => {
-    const t = setInterval(() => { if (document.visibilityState === 'visible') void cargar(true) }, 60_000)
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void cargar(true, true) }, 60_000)
     return () => clearInterval(t)
   }, [cargar])
 
@@ -114,7 +134,7 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
       : <Pastilla tono="verde"><Activity className="h-3 w-3" aria-hidden />Motor activo</Pastilla>
 
   return (
-    <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-4">
+    <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col">
       <CabeceraDeModulo
         icono={Crown}
         acento="marketing"

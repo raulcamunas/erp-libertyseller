@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, Calculator, CheckSquare, Hourglass, Crown, ExternalLink, Minus, Pause, Play, Search, Square, Tag, X, Zap } from 'lucide-react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, ArrowDown, ArrowUp, Calculator, CheckSquare, Download, Hourglass, Crown, ExternalLink, Minus, Pause, Play, Search, Square, Tag, X, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import { Boton } from '@/components/ui-ls/Boton'
 import { Confirmacion } from '@/components/ui-ls/Confirmacion'
@@ -11,7 +11,7 @@ import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { ESTRATEGIAS, type Estrategia } from '@/lib/buybox/motor'
 import type { CuentaBB, EventoBB, FilaBB } from '@/lib/buybox/tipos-ui'
 import type { Oferta } from '@/lib/buybox/motor'
-import { bandera, cx, dinero, EstadoBuyBox, hace, Interruptor, MargenTexto, NombreVendedor, nombrePais, Pastilla, pct, urlOfertas, urlProducto, urlVendedor, useVendedor, Valoracion } from './piezas'
+import { bandera, cx, dinero, EstadoBuyBox, hace, Interruptor, MargenTexto, NombreVendedor, nombrePais, Pastilla, pct, urlOfertas, urlProducto, urlVendedor, useTextoMotor, useVendedor, Valoracion } from './piezas'
 import { FilaEvento } from './PestanaRegistro'
 import { HistorialProducto } from './HistorialProducto'
 
@@ -37,6 +37,7 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
   const [pais, setPais] = useState('todos')
   const [marca, setMarca] = useState('todas')
   const [texto, setTexto] = useState('')
+  const [ordenar, setOrdenar] = useState<ClaveOrden>('prioridad')
   const [pagina, setPagina] = useState(1)
   const [elegidas, setElegidas] = useState<Set<string>>(new Set())
   const [abierta, setAbierta] = useState<string | null>(null)
@@ -53,21 +54,40 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
     for (const f of filas) { const k = f.marca?.trim(); if (k) m.set(k, (m.get(k) ?? 0) + 1) }
     return [...m.entries()].sort((a, b) => b[1] - a[1])
   }, [filas])
-  const base = conLocal.filter((f) => (pais === 'todos' || f.mkt === pais) && (marca === 'todas' || (f.marca?.trim() ?? '') === marca))
+  // Todo memorizado: con ~10.000 productos, recalcular los 7 contadores en cada clic o tecla se notaba
+  const base = useMemo(() => conLocal.filter((f) => (pais === 'todos' || f.mkt === pais) && (marca === 'todas' || (f.marca?.trim() ?? '') === marca)), [conLocal, pais, marca])
   const cuentasFiltro = useMemo(() => {
-    const r = {} as Record<Filtro, number>
-    for (const k of ['todos', 'nuestra', 'otro', 'ganables', 'sin_remedio', 'dinamicos', 'sin_coste'] as Filtro[]) r[k] = base.filter((f) => pasa(f, k)).length
+    const r = { todos: 0, nuestra: 0, otro: 0, ganables: 0, sin_remedio: 0, dinamicos: 0, sin_coste: 0 } as Record<Filtro, number>
+    const claves = Object.keys(r) as Filtro[]
+    for (const f of base) for (const k of claves) if (pasa(f, k)) r[k]++
     return r
   }, [base])
-  const t = texto.trim().toLowerCase()
+  // La búsqueda va un paso por detrás de lo que se escribe: el campo responde al instante aunque la lista sea enorme
+  const textoDiferido = useDeferredValue(texto)
+  const t = textoDiferido.trim().toLowerCase()
   const visibles = useMemo(
     () => base
       .filter((f) => pasa(f, filtro) && (!t || [f.sku, f.asin, f.titulo, f.marca, f.vendedorBuybox].some((x) => x?.toLowerCase().includes(t))))
-      .sort((a, b) => Number(b.dinamico) - Number(a.dinamico) || orden(a) - orden(b) || (b.margenGanar ?? -999) - (a.margenGanar ?? -999)),
-    [base, filtro, t],
+      .sort(ORDENES[ordenar].cmp),
+    [base, filtro, t, ordenar],
   )
-  const enPantalla = visibles.slice(0, pagina * POR_PAGINA)
-  const filaAbierta = abierta ? conLocal.find((f) => clave(f) === abierta) ?? null : null
+  const enPantalla = useMemo(() => visibles.slice(0, pagina * POR_PAGINA), [visibles, pagina])
+  const filaAbierta = useMemo(() => (abierta ? conLocal.find((f) => clave(f) === abierta) ?? null : null), [abierta, conLocal])
+
+  /** La vista actual, en CSV (se abre en Excel con las columnas separadas) */
+  function exportar() {
+    const cab = ['País', 'ASIN', 'SKU', 'Producto', 'Marca', 'Canal', 'Stock', 'Buy Box', 'Vendedor Buy Box', 'Precio Buy Box', 'Nuestro precio', 'Para ganar', 'Margen hoy', 'Margen hoy %', 'Margen si gana', 'Margen si gana %', 'Suelo', 'Techo', 'Coste (€)', 'Estrategia', 'Dinámico', 'Lo último del motor', 'Leído']
+    const txt = (x: unknown) => { const v = x == null ? '' : String(x); return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v }
+    const n = (x: number | null) => (x == null ? '' : x.toLocaleString('es-ES', { maximumFractionDigits: 2, useGrouping: false }))
+    const lineas = visibles.map((f) => [nombrePais(f.mkt), f.asin, f.sku, f.titulo, f.marca, f.canal, f.stock, f.buybox === 'nuestra' ? 'Nuestra' : f.buybox === 'de_otro' ? 'De otro' : f.buybox === 'nadie' ? 'Nadie' : 'Sin leer', f.vendedorBuybox, n(f.precioBuybox), n(f.precio), n(f.precioGanar), n(f.margenActual), n(f.margenActualPct), n(f.margenGanar), n(f.margenGanarPct), n(f.suelo), n(f.techo), n(f.coste), ESTRATEGIAS[f.estrategia].nombre, f.dinamico ? 'Sí' : 'No', f.error ?? f.motivo, f.leidoAt ? new Date(f.leidoAt).toLocaleString('es-ES') : ''].map(txt).join(';'))
+    const blob = new Blob(['\ufeff' + [cab.join(';'), ...lineas].join('\n')], { type: 'text/csv;charset=utf-8' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `buybox-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    toast.success(`${visibles.length.toLocaleString('es-ES')} productos exportados`)
+  }
 
   async function guardar(cuerpo: { connectionId: string; items?: Array<{ mkt: string; sku: string }>; marca?: string; todos?: boolean; mkt?: string; cambios: Record<string, unknown> }, ok: string) {
     setGuardando(true)
@@ -94,14 +114,15 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
     for (const [connectionId, fs] of porCuenta) await guardar({ connectionId, items: fs.map((f) => ({ mkt: f.mkt, sku: f.sku })), cambios }, ok)
   }
 
-  const seleccion = conLocal.filter((f) => elegidas.has(clave(f)))
+  const seleccion = useMemo(() => (elegidas.size ? conLocal.filter((f) => elegidas.has(clave(f))) : []), [conLocal, elegidas])
   const todasMarcadas = enPantalla.length > 0 && enPantalla.every((f) => elegidas.has(clave(f)))
   const cuentaUnica = cuentas.length === 1 ? cuentas[0].connectionId : null
 
   return (
     <div className="min-w-0 space-y-3">
       {/* ---------------- filtros ---------------- */}
-      <div className="flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="-mx-1 min-w-0 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]">
         <Segmentado
           etiqueta="Qué productos ver"
           tamano="sm"
@@ -117,6 +138,7 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
           valor={filtro}
           onCambio={(v) => { setFiltro(v); setPagina(1) }}
         />
+        </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {paises.length > 1 && (
             <select value={pais} onChange={(e) => { setPais(e.target.value); setPagina(1) }} aria-label="País" className="h-9 rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-2 text-[13px] text-[var(--ls-t1)]">
@@ -130,10 +152,18 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
               {marcas.map(([m, n]) => <option key={m} value={m}>{m} ({n})</option>)}
             </select>
           )}
+          <select value={ordenar} onChange={(e) => { setOrdenar(e.target.value as ClaveOrden); setPagina(1) }} aria-label="Ordenar" title="Cómo se ordena la lista" className="h-9 rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-2 text-[13px] text-[var(--ls-t1)]">
+            {(Object.keys(ORDENES) as ClaveOrden[]).map((k) => <option key={k} value={k}>{ORDENES[k].texto}</option>)}
+          </select>
           <label className="relative flex items-center">
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--ls-t4)]" />
-            <input value={texto} onChange={(e) => { setTexto(e.target.value); setPagina(1) }} placeholder="SKU, ASIN, nombre, vendedor" aria-label="Buscar" className="h-9 w-[230px] rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] pl-9 pr-3 text-[13px] text-[var(--ls-t1)] placeholder:text-[var(--ls-t4)]" />
+            <input value={texto} onChange={(e) => { setTexto(e.target.value); setPagina(1) }} onKeyDown={(e) => { if (e.key === 'Escape') setTexto('') }} placeholder="SKU, ASIN, nombre, vendedor" aria-label="Buscar" className="h-9 w-[230px] rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] pl-9 pr-8 text-[13px] text-[var(--ls-t1)] placeholder:text-[var(--ls-t4)]" />
+            {texto && <button type="button" onClick={() => setTexto('')} aria-label="Borrar la búsqueda" className="absolute right-2 grid h-5 w-5 place-items-center rounded-full text-[var(--ls-t4)] hover:bg-[var(--ls-sup3)] hover:text-[var(--ls-t1)]"><X className="h-3.5 w-3.5" /></button>}
           </label>
+          <span className="ml-auto flex items-center gap-2">
+            <span className="text-[12px] tabular-nums text-[var(--ls-t4)]">{visibles.length.toLocaleString('es-ES')} {visibles.length === 1 ? 'producto' : 'productos'}</span>
+            <Boton tamano="sm" variante="secundario" icono={Download} onClick={exportar} disabled={visibles.length === 0} title="Descarga en CSV (Excel) los productos de esta vista, con sus filtros">Exportar</Boton>
+          </span>
         </div>
       </div>
 
@@ -154,6 +184,11 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
           </>
         ) : (
           <span className="text-[12.5px] text-[var(--ls-t4)]">marca productos en la tabla, o</span>
+        )}
+        {todasMarcadas && visibles.length > enPantalla.length && seleccion.length < visibles.length && (
+          <button type="button" onClick={() => setElegidas(new Set(visibles.map(clave)))} className="text-[12px] text-[var(--ls-acc)] hover:underline">
+            Marcar los {visibles.length.toLocaleString('es-ES')} de esta vista
+          </button>
         )}
         <span className="mx-1 h-4 w-px bg-[var(--ls-linea2)]" aria-hidden />
         {marca !== 'todas' && cuentaUnica && (
@@ -199,7 +234,7 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
               {enPantalla.map((f) => {
                 const k = clave(f)
                 return (
-                  <tr key={k} onClick={() => setAbierta(k)} className={cx('cursor-pointer border-b border-[var(--ls-linea)] transition-colors last:border-b-0 hover:bg-[var(--ls-sup3)]', elegidas.has(k) && 'bg-[var(--ls-sel)] hover:bg-[var(--ls-sel)]')}>
+                  <tr key={k} tabIndex={0} onClick={() => setAbierta(k)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setAbierta(k) }} aria-label={`Abrir ${f.titulo ?? f.sku}`} className={cx('cursor-pointer border-b border-[var(--ls-linea)] transition-colors duration-150 last:border-b-0 hover:bg-[var(--ls-sup3)] focus-visible:bg-[var(--ls-sup3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ls-acc)]', elegidas.has(k) && 'bg-[var(--ls-sel)] hover:bg-[var(--ls-sel)]')}>
                     <td className="px-3 py-2" onClick={(e) => { e.stopPropagation(); setElegidas((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n }) }}>
                       {elegidas.has(k) ? <CheckSquare className="h-4 w-4 text-[var(--ls-mod-marketing)]" /> : <Square className="h-4 w-4 text-[var(--ls-t4)]" />}
                     </td>
@@ -216,6 +251,7 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
                     <td className="px-2 py-2">
                       <EstadoBuyBox f={f} />
                       {f.precioBuybox != null && f.buybox !== 'nuestra' && <span className="mt-1 block text-[11.5px] tabular-nums text-[var(--ls-t3)]">{dinero(f.precioBuybox, f.moneda)}{f.envioBuybox ? ` + ${dinero(f.envioBuybox, f.moneda)}` : ''}</span>}
+                      {f.buybox === 'de_otro' && <Distancia f={f} />}
                       {f.vendedorBuybox && f.buybox === 'de_otro' && <NombreVendedor id={f.vendedorBuybox} className="mt-0.5 block max-w-[160px] truncate text-[11px] text-[var(--ls-t4)]" />}
                       {f.buybox === 'nuestra' && f.buyboxDesde && <span className="mt-1 block text-[11px] text-[var(--ls-t4)]">desde {hace(f.buyboxDesde).replace('hace ', '')}</span>}
                     </td>
@@ -275,14 +311,42 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
 
 const ORDEN_BB: Record<string, number> = { de_otro: 0, nadie: 1, nuestra: 2, desconocido: 3 }
 const orden = (f: FilaBB) => (f.buybox == null ? 4 : ORDEN_BB[f.buybox] ?? 3)
+/** Cuánto más caros vamos que la Buy Box (con el envío), en %. null si no se puede comparar */
+const distanciaPct = (f: FilaBB): number | null => {
+  if (f.precio == null || f.precioBuybox == null || !(f.precioBuybox > 0)) return null
+  return ((f.precio - (f.precioBuybox + (f.envioBuybox ?? 0))) / (f.precioBuybox + (f.envioBuybox ?? 0))) * 100
+}
+const nulosAlFinal = (a: number | null, b: number | null, desc: boolean) => (a == null && b == null ? 0 : a == null ? 1 : b == null ? -1 : desc ? b - a : a - b)
+type ClaveOrden = 'prioridad' | 'margen_ganar' | 'margen_hoy' | 'distancia' | 'stock' | 'precio' | 'leido'
+const ORDENES: Record<ClaveOrden, { texto: string; cmp: (a: FilaBB, b: FilaBB) => number }> = {
+  prioridad: { texto: 'Orden: lo importante primero', cmp: (a, b) => Number(b.dinamico) - Number(a.dinamico) || orden(a) - orden(b) || (b.margenGanar ?? -999) - (a.margenGanar ?? -999) },
+  margen_ganar: { texto: 'Más margen si gana', cmp: (a, b) => nulosAlFinal(a.buybox === 'nuestra' ? null : a.margenGanar, b.buybox === 'nuestra' ? null : b.margenGanar, true) },
+  margen_hoy: { texto: 'Menos margen hoy', cmp: (a, b) => nulosAlFinal(a.margenActualPct, b.margenActualPct, false) },
+  distancia: { texto: 'Más caros que la Buy Box', cmp: (a, b) => nulosAlFinal(a.buybox === 'de_otro' ? distanciaPct(a) : null, b.buybox === 'de_otro' ? distanciaPct(b) : null, true) },
+  stock: { texto: 'Más stock', cmp: (a, b) => b.stock - a.stock },
+  precio: { texto: 'Precio más alto', cmp: (a, b) => nulosAlFinal(a.precio, b.precio, true) },
+  leido: { texto: 'Leídos hace más tiempo', cmp: (a, b) => (a.leidoAt ?? '').localeCompare(b.leidoAt ?? '') },
+}
+
+function Distancia({ f }: { f: FilaBB }) {
+  const d = distanciaPct(f)
+  if (d == null) return null
+  const caro = d > 0.05
+  return (
+    <span className="mt-0.5 block text-[11px] tabular-nums" style={{ color: caro ? 'var(--ls-e-ambar)' : 'var(--ls-e-verde)' }} title={caro ? 'Cuánto más caros vamos que quien tiene la Buy Box (con su envío)' : 'Vamos igual o más baratos: la Buy Box la decide otra cosa (Prime, valoraciones, plazo de entrega)'}>
+      {caro ? `${d.toLocaleString('es-ES', { maximumFractionDigits: 1 })} % más caros` : 'ya vamos más baratos'}
+    </span>
+  )
+}
 
 function Decision({ f }: { f: FilaBB }) {
+  const legible = useTextoMotor()
   const icono = f.decision === 'bajar' ? <ArrowDown className="h-3.5 w-3.5 text-[var(--ls-e-azul)]" /> : f.decision === 'subir' ? <ArrowUp className="h-3.5 w-3.5 text-[var(--ls-e-verde)]" /> : f.decision === 'fallo' ? <AlertTriangle className="h-3.5 w-3.5 text-[var(--ls-e-rojo)]" /> : f.decision === 'esperando' || f.decision === 'pendiente' ? <Hourglass className="h-3.5 w-3.5 text-[var(--ls-e-ambar)]" /> : <Minus className="h-3.5 w-3.5 text-[var(--ls-t4)]" />
   return (
-    <span className="flex min-w-0 items-start gap-1.5" title={f.motivo ?? undefined}>
+    <span className="flex min-w-0 items-start gap-1.5" title={legible(f.error ?? f.motivo) || undefined}>
       <span className="mt-[2px] shrink-0">{icono}</span>
       <span className="min-w-0">
-        <span className="line-clamp-2 text-[12px] leading-[1.35] text-[var(--ls-t3)]">{f.error ?? f.motivo ?? (f.leidoAt ? '—' : 'Pendiente de la primera lectura')}</span>
+        <span className="line-clamp-2 text-[12px] leading-[1.35] text-[var(--ls-t3)]">{legible(f.error ?? f.motivo) || (f.leidoAt ? '—' : 'Pendiente de la primera lectura')}</span>
         {f.leidoAt && <span className="block text-[10.5px] text-[var(--ls-t4)]">leído {hace(f.leidoAt)}</span>}
       </span>
     </span>
@@ -294,6 +358,7 @@ function Decision({ f }: { f: FilaBB }) {
 /* ------------------------------------------------------------------ */
 
 function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB; cliente: string; cuentas: CuentaBB[]; onCerrar: () => void; onGuardar: (c: Record<string, unknown>) => Promise<void> }) {
+  const legible = useTextoMotor()
   const [suelo, setSuelo] = useState(f.sueloAuto ? '' : String(f.suelo ?? ''))
   const [techo, setTecho] = useState(f.techoAuto ? '' : String(f.techo ?? ''))
   const [margen, setMargen] = useState(f.margenMinPct != null ? String(f.margenMinPct) : '')
@@ -362,7 +427,7 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
           <ImagenDeProducto asin={f.asin} mkt={f.mkt} lado={96} redondeo={12} titulo={f.titulo ?? f.sku} />
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2"><EstadoBuyBox f={f} />{f.dinamico && <Pastilla tono="naranja"><Zap className="h-3 w-3" />Dinámico · {ESTRATEGIAS[f.estrategia].nombre}</Pastilla>}</div>
-            <p className="text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">{f.motivo ?? 'Sin decisión todavía'}</p>
+            <p className="text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">{legible(f.motivo) || 'Sin decisión todavía'}</p>
             {f.asin && (
               <p className="flex flex-wrap gap-3 text-[12px]">
                 <a href={urlProducto(f.mkt, f.asin)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[var(--ls-acc)] hover:underline">Ficha en Amazon <ExternalLink className="h-3 w-3" /></a>

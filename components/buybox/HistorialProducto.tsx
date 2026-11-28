@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Crown, LogIn, LogOut, ShoppingBag, Swords } from 'lucide-react'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
 import type { FilaBB, HistorialBB, VentaBB } from '@/lib/buybox/tipos-ui'
-import { AvatarVendedor, bandera, cx, dinero, entero, hace, nombrePais, Pastilla, pct, urlVendedor, Valoracion } from './piezas'
+import { AvatarVendedor, bandera, cx, dinero, entero, hace, nombrePais, Pastilla, pct, urlVendedor, useTextoMotor, Valoracion } from './piezas'
 
 /**
  * EL HISTORIAL DE UN PRODUCTO, dentro de su ficha:
@@ -267,6 +267,7 @@ function ListaVentas({ ventas, moneda }: { ventas: VentaBB[]; moneda: string }) 
 /* ------------------------------------------------------------------ */
 
 function Competencia({ h, f }: { h: HistorialBB; f: FilaBB }) {
+  const legible = useTextoMotor()
   const rivales = useMemo(() => [...h.rivales].sort((a, b) => b.buyboxVeces - a.buyboxVeces || b.lecturas - a.lecturas), [h.rivales])
   if (rivales.length === 0 && h.movimientosRivales.length === 0) {
     return <p className="px-3 py-10 text-center text-[12.5px] text-[var(--ls-t4)]">Aún no hay rivales registrados en este producto en {nombrePais(f.mkt)}. El patrón se va armando con cada lectura del motor (más rápido con el dinámico encendido).</p>
@@ -312,7 +313,7 @@ function Competencia({ h, f }: { h: HistorialBB; f: FilaBB }) {
               return (
                 <li key={`${m.at}${i}`} className="flex items-center gap-2 px-3 py-1.5 text-[12px]">
                   {m.tipo === 'competidor_entra' ? <LogIn className="h-3.5 w-3.5 text-[var(--ls-e-violeta)]" /> : <LogOut className="h-3.5 w-3.5 text-[var(--ls-t4)]" />}
-                  <span className="min-w-0 flex-1 truncate text-[var(--ls-t2)]">{r?.nombre ?? m.vendedor} <span className="text-[var(--ls-t4)]">· {m.motivo}</span></span>
+                  <span className="min-w-0 flex-1 truncate text-[var(--ls-t2)]">{r?.nombre ?? m.vendedor} <span className="text-[var(--ls-t4)]">· {legible(m.motivo)}</span></span>
                   <span className="shrink-0 text-[11px] text-[var(--ls-t4)]">{hace(m.at)}</span>
                 </li>
               )

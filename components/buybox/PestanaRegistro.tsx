@@ -7,7 +7,7 @@ import { Segmentado } from '@/components/ui-ls/Pestanas'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import type { EventoBB, FilaBB } from '@/lib/buybox/tipos-ui'
 import { AlertOctagon, ArrowDownUp, Crown as Corona, UserX as Perdida } from 'lucide-react'
-import { bandera, Cifra, cx, dinero, hace } from './piezas'
+import { bandera, Cifra, cx, dinero, hace, useTextoMotor } from './piezas'
 
 type FiltroReg = 'todo' | 'buybox' | 'precios' | 'simulados' | 'fallos' | 'rivales' | 'manual'
 const TIPOS: Record<FiltroReg, string | null> = {
@@ -34,6 +34,7 @@ const ICONO: Record<EventoBB['tipo'], { i: typeof Crown; c: string; t: string }>
 
 export function FilaEvento({ e, fila, compacta, sinProducto }: { e: EventoBB; fila?: FilaBB; compacta?: boolean; sinProducto?: boolean }) {
   const ic = ICONO[e.tipo] ?? ICONO.manual
+  const legible = useTextoMotor()
   const Icono = e.tipo === 'precio' && e.precioDespues != null && e.precioAntes != null && e.precioDespues > e.precioAntes ? ArrowUp : ic.i
   const moneda = fila?.moneda ?? 'EUR'
   return (
@@ -56,7 +57,7 @@ export function FilaEvento({ e, fila, compacta, sinProducto }: { e: EventoBB; fi
             {bandera(e.mkt)} {fila?.titulo ?? e.sku} <span className="font-mono text-[11px] text-[var(--ls-t4)]">{e.asin ?? ''} · {e.sku}</span>
           </span>
         )}
-        {e.motivo && <span className={cx('block text-[12px] leading-[1.4] text-[var(--ls-t3)]', compacta && 'line-clamp-2')}>{e.motivo}</span>}
+        {e.motivo && <span className={cx('block text-[12px] leading-[1.4] text-[var(--ls-t3)]', compacta && 'line-clamp-2')} title={compacta ? legible(e.motivo) : undefined}>{legible(e.motivo)}</span>}
       </span>
     </li>
   )

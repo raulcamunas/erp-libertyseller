@@ -50,7 +50,9 @@ async function todas<T>(f: (desde: number) => PromiseLike<{ data: unknown; error
 const memo = new Map<string, { at: number; datos: Promise<RespuestaBB> }>()
 export function olvidarMemo() { memo.clear() }
 
-export async function datosDeCliente(amazonClientId: string): Promise<RespuestaBB> {
+export async function datosDeCliente(amazonClientId: string, desde?: string | null): Promise<RespuestaBB> {
+  // El refresco de cada minuto pide solo lo leído desde la última vez: pesa poco y no pasa por la memoria
+  if (desde && !Number.isNaN(Date.parse(desde))) return leerDatosDeCliente(amazonClientId, new Date(desde).toISOString())
   const m = memo.get(amazonClientId)
   if (m && Date.now() - m.at < 30_000) return m.datos
   const datos = leerDatosDeCliente(amazonClientId)
@@ -68,7 +70,7 @@ export async function ofertasDe(amazonClientId: string, connectionId: string, mk
   return ((data as { ofertas: Oferta[] | null } | null)?.ofertas ?? [])
 }
 
-async function leerDatosDeCliente(amazonClientId: string): Promise<RespuestaBB> {
+async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promise<RespuestaBB> {
   const s = createServiceClient()
   const conexiones = await conexionesDe(s, amazonClientId)
   if (conexiones.length === 0) return { cuentas: [], filas: [], evolucion: [] }
@@ -85,14 +87,29 @@ async function leerDatosDeCliente(amazonClientId: string): Promise<RespuestaBB> 
     return { connectionId: c.id, nombre: c.name, mercados, mercadosPosibles: c.marketplace_ids, config: aUI(cfg) }
   })
 
+  // ---------- PARCIAL: solo lo leído desde `desde` (y lo que le hace falta de esos SKU) ----------
+  let estadosParciales: Record<string, unknown>[] | null = null
+  if (desde) {
+    estadosParciales = await todas<Record<string, unknown>>((d) => s.from('bb_estado').select('*').in('connection_id', ids).gt('leido_at', desde).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999), 4000)
+    // Si ha cambiado mucho, sale más a cuenta mandarlo todo
+    if (estadosParciales.length >= 3000) return datosDeCliente(amazonClientId)
+  }
+  const skusParcial = estadosParciales ? [...new Set(estadosParciales.map((e) => String(e.sku)))] : null
+  /** Con lista de SKU, la consulta va en trozos de 150 (la URL tiene tope); sin lista, paginada entera */
+  const porSkus = async <T,>(f: (skus: string[] | null, d: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> => {
+    if (!skusParcial) return todas<T>((d) => f(null, d))
+    const trozos: string[][] = []
+    for (let i = 0; i < skusParcial.length; i += 150) trozos.push(skusParcial.slice(i, i + 150))
+    return (await Promise.all(trozos.map((t) => todas<T>((d) => f(t, d))))).flat()
+  }
   const [estados, prods, costes, listings, cuentasVentas, tipos, evo] = await Promise.all([
-    todas<Record<string, unknown>>((d) => s.from('bb_estado').select('*').in('connection_id', ids).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999)),
-    todas<Record<string, unknown>>((d) => s.from('bb_productos').select('*').in('connection_id', ids).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999)),
-    todas<{ connection_id: string; sku: string; coste: number }>((d) => s.from('ventas_costes').select('connection_id, sku, coste').in('connection_id', ids).order('connection_id').order('sku').range(d, d + 999)),
-    todas<Record<string, unknown>>((d) => s.from('amazon_listings').select('connection_id, marketplace_id, sku, title, marca, quantity, fba_fulfillable_quantity, fulfillment_channel_code').in('connection_id', ids).or('quantity.gt.0,fba_fulfillable_quantity.gt.0').order('id').range(d, d + 999)),
+    estadosParciales ?? todas<Record<string, unknown>>((d) => s.from('bb_estado').select('*').in('connection_id', ids).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999)),
+    porSkus<Record<string, unknown>>((t, d) => { const q = s.from('bb_productos').select('*').in('connection_id', ids); return (t ? q.in('sku', t) : q).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999) }),
+    porSkus<{ connection_id: string; sku: string; coste: number }>((t, d) => { const q = s.from('ventas_costes').select('connection_id, sku, coste').in('connection_id', ids); return (t ? q.in('sku', t) : q).order('connection_id').order('sku').range(d, d + 999) }),
+    porSkus<Record<string, unknown>>((t, d) => { const q = s.from('amazon_listings').select('connection_id, marketplace_id, sku, title, marca, quantity, fba_fulfillable_quantity, fulfillment_channel_code').in('connection_id', ids).or('quantity.gt.0,fba_fulfillable_quantity.gt.0'); return (t ? q.in('sku', t) : q).order('id').range(d, d + 999) }),
     s.from('ventas_cuentas').select('connection_id, iva_pct').in('connection_id', ids),
     tiposDeCambio(),
-    s.rpc('bb_evolucion', { p_conexiones: ids, p_dias: 30 }),
+    desde ? Promise.resolve({ data: [] as unknown[] }) : s.rpc('bb_evolucion', { p_conexiones: ids, p_dias: 30 }),
   ])
   const k = (c: unknown, m: unknown, sku: unknown) => `${c}|${m}|${sku}`
   const prodDe = new Map(prods.map((p) => [k(p.connection_id, p.marketplace_id, p.sku), p]))
@@ -161,7 +178,9 @@ async function leerDatosDeCliente(amazonClientId: string): Promise<RespuestaBB> 
   if (deHoy.lecturas > 0) porDia.set(hoy, deHoy)
   const evolucion: PuntoEvolucion[] = [...porDia.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dia, x]) => ({ dia, ...x, pct: x.lecturas ? Math.round((x.ganadas / x.lecturas) * 1000) / 10 : 0 }))
 
-  return { cuentas, filas, evolucion, vendedores: await vendedoresInfo(s) }
+  const hasta = estados.reduce<string | null>((m, e) => (e.leido_at && (!m || String(e.leido_at) > m) ? String(e.leido_at) : m), null)
+  if (desde) return { cuentas, filas, evolucion: [], parcial: true, hasta: hasta ?? desde }
+  return { cuentas, filas, evolucion, vendedores: await vendedoresInfo(s), hasta }
 }
 
 /** Nombre y valoración de los rivales (Keepa, migración 359). Sin la tabla, vacío */

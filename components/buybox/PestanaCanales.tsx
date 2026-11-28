@@ -6,7 +6,7 @@ import { Boton } from '@/components/ui-ls/Boton'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import type { FilaBB } from '@/lib/buybox/tipos-ui'
-import { bandera, Cifra, dinero, entero, EstadoBuyBox, Pastilla } from './piezas'
+import { bandera, Cifra, cx, dinero, entero, EstadoBuyBox, Pastilla, useTextoMotor } from './piezas'
 
 /**
  * FBA O FBM: al precio de ganar la Buy Box, ¿qué canal deja más por unidad? Y ¿puede ganar una oferta sin Prime? (solo si la Buy Box la tiene
@@ -15,13 +15,19 @@ import { bandera, Cifra, dinero, entero, EstadoBuyBox, Pastilla } from './piezas
 type Filtro = 'todos' | 'mejor_fbm' | 'mejor_fba' | 'cambiar'
 
 export function PestanaCanales({ filas }: { filas: FilaBB[] }) {
+  const legible = useTextoMotor()
   const [filtro, setFiltro] = useState<Filtro>('cambiar')
   const [pagina, setPagina] = useState(1)
-  const evaluables = filas.filter((f) => f.mejorCanal != null)
-  const mejorFbm = evaluables.filter((f) => f.mejorCanal === 'FBM')
-  const mejorFba = evaluables.filter((f) => f.mejorCanal === 'FBA')
-  const cambiar = evaluables.filter((f) => f.mejorCanal !== (f.canal === 'FBA' ? 'FBA' : 'FBM'))
-  const extra = cambiar.reduce((a, f) => a + Math.max(0, (f.mejorCanal === 'FBM' ? f.margenFbm ?? 0 : f.margenFba ?? 0) - (f.canal === 'FBA' ? f.margenFba ?? 0 : f.margenFbm ?? 0)), 0)
+  const { evaluables, mejorFbm, mejorFba, cambiar, extra } = useMemo(() => {
+    const evaluables = filas.filter((f) => f.mejorCanal != null)
+    const cambiar = evaluables.filter((f) => f.mejorCanal !== (f.canal === 'FBA' ? 'FBA' : 'FBM'))
+    return {
+      evaluables, cambiar,
+      mejorFbm: evaluables.filter((f) => f.mejorCanal === 'FBM'),
+      mejorFba: evaluables.filter((f) => f.mejorCanal === 'FBA'),
+      extra: cambiar.reduce((a, f) => a + Math.max(0, (f.mejorCanal === 'FBM' ? f.margenFbm ?? 0 : f.margenFba ?? 0) - (f.canal === 'FBA' ? f.margenFba ?? 0 : f.margenFbm ?? 0)), 0),
+    }
+  }, [filas])
   const lista = useMemo(() => {
     const base = filtro === 'mejor_fbm' ? mejorFbm : filtro === 'mejor_fba' ? mejorFba : filtro === 'cambiar' ? cambiar : evaluables
     return [...base].sort((a, b) => Math.abs((b.margenFbm ?? 0) - (b.margenFba ?? 0)) - Math.abs((a.margenFbm ?? 0) - (a.margenFba ?? 0)))
@@ -74,12 +80,12 @@ export function PestanaCanales({ filas }: { filas: FilaBB[] }) {
                   <td className="px-2 py-2"><Pastilla tono={f.canal === 'FBA' ? 'cian' : 'violeta'}>{f.canal}</Pastilla></td>
                   <td className="px-2 py-2"><EstadoBuyBox f={f} /></td>
                   <td className="px-2 py-2 text-right tabular-nums">{dinero(f.precioGanar ?? f.precioBuybox ?? f.precio, f.moneda)}</td>
-                  <td className="px-2 py-2 text-right tabular-nums" style={{ color: (f.margenFba ?? 0) < 0 ? 'var(--ls-e-rojo)' : undefined }}>{dinero(f.margenFba, f.moneda)}</td>
-                  <td className="px-2 py-2 text-right tabular-nums" style={{ color: (f.margenFbm ?? 0) < 0 ? 'var(--ls-e-rojo)' : undefined }}>{dinero(f.margenFbm, f.moneda)}</td>
+                  <td className={cx('px-2 py-2 text-right tabular-nums', f.mejorCanal === 'FBA' ? 'font-semibold text-[var(--ls-e-cian)]' : 'text-[var(--ls-t3)]')} style={{ color: (f.margenFba ?? 0) < 0 ? 'var(--ls-e-rojo)' : undefined }} title={f.mejorCanal === 'FBA' ? 'El canal recomendado' : undefined}>{dinero(f.margenFba, f.moneda)}</td>
+                  <td className={cx('px-2 py-2 text-right tabular-nums', f.mejorCanal === 'FBM' ? 'font-semibold text-[var(--ls-e-violeta)]' : 'text-[var(--ls-t3)]')} style={{ color: (f.margenFbm ?? 0) < 0 ? 'var(--ls-e-rojo)' : undefined }} title={f.mejorCanal === 'FBM' ? 'El canal recomendado' : undefined}>{dinero(f.margenFbm, f.moneda)}</td>
                   <td className="max-w-[300px] px-3 py-2">
-                    <span className="flex flex-col gap-1">
+                    <span className="flex flex-col items-start gap-1">
                       <Pastilla tono={f.mejorCanal === 'FBM' ? 'violeta' : 'cian'}>{f.mejorCanal}{!f.fbmPuedeGanar && f.mejorCanal === 'FBA' ? ' · rivales con Prime' : ''}</Pastilla>
-                      <span className="text-[11.5px] leading-[1.35] text-[var(--ls-t3)]">{f.canalTexto}</span>
+                      <span className="text-[11.5px] leading-[1.35] text-[var(--ls-t3)]">{legible(f.canalTexto)}</span>
                     </span>
                   </td>
                 </tr>

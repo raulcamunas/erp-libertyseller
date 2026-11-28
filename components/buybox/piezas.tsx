@@ -226,3 +226,21 @@ export function HorasFuertes({ horas }: { horas: number[] }) {
     </span>
   )
 }
+
+/* ------------------------------------------------------------------ */
+/* Los textos del motor, legibles                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * El motor escribe sus motivos con punto decimal («a 18.99») y con el ID del vendedor («la tiene A3BKS9EW0YQ1XR»). Al pintarlos: coma decimal y
+ * el NOMBRE de la tienda si se sabe (el ID queda en el hover). Vale también para los motivos ya guardados.
+ */
+export function useTextoMotor() {
+  const vendedores = useContext(VendedoresCtx)
+  return (texto: string | null | undefined): string => {
+    if (!texto) return ''
+    return texto
+      .replace(/(\d)\.(\d{1,2})(?!\d)/g, '$1,$2')
+      .replace(/\b(A[0-9A-Z]{9,16})\b/g, (id) => vendedores[id]?.nombre ?? id)
+  }
+}
