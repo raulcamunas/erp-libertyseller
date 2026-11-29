@@ -252,6 +252,12 @@ export function VistaPyG({ cuenta, hoy, skus }: { cuenta: CuentaDelPanel; hoy: s
                 <div className={`text-[12.5px] ${f.fuerte ? 'font-semibold' : ''}`} style={{ color: f.id === 'neto' && v != null ? (v >= 0 ? VERDE : ROJO) : nivel ? 'var(--ls-t3)' : 'var(--ls-t1)' }}>
                   {fmt(f.formato, v)}
                 </div>
+                {/* Unidades vendidas de SKU sin coste: el coste sale corto y la ganancia, inflada. Que se vea en el mes */}
+                {(f.id === 'cogs' || f.id === 'neto') && t?.unidadesSinCoste ? (
+                  <div className="text-[10px] font-medium" style={{ color: '#F5B942' }} title={`${t.unidadesSinCoste} unidades vendidas de productos sin coste: cuentan como si no costaran nada y la ganancia sale de más. Ponles coste en «Productos».`}>
+                    {f.id === 'cogs' ? `⚠ ${t.unidadesSinCoste.toLocaleString('es-ES')} uds sin coste` : '⚠ inflada: faltan costes'}
+                  </div>
+                ) : null}
                 {d != null && Math.abs(d) >= 0.005 && (
                   <div className="text-[10px]" style={{ color: bueno ? VERDE : ROJO }}>
                     {d >= 0 ? '+' : '−'}

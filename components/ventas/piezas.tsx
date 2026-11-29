@@ -675,7 +675,7 @@ export function CuentaDeResultados({ periodos, totales }: { periodos: Periodo[];
     { texto: 'Comisión de venta', f: (t) => euros(t.referral) },
     { texto: 'Logística de Amazon (FBA)', f: (t) => euros(t.fba) },
     { texto: 'Otras tarifas', f: (t) => euros(t.otras) },
-    { texto: 'Coste de los productos', f: (t) => euros(-t.cogs) },
+    { texto: 'Coste de los productos', f: (t) => (t.unidadesSinCoste ? `${euros(-t.cogs)} · ⚠ ${entero(t.unidadesSinCoste)} uds sin coste` : euros(-t.cogs)) },
     { texto: 'IVA', f: (t) => euros(-t.iva) },
     // Las mismas líneas que el desglose: sumadas dan la ganancia neta (antes faltaban el envío FBM y el pick & pack)
     ...(totales.some((t) => t.envio) ? [{ texto: 'Costo de envío (FBM)', f: (t: Totales) => euros(-t.envio) }] : []),
