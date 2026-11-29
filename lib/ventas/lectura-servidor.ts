@@ -124,23 +124,31 @@ async function con361(service: Servicio): Promise<boolean> {
   hay361 = { valor: !error, at: Date.now() }
   return hay361.valor
 }
+/** ¿Está lanzada la migración 362 (el IVA que Amazon retiene como facilitador, en cada línea, reembolso y día)? */
+let hay362: { valor: boolean; at: number } | null = null
+async function con362(service: Servicio): Promise<boolean> {
+  if (hay362 && (hay362.valor || Date.now() - hay362.at < MIN)) return hay362.valor
+  const { error } = await service.from('ventas_dia').select('iva_retenido').limit(1)
+  hay362 = { valor: !error, at: Date.now() }
+  return hay362.valor
+}
 const SIN_361_DIA = ['ventas_fuera', 'promo_fuera'] as const
+const SIN_362_DIA = ['base_retenida', 'iva_retenido'] as const
 const SIN_ENVIO_DIA = ['unidades_fbm', 'pedidos_fbm', 'envio_cobrado'] as const
 const SIN_354_DIA = ['lineas_fbm', 'tarifa_entrante', 'tarifa_almacenamiento', 'tarifa_suscripcion', 'devueltas_vendibles', 'devueltas_inservibles', 'iva_amazon'] as const
 /** La fila del resumen sin las columnas de migraciones que aún no estén lanzadas (`m354` por defecto: se mira la base una vez) */
-const filaDia = <T extends Record<string, unknown>>(f: T, envio: boolean, m354 = hay354?.valor ?? false, m361 = hay361?.valor ?? false): Record<string, unknown> => {
-  if (envio && m354 && m361) return f
+const filaDia = <T extends Record<string, unknown>>(f: T, envio: boolean, m354 = hay354?.valor ?? false, m361 = hay361?.valor ?? false, m362 = hay362?.valor ?? false): Record<string, unknown> => {
+  if (envio && m354 && m361 && m362) return f
   const copia: Record<string, unknown> = { ...f }
   if (!envio) for (const k of SIN_ENVIO_DIA) delete copia[k]
   if (!m354) for (const k of SIN_354_DIA) delete copia[k]
   if (!m361) for (const k of SIN_361_DIA) delete copia[k]
+  if (!m362) for (const k of SIN_362_DIA) delete copia[k]
   return copia
 }
-const sinIva354 = <T extends { iva?: number }>(m: T, m354: boolean) => {
-  if (m354) return m
-  const { iva: _iva, ...resto } = m
-  void _iva
-  return resto
+const sinIva354 = <T extends { iva?: number; iva_retenido?: number }>(m: T, m354: boolean, m362 = hay362?.valor ?? false) => {
+  const { iva: _iva, iva_retenido: _ret, ...resto } = m
+  return { ...resto, ...(m354 && _iva !== undefined ? { iva: _iva } : {}), ...(m362 && _ret !== undefined ? { iva_retenido: _ret } : {}) }
 }
 
 function mensajeDe(e: unknown): string {
@@ -391,6 +399,7 @@ async function pasoDinero(service: Servicio, c: Cuenta, creds: Parameters<typeof
   } while (siguiente)
   const tarifas = juntarTarifas(tarifasSueltas)
   const m354 = await con354(service)
+  const m362 = await con362(service)
 
   // Las comisiones reales, en su línea de pedido. Las de pedidos que ya no están guardados cuentan el día en que se cobran
   const pedidos = [...new Set(tarifas.map((t) => t.pedido))]
@@ -404,7 +413,7 @@ async function pasoDinero(service: Servicio, c: Cuenta, creds: Parameters<typeof
   for (const t of tarifas) {
     const l = lineas.get(`${t.pedido}|${t.sku}`)
     if (l) {
-      actualizar.push({ ...l, ventas: t.cobrado > 0 ? t.cobrado : l.ventas, promo: t.promo || l.promo, tarifa_referral: t.referral, tarifa_fba: t.fba, otras_tarifas: t.otras, tarifas_reales: true, ...(m354 ? { iva_amazon: t.iva ?? null } : {}) })
+      actualizar.push({ ...l, ventas: t.cobrado > 0 ? t.cobrado : l.ventas, promo: t.promo || l.promo, tarifa_referral: t.referral, tarifa_fba: t.fba, otras_tarifas: t.otras, tarifas_reales: true, ...(m354 ? { iva_amazon: t.iva ?? null } : {}), ...(m362 ? { iva_retenido: t.ivaRetenido ?? null } : {}) })
     } else if (t.referral + t.fba + t.otras !== 0) {
       movimientos.push({ clave: `t|${t.pedido}|${t.sku}`, dia: t.dia, marketplace_id: t.marketplace_id, sku: t.sku, tipo: 'tarifa_pedido', unidades: 0, importe: Math.round((t.referral + t.fba + t.otras) * 100) / 100, extra: 0, extra_unidades: 0 })
     }
@@ -423,7 +432,7 @@ async function pasoDinero(service: Servicio, c: Cuenta, creds: Parameters<typeof
     const f = firmaSinFecha(m.clave)
     return !f || !yaApuntadas.has(f)
   })
-  const unicos = [...new Map(nuevos.map((m) => [m.clave, { connection_id: c.connection_id, ...sinIva354(m, m354) }])).values()]
+  const unicos = [...new Map(nuevos.map((m) => [m.clave, { connection_id: c.connection_id, ...sinIva354(m, m354, m362) }])).values()]
   await enTrozos(unicos, (t) => service.from('ventas_movimientos').upsert(t, { onConflict: 'connection_id,clave' }))
   await guardar(service, c.connection_id, { finanzas_leido_hasta: hasta.toISOString(), finanzas_leido_at: new Date().toISOString(), finanzas_leido_desde: c.finanzas_leido_hasta ? undefined : desde.toISOString() })
   return `dinero ${desde.toISOString().slice(0, 10)} → ${hasta.toISOString().slice(0, 10)}: ${paginas} páginas, ${actualizar.length} pedidos con comisión real, ${unicos.length} movimientos`
@@ -567,6 +576,9 @@ function juntarTarifas(tarifas: ReturnType<typeof leerDinero>['tarifas']): Retur
       x.cobrado = r2(x.cobrado + t.cobrado)
       x.promo = r2(x.promo + t.promo)
       x.unidades += t.unidades
+      // El IVA de Amazon y el que retiene también se suman (antes se quedaba el de la primera página)
+      if (t.iva != null) x.iva = r2((x.iva ?? 0) + t.iva)
+      if (t.ivaRetenido) x.ivaRetenido = r2((x.ivaRetenido ?? 0) + t.ivaRetenido)
       if (t.dia < x.dia) x.dia = t.dia
     }
   }
@@ -600,12 +612,13 @@ export async function rehacerResumen(service: Servicio, connectionId: string): P
   const envio = await conEnvio(service)
   const m354 = await con354(service)
   const m361 = await con361(service)
+  const m362 = await con362(service)
   const [lineas, movimientos, devoluciones] = await Promise.all([
     leerTodo<LineaGuardada & { canal?: string | null }>((d) =>
-      service.from('ventas_lineas').select(`pedido, sku, marketplace_id, dia, asin, unidades, ventas, promo, tarifa_referral, tarifa_fba, otras_tarifas, tarifas_reales, canal${envio ? ', envio' : ''}${m354 ? ', iva_amazon' : ''}${m361 ? ', pais_envio' : ''}`).eq('connection_id', connectionId).gte('dia', desde).order('pedido').order('sku').range(d, d + 999),
+      service.from('ventas_lineas').select(`pedido, sku, marketplace_id, dia, asin, unidades, ventas, promo, tarifa_referral, tarifa_fba, otras_tarifas, tarifas_reales, canal${envio ? ', envio' : ''}${m354 ? ', iva_amazon' : ''}${m361 ? ', pais_envio' : ''}${m362 ? ', iva_retenido' : ''}`).eq('connection_id', connectionId).gte('dia', desde).order('pedido').order('sku').range(d, d + 999),
     ),
     leerTodo<Movimiento>((d) =>
-      service.from('ventas_movimientos').select(`clave, dia, marketplace_id, sku, tipo, unidades, importe, extra, extra_unidades${m354 ? ', iva' : ''}`).eq('connection_id', connectionId).gte('dia', desde).order('clave').range(d, d + 999),
+      service.from('ventas_movimientos').select(`clave, dia, marketplace_id, sku, tipo, unidades, importe, extra, extra_unidades${m354 ? ', iva' : ''}${m362 ? ', iva_retenido' : ''}`).eq('connection_id', connectionId).gte('dia', desde).order('clave').range(d, d + 999),
     ),
     // Las devoluciones de FBA (vendibles o no) para el coste de lo devuelto. Sin la tabla (migración 348) o sin la 354, ninguna
     m354 ? devolucionesDelResumen(service, connectionId, desde) : Promise.resolve([]),
@@ -613,14 +626,14 @@ export async function rehacerResumen(service: Servicio, connectionId: string): P
   // Una tarifa suelta de un pedido que SÍ está entre las líneas no cuenta (ya está en su línea)
   const hayLinea = new Set(lineas.map((l) => `t|${l.pedido}|${l.sku}`))
   const filas = resumirDias(
-    lineas.map(({ canal, ...l }) => ({ ...l, fbm: canal === 'fbm', envio: l.envio == null ? null : Number(l.envio), iva_amazon: l.iva_amazon == null ? null : Number(l.iva_amazon), unidades: Number(l.unidades), ventas: l.ventas == null ? null : Number(l.ventas), promo: Number(l.promo), tarifa_referral: l.tarifa_referral == null ? null : Number(l.tarifa_referral), tarifa_fba: l.tarifa_fba == null ? null : Number(l.tarifa_fba), otras_tarifas: l.otras_tarifas == null ? null : Number(l.otras_tarifas) })),
+    lineas.map(({ canal, ...l }) => ({ ...l, fbm: canal === 'fbm', envio: l.envio == null ? null : Number(l.envio), iva_amazon: l.iva_amazon == null ? null : Number(l.iva_amazon), iva_retenido: l.iva_retenido == null ? null : Number(l.iva_retenido), unidades: Number(l.unidades), ventas: l.ventas == null ? null : Number(l.ventas), promo: Number(l.promo), tarifa_referral: l.tarifa_referral == null ? null : Number(l.tarifa_referral), tarifa_fba: l.tarifa_fba == null ? null : Number(l.tarifa_fba), otras_tarifas: l.otras_tarifas == null ? null : Number(l.otras_tarifas) })),
     // Las comisiones de pedidos que no están entre las líneas (anteriores a la ventana) no cuentan aquí: las cuenta el historial con su pedido
-    movimientos.filter((m) => m.tipo !== 'tarifa_pedido' && !hayLinea.has(m.clave)).map((m) => ({ ...m, importe: Number(m.importe), extra: Number(m.extra), unidades: Number(m.unidades), extra_unidades: Number(m.extra_unidades), iva: m.iva == null ? undefined : Number(m.iva) })),
+    movimientos.filter((m) => m.tipo !== 'tarifa_pedido' && !hayLinea.has(m.clave)).map((m) => ({ ...m, importe: Number(m.importe), extra: Number(m.extra), unidades: Number(m.unidades), extra_unidades: Number(m.extra_unidades), iva: m.iva == null ? undefined : Number(m.iva), iva_retenido: m.iva_retenido == null ? undefined : Number(m.iva_retenido) })),
     devoluciones,
   ).filter((f) => f.dia >= desde)
   const { error } = await service.from('ventas_dia').delete().eq('connection_id', connectionId).gte('dia', desde)
   if (error) throw error
-  await enTrozos(filas.map((f) => filaDia({ connection_id: connectionId, ...f }, envio, m354, m361)), (t) => service.from('ventas_dia').insert(t))
+  await enTrozos(filas.map((f) => filaDia({ connection_id: connectionId, ...f }, envio, m354, m361, m362)), (t) => service.from('ventas_dia').insert(t))
   // La poda: lo de detalle que ya no entra en la ventana (el resumen de esos días se queda)
   const corte = desplazar(hoy, -(DIAS_VENTANA + 5))
   await service.from('ventas_lineas').delete().eq('connection_id', connectionId).lt('dia', corte)
@@ -720,7 +733,7 @@ async function pasoHistorial(service: Servicio, c: Cuenta, creds: Parameters<typ
   const lineas: LineaGuardada[] = pedidos.filter((l) => dentro(l.dia)).map((l) => {
     const t = porPedido.get(`${l.pedido}|${l.sku}`)
     if (t) porPedido.delete(`${l.pedido}|${l.sku}`)
-    return { pedido: l.pedido, sku: l.sku, marketplace_id: l.marketplace_id, dia: l.dia, asin: l.asin, unidades: l.unidades, ventas: t && t.cobrado > 0 ? t.cobrado : l.ventas, promo: t ? t.promo || l.promo : l.promo, tarifa_referral: t ? t.referral : null, tarifa_fba: t ? t.fba : null, otras_tarifas: t ? t.otras : null, tarifas_reales: Boolean(t), fbm: l.canal === 'fbm', envio: l.envio, iva_amazon: t?.iva ?? null, pais_envio: l.pais_envio }
+    return { pedido: l.pedido, sku: l.sku, marketplace_id: l.marketplace_id, dia: l.dia, asin: l.asin, unidades: l.unidades, ventas: t && t.cobrado > 0 ? t.cobrado : l.ventas, promo: t ? t.promo || l.promo : l.promo, tarifa_referral: t ? t.referral : null, tarifa_fba: t ? t.fba : null, otras_tarifas: t ? t.otras : null, tarifas_reales: Boolean(t), fbm: l.canal === 'fbm', envio: l.envio, iva_amazon: t?.iva ?? null, pais_envio: l.pais_envio, iva_retenido: t?.ivaRetenido ?? null }
   })
   // Si el informe de pedidos no trae nada (Amazon lo cancela cuando no tiene datos de esas fechas), las ventas salen del propio dinero:
   // cada envío cobrado, el día en que Amazon lo apuntó, con lo que pagó el comprador y sus comisiones reales
@@ -728,7 +741,7 @@ async function pasoHistorial(service: Servicio, c: Cuenta, creds: Parameters<typ
   if (porDinero) {
     for (const t of porPedido.values()) {
       if (!dentro(t.dia) || t.cobrado <= 0) continue
-      lineas.push({ pedido: t.pedido, sku: t.sku, marketplace_id: t.marketplace_id, dia: t.dia, asin: null, unidades: t.unidades || 1, ventas: t.cobrado, promo: t.promo, tarifa_referral: t.referral, tarifa_fba: t.fba, otras_tarifas: t.otras, tarifas_reales: true, iva_amazon: t.iva ?? null })
+      lineas.push({ pedido: t.pedido, sku: t.sku, marketplace_id: t.marketplace_id, dia: t.dia, asin: null, unidades: t.unidades || 1, ventas: t.cobrado, promo: t.promo, tarifa_referral: t.referral, tarifa_fba: t.fba, otras_tarifas: t.otras, tarifas_reales: true, iva_amazon: t.iva ?? null, iva_retenido: t.ivaRetenido ?? null })
     }
   }
   // Las comisiones de pedidos que no son de este tramo NO cuentan aquí: son de un tramo vecino, que las casa con su pedido (lee el dinero hasta 15 días después)
@@ -740,7 +753,8 @@ async function pasoHistorial(service: Servicio, c: Cuenta, creds: Parameters<typ
   const envio = await conEnvio(service)
   const m354 = await con354(service)
   const m361 = await con361(service)
-  await enTrozos(filas.map((f) => filaDia({ connection_id: c.connection_id, ...f }, envio, m354, m361)), (t) => service.from('ventas_dia').insert(t))
+  const m362 = await con362(service)
+  await enTrozos(filas.map((f) => filaDia({ connection_id: c.connection_id, ...f }, envio, m354, m361, m362)), (t) => service.from('ventas_dia').insert(t))
   await guardar(service, c.connection_id, { historico_informe_id: null, historico_hasta: desde, historico_at: new Date().toISOString() })
   return `historial ${desde} → ${hasta}: ${lineas.length} líneas${porDinero ? ` sacadas del dinero (informe ${est.estado}, ${pedidos.length} pedidos)` : ''}, ${filas.length} filas`
 }

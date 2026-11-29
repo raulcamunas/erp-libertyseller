@@ -614,7 +614,8 @@ export function TablaPedidos({ lineas, titulos, ivaPct, costes, buscar }: { line
             // Las tarifas de Amazon vienen con su IVA dentro y se enseñan sin él (lib/ventas/panel.ts)
             const tarifas = (l.tarifas ?? -0.15 * 1.21 * ventas) / (1 + ivaDeLaCuenta(ivaPct) / 100)
             const rIva = ivaSinPais(ivaPct, l) ? 0 : ivaDeVentas(ivaPct, l.mkt)
-            const iva = Math.max(0, ventas - l.promo) * (rIva / (100 + rIva))
+            // Si Amazon retuvo el IVA (facilitador), el IVA del pedido es lo retenido
+            const iva = l.ivaRetenido ? l.ivaRetenido : Math.max(0, ventas - l.promo) * (rIva / (100 + rIva))
             const cogs = (costes[l.sku] ?? 0) * l.unidades
             const neto = ventas - l.promo + tarifas - iva - cogs
             const est = ESTADO[(l.estado ?? '').toLowerCase()] ?? { texto: l.estado ?? '—', color: 'var(--ls-t3)' }

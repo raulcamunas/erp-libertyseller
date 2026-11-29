@@ -77,7 +77,7 @@ export function exportarPedidos(o: { lineas: readonly LineaDelPanel[]; iva: Iva;
     const ventas = l.ventas ?? 0
     const tarifas = (l.tarifas ?? -0.15 * 1.21 * ventas) / (1 + ivaDeLaCuenta(o.iva) / 100)
     const r = ivaSinPais(o.iva, l) ? 0 : ivaDeVentas(o.iva, l.mkt)
-    const iva = Math.max(0, ventas - l.promo) * (r / (100 + r))
+    const iva = l.ivaRetenido ? l.ivaRetenido : Math.max(0, ventas - l.promo) * (r / (100 + r))
     const coste = o.costes[l.sku] ?? null
     const cogs = (coste ?? 0) * l.unidades
     const neto = ventas - l.promo + tarifas - iva - cogs

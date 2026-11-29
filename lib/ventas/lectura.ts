@@ -234,6 +234,9 @@ export interface TarifasDePedido {
   unidades: number
   /** El IVA que Amazon calculó y cobró (cargos Tax, ShippingTax, GiftWrapTax…): para «Servicio de cálculo del IVA de Amazon» (VCS) */
   iva?: number
+  /** El IVA que Amazon RETIENE como facilitador (ItemTaxWithheldList «MarketplaceFacilitatorVAT-…», en positivo; migración 362): Amazon lo paga a
+   *  Hacienda y no llega al vendedor. En esos pedidos el IVA es este, no el % de la cuenta (como Sellerboard, «VAT_Facilitator») */
+  ivaRetenido?: number
 }
 
 export interface Movimiento {
@@ -248,6 +251,8 @@ export interface Movimiento {
   extra_unidades: number
   /** En un reembolso: el IVA que Amazon devuelve al comprador (en positivo; migración 354) */
   iva?: number
+  /** En un reembolso: el IVA retenido por Amazon como facilitador que se deshace (en positivo; migración 362) */
+  iva_retenido?: number
 }
 
 /** La firma de una tarifa sin fecha (su clave sin el `|<día>` del final): la misma firma en días cercanos es la misma tarifa leída dos veces */
@@ -359,6 +364,8 @@ export function leerDinero(eventos: Record<string, unknown>, mercadoPorDefecto: 
           const retenido = SIN_IVA.has(mercado) ? retencion(it.ItemTaxWithheldList, porEuro) : 0
           const cobrado = cargos + retenido
           const iva = SIN_IVA.has(mercado) ? 0 : ((it.ItemChargeList as Array<{ ChargeType?: string; ChargeAmount?: Importe }>) ?? []).filter((x) => /Tax$/i.test(x.ChargeType ?? '')).reduce((s2, x) => s2 + eur(x.ChargeAmount, porEuro), 0)
+          // En Europa, Amazon retiene a veces el IVA como facilitador («MarketplaceFacilitatorVAT-Principal»): ese IVA no es del vendedor
+          const ivaRetenido = SIN_IVA.has(mercado) ? 0 : -retencion(it.ItemTaxWithheldList, porEuro)
           const promo = -((it.PromotionList as Array<{ PromotionAmount?: Importe }>) ?? []).reduce((s2, x) => s2 + eur(x.PromotionAmount, porEuro), 0)
           for (const f of (it.ItemFeeList as Array<{ FeeType?: string; FeeAmount?: Importe }>) ?? []) {
             const v = eur(f.FeeAmount, porEuro)
@@ -374,8 +381,9 @@ export function leerDinero(eventos: Record<string, unknown>, mercadoPorDefecto: 
             previa.cobrado = r2(previa.cobrado + cobrado)
             previa.promo = r2(previa.promo + promo)
             previa.iva = r2((previa.iva ?? 0) + iva)
+            if (ivaRetenido) previa.ivaRetenido = r2((previa.ivaRetenido ?? 0) + ivaRetenido)
             previa.unidades += unidades
-          } else salida.tarifas.push({ pedido, sku, marketplace_id: mercado, dia, referral: r2(referral), fba: r2(fba), otras: r2(otras), cobrado: r2(cobrado), promo: r2(promo), unidades, iva: r2(iva) })
+          } else salida.tarifas.push({ pedido, sku, marketplace_id: mercado, dia, referral: r2(referral), fba: r2(fba), otras: r2(otras), cobrado: r2(cobrado), promo: r2(promo), unidades, iva: r2(iva), ...(ivaRetenido ? { ivaRetenido: r2(ivaRetenido) } : {}) })
         }
       }
       continue
@@ -396,6 +404,8 @@ export function leerDinero(eventos: Record<string, unknown>, mercadoPorDefecto: 
           const comisiones = ((it.ItemFeeAdjustmentList as Array<{ FeeAmount?: Importe }>) ?? []).reduce((s, x) => s + eur(x.FeeAmount, porEuro), 0)
           // Unidades reembolsadas solo si se devuelve el ARTÍCULO (cargo «Principal»): un reembolso del envío o una concesión no es una unidad devuelta
           const ivaDevuelto = SIN_IVA.has(mercado) ? 0 : -cargosDevueltos.filter((x) => /Tax$/i.test(x.ChargeType ?? '')).reduce((s, x) => s + eur(x.ChargeAmount, porEuro), 0)
+          // La retención de IVA de Amazon que se deshace con el reembolso (en positivo)
+          const ivaRetenidoDevuelto = SIN_IVA.has(mercado) ? 0 : retencion(it.ItemTaxWithheldList, porEuro)
           const conArticulo = cargosDevueltos.some((x) => x.ChargeType === 'Principal' && typeof x.ChargeAmount?.CurrencyAmount === 'number' && x.ChargeAmount.CurrencyAmount !== 0)
           const unidades = conArticulo ? Number(it.QuantityShipped ?? 1) || 1 : 0
           salida.movimientos.push({
@@ -410,6 +420,7 @@ export function leerDinero(eventos: Record<string, unknown>, mercadoPorDefecto: 
             extra: r2(comisiones),
             extra_unidades: 0,
             iva: r2(ivaDevuelto),
+            ...(ivaRetenidoDevuelto ? { iva_retenido: r2(ivaRetenidoDevuelto) } : {}),
           })
         }
       }
@@ -504,6 +515,8 @@ export interface LineaGuardada {
   iva_amazon?: number | null
   /** País al que se envió (migración 361): para no poner IVA a lo que sale del país de la cuenta, como Sellerboard */
   pais_envio?: string | null
+  /** El IVA que Amazon retuvo como facilitador en la línea (migración 362; null = ninguno) */
+  iva_retenido?: number | null
 }
 
 export interface FilaDia {
@@ -542,6 +555,10 @@ export interface FilaDia {
   /** Ventas y promos de los pedidos enviados FUERA del país del mercado (migración 361): sin IVA si la cuenta lo tiene así */
   ventas_fuera: number
   promo_fuera: number
+  /** Migración 362 · los pedidos (y sus reembolsos) en los que Amazon RETIENE el IVA como facilitador: su base (ventas − promoción − lo reembolsado)
+   *  no lleva el % de IVA de la cuenta, y su IVA es lo retenido */
+  base_retenida: number
+  iva_retenido: number
 }
 
 /** De qué tipo es una tarifa de la cuenta, por su clave (que lleva la lista, el motivo y los tipos de tarifa) */
@@ -589,7 +606,7 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
     const k = `${dia}|${mercado}|${sku}`
     let f = filas.get(k)
     if (!f) {
-      f = { marketplace_id: mercado, sku, dia, asin, unidades: 0, pedidos: 0, ventas: 0, promo: 0, tarifa_referral: 0, tarifa_fba: 0, otras_tarifas: 0, tarifas_estimadas: 0, reembolsos: 0, reembolsado: 0, comision_reembolso: 0, ajustes: 0, publicidad: 0, ventas_ppc: 0, unidades_ppc: 0, unidades_fbm: 0, pedidos_fbm: 0, envio_cobrado: 0, lineas_fbm: 0, tarifa_entrante: 0, tarifa_almacenamiento: 0, tarifa_suscripcion: 0, devueltas_vendibles: 0, devueltas_inservibles: 0, iva_amazon: null, ventas_fuera: 0, promo_fuera: 0, _pedidos: new Set(), _fbm: new Set() }
+      f = { marketplace_id: mercado, sku, dia, asin, unidades: 0, pedidos: 0, ventas: 0, promo: 0, tarifa_referral: 0, tarifa_fba: 0, otras_tarifas: 0, tarifas_estimadas: 0, reembolsos: 0, reembolsado: 0, comision_reembolso: 0, ajustes: 0, publicidad: 0, ventas_ppc: 0, unidades_ppc: 0, unidades_fbm: 0, pedidos_fbm: 0, envio_cobrado: 0, lineas_fbm: 0, tarifa_entrante: 0, tarifa_almacenamiento: 0, tarifa_suscripcion: 0, devueltas_vendibles: 0, devueltas_inservibles: 0, iva_amazon: null, ventas_fuera: 0, promo_fuera: 0, base_retenida: 0, iva_retenido: 0, _pedidos: new Set(), _fbm: new Set() }
       filas.set(k, f)
     }
     if (!f.asin && asin) f.asin = asin
@@ -623,7 +640,11 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
     f.promo += l.promo
     // Enviado a otro país que el del mercado (Amazon.es → Portugal): se apunta aparte para el IVA
     const paisMercado = paisDeMercado(l.marketplace_id)
-    if (l.pais_envio && paisMercado && l.pais_envio !== paisMercado) {
+    // IVA retenido por Amazon (facilitador): su IVA es lo retenido; no se cuenta además como «fuera»
+    if (l.iva_retenido) {
+      f.base_retenida += ventas - l.promo
+      f.iva_retenido += l.iva_retenido
+    } else if (l.pais_envio && paisMercado && l.pais_envio !== paisMercado) {
       f.ventas_fuera += ventas
       f.promo_fuera += l.promo
     }
@@ -656,6 +677,11 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
       f.reembolsado += m.importe
       f.comision_reembolso += m.extra
       if (m.iva != null) f.iva_amazon = (f.iva_amazon ?? 0) - m.iva
+      // Reembolso de un pedido con el IVA retenido por Amazon: sale de la base retenida y deshace su IVA
+      if (m.iva_retenido) {
+        f.base_retenida -= m.importe
+        f.iva_retenido -= m.iva_retenido
+      }
     } else if (m.tipo === 'tarifa_pedido') {
       // Tarifas reales de un pedido que ya no está entre las líneas guardadas: cuentan el día en que se cobran
       const f = fila(m.marketplace_id, m.sku, m.dia, null)
@@ -698,6 +724,8 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
     tarifa_almacenamiento: r2(f.tarifa_almacenamiento),
     tarifa_suscripcion: r2(f.tarifa_suscripcion),
     iva_amazon: f.iva_amazon == null ? null : r2(f.iva_amazon),
+    base_retenida: r2(f.base_retenida),
+    iva_retenido: r2(f.iva_retenido),
   }))
 }
 

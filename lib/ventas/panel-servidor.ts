@@ -132,6 +132,8 @@ export interface LineaDelPanel {
   asin: string | null
   /** País al que se envió (migración 361) */
   pais?: string | null
+  /** El IVA que Amazon retuvo como facilitador en este pedido (migración 362): su IVA es este */
+  ivaRetenido?: number | null
 }
 
 const n = (v: unknown) => (v == null ? 0 : Number(v))
@@ -202,6 +204,14 @@ async function con361(): Promise<boolean> {
   hay361 = { valor: !error, at: Date.now() }
   return hay361.valor
 }
+/** ¿Está la migración 362 (el IVA que retiene Amazon como facilitador)? */
+let hay362: { valor: boolean; at: number } | null = null
+async function con362(): Promise<boolean> {
+  if (hay362 && (hay362.valor || Date.now() - hay362.at < 60_000)) return hay362.valor
+  const { error } = await createServiceClient().from('ventas_dia').select('iva_retenido').limit(1)
+  hay362 = { valor: !error, at: Date.now() }
+  return hay362.valor
+}
 
 /** Los ajustes de una cuenta (Configuración) y su mercado principal. 30 s */
 const ajustesDeCuenta = (connectionId: string) =>
@@ -217,10 +227,10 @@ const ajustesDeCuenta = (connectionId: string) =>
 
 export async function filasDelPanel(connectionId: string, desde: string, hasta: string): Promise<FilaPanel[]> {
   const s = createServiceClient()
-  const [envio, m354, m361, { ajustes, mercado }] = await Promise.all([conEnvio(), con354(), con361(), ajustesDeCuenta(connectionId)])
+  const [envio, m354, m361, m362, { ajustes, mercado }] = await Promise.all([conEnvio(), con354(), con361(), con362(), ajustesDeCuenta(connectionId)])
   let filas: FilaPanel[] = []
   const fbm: Array<{ unidades: number; pedidos: number; cobrado: number; lineas: number }> = []
-  const columnas = [COLUMNAS_DIA, envio ? 'unidades_fbm, pedidos_fbm, envio_cobrado' : '', m354 ? COLUMNAS_354 : '', m361 ? 'ventas_fuera, promo_fuera' : ''].filter(Boolean).join(', ')
+  const columnas = [COLUMNAS_DIA, envio ? 'unidades_fbm, pedidos_fbm, envio_cobrado' : '', m354 ? COLUMNAS_354 : '', m361 ? 'ventas_fuera, promo_fuera' : '', m362 ? 'base_retenida, iva_retenido' : ''].filter(Boolean).join(', ')
   const crudas = await todasLasPaginas<Record<string, unknown>>((d) => s.from('ventas_dia').select(columnas).eq('connection_id', connectionId).gte('dia', desde).lte('dia', hasta).order('dia').order('marketplace_id').order('sku').range(d, d + 999))
   for (const r of crudas) {
     const f: FilaPanel = {
@@ -243,6 +253,10 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
       publicidad: n(r.publicidad),
       ventasPpc: n(r.ventas_ppc),
       unidadesPpc: n(r.unidades_ppc),
+    }
+    if (m362 && (r.base_retenida || r.iva_retenido)) {
+      f.baseRetenida = n(r.base_retenida)
+      f.ivaRetenido = n(r.iva_retenido)
     }
     if (m361 && (r.ventas_fuera || r.promo_fuera)) {
       f.ventasFuera = n(r.ventas_fuera)
@@ -634,13 +648,13 @@ export async function sesionesDelPanel(connectionId: string, desde: string, hast
 }
 
 export async function lineasDelPanel(connectionId: string, desde: string, hasta: string): Promise<LineaDelPanel[]> {
-  const m361 = await con361()
+  const [m361, m362] = await Promise.all([con361(), con362()])
   // Todas (hasta 10.000): con `.limit(1500)` Supabase daba 1.000 y Creative Toys enseñaba 1.000 de sus 1.876 líneas de 30 días
   const data = await todasLasPaginas<Record<string, unknown>>(
     (d) =>
       createServiceClient()
         .from('ventas_lineas')
-        .select(`pedido, sku, marketplace_id, fecha, estado, unidades, ventas, promo, tarifa_referral, tarifa_fba, otras_tarifas, tarifas_reales, asin${m361 ? ', pais_envio' : ''}`)
+        .select(`pedido, sku, marketplace_id, fecha, estado, unidades, ventas, promo, tarifa_referral, tarifa_fba, otras_tarifas, tarifas_reales, asin${m361 ? ', pais_envio' : ''}${m362 ? ', iva_retenido' : ''}`)
         .eq('connection_id', connectionId)
         .gte('dia', desde)
         .lte('dia', hasta)
@@ -663,6 +677,7 @@ export async function lineasDelPanel(connectionId: string, desde: string, hasta:
     reales: Boolean(l.tarifas_reales),
     asin: (l.asin as string) ?? null,
     pais: (l.pais_envio as string | null) ?? null,
+    ivaRetenido: l.iva_retenido == null ? null : n(l.iva_retenido),
   }))
 }
 

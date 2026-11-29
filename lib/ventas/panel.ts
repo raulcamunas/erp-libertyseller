@@ -81,6 +81,9 @@ export interface FilaPanel {
   /** Ventas y promos de los pedidos enviados fuera del país del mercado (migración 361): sin IVA con «IVA solo en el país de la cuenta» */
   ventasFuera?: number
   promoFuera?: number
+  /** Migración 362 · base (ventas − promo − reembolsado) e IVA de los pedidos en los que Amazon RETIENE el IVA como facilitador: su IVA es lo retenido */
+  baseRetenida?: number
+  ivaRetenido?: number
 }
 
 export interface Totales {
@@ -164,7 +167,7 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
     t.envio += f.envio ?? 0
     t.pickpack += f.pickpack ?? 0
     // Lo que Amazon paga (el «Pago estimado» de Sellerboard): ventas − promociones + tarifas con su IVA ± reembolsos + ajustes − publicidad
-    t.pago += f.ventas - f.promo + f.referral + f.fba + f.otras + f.comisionReembolso - f.reembolsado + f.ajustes - f.publicidad
+    t.pago += f.ventas - f.promo + f.referral + f.fba + f.otras + f.comisionReembolso - f.reembolsado + f.ajustes - f.publicidad - (f.ivaRetenido ?? 0)
     if (!f.sku && !f.unidades) {
       fijoOtras += otrasF * sinIva
       fijoAjustes += f.ajustes
@@ -177,7 +180,9 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
       const r = sinIvaVentas ? 0 : ivaDeVentas(ivaPct, f.mkt)
       // «IVA solo en el país de la cuenta» (como Sellerboard): lo enviado a otro país (Amazon.es → Portugal) va sin IVA; los reembolsos lo restan igual
       const fuera = aj.ivaSoloPais === false ? 0 : (f.ventasFuera ?? 0) - (f.promoFuera ?? 0)
-      iva += (f.ventas - f.promo - fuera - f.reembolsado) * (r / (100 + r))
+      // Los pedidos en los que Amazon retiene el IVA (facilitador): su IVA es lo retenido, no el % (Sellerboard, «VAT_Facilitator»). Ese dinero no
+      // llega al vendedor aunque la cuenta no declare IVA
+      iva += (f.ventas - f.promo - fuera - (f.baseRetenida ?? 0) - f.reembolsado) * (r / (100 + r)) + (f.ivaRetenido ?? 0)
     }
     if (f.sku) {
       const c = costes[f.sku]

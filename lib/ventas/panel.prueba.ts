@@ -238,5 +238,33 @@ console.log('=== el resumen del día ===')
   ok('y estima comisión y tarifa FBA con lo que Amazon le cobró antes', hoy != null && casi(hoy.tarifa_referral, -30) && casi(hoy.tarifa_fba, -10) && casi(hoy.tarifas_estimadas, -40))
 }
 
+// IVA retenido por Amazon como facilitador (Yo by Yolanda, sep 2026): en ese pedido el IVA es lo retenido (4,95), no el 21 % (9,46)
+{
+  const eurE = (n: number) => ({ CurrencyAmount: n, CurrencyCode: 'EUR' })
+  const d = leerDinero({
+    ShipmentEventList: [
+      { AmazonOrderId: 'F', PostedDate: '2026-09-30T10:00:00Z', MarketplaceName: 'Amazon.es', ShipmentItemList: [{ SellerSKU: 'DETOX', QuantityShipped: 1, ItemChargeList: [{ ChargeType: 'Principal', ChargeAmount: eurE(49.55) }, { ChargeType: 'Tax', ChargeAmount: eurE(4.95) }], ItemTaxWithheldList: [{ TaxesWithheld: [{ ChargeType: 'MarketplaceFacilitatorVAT-Principal', ChargeAmount: eurE(-4.95) }] }], ItemFeeList: [{ FeeType: 'FBAPerUnitFulfillmentFee', FeeAmount: eurE(-3.81) }] }] },
+      { AmazonOrderId: 'N', PostedDate: '2026-09-30T11:00:00Z', MarketplaceName: 'Amazon.es', ShipmentItemList: [{ SellerSKU: 'DETOX', QuantityShipped: 1, ItemChargeList: [{ ChargeType: 'Principal', ChargeAmount: eurE(54.5) }] }] },
+    ],
+    RefundEventList: [{ AmazonOrderId: 'F', PostedDate: '2026-09-30T12:00:00Z', MarketplaceName: 'Amazon.es', ShipmentItemAdjustmentList: [{ SellerSKU: 'DETOX', QuantityShipped: 1, ItemChargeAdjustmentList: [{ ChargeType: 'Principal', ChargeAmount: eurE(-49.55) }, { ChargeType: 'Tax', ChargeAmount: eurE(-4.95) }], ItemTaxWithheldList: [{ TaxesWithheld: [{ ChargeType: 'MarketplaceFacilitatorVAT-Principal', ChargeAmount: eurE(4.95) }] }] }] }],
+  }, 'A1RKKUPIHCS9HS', { EUR: 1 })
+  const tF = d.tarifas.find((t) => t.pedido === 'F')
+  ok('lee el IVA retenido por Amazon en España', tF != null && casi(tF.ivaRetenido ?? 0, 4.95) && casi(tF.cobrado, 54.5), JSON.stringify(tF))
+  ok('un pedido sin retención no tiene IVA retenido', !d.tarifas.find((t) => t.pedido === 'N')?.ivaRetenido)
+  const reemb = d.movimientos.find((m) => m.tipo === 'reembolso')
+  ok('el reembolso deshace la retención', reemb != null && casi(reemb.iva_retenido ?? 0, 4.95) && casi(reemb.importe, 54.5), JSON.stringify(reemb))
+  const linea = (pedido: string, retenido: number | null) => ({ pedido, sku: 'DETOX', marketplace_id: 'A1RKKUPIHCS9HS', dia: '2026-09-30', asin: null, unidades: 1, ventas: 54.5, promo: 0, tarifa_referral: 0, tarifa_fba: -3.81, otras_tarifas: 0, tarifas_reales: true, iva_retenido: retenido })
+  // Sin el reembolso: IVA = 4,95 (retenido) + 9,46 (el 21 % del normal)
+  const sinR = resumirDias([linea('F', 4.95), linea('N', null)], [])
+  const fila = (f: (typeof sinR)[number]): FilaPanel => ({ dia: f.dia, mkt: f.marketplace_id, sku: f.sku, asin: null, unidades: f.unidades, pedidos: f.pedidos, ventas: f.ventas, promo: f.promo, referral: f.tarifa_referral, fba: f.tarifa_fba, otras: f.otras_tarifas, estimadas: 0, reembolsos: f.reembolsos, reembolsado: f.reembolsado, comisionReembolso: f.comision_reembolso, ajustes: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0, baseRetenida: f.base_retenida, ivaRetenido: f.iva_retenido })
+  const t1 = totalizar(sinR.map(fila), { pct: 21, porPais: false }, {})
+  ok('IVA: lo retenido + el 21 % del resto (como Sellerboard)', casi(t1.iva, 4.95 + 9.46), String(t1.iva))
+  ok('el pago no incluye lo que retiene Amazon', casi(t1.pago, 54.5 * 2 - 3.81 * 2 - 4.95), String(t1.pago))
+  // Con el reembolso del pedido retenido: solo queda el IVA del normal
+  const conR = resumirDias([linea('F', 4.95), linea('N', null)], d.movimientos.filter((m) => m.tipo === 'reembolso'))
+  const t2 = totalizar(conR.map(fila), { pct: 21, porPais: false }, {})
+  ok('reembolsado el pedido retenido, su IVA desaparece', casi(t2.iva, 9.46), String(t2.iva))
+}
+
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTODO BIEN')
 if (fallos) process.exit(1)
