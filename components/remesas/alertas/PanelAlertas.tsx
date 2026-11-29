@@ -504,7 +504,7 @@ function FilaAlerta({
           </span>
           {a.sku ? (
             <span className="mt-[6px] flex min-w-0 items-center gap-3">
-              <ImagenDeProducto asin={typeof a.datos?.asin === 'string' ? a.datos.asin : null} lado={36} redondeo={7} titulo={a.titulo} />
+              <ImagenDeProducto asin={typeof a.datos?.asin === 'string' ? a.datos.asin : null} mkt={typeof a.datos?.mkt === 'string' ? a.datos.mkt : undefined} lado={36} redondeo={7} titulo={a.titulo} />
               <span className="min-w-0">
                 <span className="block text-[13.5px] font-medium leading-snug text-[var(--ls-t1)]">{a.titulo}</span>
                 <span className="block truncate font-mono text-[11px] text-[var(--ls-t4)]">{[typeof a.datos?.asin === 'string' ? a.datos.asin : null, a.sku].filter(Boolean).join(' · ')}</span>

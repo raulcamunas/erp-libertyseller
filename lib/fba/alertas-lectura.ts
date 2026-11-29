@@ -76,40 +76,22 @@ export async function leerPanelDeAlertas(sesion: SesionFba, hoy: string): Promis
   if (clientes.length === 0) return vacio
   const ids = clientes.map((c) => c.id)
 
-  const { data: configs, error: errorConfig } = await service.from('fba_alertas_config').select('client_id, plazo_reposicion_dias, antelacion_dias, avisar').in('client_id', ids)
+  // Las cuatro lecturas a la vez (antes, una detrás de otra)
+  const [{ data: configs, error: errorConfig }, { data: plazos }, { data: estados }, filasLeidas] = await Promise.all([
+    service.from('fba_alertas_config').select('client_id, plazo_reposicion_dias, antelacion_dias, avisar').in('client_id', ids),
+    service.from('fba_alertas_plazo_sku').select('client_id, sku, plazo_reposicion_dias').in('client_id', ids),
+    service.from('fba_alertas_estado').select('client_id, calculado_at, error').in('client_id', ids),
+    leerFilasDeAlertas(service, ids).catch((e) => e as Error),
+  ])
   if (errorConfig && faltaLaTabla(errorConfig)) {
     return { ...vacio, faltaMigracion: true, clientes: clientes.map((c) => ({ id: c.id, nombre: c.nombre, plazoDias: null, antelacionDias: CONFIG_ALERTAS_POR_DEFECTO.antelacionDias, avisar: true, plazosSku: {}, calculadoAt: null, errorCalculo: null, abiertas: 0 })) }
   }
   if (errorConfig) throw errorConfig
 
-  const { data: plazos } = await service.from('fba_alertas_plazo_sku').select('client_id, sku, plazo_reposicion_dias').in('client_id', ids)
-  const { data: estados } = await service.from('fba_alertas_estado').select('client_id, calculado_at, error').in('client_id', ids)
-
-  const filas = await leerTodo<{
-    id: string
-    client_id: string
-    clave: string
-    tipo: TipoAlerta
-    severidad: Severidad
-    sku: string | null
-    remesa_id: string | null
-    titulo: string
-    detalle: string | null
-    impacto: number | string
-    datos: Record<string, unknown> | null
-    estado: 'abierta' | 'silenciada'
-    primera_vez_at: string
-    ultima_vez_at: string
-    silenciada_hasta: string | null
-  }>((a, b) =>
-    service
-      .from('fba_alertas')
-      .select('id, client_id, clave, tipo, severidad, sku, remesa_id, titulo, detalle, impacto, datos, estado, primera_vez_at, ultima_vez_at, silenciada_hasta')
-      .in('client_id', ids)
-      .neq('estado', 'resuelta')
-      .order('id', { ascending: true })
-      .range(a, b)
-  )
+  if (filasLeidas instanceof Error) throw filasLeidas
+  const filas = filasLeidas
+  // La foto de cada alerta: las alertas guardan el SKU pero no el ASIN ni el país (salían todas con el icono genérico)
+  const fotoDe = await asinesDeSkus(service, ids, filas).catch(() => new Map<string, { asin: string; mkt: string }>())
 
   const configDe = new Map(((configs ?? []) as Array<{ client_id: string; plazo_reposicion_dias: number; antelacion_dias: number; avisar: boolean }>).map((c) => [c.client_id, c]))
   const plazosDe = new Map<string, Record<string, number>>()
@@ -131,7 +113,11 @@ export async function leerPanelDeAlertas(sesion: SesionFba, hoy: string): Promis
     titulo: f.titulo,
     detalle: f.detalle ?? '',
     impacto: Number(f.impacto) || 0,
-    datos: f.datos ?? {},
+    datos: (() => {
+      const d = f.datos ?? {}
+      const foto = f.sku ? fotoDe.get(`${f.client_id}|${f.sku}`) : undefined
+      return foto && typeof d.asin !== 'string' ? { ...d, asin: foto.asin, mkt: foto.mkt } : d
+    })(),
     estado: f.estado,
     primeraVezAt: f.primera_vez_at,
     ultimaVezAt: f.ultima_vez_at,
@@ -175,4 +161,61 @@ export async function contarAlertasGraves(sesion: SesionFba): Promise<{ criticas
     return count ?? 0
   }
   return { criticas: await cuenta('critica'), altas: await cuenta('alta') }
+}
+
+type FilaDeAlerta = {
+  id: string
+  client_id: string
+  clave: string
+  tipo: TipoAlerta
+  severidad: Severidad
+  sku: string | null
+  remesa_id: string | null
+  titulo: string
+  detalle: string | null
+  impacto: number | string
+  datos: Record<string, unknown> | null
+  estado: 'abierta' | 'silenciada'
+  primera_vez_at: string
+  ultima_vez_at: string
+  silenciada_hasta: string | null
+}
+
+function leerFilasDeAlertas(service: Servicio, ids: string[]): Promise<FilaDeAlerta[]> {
+  return leerTodo<FilaDeAlerta>((a, b) =>
+    service
+      .from('fba_alertas')
+      .select('id, client_id, clave, tipo, severidad, sku, remesa_id, titulo, detalle, impacto, datos, estado, primera_vez_at, ultima_vez_at, silenciada_hasta')
+      .in('client_id', ids)
+      .neq('estado', 'resuelta')
+      .order('id', { ascending: true })
+      .range(a, b)
+  )
+}
+
+/** ASIN y país de cada (cliente, SKU) de las alertas, del catálogo del cliente (el primer listing con ASIN; FBA primero) */
+async function asinesDeSkus(service: Servicio, clientes: string[], filas: ReadonlyArray<{ client_id: string; sku: string | null }>): Promise<Map<string, { asin: string; mkt: string }>> {
+  const out = new Map<string, { asin: string; mkt: string }>()
+  const skus = [...new Set(filas.map((f) => f.sku).filter((x): x is string => Boolean(x)))]
+  if (skus.length === 0) return out
+  const { data: conexiones } = await service.from('amazon_connections').select('id, client_id').in('client_id', clientes)
+  const clienteDe = new Map(((conexiones ?? []) as Array<{ id: string; client_id: string }>).map((c) => [c.id, c.client_id]))
+  if (clienteDe.size === 0) return out
+  const trozos: string[][] = []
+  for (let i = 0; i < skus.length; i += 150) trozos.push(skus.slice(i, i + 150))
+  const leidos = await Promise.all(trozos.map((t) =>
+    service.from('amazon_listings').select('connection_id, sku, asin, marketplace_id, fulfillment_channel_code').in('connection_id', [...clienteDe.keys()]).in('sku', t).not('asin', 'is', null).limit(5000)
+  ))
+  const esFba = new Set<string>()
+  for (const r of leidos) {
+    for (const l of (r.data ?? []) as Array<{ connection_id: string; sku: string; asin: string; marketplace_id: string; fulfillment_channel_code: string | null }>) {
+      const k = `${clienteDe.get(l.connection_id)}|${l.sku}`
+      const fba = /AMAZON/i.test(l.fulfillment_channel_code ?? '')
+      if (!out.has(k) || (fba && !esFba.has(k))) {
+        out.set(k, { asin: l.asin, mkt: l.marketplace_id })
+        if (fba) esFba.add(k)
+      }
+    }
+  }
+  return out
 }
