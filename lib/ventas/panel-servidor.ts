@@ -179,7 +179,7 @@ const COLUMNAS_DIA = 'dia, marketplace_id, sku, asin, unidades, pedidos, ventas,
 /** ¿Está lanzada la migración 349 (envío FBM)? Se mira una vez (y otra a los 10 minutos si dio que no) */
 let hayEnvio: { valor: boolean; at: number } | null = null
 async function conEnvio(): Promise<boolean> {
-  if (hayEnvio && (hayEnvio.valor || Date.now() - hayEnvio.at < 10 * 60_000)) return hayEnvio.valor
+  if (hayEnvio && (hayEnvio.valor || Date.now() - hayEnvio.at < 60_000)) return hayEnvio.valor
   const { error } = await createServiceClient().from('ventas_dia').select('envio_cobrado').limit(1)
   hayEnvio = { valor: !error, at: Date.now() }
   return hayEnvio.valor
@@ -188,7 +188,7 @@ async function conEnvio(): Promise<boolean> {
 /** ¿Está lanzada la migración 354 (tarifas por tipo, devoluciones, IVA de Amazon, lotes)? */
 let hay354: { valor: boolean; at: number } | null = null
 async function con354(): Promise<boolean> {
-  if (hay354 && (hay354.valor || Date.now() - hay354.at < 10 * 60_000)) return hay354.valor
+  if (hay354 && (hay354.valor || Date.now() - hay354.at < 60_000)) return hay354.valor
   const { error } = await createServiceClient().from('ventas_dia').select('lineas_fbm').limit(1)
   hay354 = { valor: !error, at: Date.now() }
   return hay354.valor
@@ -197,7 +197,7 @@ const COLUMNAS_354 = 'tarifa_entrante, tarifa_almacenamiento, tarifa_suscripcion
 /** ¿Está la migración 361 (país de envío y ventas fuera del país)? */
 let hay361: { valor: boolean; at: number } | null = null
 async function con361(): Promise<boolean> {
-  if (hay361 && (hay361.valor || Date.now() - hay361.at < 10 * 60_000)) return hay361.valor
+  if (hay361 && (hay361.valor || Date.now() - hay361.at < 60_000)) return hay361.valor
   const { error } = await createServiceClient().from('ventas_dia').select('ventas_fuera').limit(1)
   hay361 = { valor: !error, at: Date.now() }
   return hay361.valor

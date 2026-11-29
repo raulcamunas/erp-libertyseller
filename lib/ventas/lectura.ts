@@ -34,6 +34,16 @@ export const MERCADO_DE_CANAL: Record<string, string> = {
   'amazon.com': 'ATVPDKIKX0DER',
   'amazon.ca': 'A2EUQ1WTGCTBG2',
   'amazon.com.mx': 'A1AM78C64UM0Y8',
+  // Los que no son de Europa ni de América del Norte también llegan: una cuenta de Amazon.es vende en Amazon.sa por el programa de exportación
+  // (Lenobotics, sep 2026). Sin ellos, el pedido se apuntaba al mercado de la cuenta y en su moneda (riales) como si fueran euros
+  'amazon.com.br': 'A2Q3Y263D00KWC',
+  'amazon.sa': 'A17E79C6D8DWNP',
+  'amazon.ae': 'A2VIGQ35RCS4UG',
+  'amazon.eg': 'ARBP9OOSHTCHU',
+  'amazon.in': 'A21TJRUUN4KGV',
+  'amazon.sg': 'A19VAU5U5O7RUS',
+  'amazon.com.au': 'A39IBJ37TRP1C6',
+  'amazon.co.jp': 'A1VC38T7YXB528',
 }
 
 /** El país de un perfil de Amazon Ads («ES», «UK») → su marketplace */
@@ -53,6 +63,14 @@ export const MERCADO_DE_PAIS: Record<string, string> = {
   US: 'ATVPDKIKX0DER',
   CA: 'A2EUQ1WTGCTBG2',
   MX: 'A1AM78C64UM0Y8',
+  BR: 'A2Q3Y263D00KWC',
+  SA: 'A17E79C6D8DWNP',
+  AE: 'A2VIGQ35RCS4UG',
+  EG: 'ARBP9OOSHTCHU',
+  IN: 'A21TJRUUN4KGV',
+  SG: 'A19VAU5U5O7RUS',
+  AU: 'A39IBJ37TRP1C6',
+  JP: 'A1VC38T7YXB528',
 }
 
 export const mercadoDeCanal = (canal: string | null | undefined): string | null => (canal ? (MERCADO_DE_CANAL[canal.trim().toLowerCase()] ?? null) : null)
