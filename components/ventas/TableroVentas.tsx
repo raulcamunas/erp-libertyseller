@@ -810,7 +810,7 @@ function Baldosa({ contexto, p, i, t, c, comp, ajuste, onAjustar, hoy, serie, ca
               <span>{p.escala ? 'al ritmo de este mes' : '\u00a0'}</span>
             )}
           </div>
-          <div className="-mx-4 mt-2 sm:-mx-5">
+          <div className="-mx-4 mt-2 sm:-mx-5" title={`Ventas de cada día: los ${serie.length} días que acaban el ${fechaCorta(p.hasta)} (el punto es ese último día)`}>
             <MiniArea valores={serie} color={a} id={`ba-${i}`} viva={elegida} />
           </div>
           <div className="-mt-1 grid grid-cols-[1fr_1fr_1.25fr] divide-x divide-[color-mix(in_srgb,var(--ls-t1)_7%,transparent)] rounded-[13px] border border-[color-mix(in_srgb,var(--ls-t1)_6%,transparent)] bg-[color-mix(in_srgb,var(--ls-sup2)_72%,transparent)] py-[8px]">
