@@ -7,11 +7,12 @@ import { toast } from 'sonner'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { AlertTriangle, ArrowLeft, ArrowRight, ChartColumnBig, LayoutGrid, Rows3, Calendar, CalendarDays, Check, ChevronDown, Coins, Globe, Loader2, Megaphone, Plus, Receipt, RefreshCw, ShoppingBag } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, ChartColumnBig, LayoutGrid, Rows3, Calendar, CalendarDays, Check, ChevronDown, Coins, Download, Globe, Loader2, Megaphone, Plus, Receipt, RefreshCw, ShoppingBag } from 'lucide-react'
 import { CabeceraDeModulo, CifraAnimada, PanelLateral, Segmentado } from '@/components/ui-ls'
 import { ajustarPeriodo, hoyEnMadrid, PREAJUSTES, rangoDePreajuste, type Preajuste, periodosDe, rangoAComparar, sumarDias, TANDAS, totalizar, enRango, type AjusteBaldosa, type Comparar, type FilaPanel, type Periodo, type Rango, type Tanda, type Totales } from '@/lib/ventas/panel'
 import type { InventarioDelProducto, BsrDelProducto, CuentaDelPanel, LineaDelPanel } from '@/lib/ventas/panel-servidor'
 import { SelectorDeCuenta } from './SelectorDeCuenta'
+import { exportarPedidos, exportarProductos } from './exportar'
 import { SelectorDeProductos, type ProductoElegible } from './SelectorDeProductos'
 import { VistaGrafico } from './VistaGrafico'
 import { VistaPyG } from './VistaPyG'
@@ -582,6 +583,24 @@ export function TableroVentas({ cuentaInicial = null }: { cuentaInicial?: string
           />
           <span className="ml-auto" />
           {pestana !== 'resultados' && <Buscador valor={buscar} onCambio={setBuscar} />}
+          {pestana !== 'resultados' && (
+            <button
+              type="button"
+              disabled={pestana === 'pedidos' && lineas == null}
+              onClick={() => {
+                const base = { iva, costes, titulos, cuenta: cuenta?.cliente ?? cuenta?.nombre ?? 'cuenta', desde: periodoElegido.desde, hasta: periodoElegido.hasta, buscar }
+                const n = pestana === 'productos'
+                  ? exportarProductos({ ...base, filas: filasElegidas })
+                  : exportarPedidos({ ...base, lineas: (lineas ?? []).filter((l) => (!mercados || mercados.has(l.mkt)) && (!seleccion || seleccion.has(l.sku))) })
+                toast.success(`${n.toLocaleString('es-ES')} ${pestana === 'productos' ? 'productos' : 'líneas de pedido'} exportados (mismas columnas que Sellerboard)`)
+              }}
+              title={pestana === 'productos' ? 'Descargar los productos del periodo en CSV, con las columnas del «Productos» de Sellerboard' : 'Descargar los pedidos del periodo en CSV, con las columnas de «Artículos del pedido» de Sellerboard'}
+              aria-label="Exportar a CSV"
+              className="grid h-9 w-9 place-items-center rounded-[10px] border border-[var(--ls-linea)] text-[var(--ls-t3)] transition-colors hover:border-[var(--ls-acc)] hover:text-[var(--ls-t1)] disabled:opacity-50"
+            >
+              <Download className="h-[15px] w-[15px]" />
+            </button>
+          )}
         </div>
         <AltoEstable clave={pestana}>
         {pestana === 'productos' && <TablaProductos filas={filasElegidas} ivaPct={iva} costes={costes} titulos={titulos} buscar={buscar} extras={extras} />}
