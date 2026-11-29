@@ -4,7 +4,7 @@ import { PerfilEnLaBarra } from './PerfilEnLaBarra'
 import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type CSSProperties, type MouseEvent, type TouchEvent } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { ChevronLeft, ChevronRight, KanbanSquare, LogOut, MessagesSquare } from 'lucide-react'
+import { ChevronLeft, ChevronRight, KanbanSquare, LogOut, MessagesSquare, Pencil } from 'lucide-react'
 import { Logo } from '@/components/ui/Logo'
 import { NotificationsBell } from '@/components/layout/NotificationsBell'
 import { leerAvisosSinLeer, leerChatSinLeer, leerCorreoSinLeer, ponerWebLeadsSinVer, suscribirContadores } from '@/lib/avisos/contadores'
@@ -12,10 +12,12 @@ import { ThemeToggle } from '@/components/ui/ThemeToggle'
 import { esCeo } from '@/lib/usuarios/ceo'
 import { apps, getAppById, nombreCortoDe, APPS_EN_EL_PIE, APPS_FUERA_DEL_MENU, APPS_OCULTAS_A_ADMIN, APPS_SOLO_ADMIN, APP_CHAT, APP_CRM, APP_GROWTH, APP_TAREAS_CLIENTES, gruposDelMenuPara, puedeVerCrm, puedeVerGrowth, type AppConfig } from '@/lib/config/apps'
 import { etiquetaDeRol } from '@/lib/inicio/saludo'
-import { colorDeSeccion } from '@/lib/inicio/colores'
 import { esRutaInmersiva, EVENTO_ABRIR_MENU } from '@/lib/layout/inmersivo'
 import { etiquetaDeInsignia, inicialesDe, rutaActivaDelMenu } from '@/lib/layout/barra'
-import { aplanarMenu, armarMenu, grupoDeLaRuta, rutaParaElMenu } from '@/lib/layout/menu'
+import { aplanarMenu, claveDeEntrada, grupoDeLaRuta, rutaParaElMenu } from '@/lib/layout/menu'
+import { coloresDelMenu, menuDeLaPersona } from '@/lib/layout/menu-personal'
+import { useMenuPersonal } from '@/lib/layout/useMenuPersonal'
+import { EditorDelMenu } from '@/components/layout/EditorDelMenu'
 import { createClient } from '@/lib/supabase/client'
 import type { RolUsuario } from '@/lib/types/users'
 import { BarraInferior, type PestanaDeLaBarra } from '@/components/layout/movil/BarraInferior'
@@ -286,16 +288,18 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
   }, [pendiente])
 
   // El menú: las aplicaciones sueltas y los desplegables (lib/layout/menu.ts). Un desplegable existe para quien ve al menos dos de sus aplicaciones
-  const menu = armarMenu(filteredApps, gruposDelMenuPara(userPuesto))
+  // Y cada persona lo ordena, crea sus grupos y elige colores con «Editar menú» (lib/layout/menu-personal.ts): manda aquí, en el Inicio y en el móvil
+  const { menu: menuPersonal, guardar: guardarMenuPersonal } = useMenuPersonal(userId)
+  const [editandoMenu, setEditandoMenu] = useState(false)
+  const menu = menuDeLaPersona(filteredApps, gruposDelMenuPara(userPuesto), menuPersonal)
   const rutasDelMenu = aplanarMenu(menu).map((a) => a.route)
   // Estando en una pantalla que cuelga de otra (Actividad, desde Mi rendimiento), se enciende la de la que cuelga
   const rutaActiva = rutaActivaDelMenu(rutasDelMenu, rutaParaElMenu(pendiente ?? pathname ?? ''))
   const grupoActivo = grupoDeLaRuta(menu, rutaActiva)
   // El color de cada grupo, el MISMO que su sección en el Inicio (lib/inicio/colores.ts): las sueltas son «Tus apps» (el primero) y cada desplegable, el suyo en orden
-  const hayaSueltas = menu.some((e) => e.tipo === 'app')
-  const colorDeGrupo = new Map<string, string>()
-  menu.filter((e) => e.tipo === 'grupo').forEach((e, k) => e.tipo === 'grupo' && colorDeGrupo.set(e.grupo.id, colorDeSeccion(k + (hayaSueltas ? 1 : 0))))
-  const colorSueltas = colorDeSeccion(0)
+  const coloresDeSecciones = coloresDelMenu(menu, menuPersonal)
+  const colorDeGrupo = coloresDeSecciones.grupos
+  const colorSueltas = coloresDeSecciones.sueltas
 
   /* ---------------- EL MÓVIL: cabecera, barra de abajo y hoja «Más» (todo `lg:hidden` o con CSS de pantallas estrechas) ---------------- */
   useTeclado()
@@ -466,7 +470,7 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
     const nueva = { y: activo.offsetTop, h: activo.offsetHeight, c: activo.style.getPropertyValue('--sec') || activo.closest<HTMLElement>('.lat-grupo')?.style.getPropertyValue('--sec') || undefined }
     setPosicion((antes) => (antes && antes.y === nueva.y && antes.h === nueva.h && antes.c === nueva.c ? antes : nueva))
     setHayMarca(true)
-  }, [rutaActiva, idsVisibles, isCollapsed, cargandoPermisos, abiertosClave])
+  }, [rutaActiva, idsVisibles, isCollapsed, cargandoPermisos, abiertosClave, menu.map(claveDeEntrada).join('|')])
   useEffect(() => {
     if (!posicion || animar) return
     // Un instante después de la primera colocación, cuando ya se ha pintado: a partir de ahí, cada cambio se desliza
@@ -694,9 +698,17 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
 
         {/* Menú de aplicaciones */}
         <nav className="lat-nav" aria-label="Aplicaciones">
-          <p className="lat-rotulo" aria-hidden>
-            Aplicaciones
-          </p>
+          <div className="lat-rotulo-fila">
+            <p className="lat-rotulo" aria-hidden>
+              Aplicaciones
+            </p>
+            {!cargandoPermisos && userRole !== 'cliente' && menu.length > 0 && (
+              <button type="button" className="lat-ordenar" onClick={() => setEditandoMenu(true)} title="Editar el menú: ordenar arrastrando, grupos y colores">
+                <Pencil aria-hidden />
+                Editar
+              </button>
+            )}
+          </div>
           <div className="lat-lista" ref={listaRef}>
             <span
               className="lat-indicador"
@@ -877,6 +889,19 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
           alPulsarMas={toggleMobile}
         />
       )}
+
+      {/* «Editar menú»: ordenar arrastrando, grupos propios y colores (también desde el Inicio) */}
+      <EditorDelMenu
+        abierto={editandoMenu}
+        onCambio={setEditandoMenu}
+        apps={filteredApps}
+        puesto={userPuesto}
+        menu={menuPersonal}
+        onGuardar={async (m) => {
+          await guardarMenuPersonal(m)
+          router.refresh()
+        }}
+      />
 
       {/* Telón del cajón en pantallas estrechas */}
       {isMobileOpen && <div className="lat-velo" data-inmersivo={inmersivo ? 'true' : undefined} onClick={toggleMobile} aria-hidden />}

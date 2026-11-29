@@ -2,8 +2,8 @@ import type { CSSProperties } from 'react'
 import { ArrowUpRight, LayoutGrid, Sparkles } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { gruposDelMenuPara, type AppConfig } from '@/lib/config/apps'
-import { colorDeSeccion } from '@/lib/inicio/colores'
-import { armarMenu } from '@/lib/layout/menu'
+import { menuDeLaPersona, seccionesDelMenu, type MenuPersonal } from '@/lib/layout/menu-personal'
+import { BotonEditarMenu } from './BotonEditarMenu'
 import { etiquetaDeRol } from '@/lib/inicio/saludo'
 import { InicioMovil } from './InicioMovil'
 import { Saludo } from './Saludo'
@@ -15,22 +15,17 @@ import { TarjetaDeApp } from './TarjetaDeApp'
  * Solo pinta. Qué aplicaciones ve cada persona (rol, permisos sueltos, las que se ocultan al admin…) lo decide app/dashboard/page.tsx, que es quien
  * tiene los datos; aquí llega la lista ya filtrada. El estilo y el movimiento viven en el bloque «Inicio y acceso» de app/globals.css (`inicio-*`).
  */
-export function InicioApps({ nombre, rol, apps, puesto }: { nombre: string; rol: string; apps: AppConfig[]; puesto?: string | null }) {
+export function InicioApps({ nombre, rol, apps, puesto, idsDelMenu, menuPersonal = null, usuarioId = null }: { nombre: string; rol: string; apps: AppConfig[]; puesto?: string | null; idsDelMenu?: string[]; menuPersonal?: MenuPersonal | null; usuarioId?: string | null }) {
   const paso = (n: number) => ({ '--d': n }) as CSSProperties
   const enOrbita = apps.slice(0, 5)
-  // Las secciones: las del menú lateral (y del móvil), en su orden
-  const secciones: Array<{ id: string; titulo: string; apps: AppConfig[] }> = []
-  const sueltas: AppConfig[] = []
-  for (const e of armarMenu(apps, gruposDelMenuPara(puesto))) {
-    if (e.tipo === 'app') sueltas.push(e.app)
-    else secciones.push({ id: e.grupo.id, titulo: e.grupo.name, apps: e.apps })
-  }
-  if (sueltas.length) secciones.unshift({ id: 'tus-apps', titulo: 'Tus apps', apps: sueltas })
+  // Las secciones: las del menú lateral (y del móvil), en el orden y con los colores que haya elegido esa persona («Editar menú»)
+  const secciones = seccionesDelMenu(menuDeLaPersona(apps, gruposDelMenuPara(puesto), menuPersonal), menuPersonal)
+  const editar = usuarioId ? <BotonEditarMenu ids={idsDelMenu ?? apps.map((a) => a.id)} puesto={puesto} menu={menuPersonal} usuarioId={usuarioId} className="ml-auto" /> : null
 
   return (
     <>
       {/* En el móvil, una pantalla de iconos (components/inicio/InicioMovil.tsx); desde `lg`, la de siempre sin tocar */}
-      <InicioMovil className="lg:hidden" ids={apps.map((a) => a.id)} nombre={nombre} rol={rol} puesto={puesto} />
+      <InicioMovil className="lg:hidden" ids={apps.map((a) => a.id)} nombre={nombre} rol={rol} puesto={puesto} menuPersonal={menuPersonal} editar={editar} />
     <div className="hidden lg:block max-w-7xl mx-auto">
       <section className="inicio-hero inicio-hero-entra">
         <div className="inicio-hero-rejilla" aria-hidden />
@@ -83,11 +78,12 @@ export function InicioApps({ nombre, rol, apps, puesto }: { nombre: string; rol:
       ) : (
         // Por secciones, las mismas del menú y del móvil, cada una con su color (Tus apps, Comercial, Contabilidad…)
         secciones.map((sec, n) => (
-          <section key={sec.id} style={{ '--acento': colorDeSeccion(n) } as CSSProperties}>
+          <section key={sec.id} style={{ '--acento': sec.color } as CSSProperties}>
             <div className="inicio-seccion inicio-aparece" style={paso(2 + n)}>
               <i className="inicio-seccion-punto" aria-hidden />
               <h2>{sec.titulo}</h2>
               <span>{sec.apps.length}</span>
+              {n === 0 && editar}
             </div>
         <div className="inicio-rejilla">
           {sec.apps.map((app, i) => {

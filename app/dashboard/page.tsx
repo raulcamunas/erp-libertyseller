@@ -5,6 +5,7 @@ import { esCeo } from '@/lib/usuarios/ceo'
 import { apps, APPS_FUERA_DEL_MENU, APPS_OCULTAS_A_ADMIN, APPS_SOLO_ADMIN, APP_CRM, APP_GROWTH, puedeVerCrm, puedeVerGrowth } from '@/lib/config/apps'
 import { InicioApps } from '@/components/inicio/InicioApps'
 import { primerNombre } from '@/lib/inicio/saludo'
+import { leerMenuPersonal } from '@/lib/layout/menu-personal-servidor'
 
 export default async function DashboardPage() {
   const supabase = await createClient()
@@ -105,6 +106,9 @@ export default async function DashboardPage() {
     return userPermissions.has(app.id)
   })
 
+  // El menú que se ha hecho esa persona («Editar menú»): las secciones del Inicio salen ya en su orden y con sus colores
+  const menuPersonal = profile.role === 'cliente' ? null : await leerMenuPersonal(user.id)
+
   // «Inicio» es esta misma pantalla: no se enseña su tarjeta. Cómo se pinta todo lo demás (cabecera, rejilla, movimiento) está en components/inicio
   return (
     <InicioApps
@@ -112,6 +116,9 @@ export default async function DashboardPage() {
       rol={profile.role}
       puesto={profile.puesto}
       apps={filteredApps.filter((app) => app.id !== 'home')}
+      idsDelMenu={filteredApps.map((app) => app.id)}
+      menuPersonal={menuPersonal}
+      usuarioId={profile.role === 'cliente' ? null : user.id}
     />
   )
 }

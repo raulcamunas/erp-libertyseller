@@ -1,4 +1,4 @@
-import { aplanarMenu, armarMenu, grupoDeLaRuta, rutaParaElMenu, type GrupoParaElMenu } from '@/lib/layout/menu'
+import { aplanarMenu, armarMenu, claveDeEntrada, grupoDeLaRuta, ordenarMenu, rutaParaElMenu, type GrupoParaElMenu } from '@/lib/layout/menu'
 
 let fallos = 0
 let comprobaciones = 0
@@ -91,6 +91,18 @@ console.log('\n=== las pantallas que cuelgan de otra ===')
   ok('Actividad del equipo enciende Mi rendimiento', rutaParaElMenu('/dashboard/actividad') === '/dashboard/rendimiento')
   ok('también con lo que va detrás y con la dirección completa', rutaParaElMenu('/dashboard/actividad?dia=2026-10-27') === '/dashboard/rendimiento' && rutaParaElMenu('/dashboard/actividad/') === '/dashboard/rendimiento')
   ok('lo demás no cambia', rutaParaElMenu('/dashboard/rendimiento') === '/dashboard/rendimiento' && rutaParaElMenu('/dashboard/actividades') === '/dashboard/actividades' && rutaParaElMenu('/dashboard/correo') === '/dashboard/correo')
+}
+
+console.log('=== el orden que elige cada persona ===')
+{
+  const g: GrupoParaElMenu & { id: string } = { id: 'conta', apps: ['c1', 'c2'] }
+  const base = armarMenu(['a', 'b', 'c1', 'c2', 'd'].map(app), [g])
+  const claves = (m: typeof base) => m.map(claveDeEntrada).join(',')
+  ok('sin orden guardado, el de siempre', claves(ordenarMenu(base, [])) === 'a,b,grupo:conta,d', claves(base))
+  ok('con orden, el suyo', claves(ordenarMenu(base, ['d', 'grupo:conta', 'a', 'b'])) === 'd,grupo:conta,a,b')
+  ok('una aplicación nueva se queda en su sitio de siempre', claves(ordenarMenu(base, ['d', 'grupo:conta', 'b'])) === 'a,d,grupo:conta,b')
+  ok('lo que ya no ve se ignora', claves(ordenarMenu(base, ['zzz', 'd', 'a', 'b', 'grupo:conta'])) === 'd,a,b,grupo:conta')
+  ok('un grupo con mínimo 1 sale aunque tenga una sola app', claves(armarMenu(['a', 'c1'].map(app), [{ ...g, minimo: 1 }])) === 'a,grupo:conta')
 }
 
 console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS\n`)

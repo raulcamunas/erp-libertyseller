@@ -20,6 +20,8 @@ export interface GrupoParaElMenu {
   apps: readonly string[]
   /** Se pinta justo detrás de la entrada de esta aplicación (si esa persona la ve) */
   despuesDe?: string
+  /** Cuántas aplicaciones visibles necesita para salir como desplegable (2 por defecto; 1 en los grupos que crea cada persona) */
+  minimo?: number
 }
 
 export type EntradaDelMenu<A extends { id: string }, G extends GrupoParaElMenu> = { tipo: 'app'; app: A } | { tipo: 'grupo'; grupo: G; apps: A[] }
@@ -44,14 +46,14 @@ export function armarMenu<A extends { id: string }, G extends GrupoParaElMenu>(v
   const orden = new Map(visibles.map((a, i) => [a.id, i]))
   for (const app of visibles) {
     const g = grupoDe.get(app.id)
-    if (g && (miembros.get(g.id)?.length ?? 0) >= 2) continue
+    if (g && (miembros.get(g.id)?.length ?? 0) >= (g.minimo ?? 2)) continue
     base.push({ tipo: 'app', app })
   }
 
   // Los grupos que sí se despliegan, cada uno en su sitio
   for (const g of grupos) {
     const apps = miembros.get(g.id) ?? []
-    if (apps.length < 2) continue
+    if (apps.length < (g.minimo ?? 2) || apps.length === 0) continue
     const entrada: EntradaDelMenu<A, G> = { tipo: 'grupo', grupo: g, apps }
 
     let indice = -1
@@ -106,4 +108,27 @@ export function rutaParaElMenu(actual: string): string {
     if (limpia === hija || limpia.startsWith(`${hija}/`)) return madre
   }
   return actual
+}
+
+/* ------------------------------------------------------------------ */
+/* El orden que elige cada persona («Ordenar» en la barra)              */
+/* ------------------------------------------------------------------ */
+
+/** La clave con la que se guarda el sitio de una entrada: el id de la aplicación o «grupo:<id>» para un desplegable */
+export function claveDeEntrada<A extends { id: string }, G extends GrupoParaElMenu>(e: EntradaDelMenu<A, G>): string {
+  return e.tipo === 'app' ? e.app.id : `grupo:${e.grupo.id}`
+}
+
+/**
+ * El menú en el orden que ha elegido esa persona. Lo que no está en su orden (una aplicación nueva o un permiso que acaba de recibir) se queda en el sitio que le
+ * tocaba en el orden de siempre, sin mover lo demás; lo que ya no ve se ignora.
+ */
+export function ordenarMenu<A extends { id: string }, G extends GrupoParaElMenu>(menu: ReadonlyArray<EntradaDelMenu<A, G>>, orden: readonly string[]): Array<EntradaDelMenu<A, G>> {
+  if (orden.length === 0) return [...menu]
+  const sitio = new Map(orden.map((k, i) => [k, i]))
+  const salida = menu.filter((e) => sitio.has(claveDeEntrada(e))).sort((a, b) => (sitio.get(claveDeEntrada(a)) ?? 0) - (sitio.get(claveDeEntrada(b)) ?? 0))
+  menu.forEach((e, i) => {
+    if (!sitio.has(claveDeEntrada(e))) salida.splice(Math.min(i, salida.length), 0, e)
+  })
+  return salida
 }

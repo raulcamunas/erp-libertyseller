@@ -2,17 +2,16 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Globe, Home, LayoutGrid, Mail, Menu, MessagesSquare, PenLine, Pin, Plus, Search, X } from 'lucide-react'
 import { getAppById, gruposDelMenuPara, nombreCortoDe, type AppConfig } from '@/lib/config/apps'
-import { armarMenu } from '@/lib/layout/menu'
+import { menuDeLaPersona, seccionesDelMenu, type MenuPersonal } from '@/lib/layout/menu-personal'
 import { cuantasApps, fechaEnPalabras, saludoDe } from '@/lib/inicio/saludo'
 import { leerChatSinLeer, leerCorreoSinLeer, leerWebLeadsSinVer, suscribirContadores } from '@/lib/avisos/contadores'
 import { buscarApps } from '@/lib/movil/buscar'
 import { avisarNavegando } from '@/lib/movil/eventos'
 import { EVENTO_USO_CAMBIA, fijadas as leerFijadas, fijar, leerUso, MAX_FIJADAS, moverFijada, ordenarRecientes, ponerSoloFijadas, soloFijadas as leerSoloFijadas, soltar } from '@/lib/movil/uso'
 import { cn } from '@/lib/utils'
-import { COLORES_DE_SECCION } from '@/lib/inicio/colores'
 
 /**
  * EL INICIO EN EL MÓVIL: una pantalla de iconos, como la del teléfono, en vez de la columna de tarjetas grandes del escritorio (con 30 aplicaciones,
@@ -29,16 +28,15 @@ import { COLORES_DE_SECCION } from '@/lib/inicio/colores'
  */
 
 const CLAVE_PLEGADAS = 'erp:movil:secciones-plegadas'
-/** El color de cada sección (en orden): así no es un muro de iconos naranjas iguales y se encuentra antes cada grupo (el mismo que en el ordenador) */
-const COLORES = COLORES_DE_SECCION
 
 interface Seccion {
   id: string
   titulo: string
   apps: AppConfig[]
+  color: string
 }
 
-export function InicioMovil({ ids, nombre, className, puesto }: { ids: readonly string[]; nombre: string; rol?: string; className?: string; puesto?: string | null }) {
+export function InicioMovil({ ids, nombre, className, puesto, menuPersonal = null, editar = null }: { ids: readonly string[]; nombre: string; rol?: string; className?: string; puesto?: string | null; menuPersonal?: MenuPersonal | null; editar?: ReactNode }) {
   const router = useRouter()
   const apps = useMemo(() => ids.map((id) => getAppById(id)).filter((a): a is AppConfig => Boolean(a)), [ids])
 
@@ -98,25 +96,17 @@ export function InicioMovil({ ids, nombre, className, puesto }: { ids: readonly 
 
   // Las secciones: las del menú lateral, en su orden
   const { secciones, grupoDe } = useMemo(() => {
-    const menu = armarMenu(apps, gruposDelMenuPara(puesto))
-    const sueltas: AppConfig[] = []
-    const grupos: Seccion[] = []
+    // En el orden y con los colores que haya elegido esa persona («Editar menú»; lib/layout/menu-personal.ts)
+    const secciones: Seccion[] = seccionesDelMenu(menuDeLaPersona(apps, gruposDelMenuPara(puesto), menuPersonal), menuPersonal)
     const grupoDe = new Map<string, string>()
-    for (const e of menu) {
-      if (e.tipo === 'app') sueltas.push(e.app)
-      else {
-        grupos.push({ id: e.grupo.id, titulo: e.grupo.name, apps: e.apps })
-        for (const a of e.apps) grupoDe.set(a.id, e.grupo.name)
-      }
-    }
-    const secciones: Seccion[] = [...(sueltas.length > 0 ? [{ id: 'tus-apps', titulo: 'Tus apps', apps: sueltas }] : []), ...grupos]
+    for (const s of secciones) if (s.id !== 'tus-apps') for (const a of s.apps) grupoDe.set(a.id, s.titulo)
     return { secciones, grupoDe }
-  }, [apps, puesto])
+  }, [apps, puesto, menuPersonal])
 
   // El color de cada app: el de su sección
   const colorDe = useMemo(() => {
     const m = new Map<string, string>()
-    secciones.forEach((sec, n) => sec.apps.forEach((a) => m.set(a.id, COLORES[n % COLORES.length])))
+    secciones.forEach((sec) => sec.apps.forEach((a) => m.set(a.id, sec.color)))
     return m
   }, [secciones])
 
@@ -366,7 +356,7 @@ export function InicioMovil({ ids, nombre, className, puesto }: { ids: readonly 
           {secciones.map((s, n) => {
             const plegada = plegadas.has(s.id)
             return (
-              <section key={s.id} className="im-seccion im-tarjeta" style={{ '--n': n, '--im-acento': COLORES[n % COLORES.length] } as CSSProperties}>
+              <section key={s.id} className="im-seccion im-tarjeta" style={{ '--n': n, '--im-acento': s.color } as CSSProperties}>
                 <h2>
                   <button type="button" className="im-titulo" aria-expanded={!plegada} aria-controls={`im-s-${s.id}`} onClick={() => alternar(s.id)}>
                     <span className="im-punto" aria-hidden />
@@ -383,6 +373,8 @@ export function InicioMovil({ ids, nombre, className, puesto }: { ids: readonly 
               </section>
             )
           })}
+          {/* «Editar menú»: el mismo editor que en el ordenador (orden, grupos, colores) */}
+          {editar && <div className="flex justify-center pb-2 pt-1">{editar}</div>}
         </>
       )}
     </div>
