@@ -1193,11 +1193,22 @@ async function recorrerAplicar(
         ? await buscar(() => (p.esAsin ? buscarSegmentacionDeProducto(cuenta.conexionId, cuenta.profileId, { ...destino, asin: p.termino }) : buscarKeyword(cuenta.conexionId, cuenta.profileId, { ...destino, texto: p.termino, coincidencia })))
         : null
       if (existente) confirmada = true
+      // Ya estaba en el grupo de destino (puesta a mano o por otra cosecha): Amazon contesta DUPLICATE. No es un fallo: lo que pedía la propuesta ya
+      // está hecho. Se resuelve obsoleta, sin adoptar ni borrar nada (como la negativa que ya existía). 26-28 nov 2026: 5 de 8 fallos del agente eran esto
+      const yaExistia = async (e: unknown): Promise<never> => {
+        if (!reanudar && esDuplicado(textoDe(e))) {
+          const motivo = p.esAsin ? 'La segmentación por ese ASIN ya existía en el grupo de destino: no hace falta crearla.' : 'La palabra clave ya existía en el grupo de destino: no hace falta crearla.'
+          await anotarCambio({ ...comun, entidad: 'propuesta', accion: 'descartar', campo: 'propuesta obsoleta', valorNuevo: p.termino, motivo })
+          await resolver(estadoObsoleta, { error: motivo }, 'Marcarla obsoleta')
+          throw new ObsoletaOLiberada(motivo)
+        }
+        throw e
+      }
       if (p.esAsin) {
-        creado.targetId = existente ?? (await crearSegmentacionDeProducto(cuenta.conexionId, cuenta.profileId, { ...destino, asin: p.termino, puja: cpc, moneda: cuenta.moneda }))
+        creado.targetId = existente ?? (await crearSegmentacionDeProducto(cuenta.conexionId, cuenta.profileId, { ...destino, asin: p.termino, puja: cpc, moneda: cuenta.moneda }).catch(yaExistia))
         await anotarCambio({ ...comun, campaignId: p.haciaCampaignId, nombreCampana: p.haciaCampaignNombre, entidad: 'target', accion: 'promover', campo: 'segmentación por producto (ASIN)', valorAnterior: p.desdeRol, valorNuevo: `${p.termino.toUpperCase()} → ${p.haciaRol}`, motivo: p.motivo + (existente ? ' · ya estaba en Amazon (intento anterior cortado)' : ''), entidadId: creado.targetId })
       } else {
-        creado.keywordId = existente ?? (await crearKeyword(cuenta.conexionId, cuenta.profileId, { ...destino, texto: p.termino, coincidencia, puja: cpc, moneda: cuenta.moneda }))
+        creado.keywordId = existente ?? (await crearKeyword(cuenta.conexionId, cuenta.profileId, { ...destino, texto: p.termino, coincidencia, puja: cpc, moneda: cuenta.moneda }).catch(yaExistia))
         await anotarCambio({ ...comun, campaignId: p.haciaCampaignId, nombreCampana: p.haciaCampaignNombre, entidad: 'keyword', accion: 'promover', campo: `keyword ${coincidencia === 'EXACT' ? 'exacta' : 'de frase'}`, valorAnterior: p.desdeRol, valorNuevo: `${p.termino} → ${p.haciaRol}`, motivo: p.motivo + (existente ? ' · ya estaba en Amazon (intento anterior cortado)' : ''), entidadId: creado.keywordId })
       }
     }

@@ -221,8 +221,17 @@ export async function archivarCampana(conexionId: string, profileId: number, cam
 const T_NEGATIVA_DE_CAMPANA = 'application/vnd.spCampaignNegativeKeyword.v3+json'
 const T_KEYWORD = 'application/vnd.spKeyword.v3+json'
 
+/**
+ * PURO. El texto de una palabra clave tal y como lo acepta Amazon Ads. Algunos signos de las búsquedas reales («crocs 42/43», «dios, hitler…», «argon + co2»)
+ * hacen que Amazon rechace la keyword o la negativa (PATTERN_NOT_MATCHED «Keyword is invalid») y el cambio se quedaba sin hacer (28 nov 2026: 3 de 8 fallos
+ * del agente). Se cambian por un espacio, que es como Amazon los trata al casar las búsquedas. Se quedan letras, números, espacios, «.», «-», «&» y «'».
+ */
+export const textoDeKeyword = (t: string) => t.replace(/[,+/\\;:|!?"“”«»()[\]{}<>*=#@$%^~`_]+/g, ' ').replace(/\s+/g, ' ').trim()
+
 /** Excluye un término de una campaña entera (coincidencia exacta negativa). Devuelve el id de la negativa, que hace falta para deshacerlo */
 export async function crearNegativaDeCampana(conexionId: string, profileId: number, campaignId: string, texto: string): Promise<string> {
+  texto = textoDeKeyword(texto)
+  if (!texto) throw new Error('El término se queda vacío al quitarle los signos que Amazon no acepta: no se crea la negativa.')
   const res = await llamarAds<unknown>(conexionId, '/sp/campaignNegativeKeywords', {
     perfilId: profileId,
     metodo: 'POST',
@@ -246,6 +255,8 @@ export type CoincidenciaDeKeyword = 'PHRASE' | 'EXACT' | 'BROAD'
 
 /** Crea una keyword en un grupo de anuncios, activa y con su puja. Devuelve el keywordId */
 export async function crearKeyword(conexionId: string, profileId: number, k: { campaignId: string; adGroupId: string; texto: string; coincidencia: CoincidenciaDeKeyword; puja: number; moneda?: string | null }): Promise<string> {
+  k = { ...k, texto: textoDeKeyword(k.texto) }
+  if (!k.texto) throw new Error('El término se queda vacío al quitarle los signos que Amazon no acepta: no se crea la palabra clave.')
   const res = await llamarAds<unknown>(conexionId, '/sp/keywords', {
     perfilId: profileId,
     metodo: 'POST',
@@ -338,7 +349,8 @@ async function listarEntera<T>(conexionId: string, profileId: number, ruta: stri
 }
 
 /** PURO. Un texto de keyword comparable (Amazon lo devuelve en minúsculas y con los espacios normalizados) */
-export const textoComparable = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ')
+// Con los mismos signos fuera que al crear: así «42/43» guardado como «42 43» se encuentra al conciliar
+export const textoComparable = (t: string) => textoDeKeyword(t).toLowerCase()
 
 const idTexto = (x: unknown) => (x == null || String(x) === '' ? null : String(x))
 
