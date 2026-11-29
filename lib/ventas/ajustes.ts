@@ -41,6 +41,8 @@ export interface AjustesCuenta {
   informeBuzon: string | null
   /** «Habilitar el cambio de moneda en el panel» */
   cambioMoneda: boolean
+  /** «IVA solo en los pedidos enviados al país de la cuenta» (como Sellerboard): lo que Amazon envía a otro país va sin IVA. Migración 361 */
+  ivaSoloPais: boolean
 }
 
 export const AJUSTES_POR_DEFECTO: AjustesCuenta = {
@@ -65,6 +67,7 @@ export const AJUSTES_POR_DEFECTO: AjustesCuenta = {
   informeCorreo: null,
   informeBuzon: null,
   cambioMoneda: false,
+  ivaSoloPais: true,
 }
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
@@ -102,6 +105,7 @@ export function normalizarAjustes(x: unknown): AjustesCuenta {
     informeCorreo: typeof o.informeCorreo === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.informeCorreo.trim()) ? o.informeCorreo.trim().slice(0, 200) : null,
     informeBuzon: typeof o.informeBuzon === 'string' && /^[0-9a-f-]{36}$/i.test(o.informeBuzon) ? o.informeBuzon : null,
     cambioMoneda: bool('cambioMoneda'),
+    ivaSoloPais: bool('ivaSoloPais'),
   }
 }
 

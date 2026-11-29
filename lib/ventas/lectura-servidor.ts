@@ -116,14 +116,24 @@ async function con354(service: Servicio): Promise<boolean> {
   hay354 = { valor: !error, at: Date.now() }
   return hay354.valor
 }
+/** ¿Está lanzada la migración 361 (país de envío de cada pedido y ventas fuera del país, para el IVA como Sellerboard)? */
+let hay361: { valor: boolean; at: number } | null = null
+async function con361(service: Servicio): Promise<boolean> {
+  if (hay361 && (hay361.valor || Date.now() - hay361.at < 10 * MIN)) return hay361.valor
+  const { error } = await service.from('ventas_dia').select('ventas_fuera').limit(1)
+  hay361 = { valor: !error, at: Date.now() }
+  return hay361.valor
+}
+const SIN_361_DIA = ['ventas_fuera', 'promo_fuera'] as const
 const SIN_ENVIO_DIA = ['unidades_fbm', 'pedidos_fbm', 'envio_cobrado'] as const
 const SIN_354_DIA = ['lineas_fbm', 'tarifa_entrante', 'tarifa_almacenamiento', 'tarifa_suscripcion', 'devueltas_vendibles', 'devueltas_inservibles', 'iva_amazon'] as const
 /** La fila del resumen sin las columnas de migraciones que aún no estén lanzadas (`m354` por defecto: se mira la base una vez) */
-const filaDia = <T extends Record<string, unknown>>(f: T, envio: boolean, m354 = hay354?.valor ?? false): Record<string, unknown> => {
-  if (envio && m354) return f
+const filaDia = <T extends Record<string, unknown>>(f: T, envio: boolean, m354 = hay354?.valor ?? false, m361 = hay361?.valor ?? false): Record<string, unknown> => {
+  if (envio && m354 && m361) return f
   const copia: Record<string, unknown> = { ...f }
   if (!envio) for (const k of SIN_ENVIO_DIA) delete copia[k]
   if (!m354) for (const k of SIN_354_DIA) delete copia[k]
+  if (!m361) for (const k of SIN_361_DIA) delete copia[k]
   return copia
 }
 const sinIva354 = <T extends { iva?: number }>(m: T, m354: boolean) => {
@@ -309,8 +319,9 @@ async function pasoPedidos(service: Servicio, c: Cuenta, creds: Parameters<typeo
       }
     })
     const envio = await conEnvio(service)
+    const m361 = await con361(service)
     await enTrozos(
-      envio ? filas : filas.map((f) => { const r: Record<string, unknown> = { ...f }; delete r.envio; return r }),
+      envio && m361 ? filas : filas.map((f) => { const r: Record<string, unknown> = { ...f }; if (!envio) delete r.envio; if (!m361) delete r.pais_envio; return r }),
       (t) => service.from('ventas_lineas').upsert(t, { onConflict: 'connection_id,pedido,sku' }),
     )
     // Lo que ya no está en el informe (cancelado) se va
@@ -588,9 +599,10 @@ export async function rehacerResumen(service: Servicio, connectionId: string): P
   const desde = desplazar(hoy, -DIAS_VENTANA)
   const envio = await conEnvio(service)
   const m354 = await con354(service)
+  const m361 = await con361(service)
   const [lineas, movimientos, devoluciones] = await Promise.all([
     leerTodo<LineaGuardada & { canal?: string | null }>((d) =>
-      service.from('ventas_lineas').select(`pedido, sku, marketplace_id, dia, asin, unidades, ventas, promo, tarifa_referral, tarifa_fba, otras_tarifas, tarifas_reales, canal${envio ? ', envio' : ''}${m354 ? ', iva_amazon' : ''}`).eq('connection_id', connectionId).gte('dia', desde).order('pedido').order('sku').range(d, d + 999),
+      service.from('ventas_lineas').select(`pedido, sku, marketplace_id, dia, asin, unidades, ventas, promo, tarifa_referral, tarifa_fba, otras_tarifas, tarifas_reales, canal${envio ? ', envio' : ''}${m354 ? ', iva_amazon' : ''}${m361 ? ', pais_envio' : ''}`).eq('connection_id', connectionId).gte('dia', desde).order('pedido').order('sku').range(d, d + 999),
     ),
     leerTodo<Movimiento>((d) =>
       service.from('ventas_movimientos').select(`clave, dia, marketplace_id, sku, tipo, unidades, importe, extra, extra_unidades${m354 ? ', iva' : ''}`).eq('connection_id', connectionId).gte('dia', desde).order('clave').range(d, d + 999),
@@ -608,7 +620,7 @@ export async function rehacerResumen(service: Servicio, connectionId: string): P
   ).filter((f) => f.dia >= desde)
   const { error } = await service.from('ventas_dia').delete().eq('connection_id', connectionId).gte('dia', desde)
   if (error) throw error
-  await enTrozos(filas.map((f) => filaDia({ connection_id: connectionId, ...f }, envio, m354)), (t) => service.from('ventas_dia').insert(t))
+  await enTrozos(filas.map((f) => filaDia({ connection_id: connectionId, ...f }, envio, m354, m361)), (t) => service.from('ventas_dia').insert(t))
   // La poda: lo de detalle que ya no entra en la ventana (el resumen de esos días se queda)
   const corte = desplazar(hoy, -(DIAS_VENTANA + 5))
   await service.from('ventas_lineas').delete().eq('connection_id', connectionId).lt('dia', corte)
@@ -708,7 +720,7 @@ async function pasoHistorial(service: Servicio, c: Cuenta, creds: Parameters<typ
   const lineas: LineaGuardada[] = pedidos.filter((l) => dentro(l.dia)).map((l) => {
     const t = porPedido.get(`${l.pedido}|${l.sku}`)
     if (t) porPedido.delete(`${l.pedido}|${l.sku}`)
-    return { pedido: l.pedido, sku: l.sku, marketplace_id: l.marketplace_id, dia: l.dia, asin: l.asin, unidades: l.unidades, ventas: t && t.cobrado > 0 ? t.cobrado : l.ventas, promo: t ? t.promo || l.promo : l.promo, tarifa_referral: t ? t.referral : null, tarifa_fba: t ? t.fba : null, otras_tarifas: t ? t.otras : null, tarifas_reales: Boolean(t), fbm: l.canal === 'fbm', envio: l.envio, iva_amazon: t?.iva ?? null }
+    return { pedido: l.pedido, sku: l.sku, marketplace_id: l.marketplace_id, dia: l.dia, asin: l.asin, unidades: l.unidades, ventas: t && t.cobrado > 0 ? t.cobrado : l.ventas, promo: t ? t.promo || l.promo : l.promo, tarifa_referral: t ? t.referral : null, tarifa_fba: t ? t.fba : null, otras_tarifas: t ? t.otras : null, tarifas_reales: Boolean(t), fbm: l.canal === 'fbm', envio: l.envio, iva_amazon: t?.iva ?? null, pais_envio: l.pais_envio }
   })
   // Si el informe de pedidos no trae nada (Amazon lo cancela cuando no tiene datos de esas fechas), las ventas salen del propio dinero:
   // cada envío cobrado, el día en que Amazon lo apuntó, con lo que pagó el comprador y sus comisiones reales
@@ -727,7 +739,8 @@ async function pasoHistorial(service: Servicio, c: Cuenta, creds: Parameters<typ
   if (error) throw error
   const envio = await conEnvio(service)
   const m354 = await con354(service)
-  await enTrozos(filas.map((f) => filaDia({ connection_id: c.connection_id, ...f }, envio, m354)), (t) => service.from('ventas_dia').insert(t))
+  const m361 = await con361(service)
+  await enTrozos(filas.map((f) => filaDia({ connection_id: c.connection_id, ...f }, envio, m354, m361)), (t) => service.from('ventas_dia').insert(t))
   await guardar(service, c.connection_id, { historico_informe_id: null, historico_hasta: desde, historico_at: new Date().toISOString() })
   return `historial ${desde} → ${hasta}: ${lineas.length} líneas${porDinero ? ` sacadas del dinero (informe ${est.estado}, ${pedidos.length} pedidos)` : ''}, ${filas.length} filas`
 }

@@ -78,6 +78,9 @@ export interface FilaPanel {
   ivaAmazon?: number | null
   /** El coste de los productos de la fila ya calculado (FIFO por lotes). Sin él: COGS de la ficha × unidades */
   cogs?: number
+  /** Ventas y promos de los pedidos enviados fuera del país del mercado (migración 361): sin IVA con «IVA solo en el país de la cuenta» */
+  ventasFuera?: number
+  promoFuera?: number
 }
 
 export interface Totales {
@@ -172,7 +175,9 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
     if (!sinIvaVentas && aj.vcs && f.ivaAmazon != null) iva += f.ivaAmazon
     else {
       const r = sinIvaVentas ? 0 : ivaDeVentas(ivaPct, f.mkt)
-      iva += (f.ventas - f.promo - f.reembolsado) * (r / (100 + r))
+      // «IVA solo en el país de la cuenta» (como Sellerboard): lo enviado a otro país (Amazon.es → Portugal) va sin IVA; los reembolsos lo restan igual
+      const fuera = aj.ivaSoloPais === false ? 0 : (f.ventasFuera ?? 0) - (f.promoFuera ?? 0)
+      iva += (f.ventas - f.promo - fuera - f.reembolsado) * (r / (100 + r))
     }
     if (f.sku) {
       const c = costes[f.sku]
@@ -452,4 +457,16 @@ export function hoyEnMadrid(ahora = new Date()): { hoy: string; fraccion: number
 export function variacion(actual: number, anterior: number | null | undefined): number | null {
   if (anterior == null || !Number.isFinite(anterior) || anterior === 0) return null
   return (actual - anterior) / Math.abs(anterior)
+}
+
+/** ¿Este pedido va sin IVA por haberse enviado fuera del país de su mercado («IVA solo en el país de la cuenta», migración 361)? */
+export function ivaSinPais(iva: Iva, l: { mkt: string; pais?: string | null }): boolean {
+  if (typeof iva !== 'number' && iva.ivaSoloPais === false) return false
+  if (!l.pais) return false
+  const m = PAIS_DE_MERCADO[l.mkt]
+  return Boolean(m && m !== l.pais)
+}
+const PAIS_DE_MERCADO: Readonly<Record<string, string>> = {
+  A1RKKUPIHCS9HS: 'ES', A1PA6795UKMFR9: 'DE', A13V1IB3VIYZZH: 'FR', APJ6JRA9NG5V4: 'IT', A1F83G8C2ARO7P: 'GB', A1805IZSGTT6HS: 'NL', AMEN7PMS3EDWL: 'BE',
+  A1C3SOZRARQ6R3: 'PL', A2NODRKZP88ZB9: 'SE', A28R8C7NBKEWEA: 'IE', A33AVAJ2PDY3EV: 'TR', ATVPDKIKX0DER: 'US', A2EUQ1WTGCTBG2: 'CA', A1AM78C64UM0Y8: 'MX',
 }

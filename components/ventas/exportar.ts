@@ -1,6 +1,6 @@
 'use client'
 
-import { ivaDeLaCuenta, ivaDeVentas, totalizar, type FilaPanel, type Iva } from '@/lib/ventas/panel'
+import { ivaDeLaCuenta, ivaDeVentas, ivaSinPais, totalizar, type FilaPanel, type Iva } from '@/lib/ventas/panel'
 import type { LineaDelPanel } from '@/lib/ventas/panel-servidor'
 
 /**
@@ -76,7 +76,7 @@ export function exportarPedidos(o: { lineas: readonly LineaDelPanel[]; iva: Iva;
     // Las mismas cuentas que la tabla «Pedidos» de la pantalla
     const ventas = l.ventas ?? 0
     const tarifas = (l.tarifas ?? -0.15 * 1.21 * ventas) / (1 + ivaDeLaCuenta(o.iva) / 100)
-    const r = ivaDeVentas(o.iva, l.mkt)
+    const r = ivaSinPais(o.iva, l) ? 0 : ivaDeVentas(o.iva, l.mkt)
     const iva = Math.max(0, ventas - l.promo) * (r / (100 + r))
     const coste = o.costes[l.sku] ?? null
     const cogs = (coste ?? 0) * l.unidades

@@ -7,7 +7,7 @@ import { Area, Cell, ComposedChart, Line, Pie, PieChart, ReferenceArea, Responsi
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { marketplaceById } from '@/lib/types/amazon'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
-import { ivaDeLaCuenta, ivaDeVentas, totalizar, variacion, type FilaPanel, type Iva, type Periodo, type Totales } from '@/lib/ventas/panel'
+import { ivaDeLaCuenta, ivaDeVentas, ivaSinPais, totalizar, variacion, type FilaPanel, type Iva, type Periodo, type Totales } from '@/lib/ventas/panel'
 import type { BsrDelProducto, InventarioDelProducto, LineaDelPanel } from '@/lib/ventas/panel-servidor'
 
 /** Lo que acompaña a cada producto como en Sellerboard: inventario FBA, BSR y sesiones del periodo (por «país|ASIN») */
@@ -613,7 +613,7 @@ export function TablaPedidos({ lineas, titulos, ivaPct, costes, buscar }: { line
             const ventas = l.ventas ?? 0
             // Las tarifas de Amazon vienen con su IVA dentro y se enseñan sin él (lib/ventas/panel.ts)
             const tarifas = (l.tarifas ?? -0.15 * 1.21 * ventas) / (1 + ivaDeLaCuenta(ivaPct) / 100)
-            const rIva = ivaDeVentas(ivaPct, l.mkt)
+            const rIva = ivaSinPais(ivaPct, l) ? 0 : ivaDeVentas(ivaPct, l.mkt)
             const iva = Math.max(0, ventas - l.promo) * (rIva / (100 + rIva))
             const cogs = (costes[l.sku] ?? 0) * l.unidades
             const neto = ventas - l.promo + tarifas - iva - cogs

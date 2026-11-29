@@ -130,6 +130,8 @@ export interface LineaDelPanel {
   tarifas: number | null
   reales: boolean
   asin: string | null
+  /** País al que se envió (migración 361) */
+  pais?: string | null
 }
 
 const n = (v: unknown) => (v == null ? 0 : Number(v))
@@ -192,6 +194,14 @@ async function con354(): Promise<boolean> {
   return hay354.valor
 }
 const COLUMNAS_354 = 'tarifa_entrante, tarifa_almacenamiento, tarifa_suscripcion, lineas_fbm, devueltas_vendibles, devueltas_inservibles, iva_amazon'
+/** ¿Está la migración 361 (país de envío y ventas fuera del país)? */
+let hay361: { valor: boolean; at: number } | null = null
+async function con361(): Promise<boolean> {
+  if (hay361 && (hay361.valor || Date.now() - hay361.at < 10 * 60_000)) return hay361.valor
+  const { error } = await createServiceClient().from('ventas_dia').select('ventas_fuera').limit(1)
+  hay361 = { valor: !error, at: Date.now() }
+  return hay361.valor
+}
 
 /** Los ajustes de una cuenta (Configuración) y su mercado principal. 30 s */
 const ajustesDeCuenta = (connectionId: string) =>
@@ -207,10 +217,10 @@ const ajustesDeCuenta = (connectionId: string) =>
 
 export async function filasDelPanel(connectionId: string, desde: string, hasta: string): Promise<FilaPanel[]> {
   const s = createServiceClient()
-  const [envio, m354, { ajustes, mercado }] = await Promise.all([conEnvio(), con354(), ajustesDeCuenta(connectionId)])
+  const [envio, m354, m361, { ajustes, mercado }] = await Promise.all([conEnvio(), con354(), con361(), ajustesDeCuenta(connectionId)])
   let filas: FilaPanel[] = []
   const fbm: Array<{ unidades: number; pedidos: number; cobrado: number; lineas: number }> = []
-  const columnas = [COLUMNAS_DIA, envio ? 'unidades_fbm, pedidos_fbm, envio_cobrado' : '', m354 ? COLUMNAS_354 : ''].filter(Boolean).join(', ')
+  const columnas = [COLUMNAS_DIA, envio ? 'unidades_fbm, pedidos_fbm, envio_cobrado' : '', m354 ? COLUMNAS_354 : '', m361 ? 'ventas_fuera, promo_fuera' : ''].filter(Boolean).join(', ')
   const crudas = await todasLasPaginas<Record<string, unknown>>((d) => s.from('ventas_dia').select(columnas).eq('connection_id', connectionId).gte('dia', desde).lte('dia', hasta).order('dia').order('marketplace_id').order('sku').range(d, d + 999))
   for (const r of crudas) {
     const f: FilaPanel = {
@@ -233,6 +243,10 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
       publicidad: n(r.publicidad),
       ventasPpc: n(r.ventas_ppc),
       unidadesPpc: n(r.unidades_ppc),
+    }
+    if (m361 && (r.ventas_fuera || r.promo_fuera)) {
+      f.ventasFuera = n(r.ventas_fuera)
+      f.promoFuera = n(r.promo_fuera)
     }
     if (m354) {
       if (r.tarifa_entrante) f.entrante = n(r.tarifa_entrante)
@@ -620,12 +634,13 @@ export async function sesionesDelPanel(connectionId: string, desde: string, hast
 }
 
 export async function lineasDelPanel(connectionId: string, desde: string, hasta: string): Promise<LineaDelPanel[]> {
+  const m361 = await con361()
   // Todas (hasta 10.000): con `.limit(1500)` Supabase daba 1.000 y Creative Toys enseñaba 1.000 de sus 1.876 líneas de 30 días
   const data = await todasLasPaginas<Record<string, unknown>>(
     (d) =>
       createServiceClient()
         .from('ventas_lineas')
-        .select('pedido, sku, marketplace_id, fecha, estado, unidades, ventas, promo, tarifa_referral, tarifa_fba, otras_tarifas, tarifas_reales, asin')
+        .select(`pedido, sku, marketplace_id, fecha, estado, unidades, ventas, promo, tarifa_referral, tarifa_fba, otras_tarifas, tarifas_reales, asin${m361 ? ', pais_envio' : ''}`)
         .eq('connection_id', connectionId)
         .gte('dia', desde)
         .lte('dia', hasta)
@@ -647,6 +662,7 @@ export async function lineasDelPanel(connectionId: string, desde: string, hasta:
     tarifas: l.tarifas_reales ? n(l.tarifa_referral) + n(l.tarifa_fba) + n(l.otras_tarifas) : null,
     reales: Boolean(l.tarifas_reales),
     asin: (l.asin as string) ?? null,
+    pais: (l.pais_envio as string | null) ?? null,
   }))
 }
 

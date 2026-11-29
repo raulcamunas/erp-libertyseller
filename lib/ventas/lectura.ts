@@ -14,6 +14,7 @@
  */
 
 import { diaEnZona, zonaDeMercado } from '@/lib/fba/pedidos'
+import { AMAZON_MARKETPLACES } from '@/lib/types/amazon'
 
 export const INFORME_PEDIDOS_VENTAS = 'GET_FLAT_FILE_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL'
 
@@ -85,6 +86,8 @@ export interface LineaPedido {
   promo: number
   /** Euros: lo que pagó el comprador por el envío (está dentro de `ventas`) */
   envio: number
+  /** País al que se envía (ship-country del informe, «ES», «PT»…). null = el informe no lo trae (migración 361) */
+  pais_envio: string | null
 }
 
 export interface PedidosLeidosVentas {
@@ -125,6 +128,7 @@ export function parsearPedidosVentas(texto: string, mercadoPorDefecto: string, p
     regalo: col('gift-wrap-price'),
     promo: col('item-promotion-discount'),
     promoEnvio: col('ship-promotion-discount'),
+    paisEnvio: col('ship-country'),
   }
   if (i.pedido < 0 || i.fecha < 0 || i.sku < 0 || i.cantidad < 0) {
     throw new Error(`El informe de pedidos no trae las columnas esperadas (amazon-order-id, purchase-date, sku, quantity). Ha devuelto: ${cab.slice(0, 30).join(', ')}`)
@@ -183,6 +187,7 @@ export function parsearPedidosVentas(texto: string, mercadoPorDefecto: string, p
       ventas,
       promo: r2(aEuros(promo, moneda, porEuro)),
       envio,
+      pais_envio: (val(i.paisEnvio) || '').toUpperCase().slice(0, 2) || null,
     })
   }
   salida.lineas = [...juntas.values()].filter((l) => l.unidades > 0)
@@ -479,6 +484,8 @@ export interface LineaGuardada {
   envio?: number | null
   /** El IVA que Amazon cobró en la línea (cuando llega el dinero; migración 354) */
   iva_amazon?: number | null
+  /** País al que se envió (migración 361): para no poner IVA a lo que sale del país de la cuenta, como Sellerboard */
+  pais_envio?: string | null
 }
 
 export interface FilaDia {
@@ -514,6 +521,9 @@ export interface FilaDia {
   devueltas_inservibles: number
   /** null = ninguna línea ni reembolso de la fila trae el IVA de Amazon */
   iva_amazon: number | null
+  /** Ventas y promos de los pedidos enviados FUERA del país del mercado (migración 361): sin IVA si la cuenta lo tiene así */
+  ventas_fuera: number
+  promo_fuera: number
 }
 
 /** De qué tipo es una tarifa de la cuenta, por su clave (que lleva la lista, el motivo y los tipos de tarifa) */
@@ -561,7 +571,7 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
     const k = `${dia}|${mercado}|${sku}`
     let f = filas.get(k)
     if (!f) {
-      f = { marketplace_id: mercado, sku, dia, asin, unidades: 0, pedidos: 0, ventas: 0, promo: 0, tarifa_referral: 0, tarifa_fba: 0, otras_tarifas: 0, tarifas_estimadas: 0, reembolsos: 0, reembolsado: 0, comision_reembolso: 0, ajustes: 0, publicidad: 0, ventas_ppc: 0, unidades_ppc: 0, unidades_fbm: 0, pedidos_fbm: 0, envio_cobrado: 0, lineas_fbm: 0, tarifa_entrante: 0, tarifa_almacenamiento: 0, tarifa_suscripcion: 0, devueltas_vendibles: 0, devueltas_inservibles: 0, iva_amazon: null, _pedidos: new Set(), _fbm: new Set() }
+      f = { marketplace_id: mercado, sku, dia, asin, unidades: 0, pedidos: 0, ventas: 0, promo: 0, tarifa_referral: 0, tarifa_fba: 0, otras_tarifas: 0, tarifas_estimadas: 0, reembolsos: 0, reembolsado: 0, comision_reembolso: 0, ajustes: 0, publicidad: 0, ventas_ppc: 0, unidades_ppc: 0, unidades_fbm: 0, pedidos_fbm: 0, envio_cobrado: 0, lineas_fbm: 0, tarifa_entrante: 0, tarifa_almacenamiento: 0, tarifa_suscripcion: 0, devueltas_vendibles: 0, devueltas_inservibles: 0, iva_amazon: null, ventas_fuera: 0, promo_fuera: 0, _pedidos: new Set(), _fbm: new Set() }
       filas.set(k, f)
     }
     if (!f.asin && asin) f.asin = asin
@@ -593,6 +603,12 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
     }
     f.ventas += ventas
     f.promo += l.promo
+    // Enviado a otro país que el del mercado (Amazon.es → Portugal): se apunta aparte para el IVA
+    const paisMercado = paisDeMercado(l.marketplace_id)
+    if (l.pais_envio && paisMercado && l.pais_envio !== paisMercado) {
+      f.ventas_fuera += ventas
+      f.promo_fuera += l.promo
+    }
     if (l.tarifas_reales) {
       f.tarifa_referral += l.tarifa_referral ?? 0
       f.tarifa_fba += l.tarifa_fba ?? 0
@@ -754,4 +770,11 @@ export function motivoEnEspanol(codigo: string | null | undefined): string {
   if (MOTIVOS[k]) return MOTIVOS[k]
   const t = k.replace(/_/g, ' ').toLowerCase()
   return t.charAt(0).toUpperCase() + t.slice(1)
+}
+
+/** El país de un mercado de Amazon («ES» para Amazon.es); el Reino Unido como «GB», que es como lo escribe el informe */
+export function paisDeMercado(mkt: string): string | null {
+  const m = AMAZON_MARKETPLACES.find((x) => x.id === mkt)
+  if (!m) return null
+  return m.countryCode === 'UK' ? 'GB' : m.countryCode
 }

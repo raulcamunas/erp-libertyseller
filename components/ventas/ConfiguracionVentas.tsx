@@ -242,6 +242,9 @@ function AjustesDeCuenta({ cuenta, onCerrar, onGuardado }: { cuenta: CuentaDelPa
             <Fila etiqueta="Servicio de cálculo del IVA de Amazon (VCS)" ayuda="El IVA que Amazon calcula y factura en cada pedido (y devuelve en cada reembolso), en vez de calcularlo con el %. Los pedidos que Amazon aún no ha cobrado se calculan con el %.">
               <Casilla valor={a.vcs} onCambio={(v) => cambiar('vcs', v)} />
             </Fila>
+            <Fila etiqueta="IVA solo en los pedidos enviados al país de la cuenta" ayuda="Como Sellerboard: lo que Amazon envía a otro país (de Amazon.es a Portugal, por ejemplo) se cuenta sin IVA. Apágalo si declaras el IVA de esas ventas (con «Ventanilla única» o con el IVA de aquí).">
+              <Casilla valor={a.ivaSoloPais} onCambio={(v) => cambiar('ivaSoloPais', v)} />
+            </Fila>
           </Seccion>
           <Seccion titulo="IVA sobre las comisiones de Amazon">
             <Fila etiqueta="Las tarifas de Amazon incluyen el IVA y podré recuperarlo" ayuda="Las tarifas se cuentan sin su IVA desde la fecha de inicio. Apagado: se cuentan enteras.">
