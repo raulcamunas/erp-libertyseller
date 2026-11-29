@@ -9,6 +9,7 @@ import { llamar } from './llamar'
 import { haceCuanto } from './formato'
 import { ErrorDeAccion, TarjetaDeEstado, type Accion } from './agente/TarjetaDeEstado'
 import { TarjetaDeObjetivos } from './agente/TarjetaDeObjetivos'
+import { useProductosConocidos } from './useProductosConocidos'
 import { TarjetaDeRitmo } from './agente/TarjetaDeRitmo'
 import { LineaDelAgente } from './agente/LineaDelAgente'
 import { TarjetaDeIa } from './agente/TarjetaDeIa'
@@ -23,6 +24,7 @@ const REFRESCO_MS = 60_000
  * (y el servidor lo vuelve a comprobar).
  */
 export function PestanaAgente({ perfilId, moneda, irA }: { perfilId: string; moneda: string | null; irA: (pestana: string) => void }) {
+  const conocidos = useProductosConocidos(perfilId)
   const [panel, setPanel] = useState<PanelDelAgente | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [cargando, setCargando] = useState(false)
@@ -129,7 +131,7 @@ export function PestanaAgente({ perfilId, moneda, irA }: { perfilId: string; mon
 
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         <div className="min-w-0 lg:col-span-2">
-          <TarjetaDeObjetivos panel={panel} moneda={moneda ?? panel.moneda} accion={accion} irA={irA} />
+          <TarjetaDeObjetivos panel={panel} moneda={moneda ?? panel.moneda} accion={accion} irA={irA} nombres={conocidos} />
         </div>
         {encendido && (
           <div className="min-w-0 lg:col-span-2">

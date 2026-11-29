@@ -6,6 +6,7 @@ import { Boton, Confirmacion, Insignia, PanelLateral, TablaAdaptable, Tarjeta, V
 import { COLOR_ESTADO, type TonoEstado } from '@/lib/estilo/denso'
 import { AGENTE, type FaseDeProducto, type FuenteDeObjetivo, type FuenteDePostura, type PanelDelAgente, type Postura, type ProductoDelContexto } from '@/lib/ads/agente/tipos'
 import { dinero } from '../formato'
+import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { CAMPO_AGENTE, diaYMes, pct, type Accion } from './TarjetaDeEstado'
 
 const FUENTE: Record<FuenteDeObjetivo, string> = {
@@ -32,7 +33,8 @@ type Fase = 'sin-cambio' | 'auto' | FaseDeProducto
  * LOS OBJETIVOS DEL AGENTE: el TACoS objetivo, el techo de gasto del mes (el automático se congela: no se mide contra sí mismo) y, por producto, las ventas TOTALES del mes y el TACoS —la cifra
  * que manda— junto al ACoS objetivo, el de equilibrio, el ACoS de 14 días, la cobertura de stock y la postura. Un administrador pone la marca propia y la fase de cada producto.
  */
-export function TarjetaDeObjetivos({ panel, moneda, accion, irA }: { panel: PanelDelAgente; moneda: string | null; accion: Accion; irA: (pestana: string) => void }) {
+export function TarjetaDeObjetivos({ panel, moneda, accion, irA, nombres }: { panel: PanelDelAgente; moneda: string | null; accion: Accion; irA: (pestana: string) => void; /** El nombre corto de cada ASIN de la pestaña Productos (el agente solo sabe el ASIN de los que no tienen nombre) */ nombres?: ReadonlyMap<string, { resumen: string }> }) {
+  const nombreDe = (p: ProductoDelContexto) => (p.nombre && p.nombre !== p.asin ? p.nombre : nombres?.get(p.asin.toUpperCase())?.resumen ?? p.asin)
   const o = panel.objetivos
   const [editando, setEditando] = useState<ProductoDelContexto | null>(null)
   const [marca, setMarca] = useState('')
@@ -62,9 +64,11 @@ export function TarjetaDeObjetivos({ panel, moneda, accion, irA }: { panel: Pane
       movil: 'titulo',
       ordenar: (p) => p.nombre,
       celda: (p) => (
+        <div className="flex min-w-0 items-center gap-2.5">
+        <ImagenDeProducto asin={p.asin} lado={34} redondeo={7} titulo={nombreDe(p)} />
         <div className="min-w-0">
-          <div className="truncate font-medium text-[var(--ls-t1)]" title={p.nombre}>
-            {p.nombre}
+          <div className="truncate font-medium text-[var(--ls-t1)]" title={nombreDe(p)}>
+            {nombreDe(p)}
           </div>
           <div className="mt-[2px] flex flex-wrap items-center gap-1 text-[11.5px] text-[var(--ls-t4)]">
             <span className="tabular-nums">{p.asin}</span>
@@ -84,6 +88,7 @@ export function TarjetaDeObjetivos({ panel, moneda, accion, irA }: { panel: Pane
               </Insignia>
             )}
           </div>
+        </div>
         </div>
       ),
     },

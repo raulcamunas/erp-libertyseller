@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import { Bot, ClipboardSignature, LayoutDashboard, ListTree, Megaphone, Package, Rocket, ScrollText, Sparkles, TrendingUp, Workflow } from 'lucide-react'
 import { CAMPO } from '@/lib/estilo/denso'
 import { CabeceraDeModulo, EstadoVacio, Insignia, Pestanas } from '@/components/ui-ls'
+import { MercadoDeImagenes } from '@/components/productos/ImagenDeProducto'
+import { mktDePais } from '@/lib/productos/imagenes'
 import { nombreDePais } from '@/lib/ads/paises'
 import { BarraDeClientes, type ClienteDeBarra } from './BarraDeClientes'
 import { bandera } from './piezas'
@@ -95,6 +97,8 @@ export function MarketingTest({ clientes, clienteInicial, cuentaInicial, pestana
   // Alto fijo y scroll interno solo desde lg (escritorio). Por debajo todo fluye con el scroll de la ventana (ver app/dashboard/marketing-test/page.tsx): una caja con scroll
   // propio dentro de una página que también se desliza es lo que en el móvil «se pillaba»
   return (
+    // El país de la cuenta, para todas las fotos de producto de las pestañas (las que no lo pasan, como el agente, salían sin foto)
+    <MercadoDeImagenes.Provider value={cuenta ? mktDePais(cuenta.pais) : null}>
     <div className="flex min-w-0 gap-3 lg:h-full lg:min-h-0">
       <BarraDeClientes clientes={clientes} clienteSlug={cliente.slug} cuentaId={cuenta?.id ?? null} colapsada={colapsada} alternar={alternarBarra} elegir={elegir} />
 
@@ -174,5 +178,6 @@ export function MarketingTest({ clientes, clienteInicial, cuentaInicial, pestana
         </div>
       </div>
     </div>
+    </MercadoDeImagenes.Provider>
   )
 }
