@@ -1,0 +1,130 @@
+/**
+ * BUY BOX · PRUEBA A FUERZA BRUTA DEL MOTOR (decidir). 20.000 situaciones al azar —precios, rivales, Prime, FBA/FBM, costes, comisiones, stock,
+ * esperas y frenos— y en TODAS se comprueban las reglas que nunca se pueden romper, porque cambian precios de verdad:
+ *   1. Sin el dinámico encendido no se mueve nada.
+ *   2. Un precio nuevo es un número válido, en céntimos y mayor que 0.
+ *   3. Nunca por debajo del suelo ni por encima del techo; sin suelo (sin coste o comisiones) no se mueve.
+ *   4. «Bajar» baja y «subir» sube.
+ *   5. Una bajada dentro de los límites no pasa del cambio máximo de golpe.
+ *   6. Con poco stock no se baja; con las bajadas del día agotadas, tampoco.
+ *   7. Sin la Buy Box no se sube para «ganarla» (solo para volver al suelo). Salvo «Igualar», que promete ponerse al precio de la Buy Box.
+ *   8. La bajada del día no pasa del tope sobre el precio más alto de hoy (salvo que el suelo esté más arriba).
+ * `npx tsx lib/buybox/motor.azar.prueba.ts`
+ */
+import { decidir, REGLAS_POR_DEFECTO, type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas } from './motor'
+
+// mulberry32: con la multiplicación «a pelo» en coma flotante el generador se repetía cada ~185 casos
+let semilla = 20261129
+const azar = () => {
+  semilla = (semilla + 0x6d2b79f5) | 0
+  let t = Math.imul(semilla ^ (semilla >>> 15), 1 | semilla)
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+const entre = (a: number, b: number) => a + azar() * (b - a)
+const uno = <T,>(xs: readonly T[]): T => xs[Math.floor(azar() * xs.length)]
+const cent = (n: number) => Math.round(n * 100) / 100
+
+const ESTRATEGIAS: Estrategia[] = ['ganar', 'agresiva', 'igualar', 'solo_subir', 'margen']
+const fallos: string[] = []
+const fallo = (n: number, regla: string, datos: unknown) => { if (fallos.length < 15) fallos.push(`#${n} ${regla}: ${JSON.stringify(datos).slice(0, 600)}`) }
+const cuenta: Record<string, number> = {}
+
+for (let n = 0; n < 20_000; n++) {
+  const base = cent(entre(5, 400))
+  const coste = azar() < 0.1 ? null : azar() < 0.05 ? 0 : cent(base * entre(0.15, 0.7))
+  const canal: Canal = uno(['FBA', 'FBM'] as const)
+  const com: Comisiones = { refPct: azar() < 0.05 ? null : uno([0.07, 0.08, 0.15, 0.17]), fba: canal === 'FBA' ? cent(entre(2, 12)) : null, fbaSiFba: cent(entre(2, 12)), otras: azar() < 0.5 ? 0 : cent(entre(0, 2)) }
+  const reglas: Reglas = {
+    ...REGLAS_POR_DEFECTO,
+    margenMinPct: uno([0, 5, 10, 20]),
+    techoExtraPct: uno([10, 25, 50]),
+    pasoBajada: uno([0.01, 0.05, 0.1]),
+    maxCambioPct: uno([5, 15, 30]),
+    siNoAlcanza: uno(['mantener', 'suelo'] as const),
+    noCompetirAmazon: azar() < 0.5,
+    comisionesConIva: azar() < 0.5,
+    envioFbm: azar() < 0.5 ? null : cent(entre(0, 8)),
+    ivaPct: uno([0, 21, 20, 19]),
+    maxBajadasDia: uno([2, 6, 10]),
+    bajadaMaxDiaPct: uno([10, 25, 50]),
+    stockMinimo: uno([0, 2, 5]),
+  }
+  const p: Producto = {
+    sku: `S${n}`, dinamico: azar() < 0.85, estrategia: uno(ESTRATEGIAS),
+    suelo: azar() < 0.2 ? cent(base * entre(0.6, 1)) : null, techo: azar() < 0.2 ? cent(base * entre(1, 1.6)) : null,
+    sueloAuto: azar() < 0.8, techoAuto: azar() < 0.8, margenMinPct: azar() < 0.2 ? uno([0, 8, 15]) : null, coste,
+  }
+  // Los rivales y la Buy Box
+  const nRivales = Math.floor(entre(0, 6))
+  const ofertas: Oferta[] = []
+  const nuestro = azar() < 0.05 ? null : cent(base * entre(0.8, 1.3))
+  if (nuestro != null) ofertas.push({ v: 'YO', p: nuestro, e: canal === 'FBM' && azar() < 0.3 ? cent(entre(0, 5)) : 0, c: canal, g: false, n: true })
+  for (let i = 0; i < nRivales; i++) ofertas.push({ v: azar() < 0.1 ? 'A1RKKUPIHCS9HS' : `R${i}`, p: cent(base * entre(0.7, 1.4)), e: azar() < 0.3 ? cent(entre(0, 6)) : 0, c: uno(['FBA', 'FBM'] as const), g: false, n: false })
+  const estado: EstadoBuyBox = ofertas.length === 0 ? 'nadie' : uno(['nuestra', 'de_otro', 'de_otro', 'nadie', 'desconocido'] as const)
+  let dueña: Oferta | undefined
+  if (estado === 'nuestra') dueña = ofertas.find((o) => o.n)
+  if (estado === 'de_otro') dueña = ofertas.filter((o) => !o.n).sort((a, b) => (a.p ?? 0) - (b.p ?? 0))[0]
+  if (dueña) dueña.g = true
+  const estadoReal: EstadoBuyBox = estado === 'nuestra' && !dueña ? 'nadie' : estado === 'de_otro' && !dueña ? 'nadie' : estado
+  const precioMaxHoy = azar() < 0.4 && nuestro != null ? cent(nuestro * entre(1, 1.3)) : null
+  const l: Lectura = {
+    precioNuestro: nuestro, envioNuestro: ofertas.find((o) => o.n)?.e ?? null, canalNuestro: canal, hayOferta: nuestro != null,
+    buybox: estadoReal, precioBuybox: dueña?.p ?? null, envioBuybox: dueña?.e ?? null, canalBuybox: dueña?.c ?? null, vendedorBuybox: dueña?.v ?? null,
+    ofertas, foep: azar() < 0.4 ? cent(base * entre(0.8, 1.3)) : null, amazonVende: uno(['si', 'no', 'indeterminado'] as const),
+    buyboxMax30: azar() < 0.5 ? cent(base * entre(1, 1.5)) : null, stock: azar() < 0.2 ? null : Math.floor(entre(0, 40)),
+  }
+  const ahora = Date.parse('2026-11-29T12:00:00Z')
+  const bajadasHoy = Math.floor(entre(0, 12))
+  const t = { ahora, cambiadoAt: azar() < 0.3 ? ahora - entre(0, 30) * 60_000 : null, subidoAt: azar() < 0.3 ? ahora - entre(0, 90) * 60_000 : null, bajadasHoy, precioMaxHoy }
+
+  let d
+  try {
+    d = decidir(p, l, com, reglas, t)
+  } catch (e) {
+    fallo(n, 'decidir lanzó una excepción', { error: String(e), p, l })
+    continue
+  }
+  cuenta[d.accion] = (cuenta[d.accion] ?? 0) + 1
+  const datos = { p, l: { ...l, ofertas: l.ofertas.length }, com, d: { accion: d.accion, precio: d.precio, suelo: d.limites.suelo, techo: d.limites.techo, motivo: d.motivo }, t: { bajadasHoy, precioMaxHoy } }
+  const mueve = d.precio != null && d.accion !== 'mantener'
+  // 1
+  if (!p.dinamico && mueve) fallo(n, '1 · se mueve sin el dinámico', datos)
+  if (!mueve) continue
+  const precio = d.precio as number
+  // 2
+  if (!Number.isFinite(precio) || precio <= 0 || Math.abs(precio * 100 - Math.round(precio * 100)) > 1e-6) fallo(n, '2 · precio no válido', datos)
+  // 3
+  if (d.limites.suelo == null) fallo(n, '3 · se mueve sin suelo', datos)
+  if (d.limites.suelo != null && precio < d.limites.suelo - 0.005) fallo(n, '3 · por debajo del suelo', datos)
+  if (d.limites.techo != null && precio > d.limites.techo + 0.005) fallo(n, '3 · por encima del techo', datos)
+  // 4
+  if (l.precioNuestro != null && d.accion === 'bajar' && !(precio < l.precioNuestro)) fallo(n, '4 · «bajar» no baja', datos)
+  if (l.precioNuestro != null && d.accion === 'subir' && !(precio > l.precioNuestro)) fallo(n, '4 · «subir» no sube', datos)
+  const dentro = l.precioNuestro != null && d.limites.suelo != null && l.precioNuestro >= d.limites.suelo && (d.limites.techo == null || l.precioNuestro <= d.limites.techo)
+  if (d.accion === 'bajar' && dentro && l.precioNuestro != null) {
+    // 5
+    const caida = (l.precioNuestro - precio) / l.precioNuestro
+    if (caida > reglas.maxCambioPct / 100 + 0.011) fallo(n, '5 · baja más que el cambio máximo de golpe', { ...datos, caida })
+    // 6
+    if (reglas.stockMinimo > 0 && l.stock != null && l.stock <= reglas.stockMinimo) fallo(n, '6 · baja con poco stock', datos)
+    if (bajadasHoy >= reglas.maxBajadasDia) fallo(n, '6 · baja con las bajadas del día agotadas', datos)
+    // 8
+    if (precioMaxHoy != null && d.limites.suelo != null) {
+      const minimoDia = Math.max(d.limites.suelo, precioMaxHoy * (1 - reglas.bajadaMaxDiaPct / 100))
+      if (precio < minimoDia - 0.011) fallo(n, '8 · baja más que el tope del día', { ...datos, minimoDia })
+    }
+  }
+  // 7
+  if (d.accion === 'subir' && l.buybox !== 'nuestra' && dentro && p.estrategia !== 'igualar') fallo(n, '7 · sube sin la Buy Box estando dentro de los límites', datos)
+  // 7b · «Igualar» sube, pero nunca por encima del precio de la Buy Box (con su envío)
+  if (d.accion === 'subir' && l.buybox !== 'nuestra' && dentro && p.estrategia === 'igualar' && l.precioBuybox != null && precio > l.precioBuybox + (l.envioBuybox ?? 0) + 0.005) fallo(n, '7b · «Igualar» sube por encima de la Buy Box', datos)
+}
+
+console.log('Decisiones:', JSON.stringify(cuenta))
+if (fallos.length) {
+  console.log(`\n${fallos.length} FALLOS (se enseñan hasta 15):`)
+  for (const f of fallos) console.log(' ✗', f)
+  process.exit(1)
+}
+console.log('Todo bien: 20.000 situaciones al azar sin romper ninguna regla')

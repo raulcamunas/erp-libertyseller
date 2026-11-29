@@ -54,11 +54,29 @@ export const maxDuration = 120
 
 const PRESUPUESTO_MS = 90_000
 
+/**
+ * UNA SOLA PASADA A LA VEZ. El presupuesto es de 90 s, pero un paso suelto (un informe de Amazon que tarda en bajar) puede alargarla a varios
+ * minutos y el cron la lanza cada dos: el 28 nov 2026 se solaparon pasadas de 308 y 368 s sobre las mismas cuentas (informes pedidos dos veces).
+ * Si la anterior sigue, esta se salta (y lo dice).
+ */
+let enMarcha: number | null = null
+
 export async function POST(request: NextRequest) {
   const secret = process.env.CRON_SECRET
   if (!secret || request.headers.get('x-cron-secret') !== secret) {
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
   }
+  // Un candado colgado (una pasada que nunca acabó) se suelta a los 15 minutos
+  if (enMarcha != null && Date.now() - enMarcha < 15 * 60_000) return NextResponse.json({ ok: true, saltado: `la pasada anterior sigue en marcha (desde hace ${Math.round((Date.now() - enMarcha) / 1000)} s)` })
+  enMarcha = Date.now()
+  try {
+    return await pasada(request)
+  } finally {
+    enMarcha = null
+  }
+}
+
+async function pasada(request: NextRequest) {
 
   if (request.nextUrl.searchParams.get('forzar') !== '1') {
     const veredicto = await tocaAhora('ads-rendimiento')

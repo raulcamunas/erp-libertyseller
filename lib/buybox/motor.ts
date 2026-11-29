@@ -358,10 +358,11 @@ export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas
     return mantener('No se sabe a qué precio se gana')
   }
   if (objetivo < lim.suelo) {
-    if (reglas.siNoAlcanza === 'suelo' && actual > lim.suelo) {
-      return paso(actual, lim.suelo, reglas, lim, ganar, `Para ganar habría que bajar a ${objetivo.toFixed(2)}, por debajo del suelo: se queda en el suelo (${lim.suelo.toFixed(2)})`)
-    }
-    return mantener(`Para ganar habría que bajar a ${objetivo.toFixed(2)}, por debajo del suelo (${lim.suelo.toFixed(2)}): no se baja`)
+    if (!(reglas.siNoAlcanza === 'suelo' && actual > lim.suelo)) return mantener(`Para ganar habría que bajar a ${objetivo.toFixed(2)}, por debajo del suelo (${lim.suelo.toFixed(2)}): no se baja`)
+    // «Ponerse en el suelo»: sigue el MISMO camino que el resto, con el freno de la bajada máxima del día (antes salía directo y se lo saltaba:
+    // lo encontró la prueba a fuerza bruta, motor.azar.prueba.ts)
+    motivo = `Para ganar habría que bajar a ${objetivo.toFixed(2)}, por debajo del suelo: se queda en el suelo (${lim.suelo.toFixed(2)})`
+    objetivo = lim.suelo
   }
   objetivo = Math.min(objetivo, lim.techo)
   // BLINDAJE: en un día no baja más del X % sobre el precio más alto de hoy (un dato malo o una guerra no lo hunden en una tarde)
