@@ -258,6 +258,19 @@ export interface Movimiento {
 /** La firma de una tarifa sin fecha (su clave sin el `|<día>` del final): la misma firma en días cercanos es la misma tarifa leída dos veces */
 export const firmaSinFecha = (clave: string): string | null => (clave.startsWith('s|') ? clave.slice(0, clave.lastIndexOf('|')) : null)
 
+/**
+ * El dinero de un pedido × SKU llevado a TODAS las unidades de la línea. Un pedido de 10 unidades que Amazon envía en varios envíos puede cobrarse
+ * en tandas de lectura distintas: cada tanda trae solo lo de sus envíos y, al apuntarlo en la línea, pisaba lo anterior (Portico, nov 2026: un
+ * pedido de 10 bombas quedó en 82 € porque la última tanda solo traía 2). Si la tanda cubre menos unidades que la línea, se extiende con lo cobrado
+ * por unidad; releer la misma tanda da lo mismo (no suma dos veces).
+ */
+export function aLaLineaEntera(t: TarifasDePedido, unidadesLinea: number): TarifasDePedido {
+  if (!(t.unidades > 0) || !(unidadesLinea > t.unidades)) return t
+  const f = unidadesLinea / t.unidades
+  const e = (n: number) => r2(n * f)
+  return { ...t, cobrado: e(t.cobrado), promo: e(t.promo), referral: e(t.referral), fba: e(t.fba), otras: e(t.otras), unidades: unidadesLinea, ...(t.iva != null ? { iva: e(t.iva) } : {}), ...(t.ivaRetenido ? { ivaRetenido: e(t.ivaRetenido) } : {}) }
+}
+
 export interface DineroLeido {
   tarifas: TarifasDePedido[]
   movimientos: Movimiento[]

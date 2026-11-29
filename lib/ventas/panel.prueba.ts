@@ -1,6 +1,6 @@
 import { ajustarPeriodo, sumarTotales, periodosDe, rangoAComparar, rangoDePreajuste, totalizar, type FilaPanel } from './panel'
 import { costePickPack } from './ajustes'
-import { firmaSinFecha, leerDinero, parsearPedidosVentas, resumirDias } from './lectura'
+import { aLaLineaEntera, firmaSinFecha, leerDinero, parsearPedidosVentas, resumirDias } from './lectura'
 
 let fallos = 0
 const ok = (que: string, c: boolean, detalle = '') => {
@@ -264,6 +264,15 @@ console.log('=== el resumen del día ===')
   const conR = resumirDias([linea('F', 4.95), linea('N', null)], d.movimientos.filter((m) => m.tipo === 'reembolso'))
   const t2 = totalizar(conR.map(fila), { pct: 21, porPais: false }, {})
   ok('reembolsado el pedido retenido, su IVA desaparece', casi(t2.iva, 9.46), String(t2.iva))
+}
+
+// Pedido de 10 unidades enviado en partes: la tanda que trae 2 no deja la línea en el precio de 2 (Portico, nov 2026)
+{
+  const t = { pedido: 'P', sku: 'PUMP', marketplace_id: 'ATVPDKIKX0DER', dia: '2026-11-10', referral: -1.64, fba: -16, otras: 0, cobrado: 82.12, promo: 0, unidades: 2 }
+  const e = aLaLineaEntera(t, 10)
+  ok('el dinero de 2 de 10 unidades se lleva a las 10', casi(e.cobrado, 410.6) && casi(e.fba, -80) && casi(e.referral, -8.2) && e.unidades === 10, JSON.stringify(e))
+  ok('si la tanda trae todas las unidades no cambia nada', aLaLineaEntera({ ...t, unidades: 10 }, 10).cobrado === 82.12)
+  ok('sin unidades en el dinero no se inventa nada', aLaLineaEntera({ ...t, unidades: 0 }, 10).cobrado === 82.12)
 }
 
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTODO BIEN')
