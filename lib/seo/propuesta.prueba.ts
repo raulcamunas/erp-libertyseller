@@ -283,13 +283,13 @@ console.log('\n=== ninguna edad en la ficha (Raúl, 30 nov 2026: Amazon lo trata
     ['Diversión para niños y niñas de 8 años', '8 años'],
     ['Ideal a los 6 años', '6 años'],
     ['Juego para adultos +18 años', '+18'],
-    ['Diversión para todas las edades', 'edades'],
+    ['regalo hombre mujer +18 cartas polemicas', '+18'],
   ]
   for (const [texto, esperado] of si) {
     const e = edadesEn(texto)
     ok(`edad en «${texto}»`, e.some((x) => x.includes(esperado)), JSON.stringify(e))
   }
-  const no = ['Curado 12 Meses en Bodega', '2 años de garantía', 'Más de 20 años de experiencia', 'Funciona entre −40 °C y +60 °C', 'Para 2 a 4 jugadores', 'Para 4+ jugadores', 'Oferta 2+1', 'Arrancador 12/24V 7000A', 'Jamón Gran Reserva 24 meses', 'Pack de 5 tarjetas', 'Caudal de 170 a 230 L/min', 'OPINAS Placa Reseñas Google - Cartel + 2 Tarjetas NFC', 'Incluye +2 recambios', 'Zapatillas para personas de la tercera edad', 'Ideal para personas de edad avanzada', 'zapatillas tercera edad mujer']
+  const no = ['Curado 12 Meses en Bodega', '2 años de garantía', 'Más de 20 años de experiencia', 'Funciona entre −40 °C y +60 °C', 'Para 2 a 4 jugadores', 'Para 4+ jugadores', 'Oferta 2+1', 'Arrancador 12/24V 7000A', 'Jamón Gran Reserva 24 meses', 'Pack de 5 tarjetas', 'Caudal de 170 a 230 L/min', 'OPINAS Placa Reseñas Google - Cartel + 2 Tarjetas NFC', 'Incluye +2 recambios', 'Zapatillas para personas de la tercera edad', 'Ideal para personas de edad avanzada', 'zapatillas tercera edad mujer', 'Diseño clásico para todas las edades', 'Versátiles para cualquier edad o estilo']
   for (const texto of no) ok(`sin edad en «${texto}»`, edadesEn(texto).length === 0, JSON.stringify(edadesEn(texto)))
 
   const ficha = { titulo: 'Nippon - Juego de Mesa Japonés de Preguntas', highlights: 'Trivial de cultura japonesa. A partir de 6 años', bullets: ['PARA TODOS: desde los 6 años'], descripcion: null, backend: 'juego 8 años' }

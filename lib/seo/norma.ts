@@ -69,7 +69,7 @@ export function repetidasEnTitulo(titulo: string): string[] {
  * que se pueda leer como pensada para niños.
  *
  * Cuidado con lo que NO es una edad: «curado 12 meses», «2 años de garantía», «más de 20 años de experiencia», «+60 °C», «2+1», «4+ jugadores», «12/24V»,
- * «Cartel + 2 Tarjetas», «tercera edad» y «edad avanzada» (zapatillas para mayores).
+ * «Cartel + 2 Tarjetas», «tercera edad», «edad avanzada» (zapatillas para mayores), «para todas las edades» o «cualquier edad» (no dicen ninguna).
  * Devuelve los trozos encontrados (sin tildes, como se ven al normalizar), sin repetir.
  */
 const NUMERO_CON_LETRA: Record<string, string> = { uno: '1', dos: '2', tres: '3', cuatro: '4', cinco: '5', seis: '6', siete: '7', ocho: '8', nueve: '9', diez: '10', once: '11', doce: '12', trece: '13', catorce: '14', quince: '15', dieciseis: '16', dieciocho: '18' }
@@ -90,9 +90,12 @@ export function edadesEn(texto: string | null | undefined): string[] {
     // de 3 a 99 años, 6-12 años
     /\b\d+\s*(?:a|-)\s*\d+\s*anos\b/g,
     // la palabra «edad» (no «tercera edad», «edad avanzada», «mediana edad»: es la gente mayor, una búsqueda de zapatillas)
-    /\b(?<!tercera |mediana |de la tercera |personas de )edad(?:es)?\b(?! avanzada| adulta| madura)/g,
-    // +14, +18 (no +60 °C, ni +5 %, ni «+ 2 Tarjetas», ni «+2 recambios»: una cantidad)
+    // Tampoco «todas las edades» ni «cualquier edad»: no dicen ninguna edad (zapatillas de COZSERIES)
+    /\b(?<!tercera |mediana |de la tercera |personas de |todas las |cualquier )edad(?:es)?\b(?! avanzada| adulta| madura)/g,
+    // +14, +18 (no +60 °C, ni +5 %): suelto, o seguido de «años»
     /(?:^|[^\w+])\+\d{1,2}(?![\d.,]|\s*(?:°|º|grados|%|v\b|w\b|cm|mm|kg|g\b|ml|l\b|h\b|horas|min)|\s+(?!anos?\b)[a-z])/g,
+    // +12 a +18 seguidos de otra palabra también («+18 cartas polémicas» en un backend); por debajo de 12 es una cantidad («Cartel + 2 Tarjetas», «+2 recambios»)
+    /(?:^|[^\w+])\+1[2-8]\b(?!\s*(?:°|º|grados|%|v\b|w\b|cm|mm|kg|g\b|ml|l\b|h\b|horas|min|meses))/g,
     // 4+, 18+ (no 2+1 ni 4+ jugadores)
     /\b\d{1,2}\s?\+(?!\s*(?:\d|jugador|player|persona|pieza|unidad|uds?\b))/g,
     // inglés, alemán, francés, italiano
