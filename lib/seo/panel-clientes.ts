@@ -13,6 +13,8 @@ import { responsablesDeClientes } from '@/lib/cuentas/datos'
  */
 
 const DIA = 86_400_000
+/** Amazon publica la semana de Brand Analytics unos días después de que acabe: hasta 12 días desde el final de la última leída es lo normal */
+const BRAND_ANALYTICS_ATRASADO = 12
 const num = (n: number) => n.toLocaleString('es-ES')
 
 type Cuenta = { connectionId: string; marketplaceId: string; pais: string }
@@ -88,12 +90,15 @@ async function panelSeoCalculo(clientes: Array<{ slug: string; nombre: string; a
     total.propuestas += propuestasC
     total.aplicadas += aplicadasC
     total.fallidas += fallidasC
-    const diasSemana = semana ? Math.floor((Date.now() - Date.parse(semana)) / DIA) : null
+    // Días desde el FINAL de la última semana leída (semana_ok es su domingo de inicio). Amazon publica cada semana unos días después de que acabe, así que
+    // lo normal es ir entre 3 y 12 días por detrás: antes se contaba desde el inicio y el aviso saltaba todas las semanas justo antes de publicarse la siguiente
+    const diasSemana = semana ? Math.max(0, Math.floor((Date.now() - Date.parse(semana) - 6 * DIA) / DIA)) : null
+    const semanaAtrasada = diasSemana != null && diasSemana > BRAND_ANALYTICS_ATRASADO
     const { aviso, masAvisos } = repartirAvisos([
       fallidasC > 0 && { texto: `${fallidasC} ${fallidasC === 1 ? 'cambio que Amazon no aplicó' : 'cambios que Amazon no aplicó'} en 30 días`, tono: 'rojo' },
       sinAcceso > 0 && { texto: 'Sin acceso a Brand Analytics (hace falta marca registrada)', tono: 'ambar' },
       errores > 0 && { texto: 'La última lectura de Brand Analytics falló', tono: 'ambar' },
-      productosC > 0 && (diasSemana == null || diasSemana > 14) && { texto: diasSemana == null ? 'Brand Analytics sin leer todavía' : `Brand Analytics sin leer desde hace ${diasSemana} días`, tono: 'ambar' },
+      productosC > 0 && (diasSemana == null || semanaAtrasada) && { texto: diasSemana == null ? 'Brand Analytics sin leer todavía' : `Brand Analytics atrasado: la última semana leída acabó hace ${diasSemana} días`, tono: 'ambar' },
       propuestasC > 0 && { texto: `${propuestasC} ${propuestasC === 1 ? 'propuesta de ficha esperando' : 'propuestas de ficha esperando'} que decidas`, tono: 'ambar' },
     ])
     if (aviso) conAviso++
@@ -108,7 +113,7 @@ async function panelSeoCalculo(clientes: Array<{ slug: string; nombre: string; a
         { texto: 'Productos', valor: num(productosC), orden: productosC, ayuda: 'Productos que seguimos en SEO' },
         { texto: 'Por decidir', valor: num(propuestasC), orden: propuestasC, tono: propuestasC ? 'ambar' : undefined, ayuda: 'Propuestas de ficha con IA sin aplicar ni descartar' },
         { texto: 'No aplicados', valor: num(fallidasC), orden: fallidasC, tono: fallidasC ? 'rojo' : undefined, ayuda: 'Cambios que Amazon rechazó o no aplicó (30 días)' },
-        { texto: 'Brand Analytics', valor: diasSemana == null ? '—' : diasSemana <= 1 ? 'Al día' : `${diasSemana} d`, orden: diasSemana == null ? 9999 : diasSemana, tono: diasSemana == null ? undefined : diasSemana > 14 ? 'ambar' : 'verde', ayuda: semana ? `Última semana leída: ${semana}` : undefined },
+        { texto: 'Brand Analytics', valor: diasSemana == null ? '—' : semanaAtrasada ? `${diasSemana} d` : 'Al día', orden: diasSemana == null ? 9999 : diasSemana, tono: diasSemana == null ? undefined : semanaAtrasada ? 'ambar' : 'verde', ayuda: semana ? `Última semana leída: la que empieza el ${semana} (acabó hace ${diasSemana} días). Amazon publica cada semana unos días después de que acabe.` : undefined },
       ],
       aviso,
       masAvisos,

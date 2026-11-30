@@ -92,7 +92,13 @@ export async function POST(request: NextRequest) {
       const { data } = await createServiceClient().from('seo_productos').select('sku').eq('connection_id', c.connectionId).eq('marketplace_id', c.marketplaceId).eq('asin', asin).maybeSingle()
       const sku = (data as { sku: string | null } | null)?.sku
       if (!sku) return fail(400, 'Este producto no tiene SKU apuntado: sin él no se puede cambiar la ficha.')
-      const r = await validarEdicion(c, { asin, sku, despues, origen: 'manual', userId: a.sesion.userId, soloCampos: campos, antesVisto })
+      // Un borrador de «Crear con IA» que la persona ha revisado en el editor: se apunta como de la IA (y su propuesta no se descarta al mandarlo)
+      let propuestaId: string | null = null
+      if (typeof body.propuestaId === 'string' && /^[0-9a-f-]{36}$/i.test(body.propuestaId)) {
+        const { data: p } = await createServiceClient().from('seo_propuestas').select('id').eq('id', body.propuestaId).eq('connection_id', c.connectionId).eq('marketplace_id', c.marketplaceId).eq('asin', asin).maybeSingle()
+        propuestaId = (p as { id: string } | null)?.id ?? null
+      }
+      const r = await validarEdicion(c, { asin, sku, despues, origen: propuestaId ? 'ia' : 'manual', propuestaId, userId: a.sesion.userId, soloCampos: campos, antesVisto })
       if (!r.ok) return NextResponse.json({ error: r.motivo, issues: r.issues, edicion: r.edicion ?? null, antes: r.antes ?? null, camposCambiadosEnAmazon: r.camposCambiadosEnAmazon ?? [], idiomas: r.idiomas ?? null }, { status: 409 })
       return NextResponse.json(r)
     }

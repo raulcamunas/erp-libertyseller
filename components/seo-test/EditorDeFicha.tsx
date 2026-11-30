@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { toast } from 'sonner'
-import { ChevronDown, CircleAlert, CircleCheck, Clock, DownloadCloud, ExternalLink, History, Languages, RotateCcw, Send, ShieldCheck, Sparkles, TriangleAlert, X, XCircle } from 'lucide-react'
+import { Bot, ChevronDown, CircleAlert, CircleCheck, Clock, DownloadCloud, ExternalLink, History, Languages, Loader2, RefreshCw, RotateCcw, Send, ShieldCheck, Sparkles, TriangleAlert, X, XCircle } from 'lucide-react'
 import { Boton, Confirmacion, Insignia, LineaDeTiempo, mezcla, ACENTO, type Hito } from '@/components/ui-ls'
 import { COLOR_ESTADO, type TonoEstado } from '@/lib/estilo/denso'
 import { bloqueosDeEdicion, camposCambiados, medidasDeEdicion, MAX_VINETAS, NOMBRE_DE_CAMPO, normalizarTexto, valorDeCampo, vinetasQueSalen, type CampoFicha, type TextosFicha } from '@/lib/seo/edicion'
@@ -20,6 +20,11 @@ import { puntuarListing, type BloqueDePuntuacion } from '@/lib/seo/puntuacion'
 import { avisosPorCampo, type AvisoDeCampo } from '@/lib/seo/diagnostico-campos'
 import type { BusquedaDiagnosticada } from '@/lib/seo/embudo'
 import type { ConsultaGuardada } from '@/lib/seo/datos'
+import { esAjena, palabrasSinRevisar, subrayar, type AnalisisDeProducto, type ContextoDeSubrayado } from '@/lib/seo/analisis-ia'
+import type { AvisoDeVigilancia, CambioRazonado } from '@/lib/seo/propuesta'
+import type { PropuestaGuardada } from '@/lib/seo/propuesta-servidor'
+import type { EstadoDelAnalisis } from './useAnalisisIa'
+import { COLOR_DE_NIVEL, TextoSubrayado } from './TextoSubrayado'
 
 type Issue = { message?: string; code?: string; severity?: string }
 
@@ -92,6 +97,7 @@ export function EditorDeFicha({
   publicidad,
   helium,
   extraHighlights,
+  ia,
 }: {
   cuentaId: string
   asin: string
@@ -109,6 +115,16 @@ export function EditorDeFicha({
   helium?: { subidoAt: string; palabras: Array<{ keyword: string; volumen: number | null }> } | null
   /** Bajo los Item Highlights: guardarlos a mano si Amazon no los da */
   extraHighlights?: React.ReactNode
+  /** El análisis con IA del producto (subrayado de colores, búsquedas ajenas) y las marcas y productos de otros que se pintan de rojo */
+  ia?: {
+    analisis: AnalisisDeProducto | null
+    estado: EstadoDelAnalisis
+    error: string | null
+    revisando: boolean
+    revisar: (palabras: readonly string[]) => Promise<void>
+    reanalizar: () => Promise<void>
+    ajenas: ReadonlyArray<{ clave: string; texto: string }>
+  }
 }) {
   // El «original» es la ficha guardada (hasta 24 h) hasta que se valida: desde ahí, la que Amazon tiene en ese momento
   const [original, setOriginal] = useState<TextosFicha>(() => textosDeFicha(ficha))
@@ -169,7 +185,7 @@ export function EditorDeFicha({
     // Solo los campos tocados y lo que había en ellos al empezar: el servidor no pisa lo que haya cambiado en Amazon
     const antes = Object.fromEntries(tocados.map((c) => [c, original[c]]))
     try {
-      const r = await enviar<{ edicion: EdicionGuardada | null; campos: CampoFicha[]; antes: TextosFicha; avisos: string[]; issues: Issue[]; ventana: { bloqueada: boolean } | null }>({ cuenta: cuentaId, accion: 'validar', asin, despues: { ...t, bullets: t.bullets.filter((b) => normalizarTexto(b)) }, campos: tocados, antes })
+      const r = await enviar<{ edicion: EdicionGuardada | null; campos: CampoFicha[]; antes: TextosFicha; avisos: string[]; issues: Issue[]; ventana: { bloqueada: boolean } | null }>({ cuenta: cuentaId, accion: 'validar', asin, despues: { ...t, bullets: t.bullets.filter((b) => normalizarTexto(b)) }, campos: tocados, antes, ...(borrador ? { propuestaId: borrador.id } : {}) })
       const nuevo = r.antes ? adoptarViva(r.antes, tocados) : t
       setValidada({ id: r.edicion?.id ?? null, huella: JSON.stringify(nuevo), campos: r.campos ?? tocados, avisos: r.avisos, issues: r.issues, ventanaCerrada: Boolean(r.ventana?.bloqueada) })
       toast.success('Amazon lo acepta. Todavía no se ha cambiado nada.')
@@ -219,6 +235,7 @@ export function EditorDeFicha({
       const r = await enviar<{ avisos: string | null }>({ cuenta: cuentaId, accion: 'aplicar', id: vigente.id, saltarVentana })
       toast.success(r.avisos ? `Enviado a Amazon con avisos: ${r.avisos}` : 'Enviado a Amazon. En unos minutos se relee la ficha y se comprueba que ha quedado.')
       setValidada(null)
+      setBorrador(null)
       void historial.recargar()
       onAplicada?.()
     } catch (e) {
@@ -235,6 +252,85 @@ export function EditorDeFicha({
   const puntuacion = useMemo(() => puntuarListing(t, busquedas, { marca }), [t, busquedas, marca])
   const base = useMemo(() => puntuarListing(original, busquedas, { marca }).total, [original, busquedas, marca])
   const avisos = useMemo(() => avisosPorCampo({ ...t, descripcion: t.descripcion ?? null }, puntuacion), [t, puntuacion])
+
+  // ---------- EL SUBRAYADO DE COLORES (análisis con IA del producto) ----------
+  const ctxIa = useMemo<ContextoDeSubrayado>(() => ({ palabras: ia?.analisis?.palabras ?? {}, ajenas: ia?.ajenas ?? [], marcaPropia: marca }), [ia?.analisis, ia?.ajenas, marca])
+  const trozos = useMemo(
+    () => ({
+      titulo: subrayar(t.titulo, 'titulo', ctxIa),
+      highlights: subrayar(t.highlights ?? '', 'highlights', ctxIa),
+      bullets: t.bullets.map((b) => subrayar(b, 'bullets', ctxIa)),
+      backend: subrayar(t.backend ?? '', 'backend', { ...ctxIa, restoDeLaFicha: [t.titulo, t.highlights ?? '', ...t.bullets].join(' ') }),
+      descripcion: subrayar(t.descripcion ?? '', 'descripcion', ctxIa),
+    }),
+    [t, ctxIa],
+  )
+  const recuento = useMemo(() => {
+    const todos = [...trozos.titulo, ...trozos.highlights, ...trozos.bullets.flat(), ...trozos.backend]
+    const distintas = (n: string) => new Set(todos.filter((x) => x.nivel === n).map((x) => x.texto.toLowerCase())).size
+    return { verde: distintas('verde'), amarillo: distintas('amarillo'), rojo: distintas('rojo') }
+  }, [trozos])
+  // Lo nuevo que se escribe y la IA no ha visto: se le pregunta a los 2,5 s de dejar de escribir (solo esas palabras; cada una una vez)
+  useEffect(() => {
+    if (!ia || ia.estado !== 'listo' || !ia.analisis) return
+    const temporizador = window.setTimeout(() => {
+      const nuevas = palabrasSinRevisar([t.titulo, t.highlights ?? '', ...t.bullets, t.backend ?? ''], ia.analisis?.palabras ?? {}, ia.ajenas)
+      if (nuevas.length > 0) void ia.revisar(nuevas)
+    }, 2500)
+    return () => window.clearTimeout(temporizador)
+  }, [huella, ia]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------- CREAR CON IA: la IA escribe la ficha entera y se carga aquí como BORRADOR para que una persona la revise ----------
+  const [creando, setCreando] = useState(false)
+  const [borrador, setBorrador] = useState<{ id: string; resumen: string; cambios: CambioRazonado[]; descartado: Array<{ termino: string; porQue: string }>; vigilancia: AvisoDeVigilancia[] } | null>(null)
+  const [verRazones, setVerRazones] = useState(false)
+  // Un borrador de la IA pendiente de antes (de otra persona o de otro día): se ofrece cargarlo aquí
+  const pendientes = useDelProducto<{ propuestas: PropuestaGuardada[] }>(`/api/seo/propuestas?cuenta=${encodeURIComponent(cuentaId)}&asin=${asin}`)
+  const pendiente = (() => {
+    const p = pendientes.datos?.propuestas?.[0]
+    return p && p.estado === 'pendiente' && !p.caducada && p.id !== borrador?.id ? p : null
+  })()
+  function cargarPropuesta(propuesta: PropuestaGuardada) {
+    const p = propuesta.propuesta
+    const nuevo: TextosFicha = { ...original, bullets: [...original.bullets] }
+    if (p.titulo?.trim()) nuevo.titulo = p.titulo
+    if (p.highlights?.trim()) nuevo.highlights = p.highlights
+    if (p.bullets?.some((b) => b.trim())) nuevo.bullets = paraEditor({ bullets: p.bullets }).bullets
+    if (p.backend?.trim()) nuevo.backend = p.backend
+    setT(nuevo)
+    setValidada(null)
+    setRechazo(null)
+    const rz = propuesta.razonamiento
+    setBorrador({ id: propuesta.id, resumen: rz.resumen, cambios: rz.cambios ?? [], descartado: rz.descartado ?? [], vigilancia: rz.vigilancia ?? [] })
+    setVerRazones(false)
+  }
+  async function crearConIa() {
+    setCreando(true)
+    try {
+      const r = await fetch('/api/seo/propuestas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuenta: cuentaId, asin, accion: 'proponer' }), cache: 'no-store' })
+      const j = (await r.json().catch(() => ({}))) as { propuesta?: PropuestaGuardada; error?: string }
+      if (!r.ok || !j.propuesta) throw new Error(j.error ?? 'La IA no ha podido escribir la ficha.')
+      cargarPropuesta(j.propuesta)
+      void pendientes.recargar()
+      toast.success('La IA ha escrito la ficha. Revísala: lo que salga en rojo o amarillo, corrígelo antes de mandarla.')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'La IA no ha podido escribir la ficha.')
+    } finally {
+      setCreando(false)
+    }
+  }
+  function descartarBorrador() {
+    const id = borrador?.id
+    setBorrador(null)
+    setT({ ...original, bullets: [...original.bullets] })
+    setValidada(null)
+    setRechazo(null)
+    if (id) void fetch('/api/seo/propuestas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuenta: cuentaId, accion: 'descartar', id }) }).then(() => pendientes.recargar()).catch(() => undefined)
+    toast.info('Borrador de la IA descartado: el editor vuelve a la ficha de Amazon.')
+  }
+  function descartarPendiente(id: string) {
+    void fetch('/api/seo/propuestas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuenta: cuentaId, accion: 'descartar', id }) }).then(() => pendientes.recargar()).catch(() => undefined)
+  }
 
   // Dónde está el cursor: una palabra pulsada a la derecha se mete ahí
   const foco = useRef<{ campo: 'titulo' | 'highlights' | 'backend' | 'descripcion' | number; el: HTMLTextAreaElement } | null>(null)
@@ -309,7 +405,10 @@ export function EditorDeFicha({
               <ExternalLink className="h-[14px] w-[14px]" /> Ver en Amazon
             </a>
           )}
-          <Boton variante="fantasma" icono={RotateCcw} disabled={campos.length === 0} onClick={() => { setT({ ...original, bullets: [...original.bullets] }); setValidada(null); setRechazo(null) }}>
+          <Boton variante="secundario" icono={Sparkles} cargando={creando} disabled={!!bilingue || creando} onClick={() => void crearConIa()} title="La IA escribe título, Item Highlights, viñetas y backend con las búsquedas de este producto (sin las de otros productos ni marcas). Se carga aquí para que lo revises: no se manda nada solo.">
+            {creando ? 'Escribiendo…' : borrador ? 'Otra versión con IA' : 'Crear con IA'}
+          </Boton>
+          <Boton variante="fantasma" icono={RotateCcw} disabled={campos.length === 0} onClick={() => { setT({ ...original, bullets: [...original.bullets] }); setValidada(null); setRechazo(null); setBorrador(null) }}>
             Deshacer
           </Boton>
           <Boton variante="primario" icono={Send} cargando={validando} disabled={!!bilingue || campos.length === 0 || bloqueos.length > 0} onClick={() => void enviarAAmazon()} title={bloqueos[0] ?? 'Valida en Amazon (sin guardar nada) y, si lo acepta, pide confirmación'}>
@@ -322,6 +421,84 @@ export function EditorDeFicha({
         <p className="flex items-start gap-2 px-4 py-2 text-[12.5px]" style={{ color: COLOR_ESTADO.ambar, background: mezcla(COLOR_ESTADO.ambar, 8) }}>
           <Clock className="mt-[2px] h-[13px] w-[13px] shrink-0" /> Hay un cambio enviado el {new Date(ultimaPendiente.enviadaAt ?? ultimaPendiente.createdAt).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} esperando a verse en la ficha. Se comprueba solo cada 20 minutos.
         </p>
+      )}
+
+      {creando && (
+        <div className="flex items-center gap-3 border-b border-[var(--ls-linea)] px-4 py-3 text-[12.5px]" style={{ background: mezcla(COLOR_ESTADO.violeta, 7) }}>
+          <Loader2 className="h-[15px] w-[15px] shrink-0 animate-spin" style={{ color: COLOR_ESTADO.violeta }} />
+          <span className="text-[var(--ls-t2)]">
+            <b className="text-[var(--ls-t1)]">La IA está escribiendo la ficha</b> con las búsquedas de este producto, sin las de otros productos ni marcas de la competencia. Tarda entre 20 y 60 segundos.
+          </span>
+        </div>
+      )}
+
+      {pendiente && !borrador && !creando && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-[var(--ls-linea)] px-4 py-[10px] text-[12.5px]" style={{ background: mezcla(COLOR_ESTADO.violeta, 6) }}>
+          <Bot className="h-[15px] w-[15px] shrink-0" style={{ color: COLOR_ESTADO.violeta }} />
+          <span className="min-w-0 flex-1 text-[var(--ls-t2)]">
+            Hay un borrador de la IA del {new Date(pendiente.creadaAt).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} sin revisar.
+          </span>
+          <Boton variante="secundario" tamano="sm" icono={Sparkles} onClick={() => cargarPropuesta(pendiente)}>
+            Cargarlo en el editor
+          </Boton>
+          <Boton variante="fantasma" tamano="sm" icono={X} onClick={() => descartarPendiente(pendiente.id)}>
+            Descartarlo
+          </Boton>
+        </div>
+      )}
+
+      {borrador && !creando && (
+        <div className="border-b border-[var(--ls-linea)] px-4 py-3" style={{ background: mezcla(COLOR_ESTADO.violeta, 7) }}>
+          <div className="flex flex-wrap items-start gap-3">
+            <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px]" style={{ background: mezcla(COLOR_ESTADO.violeta, 18), color: COLOR_ESTADO.violeta }}>
+              <Bot className="h-[16px] w-[16px]" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-semibold text-[var(--ls-t1)]">Borrador de la IA: revísalo antes de mandarlo</div>
+              <div className="mt-[2px] text-[12.5px] leading-[1.5] text-[var(--ls-t2)]">{borrador.resumen}</div>
+              <div className="mt-[6px] flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--ls-t3)]">
+                <span>Mira lo subrayado en <b style={{ color: COLOR_DE_NIVEL.rojo }}>rojo</b> (no puede ir) y en <b style={{ color: COLOR_DE_NIVEL.amarillo }}>amarillo</b> (flojo) y corrígelo. Cuando esté bien, «Enviar a Amazon».</span>
+                <button type="button" onClick={() => setVerRazones((v) => !v)} className="inline-flex items-center gap-1 font-medium text-[var(--ls-t2)] hover:text-[var(--ls-t1)]" aria-expanded={verRazones}>
+                  <ChevronDown className="h-[13px] w-[13px] transition-transform" style={{ transform: verRazones ? 'rotate(180deg)' : undefined }} /> Por qué ha cambiado cada cosa
+                </button>
+              </div>
+              {borrador.vigilancia.length > 0 && (
+                <ul className="mt-2 flex flex-col gap-[3px]">
+                  {borrador.vigilancia.map((a) => (
+                    <li key={a.texto} className="flex items-start gap-2 text-[12px] leading-[1.45]" style={{ color: a.nivel === 'rojo' ? COLOR_ESTADO.rojo : COLOR_ESTADO.ambar }}>
+                      <TriangleAlert className="mt-[2px] h-[12px] w-[12px] shrink-0" />
+                      <span className="text-[var(--ls-t2)]">{a.texto}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <AnimatePresence initial={false}>
+                {verRazones && (
+                  <motion.div key="razones" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                    <div className="mt-2 flex flex-col gap-[6px] rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-3">
+                      {borrador.cambios.map((c, i) => (
+                        <div key={i} className="text-[12px] leading-[1.45]">
+                          <span className="font-semibold text-[var(--ls-t1)]">{c.campo === 'titulo' ? 'Título' : c.campo === 'highlights' ? 'Item Highlights' : c.campo === 'bullets' ? 'Viñetas' : 'Backend'}: </span>
+                          <span className="text-[var(--ls-t2)]">{c.que}</span>
+                          {c.porQue && <span className="text-[var(--ls-t4)]"> · {c.porQue}</span>}
+                        </div>
+                      ))}
+                      {borrador.descartado.length > 0 && (
+                        <div className="mt-1 text-[12px] leading-[1.45] text-[var(--ls-t3)]">
+                          <span className="font-semibold text-[var(--ls-t2)]">Dejado fuera a propósito: </span>
+                          {borrador.descartado.slice(0, 12).map((d) => `${d.termino} (${d.porQue})`).join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+            <Boton variante="fantasma" tamano="sm" icono={X} onClick={descartarBorrador}>
+              Descartar borrador
+            </Boton>
+          </div>
+        </div>
       )}
 
       {bilingue ? (
@@ -337,11 +514,11 @@ export function EditorDeFicha({
           {/* ---------- los campos, con lo que falla justo debajo ---------- */}
           <div className="flex min-w-0 flex-col gap-4 p-4">
             <Campo etiqueta="Título" medida={medidas[0]} cambiado={campos.includes('titulo')}>
-              <textarea value={t.titulo} onChange={(e) => cambiar('titulo', e.target.value.replace(/\n/g, ' '))} onFocus={enfocar('titulo')} rows={2} className={CAMPO} />
+              <TextoSubrayado value={t.titulo} onChange={(v) => cambiar('titulo', v)} onFocus={enfocar('titulo')} trozos={trozos.titulo} unaLinea etiquetaAria="Título" />
               <Avisos lista={avisos.titulo} />
             </Campo>
             <Campo etiqueta="Item Highlights" medida={medidas[1]} cambiado={campos.includes('highlights')}>
-              <textarea value={t.highlights ?? ''} onChange={(e) => cambiar('highlights', e.target.value.replace(/\n/g, ' '))} onFocus={enfocar('highlights')} rows={2} className={CAMPO} placeholder="Lo que no cabe en el título (formato, cantidad, material). Se indexa como el título." />
+              <TextoSubrayado value={t.highlights ?? ''} onChange={(v) => cambiar('highlights', v)} onFocus={enfocar('highlights')} trozos={trozos.highlights} unaLinea etiquetaAria="Item Highlights" placeholder="Lo que no cabe en el título (formato, cantidad, material). Se indexa como el título." />
               <Avisos lista={avisos.highlights} />
               {urlAmazon && !ficha.origenHighlights && (
                 <a href={urlAmazon} target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-1 text-[11.5px] font-medium text-[var(--ls-acc)] hover:underline">
@@ -363,7 +540,9 @@ export function EditorDeFicha({
                 {t.bullets.map((b, i) => (
                   <div key={i} className="flex items-start gap-2">
                     <span className="mt-[9px] w-4 shrink-0 text-right text-[11px] tabular-nums text-[var(--ls-t4)]">{i + 1}</span>
-                    <textarea value={b} onChange={(e) => cambiar('bullets', t.bullets.map((x, k) => (k === i ? e.target.value.replace(/\n/g, ' ') : x)))} onFocus={enfocar(i)} rows={2} className={CAMPO} />
+                    <div className="min-w-0 flex-1">
+                      <TextoSubrayado value={b} onChange={(v) => cambiar('bullets', t.bullets.map((x, k) => (k === i ? v : x)))} onFocus={enfocar(i)} trozos={trozos.bullets[i] ?? []} unaLinea etiquetaAria={`Viñeta ${i + 1}`} />
+                    </div>
                     {t.bullets.length > MAX_VINETAS && (
                       <button type="button" aria-label={`Quitar la viñeta ${i + 1}`} title="Quitar esta viñeta" onClick={() => cambiar('bullets', t.bullets.filter((_, k) => k !== i))} className="mt-[6px] grid h-[28px] w-[28px] shrink-0 place-items-center rounded-[8px] text-[var(--ls-t3)] transition-colors hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]">
                         <X className="h-[14px] w-[14px]" />
@@ -375,7 +554,7 @@ export function EditorDeFicha({
               <Avisos lista={avisos.bullets} />
             </Campo>
             <Campo etiqueta="Backend (palabras clave ocultas)" medida={medidas[4]} cambiado={campos.includes('backend')}>
-              <textarea value={t.backend} onChange={(e) => cambiar('backend', e.target.value.replace(/\n/g, ' '))} onFocus={enfocar('backend')} rows={2} className={`${CAMPO} font-mono text-[12.5px]`} />
+              <TextoSubrayado value={t.backend ?? ''} onChange={(v) => cambiar('backend', v)} onFocus={enfocar('backend')} trozos={trozos.backend} unaLinea mono etiquetaAria="Backend" />
               <Avisos lista={avisos.backend} />
             </Campo>
             <div>
@@ -384,7 +563,7 @@ export function EditorDeFicha({
               </button>
               {verDescripcion && (
                 <div className="mt-2">
-                  <textarea value={t.descripcion ?? ''} onChange={(e) => cambiar('descripcion', e.target.value)} onFocus={enfocar('descripcion')} rows={5} className={CAMPO} />
+                  <TextoSubrayado value={t.descripcion ?? ''} onChange={(v) => cambiar('descripcion', v)} onFocus={enfocar('descripcion')} trozos={trozos.descripcion} minFilas={5} etiquetaAria="Descripción" />
                 </div>
               )}
             </div>
@@ -392,6 +571,8 @@ export function EditorDeFicha({
 
           {/* ---------- el diagnóstico en vivo, a la derecha y siempre a la vista ---------- */}
           <aside className="flex min-w-0 flex-col gap-3 border-t border-[var(--ls-linea)] bg-[color-mix(in_srgb,var(--ls-sup2)_45%,transparent)] p-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start lg:overflow-y-auto lg:border-l lg:border-t-0">
+            {ia && <TarjetaDeLaIa ia={ia} recuento={recuento} />}
+
             <div className="flex flex-col gap-[7px]">
               {puntuacion.bloques.map((b, i) => (
                 <BarraDeBloque key={b.id} b={b} i={i} />
@@ -619,6 +800,67 @@ export function EditorDeFicha({
   )
 }
 
+/** Lo que ha visto la IA de este producto: qué búsquedas son de otro producto o de otra marca, y cuántas palabras de la ficha son buenas, flojas o no pueden ir */
+function TarjetaDeLaIa({ ia, recuento }: { ia: NonNullable<Parameters<typeof EditorDeFicha>[0]['ia']>; recuento: { verde: number; amarillo: number; rojo: number } }) {
+  const [verAjenas, setVerAjenas] = useState(false)
+  const ajenas = (ia.analisis?.busquedas ?? []).filter((b) => esAjena(b.tipo))
+  const nombres = [...new Set(ajenas.map((b) => b.nombre).filter((n): n is string => !!n))]
+  return (
+    <div className="rounded-[12px] border p-3" style={{ borderColor: mezcla(COLOR_ESTADO.violeta, 35), background: mezcla(COLOR_ESTADO.violeta, 5) }}>
+      <div className="flex items-center gap-2">
+        <Bot className="h-[14px] w-[14px] shrink-0" style={{ color: COLOR_ESTADO.violeta }} />
+        <span className="text-[12.5px] font-semibold text-[var(--ls-t1)]">Revisión de la IA</span>
+        <span className="ml-auto flex items-center gap-2 text-[11px] text-[var(--ls-t4)]">
+          {(ia.estado === 'analizando' || ia.estado === 'cargando' || ia.revisando) && <Loader2 className="h-3 w-3 animate-spin" />}
+          {ia.estado === 'analizando' ? 'leyendo las búsquedas…' : ia.revisando ? 'revisando lo nuevo…' : ia.analisis ? `hecha ${new Date(ia.analisis.hechoAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}` : ''}
+          {ia.estado === 'listo' && (
+            <button type="button" onClick={() => void ia.reanalizar()} title="Volver a analizar las búsquedas y las palabras de este producto" className="grid h-[22px] w-[22px] place-items-center rounded-[6px] hover:bg-[var(--ls-sup3)] hover:text-[var(--ls-t1)]">
+              <RefreshCw className="h-3 w-3" />
+            </button>
+          )}
+        </span>
+      </div>
+      {ia.estado === 'sin-migracion' ? (
+        <p className="mt-1 text-[12px] leading-[1.45]" style={{ color: COLOR_ESTADO.ambar }}>Falta lanzar la migración 370 en Supabase: sin ella no hay subrayado de la IA.</p>
+      ) : ia.estado === 'error' ? (
+        <p className="mt-1 text-[12px] leading-[1.45]" style={{ color: COLOR_ESTADO.rojo }}>{ia.error}</p>
+      ) : !ia.analisis ? (
+        <p className="mt-1 text-[12px] leading-[1.45] text-[var(--ls-t3)]">La IA está leyendo las búsquedas de este producto para saber cuáles son suyas y qué palabras le van. Tarda unos segundos.</p>
+      ) : (
+        <>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+            {(['verde', 'amarillo', 'rojo'] as const).map((n) => (
+              <span key={n} className="inline-flex items-center gap-[5px] text-[var(--ls-t2)]">
+                <span className="h-[8px] w-[8px] rounded-full" style={{ background: COLOR_DE_NIVEL[n] }} />
+                <b className="tabular-nums text-[var(--ls-t1)]">{recuento[n]}</b> {n === 'verde' ? 'buenas' : n === 'amarillo' ? 'flojas' : 'no pueden ir'}
+              </span>
+            ))}
+          </div>
+          {ajenas.length > 0 && (
+            <div className="mt-2 text-[12px] leading-[1.45] text-[var(--ls-t3)]">
+              <button type="button" onClick={() => setVerAjenas((v) => !v)} className="inline-flex items-center gap-1 text-left font-medium text-[var(--ls-t2)] hover:text-[var(--ls-t1)]" aria-expanded={verAjenas}>
+                <ChevronDown className="h-[13px] w-[13px] shrink-0 transition-transform" style={{ transform: verAjenas ? 'rotate(180deg)' : undefined }} />
+                {ajenas.length} {ajenas.length === 1 ? 'búsqueda es' : 'búsquedas son'} de otro producto o marca: no se recomiendan
+              </button>
+              {nombres.length > 0 && !verAjenas && <div className="mt-[2px] truncate text-[11.5px] text-[var(--ls-t4)]">{nombres.slice(0, 8).join(' · ')}</div>}
+              {verAjenas && (
+                <div className="mt-1 flex flex-col">
+                  {ajenas.slice(0, 30).map((b) => (
+                    <div key={b.q} className="flex items-baseline gap-2 border-t border-[var(--ls-linea)] py-[3px] first:border-t-0">
+                      <span className="min-w-0 flex-1 truncate text-[var(--ls-t2)]" title={b.q}>{b.q}</span>
+                      <span className="shrink-0 truncate text-[11px] text-[var(--ls-t4)]" title={b.motivo ?? undefined}>{b.nombre ?? (b.tipo === 'marca_ajena' ? 'otra marca' : 'otro producto')}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
 /** Lo que falla en un campo, justo debajo de él (cambia con cada tecla) */
 function Avisos({ lista }: { lista: AvisoDeCampo[] }) {
   if (lista.length === 0) return null
@@ -650,7 +892,6 @@ function BarraDeBloque({ b, i }: { b: BloqueDePuntuacion; i: number }) {
   )
 }
 
-const CAMPO = 'w-full resize-y rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-2 text-[13.5px] leading-[1.5] text-[var(--ls-t1)] outline-none transition-colors focus:border-[var(--ls-acc-graf)] [@media(pointer:coarse)]:text-[16px]'
 
 function Campo({ etiqueta, medida, cambiado, ayuda, children }: { etiqueta: string; medida: ReturnType<typeof medidasDeEdicion>[number]; cambiado: boolean; ayuda?: string; children: React.ReactNode }) {
   const pct = Math.min(1, medida.valor / medida.limite)

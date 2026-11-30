@@ -31,6 +31,8 @@ import { DIAS_ENTRE_CAMBIOS, ventanaDeCambio } from './tareas'
 import { validarYAplicar } from './edicion-servidor'
 import { heliumDe } from './helium-servidor'
 import { oportunidadesParaLaIa } from './helium'
+import { analizarProducto } from './analisis-ia-servidor'
+import { esAjena, nombresAjenos } from './analisis-ia'
 
 export interface PropuestaGuardada {
   id: string
@@ -137,7 +139,11 @@ export async function proponerFicha(c: { connectionId: string; marketplaceId: st
   const perfiles = await perfilesAdsDe(c.clientId, pais).catch(() => [])
   // Las marcas de la competencia: las de los rivales seguidos y las de la lista de la cuenta (migración 338)
   const decisiones = await decisionesDeBusquedas(c.connectionId, c.marketplaceId).catch(() => ({ ajenas: [] as string[], nuestras: [] as string[], marcas: [] as Array<{ clave: string; texto: string; origen: string }> }))
-  const marcasAjenas = marcasAjenasDe([...(await marcasDeRivales(c, asin)), ...decisiones.marcas.map((m) => m.texto)], ficha.titulo)
+  // El análisis con IA del producto (migración 370; si no lo hay, se hace ahora): sus búsquedas de OTRO producto o de otra marca no llegan a la IA como
+  // candidatas («la cuenta juego de mesa» para Nippon), sus nombres ajenos van con las marcas de los rivales y sus palabras rojas no pueden ir
+  const analisis = await analizarProducto(c, asin).then((r) => r.analisis).catch((e) => (console.error('SEO propuesta: análisis con IA:', e instanceof Error ? e.message : e), null))
+  if (analisis) decisiones.ajenas = [...decisiones.ajenas, ...analisis.busquedas.filter((b) => esAjena(b.tipo)).map((b) => b.q)]
+  const marcasAjenas = marcasAjenasDe([...(await marcasDeRivales(c, asin)), ...decisiones.marcas.map((m) => m.texto), ...(analisis ? nombresAjenos(analisis.busquedas) : [])], ficha.titulo)
   // Fuera lo que lleva una marca de un rival ANTES de pedir nada (fallo 13): la IA no puede proponer lo que no ve
   const ads = sinMarcasAjenas(terminosQueFaltanEnLaFicha(await terminosDeAdsDelAsin(perfiles, asin).catch(() => []), ficha, 40), (t) => t.termino, marcasAjenas).quedan.slice(0, 20)
 
@@ -175,6 +181,7 @@ export async function proponerFicha(c: { connectionId: string; marketplaceId: st
     terminosDeAds: ads.map((t) => ({ termino: t.termino, pedidos: t.pedidos })),
     // Helium 10 (migración 312): lo que tiene volumen y aún no sale en Brand Analytics, sin marcas de rivales. Sin CSV subido o sin la migración, nada
     palabrasDeHelium10: helium,
+    palabrasQueNoPuedenIr: analisis ? Object.entries(analisis.palabras).filter(([, v]) => v.nivel === 'rojo').slice(0, 60).map(([palabra, v]) => ({ palabra, porQue: v.motivo })) : undefined,
   }
 
   const params = parametrosDeIa({ maxSalida: 16000, esfuerzo: 'medium' })

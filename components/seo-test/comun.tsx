@@ -1,8 +1,11 @@
 'use client'
 
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { ArrowRight, Check, Copy, X } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, Copy, Search, X } from 'lucide-react'
+import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
+import { puntuarListing } from '@/lib/seo/puntuacion'
+import { resumenDeProducto } from '@/lib/seo/resumen'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import type { ConsultaAnterior, ConsultaGuardada, FichaGuardada, ProductoSeguido, PuntoDeEvolucion } from '@/lib/seo/datos'
 import { cuotasDe, diagnosticarTodas, embudoDelProducto, ETAPAS, NOMBRE_DE_ETAPA, RESPONSABLE, RESPONSABLE_INFRAEXPUESTA, type BusquedaDiagnosticada, type ContextoDeEmbudo, type Etapa, type FilaDeEmbudo, type Veredicto } from '@/lib/seo/embudo'
@@ -28,19 +31,137 @@ export const nombreDe = (p: ProductoSeguido, ficha: FichaGuardada | null) => p.n
 export const SELECT_PEQUENO =
   'h-[30px] min-w-0 flex-1 rounded-[9px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-2 text-[12.5px] text-[var(--ls-t1)] outline-none focus:border-[var(--ls-acc-graf)] sm:flex-none [@media(pointer:coarse)]:h-[44px] [@media(pointer:coarse)]:text-[16px]'
 
-/** El selector de producto de las pestañas Búsquedas y Ficha */
+/**
+ * EL SELECTOR DE PRODUCTO de Ficha, Búsquedas, Competencia y Helium 10 (Raúl, 30 nov 2026: «un panel más bonito para elegir producto»). Un botón con la foto y el
+ * título del elegido que abre un panel con buscador (título, ASIN o SKU) y una fila por producto: foto, título, ASIN · SKU, la nota del listing, las compras
+ * de sus búsquedas en Brand Analytics y su cuota. Con el teclado: ↑ ↓ para moverse, Intro para elegir y Esc para cerrar.
+ */
 export function SelectorDeProducto({ productos, datos, asin, setAsin }: { productos: ProductoSeguido[]; datos: DatosSeo; asin: string | null; setAsin: (a: string) => void }) {
+  const [abierto, setAbierto] = useState(false)
+  const [texto, setTexto] = useState('')
+  const [activo, setActivo] = useState(0)
+  const caja = useRef<HTMLDivElement>(null)
+  const lista = useRef<HTMLDivElement>(null)
+  const elegido = productos.find((p) => p.asin === asin) ?? null
+  const fichaElegida = elegido ? fichaDe(datos, elegido.asin) : null
+
+  useEffect(() => {
+    if (!abierto) return
+    const fuera = (e: MouseEvent) => {
+      if (caja.current && !caja.current.contains(e.target as Node)) setAbierto(false)
+    }
+    window.addEventListener('mousedown', fuera)
+    return () => window.removeEventListener('mousedown', fuera)
+  }, [abierto])
+
+  // Las cifras de cada producto solo se calculan con el panel abierto (son unas decenas, pero cada una diagnostica sus búsquedas)
+  const filas = useMemo(() => {
+    if (!abierto) return []
+    const decisiones = decisionesDe(datos)
+    return productos.map((p) => {
+      const ficha = fichaDe(datos, p.asin)
+      const mes = consultasDe(datos, p.asin, 'MONTH')
+      const consultas = mes.length > 0 ? mes : consultasDe(datos, p.asin, 'WEEK')
+      const r = consultas.length > 0 ? resumenDeProducto(consultas, ficha, datos.precios?.[p.asin] ?? null, decisiones) : null
+      const diag = consultas.length > 0 ? diagnosticoDe(datos, p.asin) : null
+      const nota = ficha ? puntuarListing({ titulo: ficha.titulo ?? '', highlights: ficha.highlights ?? '', bullets: ficha.bullets, descripcion: ficha.descripcion, backend: ficha.backend ?? '' }, diag?.busquedas ?? []).total : null
+      const compras = consultas.reduce((s, c) => s + (c.comprasAsin ?? 0), 0)
+      return { p, ficha, nombre: nombreDe(p, ficha), nota, compras, cuota: r?.cuotaCompras ?? null, busquedas: r?.busquedas ?? 0 }
+    })
+  }, [abierto, productos, datos])
+
+  const q = texto.trim().toLowerCase()
+  const visibles = q ? filas.filter((f) => `${f.nombre} ${f.p.asin} ${f.p.sku ?? ''}`.toLowerCase().includes(q)) : filas
+
+  useEffect(() => setActivo(Math.max(0, visibles.findIndex((f) => f.p.asin === asin))), [abierto, q]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    lista.current?.querySelector<HTMLElement>(`[data-i="${activo}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [activo])
+
+  const elegir = (a: string) => {
+    setAsin(a)
+    setAbierto(false)
+    setTexto('')
+  }
+  const tecla = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') setAbierto(false)
+    else if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setActivo((i) => Math.min(visibles.length - 1, i + 1))
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setActivo((i) => Math.max(0, i - 1))
+    } else if (e.key === 'Enter' && visibles[activo]) {
+      e.preventDefault()
+      elegir(visibles[activo].p.asin)
+    }
+  }
+  const colorNota = (n: number | null) => (n == null ? 'var(--ls-t4)' : n >= 80 ? COLOR_ESTADO.verde : n >= 60 ? COLOR_ESTADO.ambar : COLOR_ESTADO.rojo)
+
   return (
-    <label className="flex w-full min-w-0 items-center gap-2 sm:inline-flex sm:w-auto">
-      <span className="shrink-0 text-[12px] text-[var(--ls-t4)]">Producto</span>
-      <select value={asin ?? ''} onChange={(e) => setAsin(e.target.value)} className={`${SELECT_PEQUENO} sm:max-w-[420px]`}>
-        {productos.map((p) => (
-          <option key={p.id} value={p.asin}>
-            {nombreDe(p, fichaDe(datos, p.asin)).slice(0, 70)} · {p.asin}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div ref={caja} className="relative w-full min-w-0 sm:w-auto">
+      <button
+        type="button"
+        onClick={() => setAbierto((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={abierto}
+        className="flex w-full min-w-0 items-center gap-[10px] rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] py-[6px] pl-[6px] pr-3 text-left transition-colors hover:border-[var(--ls-linea2)] hover:bg-[var(--ls-sup2)] sm:w-[480px] [@media(pointer:coarse)]:py-2"
+      >
+        <ImagenDeProducto asin={elegido?.asin ?? null} lado={36} redondeo={8} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-semibold text-[var(--ls-t1)]">{elegido ? nombreDe(elegido, fichaElegida) : 'Elige un producto'}</span>
+          <span className="block truncate text-[11.5px] text-[var(--ls-t4)]">{elegido ? `${elegido.asin}${elegido.sku ? ` · ${elegido.sku}` : ''} · ${productos.length} ${productos.length === 1 ? 'producto' : 'productos'}` : `${productos.length} productos seguidos`}</span>
+        </span>
+        <ChevronDown className="h-[15px] w-[15px] shrink-0 text-[var(--ls-t3)] transition-transform" style={{ transform: abierto ? 'rotate(180deg)' : undefined }} />
+      </button>
+
+      {abierto && (
+        <div className="absolute left-0 top-[calc(100%+6px)] z-50 flex w-[min(620px,calc(100vw-24px))] flex-col overflow-hidden rounded-[14px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] shadow-[var(--ls-sombra-3)]" onKeyDown={tecla}>
+          <label className="flex items-center gap-2 border-b border-[var(--ls-linea)] px-3 py-[9px]">
+            <Search className="h-[14px] w-[14px] shrink-0 text-[var(--ls-t4)]" />
+            <input autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar por título, ASIN o SKU" className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)] [@media(pointer:coarse)]:text-[16px]" />
+            <span className="shrink-0 text-[11px] tabular-nums text-[var(--ls-t4)]">{visibles.length}</span>
+          </label>
+          <div ref={lista} role="listbox" className="max-h-[min(440px,60vh)] overflow-y-auto p-[6px]">
+            {visibles.length === 0 && <p className="px-3 py-6 text-center text-[12.5px] text-[var(--ls-t4)]">Ningún producto con «{texto}».</p>}
+            {visibles.map((f, i) => {
+              const sel = f.p.asin === asin
+              return (
+                <button
+                  key={f.p.id}
+                  type="button"
+                  role="option"
+                  aria-selected={sel}
+                  data-i={i}
+                  onMouseEnter={() => setActivo(i)}
+                  onClick={() => elegir(f.p.asin)}
+                  className="flex w-full items-center gap-3 rounded-[10px] px-2 py-[7px] text-left transition-colors"
+                  style={{ background: i === activo ? 'var(--ls-sup3)' : sel ? 'var(--ls-sup2)' : undefined }}
+                >
+                  <ImagenDeProducto asin={f.p.asin} lado={44} redondeo={9} />
+                  <span className="min-w-0 flex-1">
+                    <span className="line-clamp-2 text-[12.5px] font-medium leading-[1.35] text-[var(--ls-t1)]">{f.nombre}</span>
+                    <span className="mt-[2px] block truncate text-[11px] text-[var(--ls-t4)]">
+                      {f.p.asin}
+                      {f.p.sku ? ` · ${f.p.sku}` : ''}
+                      {!f.ficha ? ' · ficha sin leer' : ''}
+                    </span>
+                  </span>
+                  <span className="hidden shrink-0 flex-col items-end gap-[2px] sm:flex">
+                    <span className="text-[11px] tabular-nums text-[var(--ls-t3)]" title="Compras de sus búsquedas en Brand Analytics (las suyas)">{f.compras > 0 ? `${f.compras.toLocaleString('es-ES')} compras` : f.busquedas > 0 ? 'sin compras' : 'sin búsquedas'}</span>
+                    {f.cuota != null && <span className="text-[10.5px] tabular-nums text-[var(--ls-t4)]">cuota {(f.cuota * 100).toLocaleString('es-ES', { maximumFractionDigits: 1 })} %</span>}
+                  </span>
+                  <span className="grid h-[30px] w-[38px] shrink-0 place-items-center rounded-[8px] text-[12.5px] font-semibold tabular-nums" title="Nota del listing (0-100)" style={{ color: colorNota(f.nota), background: `color-mix(in srgb, ${colorNota(f.nota)} 13%, transparent)` }}>
+                    {f.nota ?? '—'}
+                  </span>
+                  {sel ? <Check className="h-[14px] w-[14px] shrink-0" style={{ color: COLOR_ESTADO.verde }} /> : <span className="w-[14px] shrink-0" />}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -155,9 +276,11 @@ export interface DiagnosticoDeProducto {
 }
 
 /** El diagnóstico de un producto con las búsquedas del periodo pedido (o, sin `periodo`, las del mes si hay y si no las de la semana) */
-export function diagnosticoDe(datos: DatosSeo, asin: string, periodo?: 'MONTH' | 'WEEK'): DiagnosticoDeProducto {
+export function diagnosticoDe(datos: DatosSeo, asin: string, periodo?: 'MONTH' | 'WEEK', extra?: { ajenas?: readonly string[] }): DiagnosticoDeProducto {
   const elegido = periodo ? { filas: consultasDe(datos, asin, periodo), periodo } : consultasDelProducto(datos.consultas, asin)
-  const { contexto, busquedas } = diagnosticarTodas(elegido.filas, datos.precios?.[asin] ?? null, { ficha: fichaDe(datos, asin), ...decisionesDe(datos) })
+  const decisiones = decisionesDe(datos)
+  // `extra.ajenas`: las búsquedas que el análisis con IA de ESTE producto dice que son de otro producto o de otra marca (solo valen para él)
+  const { contexto, busquedas } = diagnosticarTodas(elegido.filas, datos.precios?.[asin] ?? null, { ficha: fichaDe(datos, asin), ...decisiones, ajenas: extra?.ajenas?.length ? [...decisiones.ajenas, ...extra.ajenas] : decisiones.ajenas })
   return {
     periodo: elegido.periodo,
     contexto,

@@ -69,6 +69,13 @@ async function insertarNuevas(c: Cuenta, marcas: Array<{ texto: string; origen: 
   return (data ?? []).length
 }
 
+/** Las marcas y productos de otros que encuentra el análisis con IA de un producto (lib/seo/analisis-ia-servidor.ts). Sin pisar nada: una desactivada a mano no vuelve */
+export async function anadirMarcasDeIa(c: Cuenta, textos: readonly string[]): Promise<number> {
+  if (textos.length === 0) return 0
+  const propias = new Set(await marcasPropias(c))
+  return insertarNuevas(c, textos.map((texto) => ({ texto, origen: 'ia' as const })), propias)
+}
+
 /** Una marca a mano (o reactivar una desactivada) */
 export async function anadirMarca(c: Cuenta, texto: string, userId: string): Promise<void> {
   const clave = claveDeMarca(texto)

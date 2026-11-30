@@ -11,7 +11,6 @@ import { marcaDelTitulo } from '@/lib/seo/marcas'
 import { urlProducto } from '@/lib/cumplimiento/enlaces'
 import { decisionesDe, diagnosticoDe, fichaDe, SelectorDeProducto } from './comun'
 import type { DatosSeo } from './useCuentaSeo'
-import { PropuestaConIa } from './PropuestaConIa'
 import { EditorDeFicha } from './EditorDeFicha'
 import { ResultadoDeCambios } from './ResultadoDeCambios'
 import { AvisoDeHighlights } from './TarjetaDelEstudio'
@@ -19,21 +18,38 @@ import { HighlightsDeLaFicha } from './HighlightsDeLaFicha'
 import { useDelProducto } from './useDelProducto'
 import type { DatosDePublicidad } from './PestanaSeoBusquedas'
 import type { DatosDeHelium } from '@/lib/seo/helium-servidor'
-import { marcaEnBusqueda } from '@/lib/seo/marcas'
+import { claveDeMarca, marcaEnBusqueda } from '@/lib/seo/marcas'
+import { esAjena, nombresAjenos } from '@/lib/seo/analisis-ia'
+import { useAnalisisIa } from './useAnalisisIa'
 
 /**
  * LA FICHA DE UN PRODUCTO, EN UN SOLO PANEL (Raúl, 25 nov 2026: «que se vea casi todo en una misma página y se pueda editar en tiempo real»):
  *   · arriba, el aviso de Item Highlights sin guardar y la «puerta de salida» del SOP (si el embudo dice que se pierde en clics, carrito o compra, reescribir la ficha no es lo primero);
  *   · el EDITOR (EditorDeFicha): los campos con lo que falla justo debajo y, al lado, la puntuación de 0 a 100, las palabras que pesan, las búsquedas y lo que dice Amazon, todo
  *     recalculado con cada tecla; «Enviar a Amazon» valida (sin guardar) y pide confirmación;
- *   · debajo, la propuesta con IA y el resultado de los cambios ya aplicados.
+ *   · «Crear con IA» en la cabecera del editor: la IA escribe la ficha y se carga en el editor como borrador para revisarla (30 nov 2026: sustituye al bloque «Propuesta con IA»);
+ *   · debajo, el resultado de los cambios ya aplicados.
  */
 export function PestanaSeoFicha({ cuentaId, datos, asin, setAsin, irAProductos, recargar }: { cuentaId: string; datos: DatosSeo; asin: string | null; setAsin: (a: string) => void; irAProductos: () => void; recargar?: () => void | Promise<unknown> }) {
   const helium = useDelProducto<DatosDeHelium>(asin ? `/api/seo/helium?cuenta=${encodeURIComponent(cuentaId)}&asin=${asin}` : null)
   const publicidad = useDelProducto<DatosDePublicidad>(asin ? `/api/seo/publicidad?cuenta=${encodeURIComponent(cuentaId)}&asin=${asin}` : null)
   const ficha = asin ? fichaDe(datos, asin) : null
-  const diagnostico = useMemo(() => (asin ? diagnosticoDe(datos, asin) : null), [datos, asin])
+  // El análisis con IA del producto (migración 370): qué búsquedas son de OTRO producto o de otra marca, y el color de cada palabra para el editor
+  const ia = useAnalisisIa(cuentaId, asin, !!ficha?.titulo)
+  const ajenasIa = useMemo(() => (ia.analisis?.busquedas ?? []).filter((b) => esAjena(b.tipo)).map((b) => b.q), [ia.analisis])
+  const diagnostico = useMemo(() => (asin ? diagnosticoDe(datos, asin, undefined, { ajenas: ajenasIa }) : null), [datos, asin, ajenasIa])
   const decisiones = useMemo(() => decisionesDe(datos), [datos])
+  // Las marcas y productos de otros que se subrayan en rojo: los de la cuenta y los del análisis, MENOS los que están en la propia ficha (el Trivial de Harry
+  // Potter lleva «harry potter»: para él no es ajeno) y la marca propia
+  const ajenasParaSubrayar = useMemo(() => {
+    if (!ficha) return []
+    const propio = ` ${claveDeMarca([ficha.titulo, ficha.highlights ?? '', ...ficha.bullets, ficha.backend ?? ''].join(' '))} `
+    const propia = claveDeMarca(marcaDelTitulo(ficha.titulo) ?? '')
+    const todas = new Map<string, { clave: string; texto: string }>()
+    for (const m of decisiones.marcas) todas.set(m.clave, { clave: m.clave, texto: m.texto })
+    for (const n of nombresAjenos(ia.analisis?.busquedas ?? [])) todas.set(claveDeMarca(n), { clave: claveDeMarca(n), texto: n })
+    return [...todas.values()].filter((m) => m.clave && m.clave !== propia && !propio.includes(` ${m.clave} `))
+  }, [ficha, decisiones, ia.analisis])
   // Las palabras del Cerebro de Helium 10 (el mismo que usa PPC) con volumen, del producto y sin marcas de la competencia, para meterlas en la ficha con un clic
   const deHelium = useMemo(() => {
     if (!helium.datos) return undefined
@@ -94,6 +110,7 @@ export function PestanaSeoFicha({ cuentaId, datos, asin, setAsin, irAProductos, 
               marca={marcaDelTitulo(ficha.titulo)}
               publicidad={publicidad.datos?.hayMarketingTest ? publicidad.datos.vendePorPublicidad : undefined}
               helium={deHelium}
+              ia={{ analisis: ia.analisis, estado: ia.estado, error: ia.error, revisando: ia.revisando, revisar: ia.revisar, reanalizar: ia.reanalizar, ajenas: ajenasParaSubrayar }}
               extraHighlights={
                 ficha.origenHighlights !== 'amazon' ? (
                   <div id={`hl-${asin}`} className="scroll-mt-6">
@@ -105,7 +122,6 @@ export function PestanaSeoFicha({ cuentaId, datos, asin, setAsin, irAProductos, 
           ) : (
             <p className="rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-4 py-3 text-[12.5px] text-[var(--ls-t3)]">Este producto no tiene SKU apuntado: sin él no se puede editar la ficha desde aquí.</p>
           )}
-          {asin && <PropuestaConIa key={asin} cuentaId={cuentaId} asin={asin} hayBusquedas={hayBusquedas} hayFicha={!!ficha.titulo} mejoras={!!datos.lectura.mejoras} diagnostico={diagnostico} ventana={ventana} />}
           {asin && <ResultadoDeCambios key={`resultado-${asin}`} cuentaId={cuentaId} asin={asin} precio={datos.precios?.[asin] ?? null} decisiones={decisiones} />}
         </>
       )}
