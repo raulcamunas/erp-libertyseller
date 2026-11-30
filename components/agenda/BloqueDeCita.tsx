@@ -41,6 +41,8 @@ function BloqueSinMemoria({ colocada, puedeArrastrar, oculta, editor, onAbrir, o
   const posicion = { top, height, left: `calc(${col * ancho}% + 2px)`, width: `calc(${ancho}% - 4px)` }
 
   if (a.is_external) {
+    // Mario y Raúl ven el título real del evento de Google (migración 365); el resto, «Ocupado»
+    const titulo = a.lead_name && a.lead_name !== 'Hueco no disponible' ? a.lead_name : null
     return (
       <button
         type="button"
@@ -48,12 +50,12 @@ function BloqueSinMemoria({ colocada, puedeArrastrar, oculta, editor, onAbrir, o
           e.stopPropagation()
           onAbrir(a)
         }}
-        title="Hueco no disponible · importado de Google Calendar"
-        aria-label={`Hueco ocupado a las ${hora}, importado de Google Calendar`}
+        title={titulo ? `${titulo} · de Google Calendar` : 'Hueco no disponible · importado de Google Calendar'}
+        aria-label={titulo ? `${titulo} a las ${hora}, de Google Calendar` : `Hueco ocupado a las ${hora}, importado de Google Calendar`}
         style={{ ...posicion, backgroundImage: RAYAS }}
         className="absolute z-[5] overflow-hidden rounded-[5px] border border-dashed border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-1.5 text-left transition-colors hover:border-[var(--ls-t4)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ls-acc-graf)]"
       >
-        {height >= 30 && <span className="block truncate pt-[3px] text-[10.5px] text-[var(--ls-t4)]">Ocupado</span>}
+        {height >= 30 && <span className={`block truncate pt-[3px] text-[10.5px] ${titulo ? 'font-medium text-[var(--ls-t2)]' : 'text-[var(--ls-t4)]'}`}>{titulo ?? 'Ocupado'}</span>}
       </button>
     )
   }

@@ -43,6 +43,10 @@ export async function applyGoogleEventsToErp(
   let updated = 0
   let imported = 0
   let cancelled = 0
+  // El título de los eventos de Google que no son citas del ERP y los de todo el día (migración 365): van a una tabla aparte que SOLO pueden leer Mario y
+  // Raúl (su política); el resto del equipo sigue viendo «Ocupado»
+  const detalles: Array<{ google_event_id: string; titulo: string | null; dia_completo: boolean; dia_inicio: string | null; dia_fin: string | null; actualizado_en: string }> = []
+  const detallesQuitados: string[] = []
 
   // UNA CONSULTA EN VEZ DE UNA POR EVENTO.
   //
@@ -101,6 +105,7 @@ export async function applyGoogleEventsToErp(
     if (!ev.id) continue
 
     if (ev.status === 'cancelled') {
+      detallesQuitados.push(ev.id)
       // Un hueco importado que desaparece de Google deja de existir: se
       // borra, no se marca. Si se quedara marcado seguiría ocupando sitio
       // en el calendario sin motivo.
@@ -132,10 +137,14 @@ export async function applyGoogleEventsToErp(
 
     const start = ev.start?.dateTime
     const end = ev.end?.dateTime
-    // Eventos de todo el día (sin dateTime) no se representan en el calendario semanal
-    if (!start || !end) continue
-
     const erpId = ev.extendedProperties?.private?.erpAppointmentId
+    // Eventos de todo el día (sin hora): no ocupan hueco en la rejilla; se guardan como «nota del día» (la ven Mario y Raúl arriba de cada día)
+    if (!start || !end) {
+      if (ev.start?.date && !erpId) detalles.push({ google_event_id: ev.id, titulo: ev.summary ?? null, dia_completo: true, dia_inicio: ev.start.date, dia_fin: ev.end?.date ?? ev.start.date, actualizado_en: new Date().toISOString() })
+      continue
+    }
+    // El título real de un evento que no es una cita del ERP
+    if (!erpId) detalles.push({ google_event_id: ev.id, titulo: ev.summary ?? null, dia_completo: false, dia_inicio: null, dia_fin: null, actualizado_en: new Date().toISOString() })
 
     const targetId = existentes.get(ev.id) ?? erpId ?? null
 
@@ -193,6 +202,20 @@ export async function applyGoogleEventsToErp(
     if (insertError) throw new Error(`Supabase (insert): ${insertError.message}`)
     if (insertada?.id) existentes.set(ev.id, insertada.id as string)
     imported++
+  }
+
+  // Sin la migración 365 la tabla no existe: se avisa en el registro y la sincronización sigue como siempre
+  try {
+    for (const trozo of trocear(detalles)) {
+      const { error } = await svc.from('agenda_google_detalle').upsert(trozo, { onConflict: 'google_event_id' })
+      if (error) throw error
+    }
+    for (const trozo of trocear(detallesQuitados)) {
+      const { error } = await svc.from('agenda_google_detalle').delete().in('google_event_id', trozo)
+      if (error) throw error
+    }
+  } catch (e) {
+    console.error('[agenda] títulos de Google no guardados (¿falta la migración 365?):', e instanceof Error ? e.message : e)
   }
 
   return { updated, imported, cancelled }

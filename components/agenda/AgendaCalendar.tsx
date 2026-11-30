@@ -16,6 +16,7 @@ import type { UserProfile } from '@/lib/supabase/get-user-profile'
 import { BarraDeAgenda, type PersonaDeLaLeyenda } from './BarraDeAgenda'
 import { RejillaSemanal, type CapaDelDia, type DestinoDeArrastre } from './RejillaSemanal'
 import { useCitas } from './useCitas'
+import { useDetalleGoogle } from './useDetalleGoogle'
 import { usePresencia, type FichaAbierta } from './usePresencia'
 import { useEstable } from './useEstable'
 
@@ -239,14 +240,36 @@ export function AgendaCalendar({ initialAppointments, semanasIniciales, semanaIn
     asegurar(semanasAlrededor(weekStart, 1, 1))
   }, [weekStart, asegurar])
 
+  // ── El título de los huecos de Google y las notas de todo el día (solo Mario y Raúl: la base no se lo da a nadie más; migración 365) ──
+  const semanaDesde = claveDeDia(weekStart)
+  const semanaHasta = claveDeDia(addDays(weekStart, 7))
+  const idsExternos = useMemo(() => datos.citas.filter((a) => a.is_external && a.google_event_id).map((a) => a.google_event_id as string), [datos.citas])
+  const detalleGoogle = useDetalleGoogle(idsExternos, semanaDesde, semanaHasta)
+  const notasPorDia = useMemo(() => {
+    const m = new Map<string, string[]>()
+    for (const n of detalleGoogle.notas) {
+      for (let d = new Date(`${n.desde}T12:00:00`); claveDeDia(d) < n.hasta; d = addDays(d, 1)) {
+        const k = claveDeDia(d)
+        m.set(k, [...(m.get(k) ?? []), n.titulo])
+      }
+    }
+    return m
+  }, [detalleGoogle.notas])
+
   // ── Qué se pinta ──
   const visibles = useMemo(
     () =>
-      datos.citas.filter((a) => {
-        if (a.is_external) return !ocultos.has(GOOGLE)
-        return !(a.comercial_id && ocultos.has(a.comercial_id))
-      }),
-    [datos.citas, ocultos]
+      datos.citas
+        .filter((a) => {
+          if (a.is_external) return !ocultos.has(GOOGLE)
+          return !(a.comercial_id && ocultos.has(a.comercial_id))
+        })
+        // Un hueco de Google con su título (para quien puede verlo): se pinta y se abre con él en vez de «Ocupado»
+        .map((a) => {
+          const titulo = a.is_external && a.google_event_id ? detalleGoogle.titulos.get(a.google_event_id) : undefined
+          return titulo ? { ...a, lead_name: titulo } : a
+        }),
+    [datos.citas, ocultos, detalleGoogle.titulos]
   )
 
   /** Las citas de cada día visible ya colocadas: los huecos de Google en una capa y las del ERP en otra */
@@ -580,6 +603,7 @@ export function AgendaCalendar({ initialAppointments, semanasIniciales, semanaIn
         direccion={direction}
         capas={capas}
         conteo={conteo}
+        notas={notasPorDia}
         ventanas={availabilityWindows}
         presencia={presencia}
         ahora={now}

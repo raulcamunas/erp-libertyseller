@@ -238,6 +238,8 @@ interface Props {
   capas: ReadonlyMap<string, CapaDelDia>
   /** Cuántas citas del ERP tiene cada día (la cifra bajo el número del día) */
   conteo: ReadonlyMap<string, number>
+  /** Las notas de todo el día de Google de cada día (solo las ven Mario y Raúl; migración 365) */
+  notas?: ReadonlyMap<string, string[]>
   ventanas: AvailabilityWindow[]
   presencia: EntradaDePresencia[]
   /** La hora de España ahora, y la clave del día de hoy */
@@ -257,7 +259,7 @@ interface Props {
 const CAPA_VACIA: CapaDelDia = { externas: [], propias: [] }
 
 export function RejillaSemanal({
-  dias, movil, claveDeSemana, direccion, capas, conteo, ventanas, presencia, ahora, hoy, arrastrando, esAdmin, usuarioId, contenedorRef, onHueco, onAbrir, onArrastrar, consumirArrastre,
+  dias, movil, claveDeSemana, direccion, capas, conteo, notas, ventanas, presencia, ahora, hoy, arrastrando, esAdmin, usuarioId, contenedorRef, onHueco, onAbrir, onArrastrar, consumirArrastre,
 }: Props) {
   const columnas = movil ? COLUMNAS_MOVIL : COLUMNAS_ESCRITORIO
   const minutosDeAhora = (ahora.getHours() - REJILLA.inicioDia) * 60 + ahora.getMinutes()
@@ -299,6 +301,17 @@ export function RejillaSemanal({
                   {format(d, 'd')}
                 </div>
                 <div className="h-[14px] text-[10.5px] leading-[14px] text-[var(--ls-t3)]">{n > 0 ? `${n} ${n === 1 ? 'cita' : 'citas'}` : ''}</div>
+                {/* Las notas de todo el día (como la banda de arriba de Google Calendar) */}
+                {(notas?.get(clave) ?? []).length > 0 && (
+                  <div className="mt-1 flex flex-col gap-[3px] px-1.5 pb-0.5">
+                    {(notas?.get(clave) ?? []).slice(0, 3).map((t, i) => (
+                      <span key={i} title={t} className="block truncate rounded-[4px] bg-[color-mix(in_srgb,#F97316_22%,transparent)] px-1.5 py-[2px] text-left text-[10.5px] font-medium leading-[14px] text-[#FDBA74]">
+                        {t}
+                      </span>
+                    ))}
+                    {(notas?.get(clave) ?? []).length > 3 && <span className="text-left text-[10px] text-[var(--ls-t3)]">+{(notas?.get(clave) ?? []).length - 3} más</span>}
+                  </div>
+                )}
               </div>
             )
           })}
