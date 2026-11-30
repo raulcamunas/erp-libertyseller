@@ -1578,6 +1578,37 @@ const STAGGER_MS = 500
  * minutos contra una cuenta que ya nos ha retirado el acceso no la recupera:
  * eso lo arregla el cliente volviendo a autorizar.
  */
+/**
+ * LOS PAÍSES DE CADA CUENTA, AL DÍA. Se pedían SOLO al autorizar (y al «Reintentar» una conexión caída): un cliente que empezaba a vender en otro país no
+ * lo veía nunca en el ERP (Tapas Party, 30 nov 2026: 23 productos en Alemania y Alemania no salía en SEO). Ahora cada pasada del refresco pregunta por UNA
+ * cuenta, la que hace más tiempo que no se pregunta, y como mucho una vez al día por cuenta: el cupo de esa llamada es de una petición por minuto largo.
+ * Solo AÑADE lo que Amazon dice que participa; si contesta vacío o falla, no se toca nada. En memoria: tras reiniciar el servidor se vuelve a empezar.
+ */
+const paisesPreguntadosAt = new Map<string, number>()
+const UN_DIA_MS = 86_400_000
+
+export async function refrescarPaisesDeUnaCuenta(conexiones: readonly Pick<AmazonConnection, 'id' | 'marketplace_ids'>[]): Promise<{ id: string; nuevos: string[] } | null> {
+  const ahora = Date.now()
+  const elegida = [...conexiones].filter((c) => ahora - (paisesPreguntadosAt.get(c.id) ?? 0) > UN_DIA_MS).sort((a, b) => (paisesPreguntadosAt.get(a.id) ?? 0) - (paisesPreguntadosAt.get(b.id) ?? 0))[0]
+  if (!elegida) return null
+  paisesPreguntadosAt.set(elegida.id, ahora)
+  try {
+    const resolved = await connectionCredentials(elegida.id)
+    if (!resolved) return null
+    const activas = (await fetchMarketplaceParticipations(resolved.credentials)).filter((p) => p.isParticipating).map((p) => p.marketplaceId)
+    const antes = new Set(elegida.marketplace_ids ?? [])
+    const nuevos = activas.filter((m) => !antes.has(m))
+    if (nuevos.length === 0) return { id: elegida.id, nuevos: [] }
+    const { error } = await createServiceClient().from('amazon_connections').update({ marketplace_ids: [...antes, ...nuevos] }).eq('id', elegida.id)
+    if (error) throw error
+    console.log(`Amazon: países nuevos en la conexión ${elegida.id}: ${nuevos.map((m) => marketplaceById(m)?.countryCode ?? m).join(', ')}`)
+    return { id: elegida.id, nuevos }
+  } catch (e) {
+    console.error('Amazon: refrescar los países de una cuenta:', e instanceof Error ? e.message : e)
+    return null
+  }
+}
+
 export async function syncAllConnections(): Promise<SyncCycleResult> {
   const service = createServiceClient()
   const salida: SyncCycleResult = {
@@ -1606,6 +1637,13 @@ export async function syncAllConnections(): Promise<SyncCycleResult> {
     // cuarto de hora en el registro del contenedor.
     if (isMissingSchema(error)) return salida
     throw error
+  }
+
+  // Una cuenta por pasada: si vende en un país nuevo, entra ya en este mismo barrido
+  const refresco = await refrescarPaisesDeUnaCuenta(conexiones)
+  if (refresco && refresco.nuevos.length > 0) {
+    const c = conexiones.find((x) => x.id === refresco.id)
+    if (c) c.marketplace_ids = [...(c.marketplace_ids ?? []), ...refresco.nuevos]
   }
 
   for (const conn of conexiones) {
