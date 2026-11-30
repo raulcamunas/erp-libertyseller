@@ -13,6 +13,7 @@
 import { spApiRequest, type AmazonCredentials } from '@/lib/amazon/sp-api'
 import { atributoDeHighlights, highlightsDeAtributos, idiomasDeAtributo, valoresDeAtributo } from './edicion'
 import { IDIOMA_DE_MARKETPLACE } from './propuesta'
+import { esRuidoDeAmazon } from '@/lib/cumplimiento/incidencias'
 
 export interface FichaLeida {
   sku: string
@@ -92,6 +93,8 @@ export function incidenciasDe(crudo: unknown): IncidenciaDeListing[] {
       atributos: Array.isArray(i.attributeNames) ? (i.attributeNames as unknown[]).filter((a): a is string => typeof a === 'string').slice(0, 10) : [],
     }))
     .filter((i) => i.message)
+    // Lo que no es un problema de la ficha (el 100907 de `compliance_media`, «Es necesario actualizar tus permisos de acceso…»): fuera, igual que en Cumplimiento
+    .filter((i) => !esRuidoDeAmazon({ codigo: i.code ?? '', atributos: i.atributos, mensaje: i.message }))
     .slice(0, 30)
 }
 

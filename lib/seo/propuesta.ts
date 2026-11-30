@@ -17,9 +17,14 @@
  * salen en el título, los highlights o las viñetas (no se borran: lo decide la persona, con doble confirmación). Sin rivales seguidos no hay lista de marcas y solo queda la regla del prompt.
  *
  * Antes eran 200 caracteres de título (con «los primeros 75 se ven en el móvil») y 250 bytes de backend: las reglas viejas. Con ellas la IA proponía títulos que Amazon ya reescribe.
+ *
+ * EL MOTOR DESDE EL 30 NOV 2026 (propuesta-servidor.ts, `escribirPropuesta`): la IA escribe con los datos del producto de Amazon (hechos.ts); el código comprueba lo
+ * que puede (`problemasDeLaPropuesta`: nombre propio copiado tal cual, marca, qué es el producto, límites, highlights que no repiten, palabras que no pueden ir, cifras);
+ * otra pasada de la IA lo revisa como un editor (`instruccionesDeRevision`: que se lea bien, nada inventado); y si hay problemas se le devuelven para que los
+ * corrija, hasta dos veces. Lo que queda se enseña como aviso. El backend se llena con lo que se busca y no está arriba (`rellenarBackend`).
  */
 
-import { bytesDe, caracteresDe, LIMITE_BACKEND_BYTES, LIMITE_BULLETS_BYTES, LIMITE_HIGHLIGHTS_CARACTERES, LIMITE_TITULO_CARACTERES, normalizar, palabras } from './cobertura'
+import { bytesDe, caracteresDe, LIMITE_BACKEND_BYTES, LIMITE_BULLETS_BYTES, LIMITE_HIGHLIGHTS_CARACTERES, LIMITE_TITULO_CARACTERES, normalizar, palabras, tokens } from './cobertura'
 import { promocionalesEn, repetidasEnTitulo } from './norma'
 
 export interface TextosPropuestos {
@@ -42,6 +47,11 @@ export interface Razonamiento {
   palabrasNuevas: string[]
   /** Lo que se ha dejado fuera a propósito y por qué (marca ajena, falso amigo, otro precio…): es un entregable del SOP */
   descartado?: Array<{ termino: string; porQue: string }>
+  /** El nombre propio del producto tal como está en la ficha actual («Abuelita Voladora»; vacío si no tiene) y lo que ES el producto («Juego de Mesa») */
+  nombreDelProducto?: string
+  terminoDeCategoria?: string
+  /** Cuántas vueltas de revisión y corrección ha hecho la IA antes de enseñar el borrador, cuántos problemas tenía en cada una y cuáles se le pidieron corregir */
+  revision?: { vueltas: number; problemasPorVuelta: number[]; corregidos?: string[] }
 }
 
 export interface PropuestaLimpia extends TextosPropuestos {
@@ -173,7 +183,16 @@ export function limpiarPropuesta(crudo: unknown): PropuestaLimpia | { error: str
     .filter((d) => d.termino)
     .slice(0, 15)
 
-  return { titulo, highlights, bullets, backend: b.texto, razonamiento: { resumen: espacios(texto(r.resumen)).slice(0, 1200), cambios, palabrasNuevas, descartado }, avisos }
+  const nombreDelProducto = espacios(texto(o.nombreDelProducto)).slice(0, 120)
+  const terminoDeCategoria = espacios(texto(o.terminoDeCategoria)).slice(0, 120)
+  return {
+    titulo,
+    highlights,
+    bullets,
+    backend: b.texto,
+    razonamiento: { resumen: espacios(texto(r.resumen)).slice(0, 1200), cambios, palabrasNuevas, descartado, ...(nombreDelProducto ? { nombreDelProducto } : {}), ...(terminoDeCategoria ? { terminoDeCategoria } : {}) },
+    avisos,
+  }
 }
 
 export interface DatosParaProponer {
@@ -181,7 +200,9 @@ export interface DatosParaProponer {
   pais: string
   /** Nuestro precio (del listing o estimado); null si no se sabe */
   precio: number | null
-  ficha: { titulo: string | null; bullets: string[]; descripcion: string | null; backend: string | null }
+  ficha: { titulo: string | null; highlights?: string | null; bullets: string[]; descripcion: string | null; backend: string | null }
+  /** Lo que Amazon ya sabe del producto (atributos del listing: edad, jugadores, pilas, medidas, materiales…), de hechos.ts. Lo único, con la ficha, que la IA puede afirmar */
+  datosDelProducto?: Array<{ dato: string; valor: string }>
   /** El diagnóstico del embudo del producto entero (la «puerta de salida» del SOP), en una frase */
   embudo: string | null
   /** Las búsquedas DEL producto (sin ruido ni otro precio), ordenadas por compras en Amazon, con lo que dice el embudo de cada una */
@@ -196,29 +217,40 @@ export interface DatosParaProponer {
   palabrasQueNoPuedenIr?: Array<{ palabra: string; porQue: string }>
 }
 
-/** El mensaje de sistema: las reglas del SOP, que no cambian */
+/**
+ * EL MENSAJE DE SISTEMA: las reglas del SOP, que no cambian.
+ *
+ * Rehecho el 30 nov 2026 (Raúl: «no puede poner Abuela voladora si es abuelita»). La versión anterior le daba el orden del título y le decía que «Amazon indexa
+ * palabras sueltas», y la IA lo leyó como permiso para encadenar búsquedas: «Creative Toys Juego reflejos Abuela voladora giratorio 2-4 jugadores» (le cambió el
+ * nombre al juego, quitó «Juego de Mesa» y dejó un «giratorio» que no concuerda con nada). Ahora: el nombre propio se copia tal cual, el título tiene que leerse
+ * como un nombre de producto, lo que ES el producto va siempre, y los highlights no repiten el título. Lo que el código puede comprobar lo comprueba
+ * `problemasDeLaPropuesta`; lo demás, la revisión (`instruccionesDeRevision`).
+ */
 export function instruccionesDeSistema(idioma: string): string {
   return [
-    'Eres especialista senior en SEO de Amazon en la agencia Liberty Seller. Reescribes los cuatro campos indexables de una ficha (título, Item Highlights, viñetas y backend) siguiendo el SOP de la agencia, sin cambiar lo que es el producto.',
+    'Eres el redactor senior de fichas de Amazon de la agencia Liberty Seller. Reescribes los cuatro campos indexables de una ficha (título, Item Highlights, viñetas y backend) para que la encuentren más compradores Y para que, al verla, la entiendan y la elijan. Una ficha que posiciona pero se lee mal no vende: las dos cosas pesan igual. No cambias lo que es el producto.',
     '',
-    'PRINCIPIO: Amazon indexa palabras sueltas, no frases. Repetir no suma. La posición influye en el clic, no en la indexación. Aprovecha frases que contienen otra búsqueda mayor.',
+    'CÓMO INDEXA AMAZON: por palabras sueltas, no por frases. Basta con que cada palabra esté UNA vez en algún campo (título, highlights, viñetas o backend); repetirla no suma y el orden no cambia que aparezcas. Por eso NUNCA hace falta deformar el título para meter una búsqueda entera: las palabras que no caben de forma natural van a los highlights, a las viñetas o al backend. El título decide el clic: es lo que lee el comprador.',
     '',
-    'REGLAS QUE NO SE PUEDEN ROMPER (límites de 2026):',
-    '1. Solo hechos que ya estén en la ficha actual. Nunca inventas materiales, medidas, cantidades, certificados, garantías, compatibilidades, usos ni declaraciones de salud.',
-    `2. TÍTULO de ${LIMITE_TITULO_CARACTERES} caracteres COMO MÁXIMO (cuenta los caracteres; si te pasas, Amazon lo reescribe). Orden: marca (escrita igual que en el título actual) → el término de categoría con MÁS DEMANDA que describa literalmente el producto → el grupo de nicho → el atributo diferenciador → la variante. Nunca abras con el término de nicho por delante del de demanda.`,
-    '3. En el título: ninguna palabra más de dos veces; sin ! $ ? _ { } ^ ¬ ¦; sin lenguaje promocional (oferta, mejor, nº1, gratis, barato, top ventas) ni precio; sin palabras enteras en mayúsculas salvo la marca y siglas.',
-    `4. ITEM HIGHLIGHTS de ${LIMITE_HIGHLIGHTS_CARACTERES} caracteres como máximo: lo que no cupo en el título (formato, cantidad, duración, uso). Se indexa igual que el título.`,
-    `5. Exactamente ${MAX_BULLETS} VIÑETAS que sumen ${LIMITE_BULLETS_BYTES} bytes como máximo (unos 180-200 cada una; las tildes y la ñ ocupan 2 bytes). Cada una empieza con un beneficio concreto en MAYÚSCULAS seguido de dos puntos y cubre un grupo de búsquedas distinto.`,
-    `6. BACKEND de ${LIMITE_BACKEND_BYTES} bytes como máximo (un byte de más y Amazon lo ignora entero): palabras separadas por espacios, sin comas, en minúsculas, SIN repetir ninguna palabra que ya esté en el título, los highlights o las viñetas. Sinónimos, variantes, el segundo idioma si procede y errores frecuentes de escritura.`,
-    '7. Usa solo las búsquedas de «busquedasDelProducto». Las de «descartadas» NO entran en ningún campo: son ruido, falsos amigos (otra categoría con palabras parecidas) o compran a menos de la mitad de nuestro precio. Fuera también las marcas de otros y los ASIN.',
-    '8. Elige por demanda: primero las búsquedas que más COMPRAS mueven en Amazon, después el volumen. No priorices un hueco de poca competencia por encima de la búsqueda de cabecera.',
-    `9. Todo en el idioma del marketplace: ${idioma}.`,
-    '10. «oportunidadesDeHelium10» son palabras con volumen (estimado por Helium 10) donde el producto todavía NO aparece en Brand Analytics. Úsalas solo si describen literalmente el producto (nunca marcas de otros), preferiblemente en Item Highlights, viñetas o backend; no desplaces del título la búsqueda de cabecera por ellas.',
-    '11. «palabrasQueNoPuedenIr» (si viene) NO pueden aparecer en ningún campo, ni sueltas: son marcas o productos de otros, u otra cosa que el producto no es.',
+    'REGLAS QUE NO SE PUEDEN ROMPER:',
+    '1. EL NOMBRE DEL PRODUCTO NO SE TOCA. Si el producto tiene nombre propio (el del juego, el modelo, la colección o la línea: «Abuelita Voladora», «Nippon», «Conga 8290»), lo copias EXACTAMENTE como está en la ficha actual: las mismas palabras en el mismo orden, sin traducirlo, sin quitar ni cambiar letras y sin cambiar un diminutivo por la palabra normal (si el juego se llama «Abuelita Voladora», NUNCA «Abuela Voladora», aunque se busque más «abuela»). Las variantes que busca la gente («abuela voladora») van en los highlights, las viñetas o el backend. Lo devuelves en «nombreDelProducto» (cadena vacía si el producto no tiene nombre propio).',
+    '2. LA MARCA abre el título, escrita igual que en el título actual.',
+    `3. EL TÍTULO SE LEE COMO EL NOMBRE DE UN PRODUCTO, en ${idioma} correcto: marca → nombre del producto (si lo tiene) → qué es (el término genérico de su categoría: «Juego de Mesa», «Sartén», «Funda para iPhone 15») → lo que lo diferencia → la variante (tamaño, cantidad, jugadores, color). Con sus preposiciones («de», «para», «con») y cada adjetivo junto al sustantivo al que describe y concordando con él («Tendedero Giratorio», nunca «Voladora Giratorio»). PROHIBIDO encadenar palabras clave sueltas. Léelo en voz alta: un comprador tiene que entender qué es a la primera. Aprovecha el espacio: si cabe, di también para quién es («para Adultos», «para Mujer», «Infantil») o lo que más lo distingue.`,
+    '4. Lo que ES el producto (su término genérico) va SIEMPRE en el título, aunque las búsquedas que te paso no lo traigan: son solo las de este producto en Brand Analytics y casi nunca incluyen la genérica grande de la categoría. Lo devuelves en «terminoDeCategoria». Si hay varios que lo describen literalmente, el que más compras mueva.',
+    `5. Título de ${LIMITE_TITULO_CARACTERES} caracteres como máximo (cuéntalos, espacios incluidos). Si no cabe todo, se cae primero la variante y después el diferenciador; nunca la marca, el nombre ni el término de categoría. Mayúscula inicial en cada palabra salvo artículos, preposiciones y conjunciones; ninguna palabra más de dos veces; sin ! $ ? _ { } ^ ¬ ¦; sin lenguaje promocional (oferta, mejor, nº1, gratis, barato, top ventas) ni precio; sin palabras enteras en mayúsculas salvo la marca y siglas.`,
+    `6. ITEM HIGHLIGHTS: una frase de ${LIMITE_HIGHLIGHTS_CARACTERES} caracteres como máximo con lo que NO está en el título y decide la compra (para quién o desde qué edad, cuántas piezas o jugadores, cómo se usa, qué trae). No repitas palabras del título: aquí van las búsquedas y variantes que no cupieron arriba. Se indexa igual que el título.`,
+    `7. EXACTAMENTE ${MAX_BULLETS} VIÑETAS que sumen ${LIMITE_BULLETS_BYTES} bytes como máximo (unos 150-200 cada una; las tildes y la ñ ocupan 2 bytes). Cada una abre con 2-4 palabras en MAYÚSCULAS y dos puntos que digan el beneficio, y sigue con una o dos frases concretas: qué hace, para quién, qué gana el comprador. Una de las cinco recoge lo práctico con los datos que haya (qué trae, medidas, materiales, edad, pilas, número de jugadores o de piezas). Nada de frases de relleno («propuesta idónea», «experiencia inolvidable», «calidad superior», «diversión asegurada») ni de palabras clave metidas a la fuerza que rompan la frase. Cada viñeta cubre un grupo de búsquedas distinto.`,
+    `8. BACKEND de ${LIMITE_BACKEND_BYTES} bytes como máximo: palabras sueltas en minúsculas separadas por un espacio, sin comas, SIN ninguna palabra que ya esté en el título, los highlights o las viñetas, y sin marcas (ni la propia ni las de otros). Sinónimos, variantes (singular y plural, diminutivos, masculino y femenino), palabras de búsquedas que no han cabido arriba y errores de escritura frecuentes. Llénalo: un backend corto es sitio desperdiciado.`,
+    '9. SOLO HECHOS, AUNQUE CREAS SABERLO. Todo lo que afirmes (edad, medidas, cantidades, materiales, pilas, número de jugadores, compatibilidades, certificados, garantías, si es cooperativo o competitivo, si es para niños o para adultos) tiene que estar en «fichaActual» o en «datosDelProducto». Si un dato no está, no lo pongas, aunque conozcas el producto por otro lado (el número de pilas, la duración de la partida, cuántas cartas trae): lo que no está en los datos que te paso no existe. Si la ficha actual contradice los datos del producto, mandan los datos del producto. Las edades que vengan en meses, pásalas a años.',
+    '10. LAS BÚSQUEDAS: solo las de «busquedasDelProducto», eligiendo primero las que más COMPRAS mueven en Amazon y después el volumen. Si entre todas suman pocas compras (menos de 10), son poca muestra: no reorganices la ficha por ellas; cubre sus palabras en algún campo y conserva lo que ya describe bien el producto. Las de «descartadas» y las «palabrasQueNoPuedenIr» no entran en ningún campo, ni sueltas: son ruido, falsos amigos, otro precio, marcas o productos de otros. Fuera también los ASIN.',
+    '11. «oportunidadesDeHelium10» son palabras con volumen (estimado por Helium 10) donde el producto aún no sale en Brand Analytics. Úsalas solo si describen literalmente el producto (nunca marcas de otros), preferiblemente en los highlights, las viñetas o el backend; no desplaces por ellas del título lo que es el producto.',
+    '12. NO PIERDAS LO QUE YA FUNCIONA: lo que la ficha actual dice del producto y ayuda a elegirlo (la temática, para quién es, qué trae, para qué sirve) tiene que seguir en algún campo visible (título, highlights o viñetas). Si sale del título, pásalo a los highlights o a una viñeta.',
+    `13. Todo en ${idioma}. El razonamiento, SIEMPRE en español (lo lee la agencia).`,
+    '',
+    'ANTES DE CONTESTAR, REPASA: ¿el nombre del producto está escrito exactamente igual que en la ficha actual? ¿El título se entiende leído en voz alta y dice qué es el producto? ¿Hay algún dato que no esté en la ficha ni en «datosDelProducto»? ¿Los highlights repiten el título? ¿El backend repite algo de arriba o está medio vacío?',
     '',
     'Devuelves SOLO un JSON con esta forma:',
-    '{"titulo": "...", "highlights": "...", "bullets": ["...", "...", "...", "...", "..."], "backend": "...", "razonamiento": {"resumen": "2-4 frases en español: la estrategia y qué búsqueda abre el título", "cambios": [{"campo": "titulo|highlights|bullets|backend", "que": "qué has cambiado", "porQue": "por qué, con las cifras de las búsquedas"}], "palabrasNuevas": ["..."], "descartado": [{"termino": "...", "porQue": "marca ajena / falso amigo / otro precio / no describe el producto"}]}}',
-    'El razonamiento va SIEMPRE en español (lo lee la agencia), aunque la ficha esté en otro idioma.',
+    '{"nombreDelProducto": "...", "terminoDeCategoria": "...", "titulo": "...", "highlights": "...", "bullets": ["...", "...", "...", "...", "..."], "backend": "...", "razonamiento": {"resumen": "2-4 frases en español: la estrategia y qué búsqueda abre el título", "cambios": [{"campo": "titulo|highlights|bullets|backend", "que": "qué has cambiado", "porQue": "por qué, con las cifras de las búsquedas"}], "palabrasNuevas": ["..."], "descartado": [{"termino": "...", "porQue": "marca ajena / falso amigo / otro precio / no describe el producto"}]}}',
   ].join('\n')
 }
 
@@ -230,6 +262,7 @@ export function mensajeDeDatos(d: DatosParaProponer): string {
       idioma: d.idioma,
       nuestroPrecio: d.precio,
       fichaActual: d.ficha,
+      ...(d.datosDelProducto && d.datosDelProducto.length > 0 ? { datosDelProducto: d.datosDelProducto } : {}),
       diagnosticoDelEmbudo: d.embudo,
       busquedasDelProducto: d.busquedas.slice(0, 40),
       descartadas: d.descartadas.slice(0, 25),
@@ -241,6 +274,187 @@ export function mensajeDeDatos(d: DatosParaProponer): string {
     null,
     1
   )
+}
+
+/**
+ * LA REVISIÓN: otra pasada de la IA, con ojos de editor, sobre lo que el código no puede comprobar (que el título se lea bien, que el nombre no se haya
+ * cambiado de forma sutil, que no haya nada inventado). Solo problemas reales de una lista cerrada: si no los hay, la lista vacía.
+ */
+export function instruccionesDeRevision(idioma: string): string {
+  return [
+    'Eres el editor jefe de fichas de Amazon de la agencia Liberty Seller. Revisas el borrador de una ficha antes de que lo vea el equipo, comparándolo con la ficha actual y con los datos del producto que tiene Amazon.',
+    'Solo señalas problemas REALES de esta lista. No propones cambios de gusto ni de estilo, y no señalas lo que está bien. Si no hay ninguno, devuelves la lista vacía.',
+    '1. NOMBRE CAMBIADO: el nombre propio del producto (del juego, el modelo, la colección) no está escrito exactamente como en la ficha actual: cambiado, traducido, recortado o con un diminutivo cambiado («Abuelita» → «Abuela»).',
+    `2. TÍTULO QUE NO SE LEE: no suena como el nombre de un producto en ${idioma} correcto: palabras clave encadenadas, un adjetivo que no concuerda o que describe al sustantivo equivocado («Abuela voladora giratorio»), faltan preposiciones. OJO: la mayúscula inicial en cada palabra salvo artículos, preposiciones y conjunciones es la norma de Amazon para los títulos: eso NO es un problema.`,
+    '3. NO DICE QUÉ ES: el título no lleva el término genérico de lo que es el producto («Juego de Mesa», «Sartén»…).',
+    '4. INVENTADO O CONTRADICHO: un dato que no está ni en la ficha actual ni en los datos del producto, o que los contradice (edad, medidas, cantidades, materiales, pilas, número de jugadores, cooperativo o competitivo, compatibilidades, certificados). Comprueba UNO A UNO cada número del borrador (pilas, edad, jugadores, minutos, medidas, piezas, cartas) buscándolo en la ficha actual y en los datos del producto: si no lo encuentras, es inventado.',
+    '5. HIGHLIGHTS QUE REPITEN el título en vez de añadir información nueva.',
+    `6. VIÑETAS MAL ESCRITAS: frases vacías o de relleno, palabras metidas a la fuerza que rompen la frase, algo confuso o que suena raro en ${idioma}, faltas de ortografía o de gramática.`,
+    '7. MARCAS, PERSONAJES O FRANQUICIAS DE OTROS en cualquier campo, también en el backend («Harry Potter», «Pokémon», «Disney», «Lego», la marca de un rival), y en el backend palabras que no tienen nada que ver con el producto o promocionales («oferta», «barato», «calidad superior»).',
+    '8. SE PIERDE INFORMACIÓN: algo importante que decía la ficha actual del producto (la temática, para quién es, qué trae, para qué sirve) ya no está en ningún campo visible (título, highlights ni viñetas). Solo si puedes citar la frase exacta de la ficha actual o de los datos del producto donde lo dice: lo que sepas del producto por otro lado no cuenta, y pedir que se añada sería pedir que se invente.',
+    'Devuelves SOLO un JSON: {"problemas": [{"campo": "titulo|highlights|bullets|backend", "problema": "qué está mal, citando el texto exacto", "arreglo": "cómo dejarlo, en concreto"}], "palabrasFuera": ["SOLO las palabras sueltas de marcas, personajes o franquicias de OTROS que haya en el borrador (harry, potter…); nunca palabras que describen el producto ni variantes de su nombre"]}. En español.',
+  ].join('\n')
+}
+
+export function mensajeDeRevision(d: { ficha: DatosParaProponer['ficha']; datosDelProducto?: DatosParaProponer['datosDelProducto']; borrador: TextosPropuestos & { nombreDelProducto?: string } }): string {
+  return JSON.stringify({ fichaActual: d.ficha, ...(d.datosDelProducto && d.datosDelProducto.length > 0 ? { datosDelProducto: d.datosDelProducto } : {}), borrador: d.borrador }, null, 1)
+}
+
+/** Las correcciones que se le piden a la IA sobre su propio borrador (en la misma conversación) */
+export function mensajeDeCorreccion(problemas: readonly ProblemaDeBorrador[]): string {
+  return [
+    'Tu borrador tiene estos problemas. Corrígelos TODOS sin estropear lo que estaba bien y devuelve el JSON COMPLETO, con la misma forma:',
+    ...problemas.map((p) => `- ${p.campo ? `[${NOMBRE_CAMPO_VIGILADO[p.campo]}] ` : ''}${p.orden ?? p.texto}`),
+  ].join('\n')
+}
+
+/** Las palabras que la revisión dice que no pueden ir en ningún campo (marcas, personajes o franquicias de otros): se quitan del backend y no se vuelven a meter */
+export function palabrasVetadasDeLaRevision(crudo: unknown): string[] {
+  const o = (crudo && typeof crudo === 'object' ? crudo : {}) as Record<string, unknown>
+  return (Array.isArray(o.palabrasFuera) ? o.palabrasFuera : []).map((x) => espacios(texto(x)).toLowerCase().slice(0, 40)).filter((x) => palabras(x).length > 0).slice(0, 30)
+}
+
+/** Lo que devuelve la revisión, limpio (como mucho 12 problemas) */
+export function problemasDeLaRevision(crudo: unknown): ProblemaDeBorrador[] {
+  const o = (crudo && typeof crudo === 'object' ? crudo : {}) as Record<string, unknown>
+  return (Array.isArray(o.problemas) ? o.problemas : [])
+    .map((x) => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {}))
+    .map((x) => {
+      const campo = (['titulo', 'highlights', 'bullets', 'backend'] as const).find((c) => c === texto(x.campo)) ?? null
+      const problema = espacios(texto(x.problema)).slice(0, 400)
+      const arreglo = espacios(texto(x.arreglo)).slice(0, 300)
+      return { campo, texto: arreglo ? `${problema} → ${arreglo}` : problema, grave: false, origen: 'revision' as const }
+    })
+    .filter((p) => p.texto)
+    .slice(0, 12)
+}
+
+/* ------------------------------------------------------------------ */
+/* Lo que el código comprueba del borrador antes de enseñarlo          */
+/* ------------------------------------------------------------------ */
+
+export interface ProblemaDeBorrador {
+  campo: CampoVigilado | null
+  texto: string
+  /** grave = no debería llegar a la persona así (nombre cambiado, marca, búsquedas descartadas): si sigue en la última vuelta, aviso rojo */
+  grave: boolean
+  origen: 'codigo' | 'revision'
+  /** Cómo se le pide a la IA que lo arregle, si no es el mismo texto (el aviso de una cifra dice «confírmalo» a la persona; a la IA, «quítalo») */
+  orden?: string
+}
+
+export interface ContextoDeRevision extends ContextoDeVigilancia {
+  /** Las palabras que no pueden ir (marcas o productos de otros, u otra cosa que el producto no es), del análisis con IA */
+  noPuedenIr?: readonly string[]
+}
+
+/** Las palabras con contenido de `a` que también están en `b`, en su forma legible (sin repetir) */
+function compartidas(a: string, b: string): string[] {
+  const enB = new Set(palabras(b))
+  const salida = new Map<string, string>()
+  for (const t of tokens(a)) if (enB.has(t.raiz) && !salida.has(t.raiz) && t.forma.length > 2 && !/^\d+$/.test(t.forma)) salida.set(t.raiz, t.forma)
+  return [...salida.values()]
+}
+
+/**
+ * LO QUE EL CÓDIGO PUEDE COMPROBAR DE UN BORRADOR (en crudo, antes de recortar nada): los límites, la marca, que el nombre propio del producto esté copiado
+ * tal cual de la ficha actual y siga en el título, que el título diga qué es el producto, que los highlights no repitan el título, las palabras que no pueden
+ * ir y lo que ya vigila `vigilarPropuesta` (marcas de rivales, búsquedas descartadas, cifras que no están en la ficha ni en los datos del producto).
+ * Cada problema se le devuelve a la IA para que lo corrija; los que quedan en la última vuelta se enseñan como avisos.
+ */
+export function problemasDeLaPropuesta(crudo: unknown, ctx: ContextoDeRevision): ProblemaDeBorrador[] {
+  const o = (crudo && typeof crudo === 'object' ? crudo : {}) as Record<string, unknown>
+  const p: ProblemaDeBorrador[] = []
+  const mal = (campo: CampoVigilado | null, t: string, grave = false) => p.push({ campo, texto: t, grave, origen: 'codigo' })
+
+  const titulo = espacios(texto(o.titulo))
+  const highlights = espacios(texto(o.highlights))
+  const bullets = (Array.isArray(o.bullets) ? o.bullets : []).map((b) => espacios(texto(b))).filter(Boolean)
+  const backend = espacios(texto(o.backend))
+  const nombre = espacios(texto(o.nombreDelProducto))
+  const categoria = espacios(texto(o.terminoDeCategoria))
+  if (!titulo) {
+    mal('titulo', 'No hay título.', true)
+    return p
+  }
+
+  // Límites del título
+  const largo = caracteresDe(titulo)
+  if (largo > LIMITE_TITULO_CARACTERES) mal('titulo', `El título tiene ${largo} caracteres y el máximo es ${LIMITE_TITULO_CARACTERES}: acórtalo quitando la variante o el diferenciador, nunca la marca, el nombre ni lo que es el producto.`)
+  const prohibidos = [...new Set(titulo.match(PROHIBIDOS_TITULO) ?? [])]
+  if (prohibidos.length > 0) mal('titulo', `El título lleva caracteres que Amazon no admite: ${prohibidos.join(' ')}.`)
+  const repes = repetidasEnTitulo(titulo)
+  if (repes.length > 0) mal('titulo', `En el título hay palabras más de dos veces: ${repes.join(', ')}.`)
+  const promo = promocionalesEn(titulo)
+  if (promo.length > 0) mal('titulo', `El título tiene lenguaje promocional: ${promo.join(', ')}.`)
+
+  // El nombre propio, copiado tal cual de la ficha actual, y dentro del título
+  const f = ctx.fichaActual
+  const fichaActualEntera = [f.titulo, f.highlights, ...f.bullets, f.descripcion].filter(Boolean).join(' \n ')
+  if (nombre) {
+    if (!contieneMarca(fichaActualEntera, nombre)) mal('titulo', `«${nombre}» no está escrito así en la ficha actual: el nombre del producto se copia exactamente como está (mismas palabras y letras), sin cambiarlo por una búsqueda.`, true)
+    else if (!contieneMarca(titulo, nombre)) mal('titulo', `El título no lleva el nombre del producto tal cual: «${nombre}».`, true)
+  }
+
+  // Lo que es el producto
+  if (!categoria) mal('titulo', 'Falta «terminoDeCategoria»: di qué es el producto con su término genérico y ponlo en el título.')
+  else if (!contieneConsulta(titulo, categoria)) mal('titulo', `El título no dice qué es el producto: falta «${categoria}».`)
+
+  // Highlights: que existan, que quepan y que no repitan el título
+  if (!highlights) mal('highlights', 'Faltan los Item Highlights.')
+  else {
+    const largoH = caracteresDe(highlights)
+    if (largoH > LIMITE_HIGHLIGHTS_CARACTERES) mal('highlights', `Los Item Highlights tienen ${largoH} caracteres y el máximo es ${LIMITE_HIGHLIGHTS_CARACTERES}.`)
+    // Dos palabras ya es repetir (el nombre del producto otra vez: «Abuelita Voladora: …»)
+    const repetidas = compartidas(highlights, titulo)
+    if (repetidas.length >= 2) mal('highlights', `Los Item Highlights repiten palabras del título (${repetidas.join(', ')}): ahí va lo que no cabe arriba, no lo mismo otra vez.`)
+  }
+
+  // Viñetas: cinco y dentro de los bytes
+  if (bullets.length !== MAX_BULLETS) mal('bullets', `Hay ${bullets.length} viñetas y tienen que ser ${MAX_BULLETS}.`)
+  const bytesBullets = bullets.reduce((s, b) => s + bytesDe(b), 0)
+  if (bytesBullets > LIMITE_BULLETS_BYTES) mal('bullets', `Las viñetas suman ${bytesBullets} bytes y el máximo es ${LIMITE_BULLETS_BYTES} (las tildes y la ñ cuentan 2): acórtalas.`)
+
+  // Las palabras que no pueden ir
+  const arribaTexto = [titulo, highlights, ...bullets].join(' \n ')
+  const noVan = (ctx.noPuedenIr ?? []).filter((w) => palabras(w).length > 0 && contieneConsulta(arribaTexto, w))
+  if (noVan.length > 0) mal(null, `Llevas palabras que no pueden ir (marcas o productos de otros, o algo que el producto no es): ${noVan.slice(0, 10).join(', ')}.`, true)
+
+  // Lo de siempre: marcas de rivales, búsquedas descartadas, marca al principio y cifras que no están en la ficha ni en los datos
+  for (const a of vigilarPropuesta({ titulo, highlights, bullets, backend }, ctx).avisos) {
+    if (a.campo === 'backend' && a.nivel === 'ambar' && /marcas de rivales/.test(a.texto)) continue
+    const cifra = /no está en la ficha actual ni en los datos del producto/.test(a.texto) ? a.texto.match(/«([^»]+)»/)?.[1] : null
+    p.push({ campo: a.campo, texto: a.texto, grave: a.nivel === 'rojo', origen: 'codigo', ...(cifra ? { orden: `Quita «${cifra}» (o la frase que lo dice): no está ni en la ficha actual ni en los datos del producto, así que no se puede afirmar aunque creas saberlo.` } : {}) })
+  }
+  return p
+}
+
+/**
+ * LLENA EL BACKEND con las palabras de las búsquedas del producto (y de Helium 10 y la publicidad) que no están arriba, hasta los 249 bytes. La IA lo deja a
+ * menudo corto o vacío (Abuelita Voladora: vacío, porque todo lo que puso ya estaba arriba y la limpieza lo quitó), y el SOP dice que todo lo que se busca y no
+ * cabe arriba va aquí. Sin marcas, sin palabras que no pueden ir, sin ASIN, sin números sueltos y sin repetir.
+ */
+/** Lo que nunca va al backend aunque se busque: la tienda y sus programas (Amazon no deja nombrar marcas, tampoco la suya) */
+const NUNCA_EN_BACKEND = ['amazon', 'prime', 'asin', 'basics', 'kindle', 'alexa']
+
+export function rellenarBackend(backend: string, arriba: string, candidatos: readonly string[], prohibidas: readonly string[] = []): { texto: string; anadidas: string[] } {
+  const usadas = new Set([...palabras(arriba), ...palabras(backend)])
+  const fuera = new Set([...prohibidas, ...NUNCA_EN_BACKEND].flatMap((x) => palabras(x)))
+  const salida = espacios(backend).split(' ').filter(Boolean)
+  const anadidas: string[] = []
+  for (const frase of candidatos) {
+    // La palabra tal cual se escribe (con sus tildes: «niños», no «ninos»), en minúsculas; la raíz, para no repetir
+    for (const w of frase.toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+      const raiz = palabras(w)[0]
+      // Sin lo promocional («ofertas», «barato»): Amazon no lo quiere ni en el backend
+      if (!raiz || usadas.has(raiz) || fuera.has(raiz) || /^\d+$/.test(w) || w.length < 3 || /^b0[a-z0-9]{8}$/.test(w) || promocionalesEn(w).length > 0) continue
+      if (bytesDe([...salida, w].join(' ')) > LIMITE_BACKEND_BYTES) continue
+      salida.push(w)
+      anadidas.push(w)
+      usadas.add(raiz)
+    }
+  }
+  return { texto: salida.join(' '), anadidas }
 }
 
 /** El idioma de cada marketplace (para la IA y para el `language_tag` de Amazon si el listing no lo trae) */
@@ -378,12 +592,22 @@ const UNIDADES: Record<string, string> = {
   kg: 'kg', g: 'g', gr: 'g', gramo: 'g', gramos: 'g', oz: 'oz', lb: 'lb',
   w: 'w', kw: 'kw', v: 'v', mah: 'mah', wh: 'wh', hz: 'hz', gb: 'gb', tb: 'tb',
   pieza: 'pieza', piezas: 'pieza', ud: 'ud', uds: 'ud', unidad: 'ud', unidades: 'ud',
+  // Cuentas que la IA se inventa a menudo (30 nov 2026: «3 pilas AA» en Abuelita Voladora, que no está en ningún sitio)
+  pila: 'pila', pilas: 'pila', bateria: 'bateria', baterias: 'bateria', jugador: 'jugador', jugadores: 'jugador', jugadora: 'jugador', jugadoras: 'jugador',
+  ano: 'año', anos: 'año', mes: 'mes', meses: 'mes', hora: 'hora', horas: 'hora', minuto: 'minuto', minutos: 'minuto', carta: 'carta', cartas: 'carta', persona: 'persona', personas: 'persona',
 }
 
+/** Los números escritos con letra (la IA escribe «tres pilas» y así se saltaba la comprobación; 30 nov 2026). «Un/una» no: saldrían demasiadas cuentas */
+const NUMEROS_EN_LETRA: Record<string, string> = { dos: '2', tres: '3', cuatro: '4', cinco: '5', seis: '6', siete: '7', ocho: '8', nueve: '9', diez: '10', once: '11', doce: '12', veinte: '20', treinta: '30', cuarenta: '40', cincuenta: '50', sesenta: '60', cien: '100', two: '2', three: '3', four: '4', five: '5', six: '6', eight: '8', ten: '10', twelve: '12' }
+
 export function cantidadesDe(texto: string | null | undefined): string[] {
-  const plano = (texto ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  const plano = (texto ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/\b(dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|veinte|treinta|cuarenta|cincuenta|sesenta|cien|two|three|four|five|six|eight|ten|twelve)\b/g, (n) => NUMEROS_EN_LETRA[n] ?? n)
   const salida = new Set<string>()
-  for (const m of plano.matchAll(/(\d+(?:[.,]\d+)*)\s*(litros?|lt|ml|cl|l|cm|mm|metros?|m|pulgadas?|kg|gramos?|gr|g|oz|lb|kw|w|v|mah|wh|hz|gb|tb|piezas?|uds?|unidad(?:es)?)(?![a-z0-9])/g)) {
+  for (const m of plano.matchAll(/(\d+(?:[.,]\d+)*)\s*(litros?|lt|ml|cl|l|cm|mm|metros?|minutos?|meses|mes|m|pulgadas?|kg|gramos?|gr|g|oz|lb|kw|w|v|mah|wh|hz|gb|tb|piezas?|uds?|unidad(?:es)?|pilas?|baterias?|jugador(?:es|as?)?|anos?|horas?|cartas?|personas?)(?![a-z0-9])/g)) {
     const crudo = m[1]
     // «1.500» y «1,5»: un punto o una coma seguidos de tres cifras son miles; si no, decimales
     const numero = /^\d{1,3}([.,]\d{3})+$/.test(crudo) ? crudo.replace(/[.,]/g, '') : crudo.replace(',', '.')
@@ -402,6 +626,8 @@ export interface ContextoDeVigilancia {
   heliumKeywords?: readonly string[]
   terminosAds?: readonly string[]
   marcasAjenas: readonly string[]
+  /** Los datos del producto de Amazon en texto (hechos.ts): una cifra que está ahí no es una invención */
+  datosDelProducto?: string
 }
 
 /**
@@ -472,13 +698,13 @@ export function vigilarPropuesta<P extends TextosPropuestos>(limpia: P, ctx: Con
 
   // 5) Cifras con unidad que no están en la ficha actual
   const f = ctx.fichaActual
-  const enFicha = new Set(cantidadesDe([f.titulo, f.highlights, ...f.bullets, f.descripcion, f.backend].filter(Boolean).join(' \n ')))
+  const enFicha = new Set(cantidadesDe([f.titulo, f.highlights, ...f.bullets, f.descripcion, f.backend, ctx.datosDelProducto].filter(Boolean).join(' \n ')))
   const fuentes = [...ctx.consultasRelevantes, ...(ctx.heliumKeywords ?? []), ...(ctx.terminosAds ?? [])]
   const nuevas = new Map<string, CampoVigilado>()
   for (const [campo, t] of todo) for (const c of cantidadesDe(t)) if (!enFicha.has(c) && !nuevas.has(c)) nuevas.set(c, campo)
   for (const [c, campo] of nuevas) {
     const de = fuentes.find((q) => cantidadesDe(q).includes(c))
-    avisos.push({ nivel: 'ambar', campo, texto: `«${c}» (en ${NOMBRE_CAMPO_VIGILADO[campo]}) no está en la ficha actual${de ? ` (sale de «${de}»)` : ''}: confirma que el producto es así, o es una invención.` })
+    avisos.push({ nivel: 'ambar', campo, texto: `«${c}» (en ${NOMBRE_CAMPO_VIGILADO[campo]}) no está en la ficha actual ni en los datos del producto${de ? ` (sale de «${de}»)` : ''}: confirma que el producto es así, o es una invención.` })
   }
 
   return { propuesta: { ...limpia, backend }, avisos }

@@ -18,17 +18,51 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { AmazonApiError, type AmazonIssue } from '@/lib/amazon/errors'
 import { parametrosDeIa } from '@/lib/ia/modelo'
 import { AMAZON_MARKETPLACES } from '@/lib/types/amazon'
-import { coberturaDe } from './cobertura'
+import { coberturaDe, normalizar, palabras } from './cobertura'
 import { cambiosAplicados, consultasGuardadas, fichasGuardadas, preciosDeListings, type FichaGuardada } from './datos'
 import { diagnosticarTodas, embudoDelProducto, esDelProducto, NOMBRE_DE_ETAPA, RESPONSABLE } from './embudo'
 import { decisionesDeBusquedas } from './ajenas-servidor'
+import { marcasPropias } from './marcas-servidor'
 import { isMissingSchema } from '@/lib/plataforma/eventos'
-import { avisosRojos, cambiosDesdeLaPropuesta, IDIOMA_DE_MARKETPLACE, instruccionesDeSistema, limpiarPropuesta, marcasAjenasDe, mensajeDeDatos, motivoFichaCambiada, propuestaCaducada, sinMarcasAjenas, vigilarPropuesta, DIAS_DE_VALIDEZ_PROPUESTA, type AvisoDeVigilancia, type CampoComparado, type PropuestaLimpia, type Razonamiento, type TextosPropuestos } from './propuesta'
+import {
+  avisosRojos,
+  cambiosDesdeLaPropuesta,
+  contieneMarca,
+  IDIOMA_DE_MARKETPLACE,
+  instruccionesDeRevision,
+  instruccionesDeSistema,
+  limpiarBackend,
+  limpiarPropuesta,
+  marcaPropiaDe,
+  marcasAjenasDe,
+  mensajeDeCorreccion,
+  mensajeDeDatos,
+  mensajeDeRevision,
+  motivoFichaCambiada,
+  problemasDeLaPropuesta,
+  palabrasVetadasDeLaRevision,
+  problemasDeLaRevision,
+  propuestaCaducada,
+  rellenarBackend,
+  sinMarcasAjenas,
+  vigilarPropuesta,
+  DIAS_DE_VALIDEZ_PROPUESTA,
+  type AvisoDeVigilancia,
+  type CampoComparado,
+  type ContextoDeRevision,
+  type DatosParaProponer,
+  type ProblemaDeBorrador,
+  type PropuestaLimpia,
+  type Razonamiento,
+  type TextosPropuestos,
+} from './propuesta'
+import { hechosDeAtributos, textoDeHechos } from './hechos'
+import { valoresDeAtributo } from './edicion'
 import { perfilesAdsDe, terminosDeAdsDelAsin } from './publicidad'
 import { terminosQueFaltanEnLaFicha } from './publicidad-calculo'
 import { palabrasQueFaltanEnElTitulo } from './resumen'
 import { DIAS_ENTRE_CAMBIOS, ventanaDeCambio } from './tareas'
-import { validarYAplicar } from './edicion-servidor'
+import { atributosDelListing, validarYAplicar } from './edicion-servidor'
 import { heliumDe } from './helium-servidor'
 import { oportunidadesParaLaIa } from './helium'
 import { analizarProducto } from './analisis-ia-servidor'
@@ -123,10 +157,33 @@ export async function propuestasParaVer(c: { connectionId: string; marketplaceId
 
 const textosDe = (f: FichaGuardada): TextosPropuestos => ({ titulo: f.titulo ?? '', ...(f.highlights ? { highlights: f.highlights } : {}), bullets: f.bullets, backend: f.backend ?? '' })
 
-/** Pide la propuesta a la IA y la guarda pendiente. Tarda unos segundos (la IA piensa) */
-export async function proponerFicha(c: { connectionId: string; marketplaceId: string; clientId: string }, asin: string, userId: string): Promise<PropuestaGuardada> {
-  const clave = process.env.OPENAI_API_KEY?.trim()
-  if (!clave) throw new Error('La IA no está configurada en el servidor (falta OPENAI_API_KEY).')
+/**
+ * EL MODELO QUE ESCRIBE LAS FICHAS. Aparte del «de siempre» del ERP (lib/ia/modelo.ts, el más barato) porque aquí se escribe poco y cada texto vale mucho:
+ * una ficha se reescribe una vez al mes como mucho. Se cambia sin tocar código con SEO_IA_MODELO. Comparado el 30 nov 2026 con fichas reales: ver
+ * `MODELO_DE_FICHAS_POR_DEFECTO`.
+ */
+export const MODELO_DE_FICHAS_POR_DEFECTO = 'gpt-6-sol'
+export const modeloDeFichas = (): string => process.env.SEO_IA_MODELO?.trim() || MODELO_DE_FICHAS_POR_DEFECTO
+/** Cuántas veces, como mucho, se le devuelve el borrador a la IA con sus problemas para que los corrija (más la primera escritura) */
+export const VUELTAS_DE_CORRECCION = 2
+
+/** Todo lo que hace falta para escribir la propuesta de un producto (lo lee `prepararPropuesta`; se separa para poder probar la escritura sin guardar nada) */
+export interface Preparacion {
+  ficha: FichaGuardada
+  datos: DatosParaProponer
+  revision: ContextoDeRevision
+  /** Las palabras que pueden ir al backend si no están arriba, por orden de importancia: búsquedas del producto, publicidad, Helium 10 y lo que ya tenía la ficha */
+  candidatosBackend: string[]
+  /** Lo que nunca va al backend: marcas (también la propia) y palabras que no pueden ir */
+  prohibidasBackend: string[]
+  /** Avisos que no dependen de lo que escriba la IA (la marca del título no es la que tiene Amazon) */
+  avisosPrevios: AvisoDeVigilancia[]
+  /** Las palabras que el análisis con IA da por buenas para este producto: la revisión no las puede vetar («abuela» en Abuelita Voladora) */
+  palabrasVerdes: string[]
+}
+
+/** Lee la ficha, las búsquedas, la publicidad, Helium 10, el análisis con IA y los datos del producto de Amazon. NO escribe nada (salvo el análisis con IA, si estaba viejo) */
+export async function prepararPropuesta(c: { connectionId: string; marketplaceId: string; clientId: string }, asin: string): Promise<Preparacion> {
   const [fichas, mes, semana] = await Promise.all([fichasGuardadas(c.connectionId, c.marketplaceId), consultasGuardadas(c.connectionId, c.marketplaceId, 'MONTH'), consultasGuardadas(c.connectionId, c.marketplaceId, 'WEEK')])
   const ficha = fichas.find((f) => f.asin === asin)
   if (!ficha || !ficha.titulo) throw new Error('Todavía no se ha leído la ficha de este producto: pulsa «Actualizar» y espera a que salga.')
@@ -143,7 +200,13 @@ export async function proponerFicha(c: { connectionId: string; marketplaceId: st
   // candidatas («la cuenta juego de mesa» para Nippon), sus nombres ajenos van con las marcas de los rivales y sus palabras rojas no pueden ir
   const analisis = await analizarProducto(c, asin).then((r) => r.analisis).catch((e) => (console.error('SEO propuesta: análisis con IA:', e instanceof Error ? e.message : e), null))
   if (analisis) decisiones.ajenas = [...decisiones.ajenas, ...analisis.busquedas.filter((b) => esAjena(b.tipo)).map((b) => b.q)]
-  const marcasAjenas = marcasAjenasDe([...(await marcasDeRivales(c, asin)), ...decisiones.marcas.map((m) => m.texto), ...(analisis ? nombresAjenos(analisis.busquedas) : [])], ficha.titulo)
+  // Lo que Amazon sabe del producto (edad, jugadores, pilas, medidas, su marca…): lo único, con la ficha, que la IA puede afirmar. Si Amazon no contesta, sin datos
+  const vivo = ficha.sku ? await atributosDelListing(c, ficha.sku).catch((e) => (console.error('SEO propuesta: datos del producto:', e instanceof Error ? e.message : e), null)) : null
+  const marcaDeAmazon = vivo ? (valoresDeAtributo(vivo.atributos, 'brand', c.marketplaceId)[0] ?? null) : null
+  // Las marcas del cliente NO son ajenas aunque el título de este producto no abra con ellas («Creative Live Games» en «Dios Hitler Gandhi…», 30 nov 2026)
+  const primeraPalabra = (m: string) => normalizar(m).split(' ')[0] ?? ''
+  const propias = new Set([...(await marcasPropias(c).catch(() => [] as string[])), ...(marcaDeAmazon ? [marcaDeAmazon] : [])].map(primeraPalabra).filter(Boolean))
+  const marcasAjenas = marcasAjenasDe([...(await marcasDeRivales(c, asin)), ...decisiones.marcas.map((m) => m.texto), ...(analisis ? nombresAjenos(analisis.busquedas) : [])], ficha.titulo).filter((m) => !propias.has(primeraPalabra(m)))
   // Fuera lo que lleva una marca de un rival ANTES de pedir nada (fallo 13): la IA no puede proponer lo que no ve
   const ads = sinMarcasAjenas(terminosQueFaltanEnLaFicha(await terminosDeAdsDelAsin(perfiles, asin).catch(() => []), ficha, 40), (t) => t.termino, marcasAjenas).quedan.slice(0, 20)
 
@@ -166,14 +229,18 @@ export async function proponerFicha(c: { connectionId: string; marketplaceId: st
   const helium = sinMarcasAjenas(oportunidadesParaLaIa((await heliumDe(c, asin).catch(() => null))?.palabras ?? [], 200), (k) => k.keyword, marcasAjenas).quedan.slice(0, 25)
   const diagnostico = (d: (typeof busquedas)[number]) => (d.veredicto.tipo === 'fuga' ? `se pierde en ${NOMBRE_DE_ETAPA[d.veredicto.etapa].toLowerCase()}` : d.veredicto.tipo === 'visibilidad' ? ((d.veredicto.fuerza ?? 0) >= 1.2 ? 'convierte bien, sale poco' : 'falta salir más') : d.veredicto.tipo === 'lider' ? 'ya manda' : '')
 
-  const datos = {
+  const datosDelProducto = vivo ? hechosDeAtributos(vivo.atributos, c.marketplaceId, vivo.languageTag) : []
+  const palabrasRojas = analisis ? Object.entries(analisis.palabras).filter(([, x]) => x.nivel === 'rojo') : []
+  const relevantesOrdenadas = [...relevantes].sort((a, b) => (b.fila.comprasTotal ?? 0) - (a.fila.comprasTotal ?? 0) || (b.fila.volumen ?? 0) - (a.fila.volumen ?? 0))
+
+  const datos: DatosParaProponer = {
     idioma,
     pais,
     precio: contexto.precioPropio,
-    ficha: { titulo: ficha.titulo, bullets: ficha.bullets, descripcion: ficha.descripcion?.slice(0, 2000) ?? null, backend: ficha.backend },
+    ficha: { titulo: ficha.titulo, highlights: ficha.highlights ?? null, bullets: ficha.bullets, descripcion: ficha.descripcion?.slice(0, 2000) ?? null, backend: ficha.backend },
+    datosDelProducto,
     embudo,
-    busquedas: [...relevantes]
-      .sort((a, b) => (b.fila.comprasTotal ?? 0) - (a.fila.comprasTotal ?? 0) || (b.fila.volumen ?? 0) - (a.fila.volumen ?? 0))
+    busquedas: relevantesOrdenadas
       .slice(0, 40)
       .map((d) => ({ consulta: d.fila.consulta, volumen: d.fila.volumen, comprasTotal: d.fila.comprasTotal, cuotaComprasTuya: d.fila.cuotaCompras, enLaFicha: coberturaDe(d.fila.consulta, ficha).faltan.length === 0, diagnostico: diagnostico(d) })),
     descartadas: descartadas.slice(0, 25),
@@ -181,38 +248,157 @@ export async function proponerFicha(c: { connectionId: string; marketplaceId: st
     terminosDeAds: ads.map((t) => ({ termino: t.termino, pedidos: t.pedidos })),
     // Helium 10 (migración 312): lo que tiene volumen y aún no sale en Brand Analytics, sin marcas de rivales. Sin CSV subido o sin la migración, nada
     palabrasDeHelium10: helium,
-    palabrasQueNoPuedenIr: analisis ? Object.entries(analisis.palabras).filter(([, v]) => v.nivel === 'rojo').slice(0, 60).map(([palabra, v]) => ({ palabra, porQue: v.motivo })) : undefined,
+    palabrasQueNoPuedenIr: palabrasRojas.length > 0 ? palabrasRojas.slice(0, 60).map(([palabra, x]) => ({ palabra, porQue: x.motivo })) : undefined,
   }
 
-  const params = parametrosDeIa({ maxSalida: 16000, esfuerzo: 'medium' })
-  const cliente = new OpenAI({ apiKey: clave, maxRetries: 1 })
-  const respuesta = await cliente.chat.completions.create({
-    ...params,
-    response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: instruccionesDeSistema(idioma) },
-      { role: 'user', content: mensajeDeDatos(datos) },
+  // La marca que tiene Amazon y la del título: si no casan, que lo mire una persona (Creative Toys en el título, «Creative Live Games» en Amazon)
+  const avisosPrevios: AvisoDeVigilancia[] = marcaDeAmazon && !contieneMarca(ficha.titulo, marcaDeAmazon) ? [{ nivel: 'ambar', campo: 'titulo', texto: `En Amazon la marca de este producto es «${marcaDeAmazon}» y el título no la lleva así: confirma con el cliente cuál es la buena.` }] : []
+  const marcaDelTitulo = marcaPropiaDe(ficha.titulo)
+
+  return {
+    ficha,
+    datos,
+    revision: {
+      fichaActual: { titulo: ficha.titulo, highlights: ficha.highlights ?? null, bullets: ficha.bullets, descripcion: ficha.descripcion, backend: ficha.backend },
+      consultasRelevantes: relevantes.map((d) => d.fila.consulta),
+      // Todas las descartadas (no solo las 25 que ve la IA): ninguna puede salir entera
+      descartadas: descartadas.map((d) => d.consulta),
+      heliumKeywords: helium.map((k) => k.keyword),
+      terminosAds: ads.map((t) => t.termino),
+      marcasAjenas,
+      datosDelProducto: textoDeHechos(datosDelProducto),
+      noPuedenIr: palabrasRojas.map(([palabra]) => palabra),
+    },
+    candidatosBackend: [
+      ...relevantesOrdenadas.map((d) => d.fila.consulta),
+      ...ads.map((t) => t.termino),
+      ...helium.map((k) => k.keyword),
+      // De la ficha actual, el backend, el título y los highlights; las viñetas no (son prosa: saldrían «recomendamos», «sacarlo»)
+      ficha.backend ?? '',
+      ficha.titulo,
+      ficha.highlights ?? '',
     ],
-  })
-  const contenido = respuesta.choices[0]?.message?.content ?? ''
-  let crudo: unknown
-  try {
-    crudo = JSON.parse(contenido)
-  } catch {
-    throw new Error('La IA ha contestado algo que no es la propuesta. Vuelve a intentarlo.')
+    prohibidasBackend: [...marcasAjenas, ...palabrasRojas.map(([palabra]) => palabra), ...(marcaDelTitulo ? [marcaDelTitulo] : []), ...(marcaDeAmazon ? [marcaDeAmazon] : [])],
+    avisosPrevios,
+    palabrasVerdes: analisis ? Object.entries(analisis.palabras).filter(([, x]) => x.nivel === 'verde').map(([palabra]) => palabra) : [],
   }
-  const limpia = limpiarPropuesta(crudo)
+}
+
+/** El peso de los problemas de un borrador: un grave (nombre cambiado, marca, descartada) pesa como diez de los otros */
+const pesoDe = (problemas: readonly ProblemaDeBorrador[]) => problemas.reduce((s, p) => s + (p.grave ? 10 : 1), 0)
+
+/**
+ * ESCRIBE LA PROPUESTA: la IA escribe, el código comprueba lo que puede (`problemasDeLaPropuesta`) y otra pasada de la IA la revisa con ojos de editor
+ * (`instruccionesDeRevision`). Si hay problemas, se le devuelven en la misma conversación para que los corrija, hasta `VUELTAS_DE_CORRECCION` veces. Se queda
+ * el borrador con menos problemas; los que sigan ahí se enseñan como avisos. Después se limpia (límites), se llena el backend y se vigila. NO guarda nada.
+ */
+export async function escribirPropuesta(prep: Preparacion, opciones: { modelo?: string } = {}): Promise<{ propuesta: PropuestaLimpia; vigilancia: AvisoDeVigilancia[]; modelo: string }> {
+  const clave = process.env.OPENAI_API_KEY?.trim()
+  if (!clave) throw new Error('La IA no está configurada en el servidor (falta OPENAI_API_KEY).')
+  const modelo = opciones.modelo ?? modeloDeFichas()
+  const entorno = { ...process.env, IA_MODELO: modelo }
+  const cliente = new OpenAI({ apiKey: clave, maxRetries: 1 })
+  const idioma = prep.datos.idioma
+
+  // Las palabras que la revisión veta (franquicias, marcas que no estaban en ninguna lista): no vuelven a entrar al llenar el backend
+  const vetadas = new Set<string>()
+  const verdes = new Set(prep.palabrasVerdes.flatMap((w) => palabras(w)))
+  // Las palabras sueltas que no pueden ir al backend. De un nombre de varias palabras («No asustes a la abuela», otro juego) solo las que no son buenas para
+  // este producto: «asustes» fuera, «abuela» no (es su búsqueda principal; 30 nov 2026 se quedaba fuera del backend de Abuelita Voladora por esto)
+  const prohibidas = (): string[] =>
+    [...prep.prohibidasBackend, ...vetadas].flatMap((x) => {
+      const w = palabras(x)
+      return w.length <= 1 ? w : w.filter((r) => !verdes.has(r))
+    })
+  /** El borrador con el backend ya limpio y lleno: lo que se revisa es lo que se va a enseñar */
+  const conBackendLleno = (crudo: Record<string, unknown>): Record<string, unknown> => {
+    const bullets = Array.isArray(crudo.bullets) ? crudo.bullets.map(String) : []
+    const arriba = [String(crudo.titulo ?? ''), String(crudo.highlights ?? ''), ...bullets].join(' \n ')
+    const propio = limpiarBackend(String(crudo.backend ?? ''), arriba).texto
+    const fuera = new Set(prohibidas())
+    const sinVetadas = propio.split(' ').filter((w) => w && !fuera.has(palabras(w)[0] ?? '')).join(' ')
+    return { ...crudo, backend: rellenarBackend(sinVetadas, arriba, prep.candidatosBackend, prohibidas()).texto }
+  }
+
+  const revisar = async (crudo: Record<string, unknown>): Promise<ProblemaDeBorrador[]> => {
+    const borrador = { nombreDelProducto: typeof crudo.nombreDelProducto === 'string' ? crudo.nombreDelProducto : '', titulo: String(crudo.titulo ?? ''), highlights: String(crudo.highlights ?? ''), bullets: Array.isArray(crudo.bullets) ? crudo.bullets.map(String) : [], backend: String(crudo.backend ?? '') }
+    const r = await cliente.chat.completions.create({
+      ...parametrosDeIa({ maxSalida: 8000, esfuerzo: 'low' }, entorno),
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: instruccionesDeRevision(idioma) },
+        { role: 'user', content: mensajeDeRevision({ ficha: prep.datos.ficha, datosDelProducto: prep.datos.datosDelProducto, borrador }) },
+      ],
+    })
+    const crudoRevision = JSON.parse(r.choices[0]?.message?.content ?? '{}') as unknown
+    // Solo marcas o franquicias de otros: una palabra buena del producto según su análisis no se veta aunque la revisión la nombre
+    for (const w of palabrasVetadasDeLaRevision(crudoRevision)) if (!palabras(w).every((x) => verdes.has(x))) vetadas.add(w)
+    return problemasDeLaRevision(crudoRevision)
+  }
+
+  const conversacion: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+    { role: 'system', content: instruccionesDeSistema(idioma) },
+    { role: 'user', content: mensajeDeDatos(prep.datos) },
+  ]
+  let mejor: { crudo: Record<string, unknown>; problemas: ProblemaDeBorrador[] } | null = null
+  const problemasPorVuelta: number[] = []
+  const corregidos: string[] = []
+  for (let vuelta = 0; vuelta <= VUELTAS_DE_CORRECCION; vuelta++) {
+    const r = await cliente.chat.completions.create({ ...parametrosDeIa({ maxSalida: 16000, esfuerzo: vuelta === 0 ? 'medium' : 'low' }, entorno), response_format: { type: 'json_object' }, messages: conversacion })
+    const contenido = r.choices[0]?.message?.content ?? ''
+    let crudo: Record<string, unknown>
+    try {
+      const x = JSON.parse(contenido) as unknown
+      crudo = conBackendLleno(x && typeof x === 'object' ? (x as Record<string, unknown>) : {})
+    } catch {
+      if (mejor) break
+      throw new Error('La IA ha contestado algo que no es la propuesta. Vuelve a intentarlo.')
+    }
+    const deRevision = await revisar(crudo).catch((e) => (console.error('SEO propuesta: revisión:', e instanceof Error ? e.message : e), [] as ProblemaDeBorrador[]))
+    // Lo que la revisión acaba de vetar sale ya del backend (es relleno nuestro: no hace falta pedírselo a la IA)
+    crudo = conBackendLleno(crudo)
+    const problemas = [...problemasDeLaPropuesta(crudo, { ...prep.revision, noPuedenIr: [...(prep.revision.noPuedenIr ?? []), ...vetadas] }), ...deRevision.filter((p) => p.campo !== 'backend' || ![...vetadas].some((w) => p.texto.toLowerCase().includes(w)))]
+    problemasPorVuelta.push(problemas.length)
+    // A igualdad, el más nuevo (ya corregido)
+    if (!mejor || pesoDe(problemas) <= pesoDe(mejor.problemas)) mejor = { crudo, problemas }
+    if (problemas.length === 0 || vuelta === VUELTAS_DE_CORRECCION) break
+    corregidos.push(...problemas.map((p) => `${p.campo ?? 'ficha'} · ${p.texto}`.slice(0, 300)))
+    conversacion.push({ role: 'assistant', content: JSON.stringify(crudo) }, { role: 'user', content: mensajeDeCorreccion(problemas) })
+  }
+  if (!mejor) throw new Error('La IA no ha devuelto la propuesta. Vuelve a intentarlo.')
+
+  const limpia = limpiarPropuesta(conBackendLleno(mejor.crudo))
   if ('error' in limpia) throw new Error(limpia.error)
-  const vigilada = vigilarPropuesta(limpia, {
-    fichaActual: { titulo: ficha.titulo, highlights: ficha.highlights ?? null, bullets: ficha.bullets, descripcion: ficha.descripcion, backend: ficha.backend },
-    consultasRelevantes: relevantes.map((d) => d.fila.consulta),
-    // Todas las descartadas (no solo las 25 que ve la IA): ninguna puede salir entera
-    descartadas: descartadas.map((d) => d.consulta),
-    heliumKeywords: helium.map((k) => k.keyword),
-    terminosAds: ads.map((t) => t.termino),
-    marcasAjenas,
-  })
-  return guardarPropuesta(c, asin, ficha, vigilada.propuesta, vigilada.avisos, params.model, userId)
+  // El backend, lleno con lo que se busca y no está arriba (la IA lo deja corto o vacío a menudo): se dice cuánto se ha añadido
+  const propioDeLaIa = limpiarBackend(String(mejor.crudo.backend ?? ''), [limpia.titulo, limpia.highlights ?? '', ...limpia.bullets].join(' ')).texto
+  const anadidas = palabrasNuevasDelBackend(propioDeLaIa, limpia.backend)
+  if (anadidas.length > 0)
+    limpia.razonamiento.cambios.push({ campo: 'backend', que: `Completado con ${anadidas.length} palabras de las búsquedas y de la ficha actual que no están arriba (${anadidas.slice(0, 8).join(', ')}${anadidas.length > 8 ? '…' : ''}).`, porQue: 'Amazon indexa el backend igual que lo de arriba: lo que se busca y no cabe arriba va aquí, hasta los 249 bytes.' })
+  const vigilada = vigilarPropuesta(limpia, prep.revision)
+  // Lo que sigue sin arreglar en el borrador elegido: los límites ya los ha recortado la limpieza (y lo dice), lo de la vigilancia ya va en sus avisos
+  const yaAvisado = new Set(vigilada.avisos.map((a) => a.texto))
+  const restantes = mejor.problemas.filter((p) => !yaAvisado.has(p.texto) && !(p.origen === 'codigo' && /caracteres y el máximo|bytes y el máximo|tienen que ser/.test(p.texto)))
+  const vigilancia: AvisoDeVigilancia[] = [
+    ...prep.avisosPrevios,
+    ...vigilada.avisos,
+    ...restantes.map((p) => ({ nivel: p.grave ? ('rojo' as const) : ('ambar' as const), campo: p.campo, texto: p.origen === 'revision' ? `Revisión de la IA: ${p.texto}` : p.texto })),
+  ]
+  const propuesta: PropuestaLimpia = { ...vigilada.propuesta, razonamiento: { ...limpia.razonamiento, revision: { vueltas: problemasPorVuelta.length, problemasPorVuelta, corregidos: corregidos.slice(0, 30) } } }
+  return { propuesta, vigilancia, modelo }
+}
+
+/** Las palabras del backend final que no había puesto la IA (las del relleno) */
+function palabrasNuevasDelBackend(deLaIa: string, final: string): string[] {
+  const antes = new Set(deLaIa.split(' ').filter(Boolean))
+  return final.split(' ').filter((w) => w && !antes.has(w))
+}
+
+/** Pide la propuesta a la IA y la guarda pendiente. Tarda un rato: la IA escribe, se revisa y corrige hasta dos veces */
+export async function proponerFicha(c: { connectionId: string; marketplaceId: string; clientId: string }, asin: string, userId: string): Promise<PropuestaGuardada> {
+  if (!process.env.OPENAI_API_KEY?.trim()) throw new Error('La IA no está configurada en el servidor (falta OPENAI_API_KEY).')
+  const prep = await prepararPropuesta(c, asin)
+  const { propuesta, vigilancia, modelo } = await escribirPropuesta(prep)
+  return guardarPropuesta(c, asin, prep.ficha, propuesta, vigilancia, modelo, userId)
 }
 
 async function guardarPropuesta(c: { connectionId: string; marketplaceId: string }, asin: string, ficha: FichaGuardada, p: PropuestaLimpia, vigilancia: AvisoDeVigilancia[], modelo: string, userId: string): Promise<PropuestaGuardada> {

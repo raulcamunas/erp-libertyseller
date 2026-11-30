@@ -173,6 +173,18 @@ async function leerListing(creds: AmazonCredentials, marketplaceId: string, sku:
   }
 }
 
+/**
+ * Los atributos del listing tal cual están ahora en Amazon (para los datos del producto que ve la IA al escribir la ficha: hechos.ts). Solo LEE. null si
+ * la conexión ya no existe o Amazon no encuentra el SKU.
+ */
+export async function atributosDelListing(c: { connectionId: string; marketplaceId: string }, sku: string): Promise<{ atributos: Record<string, unknown>; languageTag: string } | null> {
+  const r = await connectionCredentials(c.connectionId)
+  if (!r?.credentials) return null
+  const listing = await leerListing(r.credentials, c.marketplaceId, sku)
+  if ('motivo' in listing) return null
+  return { atributos: listing.ficha.atributos ?? {}, languageTag: listing.languageTag }
+}
+
 type RespuestaPatch = { status?: string; submissionId?: string; issues?: AmazonIssue[] }
 const bloquea = (r: RespuestaPatch) => r.status === 'INVALID' || (r.issues ?? []).some((i) => (i.severity ?? '').toUpperCase() === 'ERROR')
 

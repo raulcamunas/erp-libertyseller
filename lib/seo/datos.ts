@@ -10,6 +10,7 @@ import { AMAZON_MARKETPLACES, mercadosDeConexion } from '@/lib/types/amazon'
 import type { EstadoSeo } from './lectura'
 import { leerTodo, enTrozos } from './paginar'
 import { elegirPeriodo, sinDuplicados } from './periodo-mostrado'
+import { esRuidoDeAmazon } from '@/lib/cumplimiento/incidencias'
 
 export interface CuentaDeSeo {
   /** «connectionId~marketplaceId»: el identificador que viaja por la dirección y las rutas */
@@ -422,7 +423,7 @@ export async function fichasGuardadas(connectionId: string, marketplaceId: strin
     backend: (f.backend as string | null) ?? null,
     leidaAt: String(f.leida_at),
     ...(vigia ? { tituloAnterior: (f.titulo_anterior as string | null) ?? null, tituloCambiadoAt: (f.titulo_cambiado_at as string | null) ?? null } : {}),
-    ...(m312 ? { highlights: (f.highlights as string | null) ?? null, productType: (f.product_type as string | null) ?? null, issues: Array.isArray(f.issues) ? (f.issues as NonNullable<FichaGuardada['issues']>) : [] } : {}),
+    ...(m312 ? { highlights: (f.highlights as string | null) ?? null, productType: (f.product_type as string | null) ?? null, issues: Array.isArray(f.issues) ? (f.issues as NonNullable<FichaGuardada['issues']>).filter((i) => !esRuidoDeAmazon({ codigo: i.code ?? '', atributos: i.atributos ?? [], mensaje: i.message })) : [] } : {}),
     ...(m334 ? conHighlightsAMano(f) : {}),
   }))
 }

@@ -405,8 +405,8 @@ export function EditorDeFicha({
               <ExternalLink className="h-[14px] w-[14px]" /> Ver en Amazon
             </a>
           )}
-          <Boton variante="secundario" icono={Sparkles} cargando={creando} disabled={!!bilingue || creando} onClick={() => void crearConIa()} title="La IA escribe título, Item Highlights, viñetas y backend con las búsquedas de este producto (sin las de otros productos ni marcas). Se carga aquí para que lo revises: no se manda nada solo.">
-            {creando ? 'Escribiendo…' : borrador ? 'Otra versión con IA' : 'Crear con IA'}
+          <Boton variante="secundario" icono={Sparkles} cargando={creando} disabled={!!bilingue || creando} onClick={() => void crearConIa()} title="La IA escribe título, Item Highlights, viñetas y backend con las búsquedas de este producto y sus datos en Amazon, se revisa y se corrige sola (1-2 minutos). Se carga aquí para que lo revises: no se manda nada solo.">
+            {creando ? 'Escribiendo y revisando…' : borrador ? 'Otra versión con IA' : 'Crear con IA'}
           </Boton>
           <Boton variante="fantasma" icono={RotateCcw} disabled={campos.length === 0} onClick={() => { setT({ ...original, bullets: [...original.bullets] }); setValidada(null); setRechazo(null); setBorrador(null) }}>
             Deshacer

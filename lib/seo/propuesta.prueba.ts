@@ -3,7 +3,9 @@
  *   npx tsx lib/seo/propuesta.prueba.ts
  * No llama a la IA, ni a Amazon, ni a la base: aplicarPropuesta se prueba con validarYAplicar simulado.
  */
-import { avisosRojos, cambiosDesdeLaPropuesta, cantidadesDe, marcasAjenasDe, motivoFichaCambiada, propuestaCaducada, sinMarcasAjenas, vigilarPropuesta, type ContextoDeVigilancia, type TextosPropuestos } from './propuesta'
+import { avisosRojos, cambiosDesdeLaPropuesta, cantidadesDe, marcasAjenasDe, motivoFichaCambiada, problemasDeLaPropuesta, problemasDeLaRevision, propuestaCaducada, rellenarBackend, sinMarcasAjenas, vigilarPropuesta, type ContextoDeRevision, type ContextoDeVigilancia, type TextosPropuestos } from './propuesta'
+import { hechosDeAtributos, textoDeHechos } from './hechos'
+import { bytesDe } from './cobertura'
 import { aplicarPropuesta, type DepsDeAplicar, type PropuestaGuardada } from './propuesta-servidor'
 
 let fallos = 0
@@ -158,6 +160,117 @@ async function pruebasDeAplicar() {
     const r = await aplicarPropuesta(c, base.id, 'u', {}, deps)
     ok('caducada: no se manda', !r.ok && !registro.mandado && /caducado/.test(r.motivo))
   }
+}
+
+console.log('\n=== el motor de 30 nov 2026: lo que el código comprueba del borrador (Abuelita Voladora) ===')
+{
+  const abuelita = {
+    titulo: 'Creative Toys Abuelita Voladora Juego de Mesa Familiar | Set de Habilidad y Reflejos con Tendedero Giratorio | Actividad Creativa con Dado para Fiestas en Casa | 2 a 4 Jugadores',
+    highlights: '',
+    bullets: ['ACCIÓN DIVERTIDA EN FAMILIA: Disfruta de partidas dinámicas', 'CONTENIDO COMPLETO DE JUEGO: tendedero central mecanizado, figura articulada y dado'],
+    descripcion: null,
+    backend: 'juego de acción, juego para niños',
+  }
+  const ctxA = (o: Partial<ContextoDeRevision> = {}): ContextoDeRevision => ({ fichaActual: abuelita, consultasRelevantes: [], descartadas: [], marcasAjenas: [], ...o })
+  const cinco = ['REFLEJOS EN CADA TURNO: lanza el dado y cuelga la ropa antes de que gire el tendedero.', 'PARA 2 A 4 JUGADORES: partidas cortas en familia.', 'DESTREZA: practica la coordinación ojo-mano.', 'QUÉ TRAE: tendedero mecanizado, figura articulada, prendas y dado.', 'REGALO: para cumpleaños y tardes de juego.']
+  const bueno = { nombreDelProducto: 'Abuelita Voladora', terminoDeCategoria: 'Juego de Mesa', titulo: 'Creative Toys Abuelita Voladora Juego de Mesa de Reflejos 2-4 Jugadores', highlights: 'Juego de la abuela que tiende la colada antes de que sople el viento, con tendedero giratorio', bullets: cinco, backend: 'pinzas' }
+  const pb = problemasDeLaPropuesta(bueno, ctxA())
+  ok('el bueno no tiene problemas', pb.length === 0, JSON.stringify(pb))
+
+  const malo = { ...bueno, nombreDelProducto: 'Abuela Voladora', titulo: 'Creative Toys Juego reflejos Abuela voladora giratorio 2-4 jugadores' }
+  const pm = problemasDeLaPropuesta(malo, ctxA())
+  ok('«Abuela Voladora» no es el nombre de la ficha: grave', pm.some((x) => x.grave && /no está escrito así/.test(x.texto)), JSON.stringify(pm))
+  ok('y el título no dice qué es (falta «Juego de Mesa»)', pm.some((x) => /no dice qué es/.test(x.texto)), JSON.stringify(pm))
+
+  const sinNombre = problemasDeLaPropuesta({ ...bueno, titulo: 'Creative Toys Juego de Mesa Abuela Voladora de Reflejos' }, ctxA())
+  ok('nombre bien dicho pero el título lo cambia: grave', sinNombre.some((x) => x.grave && /no lleva el nombre/.test(x.texto)), JSON.stringify(sinNombre))
+
+  const repite = problemasDeLaPropuesta({ ...bueno, highlights: 'Abuelita Voladora: cuelga la colada antes del viento' }, ctxA())
+  ok('highlights que repiten el nombre del título', repite.some((x) => x.campo === 'highlights' && /repiten/.test(x.texto)), JSON.stringify(repite))
+
+  const largo = problemasDeLaPropuesta({ ...bueno, titulo: `${bueno.titulo} con Tendedero Giratorio y Dado` }, ctxA())
+  ok('título de más de 75: se pide acortar (no se corta a ciegas)', largo.some((x) => /caracteres y el máximo/.test(x.texto)), JSON.stringify(largo))
+
+  const cuatro = problemasDeLaPropuesta({ ...bueno, bullets: cinco.slice(0, 4) }, ctxA())
+  ok('cuatro viñetas: problema', cuatro.some((x) => x.campo === 'bullets' && /tienen que ser 5/.test(x.texto)), JSON.stringify(cuatro))
+
+  const prohibida = problemasDeLaPropuesta({ ...bueno, bullets: [...cinco.slice(0, 4), 'COMO ANTON ZAMPON: pero con ropa.'] }, ctxA({ noPuedenIr: ['zampon'] }))
+  ok('palabra que no puede ir en una viñeta: grave', prohibida.some((x) => x.grave && /zampon/.test(x.texto)), JSON.stringify(prohibida))
+
+  const marca = problemasDeLaPropuesta({ ...bueno, titulo: 'Abuelita Voladora Juego de Mesa de Reflejos de Creative Toys' }, ctxA())
+  ok('el título no abre con la marca: grave', marca.some((x) => x.grave && /marca/.test(x.texto)), JSON.stringify(marca))
+
+  const pilas = problemasDeLaPropuesta({ ...bueno, bullets: [...cinco.slice(0, 4), 'QUÉ TRAE: 30 cm de tendedero.'] }, ctxA({ datosDelProducto: textoDeHechos([{ dato: 'item dimensions', valor: 'length 30 cm' }]) }))
+  ok('una cifra que está en los datos del producto no es invención', !pilas.some((x) => /30 cm/.test(x.texto)), JSON.stringify(pilas))
+  const inventada = problemasDeLaPropuesta({ ...bueno, bullets: [...cinco.slice(0, 4), 'QUÉ TRAE: 45 cm de tendedero.'] }, ctxA())
+  ok('una cifra que no está en ningún sitio: se avisa', inventada.some((x) => /45 cm/.test(x.texto)), JSON.stringify(inventada))
+
+  const sinCategoria = problemasDeLaPropuesta({ ...bueno, terminoDeCategoria: '' }, ctxA())
+  ok('sin término de categoría: se pide', sinCategoria.some((x) => /terminoDeCategoria/.test(x.texto)), JSON.stringify(sinCategoria))
+}
+
+{
+  const ficha = { titulo: 'Creative Toys Abuelita Voladora Juego de Mesa | 2 a 4 Jugadores', highlights: null, bullets: ['Para niños a partir de 4 años'], descripcion: null, backend: null }
+  const r = vigilarPropuesta({ titulo: ficha.titulo, highlights: 'Necesita 3 pilas AA no incluidas; de 2 a 4 jugadores, desde 4 años', bullets: ['Partidas de 20 minutos'], backend: '' }, { fichaActual: ficha, consultasRelevantes: [], descartadas: [], marcasAjenas: [] })
+  ok('«3 pilas» que no está en ningún sitio: se avisa (Abuelita Voladora, 30 nov 2026)', r.avisos.some((a) => /3 pila/.test(a.texto)), JSON.stringify(r.avisos))
+  ok('«20 minutos» inventados: se avisa', r.avisos.some((a) => /20 minuto/.test(a.texto)), JSON.stringify(r.avisos))
+  const enLetra = vigilarPropuesta({ titulo: ficha.titulo, highlights: '', bullets: ['Funciona con tres pilas AA, no incluidas.', 'Gana quien cuelgue cuatro jugadores'], backend: '' }, { fichaActual: ficha, consultasRelevantes: [], descartadas: [], marcasAjenas: [] })
+  ok('«tres pilas» con letra también se avisa', enLetra.avisos.some((a) => /3 pila/.test(a.texto)), JSON.stringify(enLetra.avisos))
+  ok('«cuatro jugadores» con letra está en la ficha (2 a 4 Jugadores): no se avisa', !enLetra.avisos.some((a) => /jugador/.test(a.texto)), JSON.stringify(enLetra.avisos))
+  ok('«4 jugadores» y «4 años» sí están en la ficha: no se avisa', !r.avisos.some((a) => /jugador|año/.test(a.texto)), JSON.stringify(r.avisos))
+  const conDatos = vigilarPropuesta({ titulo: ficha.titulo, highlights: 'Necesita 3 pilas AA', bullets: [], backend: '' }, { fichaActual: ficha, consultasRelevantes: [], descartadas: [], marcasAjenas: [], datosDelProducto: 'number of batteries: 3 pilas' })
+  ok('si está en los datos del producto, no es invención', !conDatos.avisos.some((a) => /pila/.test(a.texto)), JSON.stringify(conDatos.avisos))
+}
+
+console.log('\n=== el backend se llena con lo que se busca y no está arriba ===')
+{
+  const arriba = 'Creative Toys Abuelita Voladora Juego de Mesa de Reflejos 2-4 Jugadores'
+  const r = rellenarBackend('pinzas', arriba, ['juego abuela voladora', 'juego para niños', 'acción, fiesta infantil', 'anton zampon', 'B0F8VTB344'], ['Anton Zampon', 'Creative Toys'])
+  ok('añade abuela, niños, acción, fiesta, infantil (con sus tildes)', r.texto === 'pinzas abuela niños acción fiesta infantil', r.texto)
+  ok('no repite lo de arriba (juego, voladora) ni mete prohibidas ni ASIN', !/juego|voladora|zampon|b0f8/.test(r.texto), r.texto)
+  const lleno = rellenarBackend('', '', Array.from({ length: 80 }, (_, i) => `palabra${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`))
+  ok('nunca pasa de 249 bytes', bytesDe(lleno.texto) <= 249 && bytesDe(lleno.texto) > 230, String(bytesDe(lleno.texto)))
+}
+
+console.log('\n=== los datos del producto salen de los atributos de Amazon ===')
+{
+  const MP = 'A1RKKUPIHCS9HS'
+  const h = hechosDeAtributos(
+    {
+      item_name: [{ value: 'Título', marketplace_id: MP }],
+      bullet_point: [{ value: 'Viñeta', marketplace_id: MP }],
+      compliance_media: [{ source_location: 'https://x', marketplace_id: MP }],
+      brand: [{ value: 'Creative Live Games', marketplace_id: MP }],
+      manufacturer_minimum_age: [{ value: 48, unit: 'months', marketplace_id: MP }],
+      batteries_required: [{ value: true, marketplace_id: MP }],
+      item_dimensions: [{ length: { value: 26.7, unit: 'centimeters' }, width: { value: 8.5, unit: 'centimeters' }, marketplace_id: MP }],
+      material: [{ value: 'Cartón', language_tag: 'es_ES', marketplace_id: MP }, { value: 'Plástico', language_tag: 'es_ES', marketplace_id: MP }, { value: 'Karton', language_tag: 'de_DE', marketplace_id: MP }],
+      color: [{ value: 'Rojo', marketplace_id: 'A13V1IB3VIYZZH' }],
+      num_batteries: [{ quantity: 3, type: 'aa', marketplace_id: MP }],
+      maximum_number_of_players: [{ value: 4, marketplace_id: MP }],
+    },
+    MP,
+    'es_ES'
+  )
+  const de = (d: string) => h.find((x) => x.dato === d)?.valor
+  ok('fuera los textos, las fotos y el cumplimiento', !h.some((x) => /item name|bullet point|compliance/.test(x.dato)), JSON.stringify(h))
+  ok('marca', de('brand') === 'Creative Live Games', JSON.stringify(h))
+  ok('edad mínima con su unidad y en años', de('manufacturer minimum age') === '48 months (4 años)', JSON.stringify(h))
+  ok('pilas: sí', de('batteries required') === 'sí', JSON.stringify(h))
+  ok('medidas anidadas', de('item dimensions') === 'length 26.7 centimeters, width 8.5 centimeters', JSON.stringify(h))
+  ok('material solo en su idioma', de('material') === 'Cartón, Plástico', JSON.stringify(h))
+  ok('lo de otro marketplace no entra', de('color') === undefined, JSON.stringify(h))
+  ok('pilas contadas en español', de('num batteries') === 'quantity 3, type aa (3 pilas)', JSON.stringify(h))
+  ok('jugadores contados', de('maximum number of players') === '4 jugadores', JSON.stringify(h))
+  ok('y la comprobación de cifras las encuentra', cantidadesDe(textoDeHechos(h)).includes('3 pila') && cantidadesDe(textoDeHechos(h)).includes('4 año'), JSON.stringify(cantidadesDe(textoDeHechos(h))))
+}
+
+console.log('\n=== lo que devuelve la revisión ===')
+{
+  const r = problemasDeLaRevision({ problemas: [{ campo: 'titulo', problema: '«Abuela voladora giratorio» no concuerda', arreglo: 'Tendedero Giratorio' }, { campo: 'otro', problema: 'raro' }, { problema: '' }] })
+  ok('dos problemas, el campo desconocido queda sin campo', r.length === 2 && r[0].campo === 'titulo' && r[1].campo === null, JSON.stringify(r))
+  ok('con su arreglo', /→ Tendedero Giratorio/.test(r[0].texto), r[0].texto)
+  ok('basura: ninguno', problemasDeLaRevision('nada').length === 0)
 }
 
 pruebasDeAplicar().then(() => {

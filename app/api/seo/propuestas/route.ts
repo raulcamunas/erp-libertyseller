@@ -15,7 +15,8 @@ import { abrirCuentaSeo, errorDeRutaSeo } from '@/lib/seo/ruta'
  */
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
-export const maxDuration = 120
+// La IA escribe, se revisa y corrige hasta dos veces: 1-2 minutos
+export const maxDuration = 300
 
 const SIN_MIGRACION = 'Falta lanzar la migración 299 en Supabase: sin ella no hay dónde guardar las propuestas.'
 
