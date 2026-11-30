@@ -66,6 +66,7 @@ export type AmazonOperation =
   // ---------- La del dinero, con el IVA separado del precio ----------
   | 'listFinancialEvents'
   | 'listFinancialEventGroups'
+  | 'listTransactions'
   // ---------- Las del seguimiento de envíos a FBA ----------
   | 'getInboundShipments'
   | 'getInboundShipmentItems'
@@ -220,6 +221,8 @@ export const AMAZON_RATE_LIMITS: Record<AmazonOperation, RateLimitSpec> = {
   listFinancialEvents: { rate: 0.5, burst: 1 },
   /** Las liquidaciones (pagos al banco) para el flujo de caja: 0,5 por segundo con ráfaga de 30 (publicado). Pocas páginas */
   listFinancialEventGroups: { rate: 0.5, burst: 5 },
+  /** Finances 2024-06-19 · las transacciones, también las DIFERIDAS (Amazon aún no las ha liberado): 0,5 por segundo con ráfaga de 10 (publicado) */
+  listTransactions: { rate: 0.5, burst: 5 },
 
   /** Solicitations API: 1 por segundo con ráfaga de 5 (publicado). De momento solo la usa la sonda de reseñas */
   getSolicitationActionsForOrder: { rate: 1, burst: 5 },
