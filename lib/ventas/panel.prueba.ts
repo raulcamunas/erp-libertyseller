@@ -288,5 +288,17 @@ console.log('=== el resumen del día ===')
   ok('sin coste puesto no resta (pero cuenta las unidades)', totalizar([perdida], 0, {}).perdidasEntrada === 0 && totalizar([perdida], 0, {}).unidadesPerdidasEntrada === 3)
 }
 
+
+console.log('\n=== las ventas ya sin promociones, como Sellerboard (Opinas, 30 nov 2026) ===')
+{
+  const f: FilaPanel = { dia: '2026-11-10', mkt: 'A1RKKUPIHCS9HS', sku: 'X', asin: null, unidades: 1, pedidos: 1, ventas: 24.89, promo: 4.99, referral: 0, fba: -3.51, otras: 0, estimadas: 0, reembolsos: 0, reembolsado: 0, comisionReembolso: 0, ajustes: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0 }
+  const t = totalizar([f], { pct: 21, porPais: false }, { X: 2 })
+  ok('ventas = cobrado − promoción', casi(t.ventas, 19.9), String(t.ventas))
+  ok('la promoción se sigue sabiendo', casi(t.promo, 4.99), String(t.promo))
+  // La ganancia no cambia: 19,90 − IVA (19,90 × 21/121) − 3,51/1,21 − 2
+  ok('la promoción no se resta dos veces', casi(t.neto, 19.9 - 19.9 * (21 / 121) - 3.51 / 1.21 - 2), String(t.neto))
+  ok('el precio medio es el cobrado', casi(t.precioMedio ?? 0, 19.9), String(t.precioMedio))
+}
+
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTODO BIEN')
 if (fallos) process.exit(1)

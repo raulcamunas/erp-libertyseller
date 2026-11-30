@@ -310,7 +310,7 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
 
   // La minigráfica de cada baldosa: las ventas de cada día del periodo (o de los 14 días hasta su final, si es de un día o dos)
   const ventasPorDia = new Map<string, number>()
-  for (const f of filas) ventasPorDia.set(f.dia, (ventasPorDia.get(f.dia) ?? 0) + f.ventas)
+  for (const f of filas) ventasPorDia.set(f.dia, (ventasPorDia.get(f.dia) ?? 0) + f.ventas - f.promo)
   const serieDe = (p: Periodo) => {
     const desde = p.desde < sumarDias(p.hasta, -13) ? p.desde : sumarDias(p.hasta, -13)
     const out: number[] = []

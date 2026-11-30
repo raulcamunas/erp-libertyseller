@@ -87,7 +87,7 @@ async function leerResumenDeCuentas(desde: string, hasta: string, compDesde: str
       const filas = todas.filter((f) => f.dia >= desde && f.dia <= hasta)
       const dias = new Map<string, number>()
       for (let d = Date.parse(`${inicio}T00:00:00Z`); d <= Date.parse(`${hasta}T00:00:00Z`); d += 86_400_000) dias.set(new Date(d).toISOString().slice(0, 10), 0)
-      for (const f of todas) dias.set(f.dia, (dias.get(f.dia) ?? 0) + f.ventas)
+      for (const f of todas) dias.set(f.dia, (dias.get(f.dia) ?? 0) + f.ventas - f.promo)
       return { id: cu.id, t: totalizar(filas, iva, costes), c: comp ? totalizar(comp, iva, costes) : null, serie: [...dias.values()].map((v) => Math.round(v * 100) / 100) }
     }),
   )

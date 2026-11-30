@@ -42,6 +42,8 @@ const FILAS: FilaPyG[] = [
     hijos: [
       { id: 'ventasOrg', texto: 'Orgánico', valor: (t) => t.ventas - t.ventasPpc, formato: 'euros' },
       { id: 'ventasPpc', texto: 'Publicidad (mismo día)', valor: (t) => t.ventasPpc, formato: 'euros' },
+      // Las ventas ya van sin las promociones (como Sellerboard): se enseñan aquí, no se restan otra vez
+      { id: 'promo', texto: 'Promociones (ya descontadas)', valor: (t) => -t.promo, formato: 'euros' },
     ],
   },
   {
@@ -56,7 +58,6 @@ const FILAS: FilaPyG[] = [
   },
   { id: 'pedidos', texto: 'Pedidos', valor: (t) => t.pedidos, formato: 'numero' },
   { id: 'reembolsos', texto: 'Reembolsos', valor: (t) => t.reembolsos, formato: 'numero', mejor: 'baja' },
-  { id: 'promo', texto: 'Promociones', valor: (t) => -t.promo, formato: 'euros' },
   { id: 'publicidad', texto: 'Costes publicitarios', valor: (t) => -t.publicidad, formato: 'euros' },
   {
     id: 'costeReembolso',
