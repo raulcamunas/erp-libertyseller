@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowRight, Download, LayoutGrid, Plus, Rows3, Search, Trash2 } from 'lucide-react'
+import { ArrowRight, Download, LayoutGrid, ListChecks, Plus, Rows3, Search, Trash2, X } from 'lucide-react'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { CAJA, Chispa } from '@/components/marketing-test/piezas'
 import { entero, porcentaje } from '@/components/marketing-test/formato'
 import { llamar } from '@/components/marketing-test/llamar'
 import { Vacio } from '@/components/plataforma/comun'
 import { resumenDeProducto } from '@/lib/seo/resumen'
-import { consultasDe, decisionesDe, diagnosticoDe, estiloDeVeredicto, fichaDe, nombreDe, serieDe, useEsOrdenador } from './comun'
+import { Casilla, consultasDe, decisionesDe, diagnosticoDe, estiloDeVeredicto, fichaDe, nombreDe, serieDe, useEsOrdenador } from './comun'
 import { revisarFicha } from '@/lib/seo/norma'
 import { RESPONSABLE, RESPONSABLE_INFRAEXPUESTA } from '@/lib/seo/embudo'
 import type { PuntoDeEvolucion } from '@/lib/seo/datos'
@@ -108,6 +108,36 @@ export function PestanaSeoProductos({
     }
   }
 
+  // SELECCIÓN MÚLTIPLE (Raúl, 30 nov 2026: «he importado muchos, ¿cómo los borro?»). null = sin seleccionar; con un conjunto, pulsar un producto lo marca
+  const [seleccion, setSeleccion] = useState<Set<string> | null>(null)
+  const [quitando, setQuitando] = useState(false)
+  const alternar = useCallback((id: string) => setSeleccion((s) => {
+    if (!s) return s
+    const n = new Set(s)
+    if (n.has(id)) n.delete(id)
+    else n.add(id)
+    return n
+  }), [])
+  // Los que no tienen ninguna búsqueda de Brand Analytics (lo normal en los importados de golpe que no venden)
+  const sinBusquedas = useMemo(() => datos.productos.filter((p) => consultasDe(datos, p.asin, 'MONTH').length === 0 && consultasDe(datos, p.asin, 'WEEK').length === 0).map((p) => p.id), [datos])
+
+  async function quitarSeleccionados() {
+    const ids = [...(seleccion ?? [])]
+    if (ids.length === 0) return
+    if (!window.confirm(`¿Dejar de seguir ${ids.length} producto${ids.length === 1 ? '' : 's'}? Sus búsquedas guardadas se quedan, pero no se volverán a leer.`)) return
+    setQuitando(true)
+    try {
+      const r = await llamar<{ quitados: number }>('/api/seo/productos', { metodo: 'DELETE', cuerpo: { cuenta: cuentaId, ids } })
+      toast.success(`${r.quitados} producto${r.quitados === 1 ? '' : 's'} menos.`)
+      setSeleccion(null)
+      recargar()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se han podido quitar.')
+    } finally {
+      setQuitando(false)
+    }
+  }
+
   async function quitar(id: string, nombre: string) {
     if (!window.confirm(`¿Dejar de seguir «${nombre}»? Sus búsquedas guardadas se quedan, pero no se volverán a leer.`)) return
     try {
@@ -148,6 +178,11 @@ export function PestanaSeoProductos({
           <Download className="h-[14px] w-[14px]" /> Traer los de Marketing Test
         </button>
         <span className="text-[12px] text-[var(--ls-t4)]">{datos.productos.length} {datos.productos.length === 1 ? 'producto seguido' : 'productos seguidos'}</span>
+        {datos.productos.length > 0 && seleccion === null && (
+          <button type="button" onClick={() => setSeleccion(new Set())} className="inline-flex h-[32px] items-center gap-[6px] rounded-[9px] border border-[var(--ls-linea)] px-3 text-[12.5px] font-medium text-[var(--ls-t2)] transition-colors hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]" title="Marcar varios para dejar de seguirlos de una vez">
+            <ListChecks className="h-[14px] w-[14px]" /> Seleccionar
+          </button>
+        )}
         {esOrdenador && datos.productos.length > 0 && (
           <div className="ml-auto flex rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-[3px]">
             {(['mosaico', 'tabla'] as const).map((v) => (
@@ -162,12 +197,48 @@ export function PestanaSeoProductos({
 
       {anadiendo && <SelectorDelCatalogo cuentaId={cuentaId} cerrar={() => setAnadiendo(false)} hecho={recargar} />}
 
+      {seleccion !== null && (
+        <div className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-[12px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-3 py-2 shadow-[var(--ls-sombra-2)]">
+          <span className="text-[12.5px] font-semibold text-[var(--ls-t1)]">
+            {seleccion.size} {seleccion.size === 1 ? 'seleccionado' : 'seleccionados'}
+          </span>
+          <span className="text-[12px] text-[var(--ls-t4)]">pulsa los productos para marcarlos</span>
+          <button type="button" onClick={() => setSeleccion(new Set(datos.productos.map((p) => p.id)))} className="h-[28px] rounded-[8px] px-[9px] text-[12px] font-medium text-[var(--ls-t2)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]">
+            Todos
+          </button>
+          {sinBusquedas.length > 0 && (
+            <button type="button" onClick={() => setSeleccion(new Set(sinBusquedas))} className="h-[28px] rounded-[8px] px-[9px] text-[12px] font-medium text-[var(--ls-t2)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]" title="Los que no tienen ninguna búsqueda de Brand Analytics">
+              Los {sinBusquedas.length} sin búsquedas
+            </button>
+          )}
+          {seleccion.size > 0 && (
+            <button type="button" onClick={() => setSeleccion(new Set())} className="h-[28px] rounded-[8px] px-[9px] text-[12px] font-medium text-[var(--ls-t2)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]">
+              Ninguno
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              disabled={seleccion.size === 0 || quitando}
+              onClick={() => void quitarSeleccionados()}
+              className="inline-flex h-[30px] items-center gap-[6px] rounded-[9px] px-3 text-[12.5px] font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-40"
+              style={{ background: COLOR_ESTADO.rojo }}
+            >
+              <Trash2 className="h-[13px] w-[13px]" /> {quitando ? 'Quitando…' : `Dejar de seguir (${seleccion.size})`}
+            </button>
+            <button type="button" onClick={() => setSeleccion(null)} className="inline-flex h-[30px] items-center gap-[5px] rounded-[9px] px-2 text-[12.5px] text-[var(--ls-t3)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]">
+              <X className="h-[13px] w-[13px]" /> Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
       {datos.productos.length === 0 ? (
         <Vacio icono={<Search />} titulo="Todavía no sigues ningún producto en este país">
           Añádelos del catálogo de la cuenta o tráete los mismos que trabajas en Marketing Test. En cuanto haya alguno, el ERP lee su ficha y pide a Amazon las búsquedas donde aparece.
         </Vacio>
       ) : esOrdenador && vista === 'tabla' ? (
-        <TablaDeProductos datos={datos} abrir={setAbierto} quitar={quitar} movimientos={movimientos} tareas={tareas} gasto4={gasto4} conGasto={!!historial?.gastoSemanal} />
+        <TablaDeProductos datos={datos} abrir={setAbierto} quitar={quitar} movimientos={movimientos} tareas={tareas} gasto4={gasto4} conGasto={!!historial?.gastoSemanal} seleccion={seleccion} alternar={alternar} />
       ) : vista === 'mosaico' || esOrdenador ? (
         <MosaicoDeProductos
           cuentaId={cuentaId}
@@ -176,6 +247,8 @@ export function PestanaSeoProductos({
           tareas={tareas}
           gasto4={gasto4}
           quitar={quitar}
+          seleccion={seleccion}
+          alternar={alternar}
           historial={historial}
           verBusquedas={verBusquedas}
           verBusqueda={verBusqueda}
@@ -393,6 +466,8 @@ function TablaDeProductos({
   tareas,
   gasto4,
   conGasto,
+  seleccion,
+  alternar,
 }: {
   datos: DatosSeo
   abrir: (asin: string) => void
@@ -401,6 +476,9 @@ function TablaDeProductos({
   tareas: readonly Tarea[]
   gasto4: (asin: string) => number | null
   conGasto: boolean
+  /** Con selección, pulsar una fila la marca en vez de abrirla */
+  seleccion?: ReadonlySet<string> | null
+  alternar?: (id: string) => void
 }) {
   const sinBa = new Set(datos.lectura.asinsSinBa ?? [])
   const th = 'px-3 py-2 text-left text-[11px] font-medium text-[var(--ls-t4)]'
@@ -410,7 +488,8 @@ function TablaDeProductos({
       <table className="w-full min-w-[920px] text-[12.5px]">
         <thead>
           <tr>
-            <th className={`${th} pl-4`}>Producto</th>
+            {seleccion && <th className={`${th} w-[36px] pl-4`} />}
+            <th className={`${th} ${seleccion ? '' : 'pl-4'}`}>Producto</th>
             <th className={th}>Cuota de compras</th>
             <th className={th}>Embudo</th>
             <th className={th}>Ficha</th>
@@ -436,8 +515,22 @@ function TablaDeProductos({
             const graveTarea = tareas.some((t) => t.asin === p.asin && t.gravedad === 'grave')
             const g = gasto4(p.asin)
             return (
-              <tr key={p.id} className="cursor-pointer hover:[&>td]:bg-[var(--ls-sup2)]" onClick={(ev) => { if (!(ev.target as HTMLElement).closest('button')) abrir(p.asin) }}>
-                <td className={`${td} pl-4`}>
+              <tr
+                key={p.id}
+                className="cursor-pointer hover:[&>td]:bg-[var(--ls-sup2)]"
+                style={seleccion?.has(p.id) ? { background: 'color-mix(in srgb, var(--ls-acc) 8%, transparent)' } : undefined}
+                onClick={(ev) => {
+                  if ((ev.target as HTMLElement).closest('button')) return
+                  if (seleccion) alternar?.(p.id)
+                  else abrir(p.asin)
+                }}
+              >
+                {seleccion && (
+                  <td className={`${td} pl-4`}>
+                    <Casilla marcada={seleccion.has(p.id)} />
+                  </td>
+                )}
+                <td className={`${td} ${seleccion ? '' : 'pl-4'}`}>
                   <div className="max-w-[300px] truncate font-medium text-[var(--ls-t1)]" title={nombre}>{nombre}</div>
                   <div className="flex items-center gap-1.5 text-[11px] text-[var(--ls-t4)]">
                     <span className="font-mono">{p.asin}</span>
@@ -481,7 +574,7 @@ function TablaDeProductos({
                 </td>
                 {conGasto && <td className={`${td} text-right tabular-nums text-[var(--ls-t2)]`}>{g == null ? '—' : entero(Math.round(g))}</td>}
                 <td className={`${td} text-right`}>
-                  <button type="button" onClick={() => quitar(p.id, nombre)} className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-[var(--ls-t4)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]" title="Dejar de seguir">
+                  <button type="button" disabled={!!seleccion} onClick={() => quitar(p.id, nombre)} className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-[var(--ls-t4)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)] disabled:opacity-0" title="Dejar de seguir">
                     <Trash2 className="h-[14px] w-[14px]" />
                   </button>
                 </td>
@@ -493,3 +586,4 @@ function TablaDeProductos({
     </div>
   )
 }
+

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { fail } from '@/lib/amazon/api'
-import { catalogoSeo, dejarDeSeguir, productosDeMarketingTest, seguirProductos } from '@/lib/seo/datos'
+import { catalogoSeo, dejarDeSeguir, dejarDeSeguirVarios, productosDeMarketingTest, seguirProductos } from '@/lib/seo/datos'
 import { reiniciarLectura } from '@/lib/seo/lectura'
 import { abrirCuentaSeo, errorDeRutaSeo } from '@/lib/seo/ruta'
 import { AMAZON_MARKETPLACES } from '@/lib/types/amazon'
@@ -12,6 +12,7 @@ import { AMAZON_MARKETPLACES } from '@/lib/types/amazon'
  *   POST   {cuenta, productos: [{asin, sku, nombre}]}  → seguir esos productos
  *   POST   {cuenta, accion: 'importar-marketing'}      → seguir los mismos que en Marketing Test (mismo cliente y país)
  *   DELETE {cuenta, id}                                → dejar de seguir uno
+ *   DELETE {cuenta, ids: [...]}                        → dejar de seguir varios (selección múltiple; hasta 500)
  *
  * Añadir o quitar productos vuelve a pedir el mes y la semana a Amazon, ya con la lista nueva.
  */
@@ -52,9 +53,17 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const body = (await request.json().catch(() => ({}))) as { cuenta?: unknown; id?: unknown }
+    const body = (await request.json().catch(() => ({}))) as { cuenta?: unknown; id?: unknown; ids?: unknown }
     const a = await abrirCuentaSeo(body.cuenta)
     if (a instanceof NextResponse) return a
+    if (Array.isArray(body.ids)) {
+      const ids = [...new Set(body.ids.filter((x): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)))]
+      if (ids.length === 0) return fail(400, 'No hay productos elegidos.')
+      if (ids.length > 500) return fail(400, 'Como mucho 500 de una vez.')
+      const quitados = await dejarDeSeguirVarios(a.connectionId, a.marketplaceId, ids)
+      await reiniciarLectura({ connectionId: a.connectionId, marketplaceId: a.marketplaceId })
+      return NextResponse.json({ ok: true, quitados })
+    }
     if (typeof body.id !== 'string') return fail(400, 'Falta el producto.')
     await dejarDeSeguir(a.connectionId, a.marketplaceId, body.id)
     await reiniciarLectura({ connectionId: a.connectionId, marketplaceId: a.marketplaceId })

@@ -479,3 +479,16 @@ export function IrA({ texto, onClick }: { texto: string; onClick: () => void }) 
     </button>
   )
 }
+
+/** La casilla de la selección múltiple (mosaico y tabla) */
+export function Casilla({ marcada }: { marcada: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors"
+      style={marcada ? { background: 'var(--ls-acc)', borderColor: 'var(--ls-acc)' } : { borderColor: 'var(--ls-linea2)', background: 'var(--ls-sup)' }}
+    >
+      {marcada && <Check className="h-[12px] w-[12px] text-white" strokeWidth={3} />}
+    </span>
+  )
+}

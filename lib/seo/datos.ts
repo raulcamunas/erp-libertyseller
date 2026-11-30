@@ -137,6 +137,17 @@ export async function dejarDeSeguir(connectionId: string, marketplaceId: string,
   if (error) throw error
 }
 
+/** Deja de seguir varios a la vez (selección múltiple de Productos, 30 nov 2026). Solo los de esta cuenta y país. Devuelve cuántos se han quitado */
+export async function dejarDeSeguirVarios(connectionId: string, marketplaceId: string, ids: readonly string[]): Promise<number> {
+  let quitados = 0
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await createServiceClient().from('seo_productos').delete().eq('connection_id', connectionId).eq('marketplace_id', marketplaceId).in('id', ids.slice(i, i + 100)).select('id')
+    if (error) throw error
+    quitados += data?.length ?? 0
+  }
+  return quitados
+}
+
 /** Los productos del catálogo de la cuenta (SP-API) en ese país, para elegir cuál seguir. `q` busca en SKU, ASIN y título */
 export async function catalogoSeo(connectionId: string, marketplaceId: string, q: string): Promise<Array<{ sku: string; asin: string; titulo: string | null; seguido: boolean }>> {
   const service = createServiceClient()

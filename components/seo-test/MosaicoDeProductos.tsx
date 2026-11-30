@@ -12,7 +12,7 @@ import { revisarFicha } from '@/lib/seo/norma'
 import { puntuarListing } from '@/lib/seo/puntuacion'
 import { resumenDeProducto } from '@/lib/seo/resumen'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
-import { consultasDe, decisionesDe, diagnosticoDe, estiloDeVeredicto, fichaDe, nombreDe, serieDe } from './comun'
+import { Casilla, consultasDe, decisionesDe, diagnosticoDe, estiloDeVeredicto, fichaDe, nombreDe, serieDe } from './comun'
 import type { DatosSeo } from './useCuentaSeo'
 import { AnilloDePuntuacion, colorDePuntuacion } from './TarjetaDelEstudio'
 import { FichaDelProducto } from './FichaDelProducto'
@@ -73,6 +73,8 @@ export function MosaicoDeProductos({
   verFicha,
   verHoy,
   verCompetencia,
+  seleccion,
+  alternar,
 }: {
   cuentaId: string
   datos: DatosSeo
@@ -80,6 +82,9 @@ export function MosaicoDeProductos({
   tareas: readonly Tarea[]
   gasto4: (asin: string) => number | null
   quitar: (id: string, nombre: string) => void
+  /** Con selección (Productos → «Seleccionar»), pulsar una tarjeta la marca en vez de abrirla */
+  seleccion?: ReadonlySet<string> | null
+  alternar?: (id: string) => void
   historial?: { filas: ConsultaHistorica[]; gastoSemanal: GastoSemanal[] | null }
   verBusquedas: (asin: string) => void
   verBusqueda?: (asin: string, consulta: string) => void
@@ -179,9 +184,16 @@ export function MosaicoDeProductos({
               exit={{ opacity: 0, scale: 0.96 }}
               transition={{ type: 'spring', stiffness: 260, damping: 26, delay: Math.min(i, 12) * 0.03 }}
               whileHover={{ y: -3 }}
-              onClick={() => setAbierto(f.asin)}
+              onClick={() => (seleccion ? alternar?.(f.id) : setAbierto(f.asin))}
+              aria-pressed={seleccion ? seleccion.has(f.id) : undefined}
               className="group relative flex cursor-pointer flex-col overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] transition-[border-color,box-shadow] hover:border-[var(--ls-linea2)] hover:shadow-[var(--ls-sombra-2)]"
+              style={seleccion?.has(f.id) ? { borderColor: 'var(--ls-acc)', boxShadow: '0 0 0 1px var(--ls-acc)' } : undefined}
             >
+              {seleccion && (
+                <span className="absolute left-2 top-2 z-10">
+                  <Casilla marcada={seleccion.has(f.id)} />
+                </span>
+              )}
               {/* Brillo del color de la puntuación al pasar el ratón */}
               <span aria-hidden className="pointer-events-none absolute -right-12 -top-12 h-32 w-32 rounded-full opacity-0 blur-2xl transition-opacity duration-300 group-hover:opacity-30" style={{ background: f.puntuacion != null ? colorDePuntuacion(f.puntuacion) : 'var(--ls-acc)' }} />
               <div className="relative flex items-start gap-3 p-3">
