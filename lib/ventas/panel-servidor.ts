@@ -325,6 +325,26 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
     }
   }
 
+  // La publicidad por producto de los meses que Amazon Ads ya no da (migración 367, traída de Sellerboard): hasta el último día que tiene, manda ELLA (la de las
+  // facturas o de los informes de esos días no cuenta, para no sumarla dos veces)
+  const externa = await publicidadExterna(connectionId, desde, hasta)
+  if (externa) {
+    for (const f of filas) {
+      if (f.dia > externa.hastaDia) continue
+      f.publicidad = 0
+      f.ventasPpc = 0
+      f.unidadesPpc = 0
+    }
+    for (const e of externa.filas) {
+      const f = filas.find((x) => x.dia === e.dia && x.sku === e.sku && x.mkt === e.mkt)
+      if (f) {
+        f.publicidad += e.publicidad
+        f.ventasPpc += e.ventasPpc
+        f.unidadesPpc += e.unidadesPpc
+      } else filas.push({ dia: e.dia, mkt: e.mkt, sku: e.sku, asin: null, unidades: 0, pedidos: 0, ventas: 0, promo: 0, referral: 0, fba: 0, otras: 0, estimadas: 0, reembolsos: 0, reembolsado: 0, comisionReembolso: 0, ajustes: 0, publicidad: e.publicidad, ventasPpc: e.ventasPpc, unidadesPpc: e.unidadesPpc })
+    }
+  }
+
   // Lo que Amazon NO recibió de los envíos que cerró en el periodo (migración 364): en el día del cierre, en su SKU (Sellerboard, «Missing from inbound»)
   for (const p of await perdidasDeEntrada(connectionId, desde, hasta, mercado)) {
     const f = filas.find((x) => x.dia === p.dia && x.sku === p.sku && x.mkt === p.mkt)
@@ -332,6 +352,19 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
     else filas.push({ dia: p.dia, mkt: p.mkt, sku: p.sku, asin: null, unidades: 0, pedidos: 0, ventas: 0, promo: 0, referral: 0, fba: 0, otras: 0, estimadas: 0, reembolsos: 0, reembolsado: 0, comisionReembolso: 0, ajustes: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0, perdidasEntrada: p.unidades })
   }
   return filas
+}
+
+/** La publicidad traída de Sellerboard (migración 367) en el periodo y hasta qué día la hay. null = esa cuenta no tiene (o falta la migración) */
+async function publicidadExterna(connectionId: string, desde: string, hasta: string): Promise<{ hastaDia: string; filas: Array<{ dia: string; mkt: string; sku: string; publicidad: number; ventasPpc: number; unidadesPpc: number }> } | null> {
+  const s = createServiceClient()
+  const { data: ultima, error } = await s.from('ventas_publicidad_externa').select('dia').eq('connection_id', connectionId).order('dia', { ascending: false }).limit(1)
+  if (error || !ultima?.length) return null
+  const hastaDia = String((ultima[0] as { dia: string }).dia)
+  if (desde > hastaDia) return { hastaDia, filas: [] }
+  const filas = await todasLasPaginas<{ dia: string; marketplace_id: string; sku: string; publicidad: number; ventas_ppc: number; unidades_ppc: number }>((d) =>
+    s.from('ventas_publicidad_externa').select('dia, marketplace_id, sku, publicidad, ventas_ppc, unidades_ppc').eq('connection_id', connectionId).gte('dia', desde).lte('dia', hasta).order('dia').order('sku').range(d, d + 999),
+  ).catch(() => [])
+  return { hastaDia, filas: filas.map((r) => ({ dia: String(r.dia), mkt: r.marketplace_id, sku: r.sku, publicidad: n(r.publicidad), ventasPpc: n(r.ventas_ppc), unidadesPpc: n(r.unidades_ppc) })) }
 }
 
 /** Las unidades que Amazon no recibió de cada envío cerrado en el periodo, por día de cierre y SKU. Sin la migración 364, ninguna */
