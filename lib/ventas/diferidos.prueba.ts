@@ -77,6 +77,10 @@ for (const { total, t } of REALES) {
   ok('un pedido con dos artículos del mismo SKU da dos tramos (el servidor los junta): 2 uds, 39,98', dos.length === 2 && dos.reduce((s, x) => s + x.unidades, 0) === 2 && casi(dos.reduce((s, x) => s + x.cobrado, 0), 39.98))
   const env = leerDiferidos([REALES[5].t], 'A1RKKUPIHCS9HS', {}).tarifas[0]
   ok('los gastos de envío cobrados van en lo cobrado y lo que Amazon cobra por el envío en «otras»', env.cobrado === 25.85 && env.otras === -0.86 && env.promo === 2.5, JSON.stringify(env))
+  const regalado = leerDiferidos([REALES[4].t], 'A1RKKUPIHCS9HS', {}).tarifas[0]
+  ok('el envío regalado (ShippingDiscount) no es venta ni promoción, como Sellerboard: cobrado 19,99 y promo 0', regalado.cobrado === 19.99 && regalado.promo === 0, JSON.stringify(regalado))
+  const real = leerDiferidos([tx('Shipment', '400-0000001-0000001', '2026-10-09T08:00:00Z', [{ sku: 'PLACA', q: 3, h: { 'PromoRebates>OurPriceDiscount': -8.65, 'PromoRebates>ShippingDiscount': -3.3, 'ProductCharges>OurPricePrincipal': 86.52, 'Tax>OurPriceTax': 18.17, 'Tax>OurPriceTaxDiscount': -1.82, 'Tax>ShippingTax': 0.69, 'Tax>ShippingTaxDiscount': -0.69, 'Shipping>ShippingPrincipal': 3.3 } }])], 'A1RKKUPIHCS9HS', {}).tarifas[0]
+  ok('3 unidades con un 10 %: el descuento sí es promoción y el envío regalado se va', casi(real.cobrado, 102.87) && casi(real.promo, 8.65), JSON.stringify(real))
 }
 
 console.log('\n=== un reembolso diferido real ===')

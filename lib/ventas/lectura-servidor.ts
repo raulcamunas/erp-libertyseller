@@ -440,7 +440,7 @@ async function pasoDinero(service: Servicio, c: Cuenta, creds: Parameters<typeof
     // Si esta tanda solo trae parte de los envíos del pedido, se lleva a toda la línea (no se pisa con lo de la última tanda)
     const t = l ? aLaLineaEntera(t0, Number(l.unidades)) : t0
     if (l) {
-      actualizar.push({ ...l, ventas: t.cobrado > 0 ? t.cobrado : l.ventas, promo: t.promo || l.promo, tarifa_referral: t.referral, tarifa_fba: t.fba, otras_tarifas: t.otras, tarifas_reales: true, ...(m354 ? { iva_amazon: t.iva ?? null } : {}), ...(m362 ? { iva_retenido: t.ivaRetenido ?? null } : {}) })
+      actualizar.push({ ...l, ventas: t.cobrado > 0 ? t.cobrado : l.ventas, promo: t.cobrado > 0 ? t.promo : l.promo, tarifa_referral: t.referral, tarifa_fba: t.fba, otras_tarifas: t.otras, tarifas_reales: true, ...(m354 ? { iva_amazon: t.iva ?? null } : {}), ...(m362 ? { iva_retenido: t.ivaRetenido ?? null } : {}) })
     } else if (t.referral + t.fba + t.otras !== 0) {
       movimientos.push({ clave: `t|${t.pedido}|${t.sku}`, dia: t.dia, marketplace_id: t.marketplace_id, sku: t.sku, tipo: 'tarifa_pedido', unidades: 0, importe: Math.round((t.referral + t.fba + t.otras) * 100) / 100, extra: 0, extra_unidades: 0 })
     }
@@ -510,7 +510,7 @@ async function pasoDiferidos(service: Servicio, c: Cuenta, creds: Parameters<typ
     const l = lineas.get(`${t0.pedido}|${t0.sku}`)
     if (!l || l.tarifas_reales === true) continue
     const t = aLaLineaEntera(t0, Number(l.unidades))
-    actualizar.push({ ...l, ventas: t.cobrado > 0 ? t.cobrado : l.ventas, promo: t.promo || l.promo, tarifa_referral: t.referral, tarifa_fba: t.fba, otras_tarifas: t.otras, tarifas_reales: true, ...(m354 ? { iva_amazon: t.iva ?? null } : {}), ...(m362 ? { iva_retenido: t.ivaRetenido ?? null } : {}) })
+    actualizar.push({ ...l, ventas: t.cobrado > 0 ? t.cobrado : l.ventas, promo: t.cobrado > 0 ? t.promo : l.promo, tarifa_referral: t.referral, tarifa_fba: t.fba, otras_tarifas: t.otras, tarifas_reales: true, ...(m354 ? { iva_amazon: t.iva ?? null } : {}), ...(m362 ? { iva_retenido: t.ivaRetenido ?? null } : {}) })
   }
   await enTrozos(actualizar, (t) => service.from('ventas_lineas').upsert(t, { onConflict: 'connection_id,pedido,sku' }))
 
@@ -820,7 +820,7 @@ async function pasoHistorial(service: Servicio, c: Cuenta, creds: Parameters<typ
     if (t0) porPedido.delete(`${l.pedido}|${l.sku}`)
     // Un pedido enviado en partes del que solo llega aquí parte del dinero: se lleva a toda la línea
     const t = t0 ? aLaLineaEntera(t0, l.unidades) : undefined
-    return { pedido: l.pedido, sku: l.sku, marketplace_id: l.marketplace_id, dia: l.dia, asin: l.asin, unidades: l.unidades, ventas: t && t.cobrado > 0 ? t.cobrado : l.ventas, promo: t ? t.promo || l.promo : l.promo, tarifa_referral: t ? t.referral : null, tarifa_fba: t ? t.fba : null, otras_tarifas: t ? t.otras : null, tarifas_reales: Boolean(t), fbm: l.canal === 'fbm', envio: l.envio, iva_amazon: t?.iva ?? null, pais_envio: l.pais_envio, iva_retenido: t?.ivaRetenido ?? null }
+    return { pedido: l.pedido, sku: l.sku, marketplace_id: l.marketplace_id, dia: l.dia, asin: l.asin, unidades: l.unidades, ventas: t && t.cobrado > 0 ? t.cobrado : l.ventas, promo: t && t.cobrado > 0 ? t.promo : l.promo, tarifa_referral: t ? t.referral : null, tarifa_fba: t ? t.fba : null, otras_tarifas: t ? t.otras : null, tarifas_reales: Boolean(t), fbm: l.canal === 'fbm', envio: l.envio, iva_amazon: t?.iva ?? null, pais_envio: l.pais_envio, iva_retenido: t?.ivaRetenido ?? null }
   })
   // Si el informe de pedidos no trae nada (Amazon lo cancela cuando no tiene datos de esas fechas), las ventas salen del propio dinero:
   // cada envío cobrado, el día en que Amazon lo apuntó, con lo que pagó el comprador y sus comisiones reales

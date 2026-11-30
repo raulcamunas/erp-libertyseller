@@ -39,6 +39,24 @@ console.log('=== el beneficio (el ejemplo de Sellerboard: un jamón a 119,99 en 
   ok('un reembolso entero: el IVA se recupera y solo se pierde la comisión no devuelta', casi(reemb.iva, 0) && casi(reemb.neto, 119.99 - 18 - 119.99 + 14.4), String(reemb.neto))
 }
 
+console.log('=== el envío regalado en la v0 (con la forma real de Amazon) ===')
+{
+  const e = (n: number) => ({ CurrencyAmount: n, CurrencyCode: 'EUR' })
+  const C = (pares: Record<string, number>) => Object.entries(pares).map(([ChargeType, n]) => ({ ChargeType, ChargeAmount: e(n) }))
+  const P = (pares: Array<[string | undefined, number]>) => pares.map(([PromotionId, n]) => ({ PromotionType: 'PromotionMetaDataDefinitionValue', PromotionId, PromotionAmount: e(n) }))
+  const linea = (pedido: string, cargos: Record<string, number>, promos: Array<[string | undefined, number]>) =>
+    leerDinero({ ShipmentEventList: [{ AmazonOrderId: pedido, MarketplaceName: 'Amazon.es', PostedDate: '2026-10-10T10:00:00Z', ShipmentItemList: [{ SellerSKU: 'S', QuantityShipped: 1, ItemChargeList: C(cargos), PromotionList: P(promos), ItemFeeList: [] }] }] }, 'A1RKKUPIHCS9HS', { EUR: 1 }).tarifas[0]
+  const DIEZ = 'Porcentaje 10% descuento 2 o mas unidades 2026/07/01 15-28-14-101'
+  const a = linea('400-0000001-0000001', { Principal: 86.52, Tax: 18.17, ShippingCharge: 3.3, ShippingTax: 0.69 }, [[DIEZ, -8.65], [DIEZ, -1.82], [undefined, -3.3], [undefined, -0.69]])
+  ok('10 % + envío regalado sin id: cobrado 104,69, promo 10,47 y el IVA sin el del envío', casi(a.cobrado, 104.69) && casi(a.promo, 10.47) && casi(a.iva ?? 0, 18.17), JSON.stringify(a))
+  const b = linea('400-0000002-0000002', { Principal: 24.51, Tax: 5.39, ShippingCharge: 3.27, ShippingTax: 0.72 }, [['PAWS-V2-10000000000-91', -3.27], ['PAWS-V2-10000000000-91', -0.72]])
+  ok('envío regalado con id PAWS: cobrado 29,90 y promo 0', casi(b.cobrado, 29.9) && casi(b.promo, 0), JSON.stringify(b))
+  const c = linea('400-0000003-0000003', { Principal: 73.56, Tax: 15.45, ShippingCharge: 4.12, ShippingTax: 0.87 }, [[DIEZ, -7.35], [DIEZ, -1.55]])
+  ok('envío PAGADO y un 10 %: el envío sigue en lo cobrado (94,00) y la promo es toda del precio (8,90)', casi(c.cobrado, 94) && casi(c.promo, 8.9), JSON.stringify(c))
+  const d = linea('400-0000004-0000004', { Principal: 33.04, Tax: 6.94 }, [[DIEZ, -3.3], [DIEZ, -0.7]])
+  ok('sin envío: nada cambia (cobrado 39,98, promo 4)', casi(d.cobrado, 39.98) && casi(d.promo, 4), JSON.stringify(d))
+}
+
 console.log('=== el informe de pedidos ===')
 {
   const cab = ['amazon-order-id', 'purchase-date', 'order-status', 'fulfillment-channel', 'sales-channel', 'sku', 'asin', 'item-status', 'quantity', 'currency', 'item-price', 'shipping-price', 'item-promotion-discount'].join('\t')
@@ -54,6 +72,13 @@ console.log('=== el informe de pedidos ===')
   ok('libras a euros con envío y la promoción aparte', uk != null && casi(uk.ventas as number, 90 / 0.85) && casi(uk.promo, 10 / 0.85), JSON.stringify(uk))
   ok('el día es el de Londres para el Reino Unido', uk?.dia === '2026-11-25')
   ok('un pendiente sin precio llega sin precio (se estima al resumir)', r.lineas.find((l) => l.sku === 'ES1')?.ventas === null)
+}
+{
+  // 3 unidades a 34,90 con un 10 % de descuento y el envío de Prime (3,99) cobrado y regalado
+  const cab = ['amazon-order-id', 'purchase-date', 'order-status', 'fulfillment-channel', 'sales-channel', 'sku', 'asin', 'item-status', 'quantity', 'currency', 'item-price', 'shipping-price', 'item-promotion-discount', 'ship-promotion-discount'].join('\t')
+  const fila = ['400-0000001-0000001', '2026-10-08T10:00:00+00:00', 'Shipped', 'Amazon', 'Amazon.es', 'PLACA', 'B0X', 'Shipped', '3', 'EUR', '104.70', '3.99', '-10.47', '-3.99'].join('\t')
+  const [l] = parsearPedidosVentas([cab, fila].join('\n'), 'A1RKKUPIHCS9HS', { EUR: 1 }).lineas
+  ok('el envío regalado no es venta ni promoción (como Sellerboard): ventas 104,70 y promo 10,47', l != null && casi(l.ventas as number, 104.7) && casi(l.promo, 10.47), JSON.stringify(l))
 }
 
 console.log('=== ajustes de la cuenta (Configuración) ===')
@@ -286,18 +311,6 @@ console.log('=== el resumen del día ===')
   const doble = totalizar([venta, perdida], 0, { PUMP: 20 }, 2)
   ok('en el pronóstico no se multiplica', casi(doble.neto, sin.neto * 2 - 60), String(doble.neto))
   ok('sin coste puesto no resta (pero cuenta las unidades)', totalizar([perdida], 0, {}).perdidasEntrada === 0 && totalizar([perdida], 0, {}).unidadesPerdidasEntrada === 3)
-}
-
-
-console.log('\n=== las ventas ya sin promociones, como Sellerboard (Opinas, 30 nov 2026) ===')
-{
-  const f: FilaPanel = { dia: '2026-11-10', mkt: 'A1RKKUPIHCS9HS', sku: 'X', asin: null, unidades: 1, pedidos: 1, ventas: 24.89, promo: 4.99, referral: 0, fba: -3.51, otras: 0, estimadas: 0, reembolsos: 0, reembolsado: 0, comisionReembolso: 0, ajustes: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0 }
-  const t = totalizar([f], { pct: 21, porPais: false }, { X: 2 })
-  ok('ventas = cobrado − promoción', casi(t.ventas, 19.9), String(t.ventas))
-  ok('la promoción se sigue sabiendo', casi(t.promo, 4.99), String(t.promo))
-  // La ganancia no cambia: 19,90 − IVA (19,90 × 21/121) − 3,51/1,21 − 2
-  ok('la promoción no se resta dos veces', casi(t.neto, 19.9 - 19.9 * (21 / 121) - 3.51 / 1.21 - 2), String(t.neto))
-  ok('el precio medio es el cobrado', casi(t.precioMedio ?? 0, 19.9), String(t.precioMedio))
 }
 
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTODO BIEN')

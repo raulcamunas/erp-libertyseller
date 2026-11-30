@@ -156,9 +156,7 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
     const sinIva = factorTarifas(f.dia)
     // «Ignorar costes FBA de envíos entrantes»: el transporte y la colocación de los envíos a Amazon no cuentan como gasto (sí en el pago)
     const otrasF = aj.ignorarEntrantes ? f.otras - (f.entrante ?? 0) : f.otras
-    // LAS VENTAS YA SIN LAS PROMOCIONES, como Sellerboard (Raúl, 30 nov 2026: Opinas, «Este mes» 6.612,55 en el ERP y 6.560,06 en SB = 52,60 de promociones).
-    // `promo` se sigue sumando aparte, solo para enseñarlo dentro de «Ventas»: ya no se vuelve a restar en la ganancia
-    t.ventas += f.ventas - f.promo
+    t.ventas += f.ventas
     t.unidades += f.unidades
     t.pedidos += f.pedidos
     t.reembolsos += f.reembolsos
@@ -221,7 +219,7 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
     t.pago -= t.publicidad * (pct / 100)
     t.publicidad *= 1 + pct / 100
   }
-  t.bruto = t.ventas + t.tarifas + t.costeReembolso - t.publicidad - t.iva - t.cogs - t.perdidasEntrada - t.envio - t.pickpack + t.ajustes
+  t.bruto = t.ventas - t.promo + t.tarifas + t.costeReembolso - t.publicidad - t.iva - t.cogs - t.perdidasEntrada - t.envio - t.pickpack + t.ajustes
   t.neto = t.bruto
   if (escala !== 1) {
     for (const k of ['ventas', 'unidades', 'pedidos', 'reembolsos', 'promo', 'publicidad', 'ventasPpc', 'unidadesPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'cogs', 'envio', 'pickpack', 'valorDevuelto', 'unidadesSinCoste', 'bruto', 'neto', 'pago'] as const) {

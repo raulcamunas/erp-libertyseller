@@ -177,9 +177,12 @@ export function parsearPedidosVentas(texto: string, mercadoPorDefecto: string, p
     }
     const moneda = val(i.moneda) || null
     const precio = num(val(i.precio))
-    // Lo que paga el comprador por la línea: precio + envío + envoltorio (Sellerboard lo cuenta como venta)
-    const cobrado = precio == null ? null : precio + (num(val(i.envio)) ?? 0) + (num(val(i.regalo)) ?? 0)
-    const promo = Math.abs(num(val(i.promo)) ?? 0) + Math.abs(num(val(i.promoEnvio)) ?? 0)
+    // El envío que se le regala al comprador (Prime): se cobra y se descuenta a la vez. Como Sellerboard, ni es venta ni es promoción (ver esPromoDeEnvio)
+    const envioRegalado = Math.abs(num(val(i.promoEnvio)) ?? 0)
+    // Lo que paga el comprador por la línea: precio + envío + envoltorio (Sellerboard lo cuenta como venta), sin el envío regalado
+    const cobrado = precio == null ? null : precio + (num(val(i.envio)) ?? 0) + (num(val(i.regalo)) ?? 0) - envioRegalado
+    // Solo las promociones del PRECIO (cupones, ofertas…): las que Sellerboard enseña en «Promo»
+    const promo = Math.abs(num(val(i.promo)) ?? 0)
     const canalTxt = val(i.canal).toLowerCase()
     const k = `${pedido}|${sku}`
     const previa = juntas.get(k)
@@ -375,11 +378,16 @@ export function leerDinero(eventos: Record<string, unknown>, mercadoPorDefecto: 
           const cargos = ((it.ItemChargeList as Array<{ ChargeAmount?: Importe }>) ?? []).reduce((s2, x) => s2 + eur(x.ChargeAmount, porEuro), 0)
           // En EE. UU., Canadá y México el «Tax» es el impuesto que Amazon cobra y RETIENE (ItemTaxWithheldList, en negativo): no es venta
           const retenido = SIN_IVA.has(mercado) ? retencion(it.ItemTaxWithheldList, porEuro) : 0
-          const cobrado = cargos + retenido
-          const iva = SIN_IVA.has(mercado) ? 0 : ((it.ItemChargeList as Array<{ ChargeType?: string; ChargeAmount?: Importe }>) ?? []).filter((x) => /Tax$/i.test(x.ChargeType ?? '')).reduce((s2, x) => s2 + eur(x.ChargeAmount, porEuro), 0)
+          // Las promociones de la línea; las del envío regalado (Prime) se quitan de lo cobrado y de las promociones, como Sellerboard (ver envioRegaladoV0)
+          const promociones = (it.PromotionList as Array<{ PromotionType?: string; PromotionId?: string; PromotionAmount?: Importe }>) ?? []
+          const regalado = envioRegaladoV0((it.ItemChargeList as Array<{ ChargeType?: string; ChargeAmount?: Importe }>) ?? [], promociones, porEuro)
+          const envioRegalado = regalado.importe
+          const cobrado = cargos + retenido - envioRegalado
+          // El IVA del envío regalado no lo paga nadie: fuera (en la API 2024 ya viene neto, con su ShippingTaxDiscount)
+          const iva = SIN_IVA.has(mercado) ? 0 : ((it.ItemChargeList as Array<{ ChargeType?: string; ChargeAmount?: Importe }>) ?? []).filter((x) => /Tax$/i.test(x.ChargeType ?? '')).reduce((s2, x) => s2 + eur(x.ChargeAmount, porEuro), 0) - regalado.iva
           // En Europa, Amazon retiene a veces el IVA como facilitador («MarketplaceFacilitatorVAT-Principal»): ese IVA no es del vendedor
           const ivaRetenido = SIN_IVA.has(mercado) ? 0 : -retencion(it.ItemTaxWithheldList, porEuro)
-          const promo = -((it.PromotionList as Array<{ PromotionAmount?: Importe }>) ?? []).reduce((s2, x) => s2 + eur(x.PromotionAmount, porEuro), 0)
+          const promo = -promociones.reduce((s2, x) => s2 + eur(x.PromotionAmount, porEuro), 0) - envioRegalado
           for (const f of (it.ItemFeeList as Array<{ FeeType?: string; FeeAmount?: Importe }>) ?? []) {
             const v = eur(f.FeeAmount, porEuro)
             if (REFERRAL.has(f.FeeType ?? '')) referral += v
@@ -524,6 +532,42 @@ function hojasDelDesglose(bs: DesgloseV2[] | undefined, camino: string[] = []): 
   })
 }
 
+/**
+ * ¿Es una promoción del ENVÍO (el envío gratis de Prime que Amazon cobra y descuenta a la vez) y no del precio? Sellerboard no la cuenta ni como venta ni
+ * como promoción: en «Promo» solo enseña los descuentos del precio (antes el ERP
+ * sumaba los envíos regalados a las ventas y a las promociones). Recibe el camino del desglose de la API 2024 («PromoRebates>ShippingDiscount»). La v0 no lo dice: ver envioRegaladoV0.
+ */
+export const esPromoDeEnvio = (texto: string): boolean => /ship/i.test(texto)
+
+/**
+ * El envío regalado de una línea de la v0 (en euros, en positivo, con su IVA aparte). La v0 NO dice qué promoción es del envío: todas son
+ * «PromotionMetaDataDefinitionValue», las del precio traen su nombre («Porcentaje 10% descuento…») y las del envío un código («PAWS-V2-…») o nada, cada
+ * una en dos trozos (base e IVA). Se juntan por id y es del envío la que descuenta EXACTAMENTE lo cobrado de envío (ShippingCharge + ShippingTax).
+ * No vale «lo que sea menos»: hay pedidos que pagan 4,99 de envío y tenía un 10 % de 8,90 (todo del precio).
+ */
+export function envioRegaladoV0(
+  cargos: ReadonlyArray<{ ChargeType?: string; ChargeAmount?: Importe }>,
+  promociones: ReadonlyArray<{ PromotionType?: string; PromotionId?: string; PromotionAmount?: Importe }>,
+  porEuro: Record<string, number>,
+): { importe: number; iva: number } {
+  const delEnvio = (re: RegExp) => cargos.filter((x) => re.test(x.ChargeType ?? '')).reduce((s, x) => s + eur(x.ChargeAmount, porEuro), 0)
+  const base = delEnvio(/^ShippingCharge$/i)
+  const iva = delEnvio(/^ShippingTax$/i)
+  const envio = base + iva
+  if (envio <= 0.005 || promociones.length === 0) return { importe: 0, iva: 0 }
+  const grupos = new Map<string, number>()
+  for (const x of promociones) grupos.set(x.PromotionId ?? '', (grupos.get(x.PromotionId ?? '') ?? 0) - eur(x.PromotionAmount, porEuro))
+  // Primero las que tienen pinta de envío (sin nombre, «PAWS-…», «…Shipping…»): un 10 % que diera justo lo del envío no se confunde si hay otra
+  const pareceEnvio = (id: string) => !id || /^PAWS/i.test(id) || esPromoDeEnvio(id)
+  for (const [id, importe] of [...grupos].sort((a, b) => Number(pareceEnvio(b[0])) - Number(pareceEnvio(a[0])))) {
+    if (Math.abs(importe - envio) < 0.015 || (esPromoDeEnvio(id) && importe > 0 && importe <= envio + 0.015)) {
+      const parte = Math.min(importe, envio)
+      return { importe: parte, iva: envio > 0 ? iva * (parte / envio) : 0 }
+    }
+  }
+  return { importe: 0, iva: 0 }
+}
+
 const CARGOS_V2 = new Set(['ProductCharges', 'Shipping', 'Other', 'Giftwrap', 'GiftWrap', 'Tax'])
 /** Qué es cada hoja del desglose */
 export function claseDeHoja(camino: readonly string[]): 'cargo' | 'iva' | 'promo' | 'referral' | 'fba' | 'otras' | 'retenido' {
@@ -556,10 +600,13 @@ export function leerDiferidos(transacciones: readonly unknown[], mercadoPorDefec
       if (!sku) return
       const suma = { cargo: 0, iva: 0, promo: 0, referral: 0, fba: 0, otras: 0, retenido: 0 }
       let principal = 0
+      // El envío regalado (PromoRebates>ShippingDiscount, en negativo): se quita de lo cobrado y de las promociones (su IVA, ShippingTaxDiscount, ya se va en «Tax»)
+      let envioRegalado = 0
       for (const h of hojasDelDesglose(it.breakdowns)) {
         const v = eurV2(h.importe, porEuro)
         const clase = claseDeHoja(h.camino)
         suma[clase] += v
+        if (clase === 'promo' && esPromoDeEnvio(h.camino.join('>'))) envioRegalado += v
         if (clase === 'cargo' && /Principal$/i.test(h.camino[h.camino.length - 1] ?? '') && h.camino[0] === 'ProductCharges') principal += v
       }
       const cargos = suma.cargo + suma.iva
@@ -572,9 +619,9 @@ export function leerDiferidos(transacciones: readonly unknown[], mercadoPorDefec
           referral: r2(suma.referral),
           fba: r2(suma.fba),
           otras: r2(suma.otras),
-          // Como la v0: lo cobrado son todos los cargos; en EE. UU. el impuesto que Amazon retiene no es venta
-          cobrado: r2(cargos + (sinIva ? suma.retenido : 0)),
-          promo: r2(-suma.promo),
+          // Como la v0: lo cobrado son todos los cargos (sin el envío regalado); en EE. UU. el impuesto que Amazon retiene no es venta
+          cobrado: r2(cargos + envioRegalado + (sinIva ? suma.retenido : 0)),
+          promo: r2(-(suma.promo - envioRegalado)),
           unidades: Number(producto?.quantityShipped ?? 0) || 0,
           iva: sinIva ? 0 : r2(suma.iva),
           ...(!sinIva && suma.retenido ? { ivaRetenido: r2(-suma.retenido) } : {}),

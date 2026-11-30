@@ -92,11 +92,11 @@ export function filasDeDesglose(t: Totales, sesiones?: number | null): FilaDesgl
           { texto: 'Porcentaje de sesiones por unidad', valor: sesiones ? pct(t.unidades / sesiones, 2) : '—', gris: true },
         ]
   return [
-    // «Ventas» ya va sin las promociones (como Sellerboard): se enseñan dentro, no se restan otra vez
-    { texto: 'Ventas', valor: euros(t.ventas), fuerte: true, hijos: [{ texto: 'Orgánico', valor: euros(organico) }, { texto: 'Publicidad (mismo día)', valor: euros(t.ventasPpc) }, ...(t.promo ? [{ texto: 'Promociones (ya descontadas)', valor: euros(-t.promo) }] : [])] },
+    { texto: 'Ventas', valor: euros(t.ventas), fuerte: true, hijos: [{ texto: 'Orgánico', valor: euros(organico) }, { texto: 'Publicidad (mismo día)', valor: euros(t.ventasPpc) }] },
     { texto: 'Unidades', valor: entero(t.unidades), hijos: [{ texto: 'Orgánico', valor: entero(t.unidades - t.unidadesPpc) }, { texto: 'Publicidad (mismo día)', valor: entero(t.unidadesPpc) }] },
     { texto: 'Pedidos', valor: entero(t.pedidos) },
     { texto: 'Reembolsos', valor: entero(t.reembolsos) },
+    { texto: 'Promociones', valor: euros(-t.promo), signo: 'menos' },
     { texto: 'Costes publicitarios', valor: euros(-t.publicidad), signo: 'menos' },
     {
       texto: 'Coste de los reembolsos',
@@ -276,6 +276,7 @@ export function RepartoDelDinero({ t }: { t: Totales }) {
     { texto: 'Publicidad', valor: t.publicidad, color: '#a78bfa' },
     { texto: 'Productos', valor: t.cogs + t.perdidasEntrada, color: '#60A5FA' },
     { texto: 'Reembolsos', valor: -t.costeReembolso, color: ROJO },
+    { texto: 'Promos', valor: t.promo, color: COLOR_ESTADO.ambar },
   ].filter((p) => p.valor > 0.005)
   const total = partes.reduce((s2, p) => s2 + p.valor, 0)
   return (
@@ -625,15 +626,14 @@ export function TablaPedidos({ lineas, titulos, ivaPct, costes, buscar }: { line
         </thead>
         <tbody>
           {lista.map((l, i) => {
-            // La venta del pedido ya sin su promoción (como Sellerboard)
-            const ventas = (l.ventas ?? 0) - l.promo
+            const ventas = l.ventas ?? 0
             // Las tarifas de Amazon vienen con su IVA dentro y se enseñan sin él (lib/ventas/panel.ts)
             const tarifas = (l.tarifas ?? -0.15 * 1.21 * ventas) / (1 + ivaDeLaCuenta(ivaPct) / 100)
             const rIva = ivaSinPais(ivaPct, l) ? 0 : ivaDeVentas(ivaPct, l.mkt)
             // Si Amazon retuvo el IVA (facilitador), el IVA del pedido es lo retenido
-            const iva = l.ivaRetenido ? l.ivaRetenido : Math.max(0, ventas) * (rIva / (100 + rIva))
+            const iva = l.ivaRetenido ? l.ivaRetenido : Math.max(0, ventas - l.promo) * (rIva / (100 + rIva))
             const cogs = (costes[l.sku] ?? 0) * l.unidades
-            const neto = ventas + tarifas - iva - cogs
+            const neto = ventas - l.promo + tarifas - iva - cogs
             const est = ESTADO[(l.estado ?? '').toLowerCase()] ?? { texto: l.estado ?? '—', color: 'var(--ls-t3)' }
             const t = titulos[l.sku]
             return (
@@ -686,6 +686,7 @@ export function CuentaDeResultados({ periodos, totales }: { periodos: Periodo[];
     { texto: 'Unidades', f: (t) => entero(t.unidades) },
     { texto: 'Pedidos', f: (t) => entero(t.pedidos) },
     { texto: 'Reembolsos', f: (t) => entero(t.reembolsos) },
+    { texto: 'Promociones', f: (t) => euros(-t.promo) },
     { texto: 'Publicidad', f: (t) => euros(-t.publicidad) },
     { texto: 'Coste de reembolsos', f: (t) => euros(t.costeReembolso) },
     { texto: 'Comisión de venta', f: (t) => euros(t.referral) },
