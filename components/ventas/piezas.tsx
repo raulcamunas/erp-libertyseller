@@ -329,19 +329,25 @@ export function TablaProductos({ filas, ivaPct, costes, titulos, buscar, agrupar
     const por = new Map<string, FilaPanel[]>()
     for (const f of filas) {
       if (!f.sku && agrupar !== 'mercado') continue
-      const k = agrupar === 'mercado' ? f.mkt : agrupar === 'asin' ? (f.asin ?? titulos[f.sku]?.asin ?? f.sku) : `${f.mkt}|${f.sku}`
+      // Por SKU, UNA fila con todos sus países, como Sellerboard (Raúl, 30 nov 2026, Opinas: la placa salía partida en España 62 + Italia 1, y los de Italia con una
+      // fila de España a 0). Para verlo por país está el filtro de países o «Agrupar por País»
+      const k = agrupar === 'mercado' ? f.mkt : agrupar === 'asin' ? (f.asin ?? titulos[f.sku]?.asin ?? f.sku) : f.sku
       const g = por.get(k)
       if (g) g.push(f)
       else por.set(k, [f])
     }
     // Las sesiones por ASIN (todos los países) de una pasada, no buscando en todas por cada producto
     const sesionesPorAsin = new Map<string, number>()
-    if (agrupar === 'asin' && extras?.sesiones) for (const [c, v] of Object.entries(extras.sesiones)) { const a = c.slice(c.indexOf('|') + 1); sesionesPorAsin.set(a, (sesionesPorAsin.get(a) ?? 0) + v) }
+    if (agrupar !== 'mercado' && extras?.sesiones) for (const [c, v] of Object.entries(extras.sesiones)) { const a = c.slice(c.indexOf('|') + 1); sesionesPorAsin.set(a, (sesionesPorAsin.get(a) ?? 0) + v) }
     const q = buscar.trim().toLowerCase()
     return [...por.entries()]
       .map(([k, fs]) => {
         const conSku = fs.find((f) => f.sku) ?? fs[0]
-        const mkt = conSku.mkt
+        // Los países de la fila, el que más vende primero (su bandera es la que se ve)
+        const porPais = new Map<string, number>()
+        for (const f of fs) porPais.set(f.mkt, (porPais.get(f.mkt) ?? 0) + f.unidades)
+        const paises = [...porPais.entries()].sort((a, b) => b[1] - a[1]).map(([m]) => m)
+        const mkt = agrupar === 'mercado' ? conSku.mkt : (paises[0] ?? conSku.mkt)
         const sku = agrupar === 'mercado' ? '' : conSku.sku
         const asin = agrupar === 'mercado' ? null : (fs.find((f) => f.asin)?.asin ?? titulos[sku]?.asin ?? null)
         const titulo = agrupar === 'mercado' ? `${dominio(mkt)}` : (titulos[sku]?.titulo ?? null)
@@ -354,12 +360,11 @@ export function TablaProductos({ filas, ivaPct, costes, titulos, buscar, agrupar
         let sesiones: number | null | undefined = undefined
         if (extras?.sesiones !== undefined && agrupar !== 'mercado') {
           if (!extras.sesiones || !asin) sesiones = null
-          else if (agrupar === 'asin') sesiones = sesionesPorAsin.get(asin) ?? 0
-          else sesiones = extras.sesiones[`${mkt}|${asin}`] ?? 0
+          else sesiones = sesionesPorAsin.get(asin) ?? 0
         }
         const suma = (c: 'reservado' | 'enviado' | 'noApto' | 'ritmo') => listaSkus.reduce((acc, x) => acc + (extras?.inventario?.[x]?.[c] ?? 0), 0)
         const inv = agrupar === 'mercado' || !extras?.inventario ? null : { reservado: suma('reservado'), enviado: suma('enviado'), noApto: suma('noApto'), ritmo: suma('ritmo') }
-        return { k, mkt, sku, asin, titulo, skus, filas: fs, t: totalizar(fs, ivaPct, costes), coste: costes[sku] ?? null, stock, bsr, sesiones, inv }
+        return { k, mkt, paises, sku, asin, titulo, skus, filas: fs, t: totalizar(fs, ivaPct, costes), coste: costes[sku] ?? null, stock, bsr, sesiones, inv }
       })
       .filter((p) => !q || p.sku.toLowerCase().includes(q) || (p.asin ?? '').toLowerCase().includes(q) || (p.titulo ?? '').toLowerCase().includes(q))
   }, [filas, ivaPct, costes, titulos, buscar, agrupar, extras])
@@ -436,7 +441,10 @@ export function TablaProductos({ filas, ivaPct, costes, titulos, buscar, agrupar
                           <span>{pais(p.mkt)} · {p.skus} productos</span>
                         ) : (
                           <>
-                            <span title={pais(p.mkt)}>{bandera(p.mkt)}</span>
+                            <span title={p.paises.map(pais).join(', ')}>
+                              {bandera(p.mkt)}
+                              {p.paises.length > 1 && <span className="ml-[2px] text-[10.5px] text-[var(--ls-t4)]">+{p.paises.length - 1}</span>}
+                            </span>
                             <span className="tabular-nums">{p.asin ?? '—'}</span>
                             <span>·</span>
                             <span className="truncate">SKU {p.sku}{agrupar === 'asin' && p.skus > 1 ? ` y ${p.skus - 1} más` : ''}</span>

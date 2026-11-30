@@ -624,6 +624,9 @@ async function leerProductosDelPanel(connectionId: string): Promise<{ titulos: R
   const hace30 = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10)
   type Desglose = { sku: string; fba_reserved_quantity: number | null; fba_inbound_quantity: number | null; fba_unfulfillable_quantity: number | null }
   type Listing = { sku: string; asin: string | null; title: string | null; marketplace_id: string; price: number | null; currency: string | null; is_fba: boolean | null; listing_status: string | null; fba_fulfillable_quantity: number | null; fba_quantity: number | null }
+  // El título, del país de la cuenta: el catálogo trae la ficha de cada país y se cogía la primera que llegaba (Opinas: la placa española salía en polaco)
+  const { data: con } = await s.from('amazon_connections').select('default_marketplace_id, marketplace_ids').eq('id', connectionId).maybeSingle()
+  const mercadoPropio = (con as { default_marketplace_id?: string | null; marketplace_ids?: string[] | null } | null)?.default_marketplace_id ?? (con as { marketplace_ids?: string[] | null } | null)?.marketplace_ids?.[0] ?? null
   const [desglose, recientes, listings, costes, bsr] = await Promise.all([
     // El desglose (migración 271): reservado, enviado y no apto. Sin las columnas, sin desglose
     todasLasPaginas<Desglose>((d) => s.from('amazon_listings').select('sku, fba_reserved_quantity, fba_inbound_quantity, fba_unfulfillable_quantity').eq('connection_id', connectionId).eq('is_fba', true).order('id').range(d, d + 999)).catch(() => [] as Desglose[]),
@@ -644,7 +647,7 @@ async function leerProductosDelPanel(connectionId: string): Promise<{ titulos: R
   }
   for (const [sku, n] of Object.entries(vendidas)) inventario[sku] = { ...(inventario[sku] ?? { reservado: null, enviado: null, noApto: null, ritmo: 0 }), ritmo: Math.round((n / 30) * 100) / 100 }
   for (const l of listings) {
-    if (!titulos[l.sku] || (!titulos[l.sku].titulo && l.title)) titulos[l.sku] = { titulo: l.title, asin: l.asin }
+    if (!titulos[l.sku] || (!titulos[l.sku].titulo && l.title) || (l.title && l.marketplace_id === mercadoPropio)) titulos[l.sku] = { titulo: l.title ?? titulos[l.sku]?.titulo ?? null, asin: l.asin ?? titulos[l.sku]?.asin ?? null }
     const uds = l.fba_fulfillable_quantity ?? l.fba_quantity
     if (l.is_fba && uds != null) stock[l.sku] = Math.max(stock[l.sku] ?? 0, Number(uds))
     catalogo.push({ sku: l.sku, mkt: l.marketplace_id, asin: l.asin, titulo: l.title, precio: l.price == null ? null : Number(l.price), moneda: l.currency, fba: Boolean(l.is_fba), activo: !l.listing_status || /active|buyable|discoverable/i.test(l.listing_status) })
