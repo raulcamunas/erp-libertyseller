@@ -69,6 +69,20 @@ console.log('=== con menú propio ===')
   ok('una app nueva sale suelta', claves(conNueva).includes('nueva'), claves(conNueva))
 }
 
+console.log('=== una app nueva con menú propio ===')
+{
+  // Guardó su menú cuando Contabilidad tenía c1 y c2; luego se crea c3 en ese grupo (delante de c2) y otra suelta
+  const conC3: GrupoBase[] = [{ ...DEFECTO[0], apps: ['c1', 'c3', 'c2'] }]
+  const personal: MenuPersonal = { version: 1, grupos: [{ id: 'conta', nombre: 'Contabilidad', icono: null, apps: ['c1', 'c2'] }], orden: ['inicio', 'grupo:conta', 'correo', 'ventas'], colores: {} }
+  const m = menuDeLaPersona([...VISIBLES, app('c3'), app('suelta')], conC3, personal)
+  const conta = m.find((e) => e.tipo === 'grupo')
+  ok('la nueva de un grupo de siempre entra en él, en su sitio', conta?.tipo === 'grupo' && conta.apps.map((a) => a.id).join(',') === 'c1,c3,c2', JSON.stringify(conta?.tipo === 'grupo' && conta.apps.map((a) => a.id)))
+  // Una que la persona sacó del grupo a mano sigue fuera
+  const sacada: MenuPersonal = { ...personal, grupos: [{ id: 'conta', nombre: 'Contabilidad', icono: null, apps: ['c1'] }], orden: ['inicio', 'c2', 'grupo:conta', 'correo', 'ventas'] }
+  const m2 = menuDeLaPersona([...VISIBLES, app('c3')], conC3, sacada)
+  ok('la que sacó a mano sigue suelta', claves(m2).startsWith('inicio,c2,grupo:conta'), claves(m2))
+}
+
 console.log('=== el editor ===')
 {
   const m = menuDeLaPersona(VISIBLES, DEFECTO, null)

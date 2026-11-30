@@ -81,14 +81,22 @@ export function normalizarMenuPersonal(x: unknown): MenuPersonal | null {
 export function gruposDeLaPersona(defecto: readonly GrupoBase[], personal: MenuPersonal | null): GrupoBase[] {
   if (!personal) return [...defecto]
   const deSiempre = new Map(defecto.map((g) => [g.id, g]))
-  return personal.grupos.map((g) => ({
-    id: g.id,
-    name: g.nombre,
-    description: deSiempre.get(g.id)?.description ?? '',
-    icon: iconoDeGrupo(g.icono) ?? deSiempre.get(g.id)?.icon ?? Folder,
-    apps: g.apps,
-    minimo: 1,
-  }))
+  // Las apps que esa persona ya colocó (en un grupo suyo o sueltas). Una que no está en ninguna parte es NUEVA (se creó después, o la ve desde hace poco): si es de
+  // un grupo de siempre que la persona conserva, entra en él, en su sitio (Accesos de clientes, 30 nov 2026: se quedaba suelta para quien ya tenía menú propio)
+  const colocadas = new Set<string>([...personal.grupos.flatMap((g) => g.apps), ...personal.orden.filter((k) => !k.startsWith('grupo:'))])
+  return personal.grupos.map((g) => {
+    const base = deSiempre.get(g.id)
+    const apps = [...g.apps]
+    if (base) {
+      base.apps.forEach((id, i) => {
+        if (colocadas.has(id) || apps.includes(id)) return
+        // Delante de la siguiente de su grupo de siempre que ya esté; si no hay, al final
+        const siguiente = base.apps.slice(i + 1).find((x) => apps.includes(x))
+        apps.splice(siguiente ? apps.indexOf(siguiente) : apps.length, 0, id)
+      })
+    }
+    return { id: g.id, name: g.nombre, description: base?.description ?? '', icon: iconoDeGrupo(g.icono) ?? base?.icon ?? Folder, apps, minimo: 1 }
+  })
 }
 
 /** El menú de esa persona (barra lateral, Inicio y móvil): sus grupos y su orden */
