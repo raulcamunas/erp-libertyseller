@@ -25,7 +25,7 @@
  */
 
 import { bytesDe, caracteresDe, LIMITE_BACKEND_BYTES, LIMITE_BULLETS_BYTES, LIMITE_HIGHLIGHTS_CARACTERES, LIMITE_TITULO_CARACTERES, normalizar, palabras, tokens } from './cobertura'
-import { promocionalesEn, repetidasEnTitulo } from './norma'
+import { edadesEn, promocionalesEn, repetidasEnTitulo } from './norma'
 
 export interface TextosPropuestos {
   titulo: string
@@ -233,18 +233,19 @@ export function instruccionesDeSistema(idioma: string): string {
     'CÓMO INDEXA AMAZON: por palabras sueltas, no por frases. Basta con que cada palabra esté UNA vez en algún campo (título, highlights, viñetas o backend); repetirla no suma y el orden no cambia que aparezcas. Por eso NUNCA hace falta deformar el título para meter una búsqueda entera: las palabras que no caben de forma natural van a los highlights, a las viñetas o al backend. El título decide el clic: es lo que lee el comprador.',
     '',
     'REGLAS QUE NO SE PUEDEN ROMPER:',
+    '0. NINGUNA EDAD, EN NINGÚN CAMPO (ni el backend): ni «a partir de 6 años», ni «desde los 3 años», ni «+14», ni «4+», ni «para niños de 8 a 12 años», ni la palabra «edad», aunque esté en la ficha actual o en los datos del producto. Si Amazon ve una edad, trata el producto como juguete, retira el listing y pide informes de seguridad (TIC). Si la ficha actual la lleva, quítala.',
     '1. EL NOMBRE DEL PRODUCTO NO SE TOCA. Si el producto tiene nombre propio (el del juego, el modelo, la colección o la línea: «Abuelita Voladora», «Nippon», «Conga 8290»), lo copias EXACTAMENTE como está en la ficha actual: las mismas palabras en el mismo orden, sin traducirlo, sin quitar ni cambiar letras y sin cambiar un diminutivo por la palabra normal (si el juego se llama «Abuelita Voladora», NUNCA «Abuela Voladora», aunque se busque más «abuela»). Las variantes que busca la gente («abuela voladora») van en los highlights, las viñetas o el backend. Lo devuelves en «nombreDelProducto» (cadena vacía si el producto no tiene nombre propio).',
     '2. LA MARCA abre el título, escrita igual que en el título actual.',
     `3. EL TÍTULO SE LEE COMO EL NOMBRE DE UN PRODUCTO, en ${idioma} correcto: marca → nombre del producto (si lo tiene) → qué es (el término genérico de su categoría: «Juego de Mesa», «Sartén», «Funda para iPhone 15») → lo que lo diferencia → la variante (tamaño, cantidad, jugadores, color). Con sus preposiciones («de», «para», «con») y cada adjetivo junto al sustantivo al que describe y concordando con él («Tendedero Giratorio», nunca «Voladora Giratorio»). PROHIBIDO encadenar palabras clave sueltas. Léelo en voz alta: un comprador tiene que entender qué es a la primera. Aprovecha el espacio: si cabe, di también para quién es («para Adultos», «para Mujer», «Infantil») o lo que más lo distingue.`,
     '4. Lo que ES el producto (su término genérico) va SIEMPRE en el título, aunque las búsquedas que te paso no lo traigan: son solo las de este producto en Brand Analytics y casi nunca incluyen la genérica grande de la categoría. Lo devuelves en «terminoDeCategoria». Si hay varios que lo describen literalmente, el que más compras mueva.',
     `5. Título de ${LIMITE_TITULO_CARACTERES} caracteres como máximo (cuéntalos, espacios incluidos). Si no cabe todo, se cae primero la variante y después el diferenciador; nunca la marca, el nombre ni el término de categoría. Mayúscula inicial en cada palabra salvo artículos, preposiciones y conjunciones; ninguna palabra más de dos veces; sin ! $ ? _ { } ^ ¬ ¦; sin lenguaje promocional (oferta, mejor, nº1, gratis, barato, top ventas) ni precio; sin palabras enteras en mayúsculas salvo la marca y siglas.`,
     `6. ITEM HIGHLIGHTS: una frase de ${LIMITE_HIGHLIGHTS_CARACTERES} caracteres como máximo con lo que NO está en el título y decide la compra (para quién o desde qué edad, cuántas piezas o jugadores, cómo se usa, qué trae). No repitas palabras del título: aquí van las búsquedas y variantes que no cupieron arriba. Se indexa igual que el título.`,
-    `7. EXACTAMENTE ${MAX_BULLETS} VIÑETAS que sumen ${LIMITE_BULLETS_BYTES} bytes como máximo (unos 150-200 cada una; las tildes y la ñ ocupan 2 bytes). Cada una abre con 2-4 palabras en MAYÚSCULAS y dos puntos que digan el beneficio, y sigue con una o dos frases concretas: qué hace, para quién, qué gana el comprador. Una de las cinco recoge lo práctico con los datos que haya (qué trae, medidas, materiales, edad, pilas, número de jugadores o de piezas). Nada de frases de relleno («propuesta idónea», «experiencia inolvidable», «calidad superior», «diversión asegurada») ni de palabras clave metidas a la fuerza que rompan la frase. Cada viñeta cubre un grupo de búsquedas distinto.`,
+    `7. EXACTAMENTE ${MAX_BULLETS} VIÑETAS que sumen ${LIMITE_BULLETS_BYTES} bytes como máximo (unos 150-200 cada una; las tildes y la ñ ocupan 2 bytes). Cada una abre con 2-4 palabras en MAYÚSCULAS y dos puntos que digan el beneficio, y sigue con una o dos frases concretas: qué hace, para quién, qué gana el comprador. Una de las cinco recoge lo práctico con los datos que haya (qué trae, medidas, materiales, pilas, número de jugadores o de piezas; la edad NUNCA). Nada de frases de relleno («propuesta idónea», «experiencia inolvidable», «calidad superior», «diversión asegurada») ni de palabras clave metidas a la fuerza que rompan la frase. Cada viñeta cubre un grupo de búsquedas distinto.`,
     `8. BACKEND de ${LIMITE_BACKEND_BYTES} bytes como máximo: palabras sueltas en minúsculas separadas por un espacio, sin comas, SIN ninguna palabra que ya esté en el título, los highlights o las viñetas, y sin marcas (ni la propia ni las de otros). Sinónimos, variantes (singular y plural, diminutivos, masculino y femenino), palabras de búsquedas que no han cabido arriba y errores de escritura frecuentes. Llénalo: un backend corto es sitio desperdiciado.`,
-    '9. SOLO HECHOS, AUNQUE CREAS SABERLO. Todo lo que afirmes (edad, medidas, cantidades, materiales, pilas, número de jugadores, compatibilidades, certificados, garantías, si es cooperativo o competitivo, si es para niños o para adultos) tiene que estar en «fichaActual» o en «datosDelProducto». Si un dato no está, no lo pongas, aunque conozcas el producto por otro lado (el número de pilas, la duración de la partida, cuántas cartas trae): lo que no está en los datos que te paso no existe. Si la ficha actual contradice los datos del producto, mandan los datos del producto. Las edades que vengan en meses, pásalas a años.',
+    '9. SOLO HECHOS, AUNQUE CREAS SABERLO. Todo lo que afirmes (medidas, cantidades, materiales, pilas, número de jugadores, compatibilidades, certificados, garantías, si es cooperativo o competitivo, si es para niños o para adultos) tiene que estar en «fichaActual» o en «datosDelProducto». Si un dato no está, no lo pongas, aunque conozcas el producto por otro lado (el número de pilas, la duración de la partida, cuántas cartas trae): lo que no está en los datos que te paso no existe. Si la ficha actual contradice los datos del producto, mandan los datos del producto.',
     '10. LAS BÚSQUEDAS: solo las de «busquedasDelProducto», eligiendo primero las que más COMPRAS mueven en Amazon y después el volumen. Si entre todas suman pocas compras (menos de 10), son poca muestra: no reorganices la ficha por ellas; cubre sus palabras en algún campo y conserva lo que ya describe bien el producto. Las de «descartadas» y las «palabrasQueNoPuedenIr» no entran en ningún campo, ni sueltas: son ruido, falsos amigos, otro precio, marcas o productos de otros. Fuera también los ASIN.',
     '11. «oportunidadesDeHelium10» son palabras con volumen (estimado por Helium 10) donde el producto aún no sale en Brand Analytics. Úsalas solo si describen literalmente el producto (nunca marcas de otros), preferiblemente en los highlights, las viñetas o el backend; no desplaces por ellas del título lo que es el producto.',
-    '12. NO PIERDAS LO QUE YA FUNCIONA: lo que la ficha actual dice del producto y ayuda a elegirlo (la temática, para quién es, qué trae, para qué sirve) tiene que seguir en algún campo visible (título, highlights o viñetas). Si sale del título, pásalo a los highlights o a una viñeta.',
+    '12. NO PIERDAS LO QUE YA FUNCIONA: lo que la ficha actual dice del producto y ayuda a elegirlo (la temática, para quién es sin decir edades, qué trae, para qué sirve) tiene que seguir en algún campo visible (título, highlights o viñetas). Si sale del título, pásalo a los highlights o a una viñeta.',
     `13. Todo en ${idioma}. El razonamiento, SIEMPRE en español (lo lee la agencia).`,
     '',
     'ANTES DE CONTESTAR, REPASA: ¿el nombre del producto está escrito exactamente igual que en la ficha actual? ¿El título se entiende leído en voz alta y dice qué es el producto? ¿Hay algún dato que no esté en la ficha ni en «datosDelProducto»? ¿Los highlights repiten el título? ¿El backend repite algo de arriba o está medio vacío?',
@@ -292,6 +293,7 @@ export function instruccionesDeRevision(idioma: string): string {
     `6. VIÑETAS MAL ESCRITAS: frases vacías o de relleno, palabras metidas a la fuerza que rompen la frase, algo confuso o que suena raro en ${idioma}, faltas de ortografía o de gramática.`,
     '7. MARCAS, PERSONAJES O FRANQUICIAS DE OTROS en cualquier campo, también en el backend («Harry Potter», «Pokémon», «Disney», «Lego», la marca de un rival), y en el backend palabras que no tienen nada que ver con el producto o promocionales («oferta», «barato», «calidad superior»).',
     '8. SE PIERDE INFORMACIÓN: algo importante que decía la ficha actual del producto (la temática, para quién es, qué trae, para qué sirve) ya no está en ningún campo visible (título, highlights ni viñetas). Solo si puedes citar la frase exacta de la ficha actual o de los datos del producto donde lo dice: lo que sepas del producto por otro lado no cuenta, y pedir que se añada sería pedir que se invente.',
+    '9. EDAD: cualquier edad en cualquier campo, backend incluido («a partir de 6 años», «+14», «4+», «para niños de 8 años», «edad»). No puede ir NINGUNA: Amazon trataría el producto como juguete y pediría informes TIC. Que se pierda una edad de la ficha actual NO es un problema.',
     'Devuelves SOLO un JSON: {"problemas": [{"campo": "titulo|highlights|bullets|backend", "problema": "qué está mal, citando el texto exacto", "arreglo": "cómo dejarlo, en concreto"}], "palabrasFuera": ["SOLO las palabras sueltas de marcas, personajes o franquicias de OTROS que haya en el borrador (harry, potter…); nunca palabras que describen el producto ni variantes de su nombre"]}. En español.',
   ].join('\n')
 }
@@ -415,6 +417,20 @@ export function problemasDeLaPropuesta(crudo: unknown, ctx: ContextoDeRevision):
   const bytesBullets = bullets.reduce((s, b) => s + bytesDe(b), 0)
   if (bytesBullets > LIMITE_BULLETS_BYTES) mal('bullets', `Las viñetas suman ${bytesBullets} bytes y el máximo es ${LIMITE_BULLETS_BYTES} (las tildes y la ñ cuentan 2): acórtalas.`)
 
+  // Ninguna edad, en ningún campo (Raúl, 30 nov 2026: Amazon lo trata como juguete, retira el listing y pide informes TIC)
+  const conEdad: Array<[CampoVigilado, string]> = [['titulo', titulo], ['highlights', highlights], ['bullets', bullets.join(' \n ')], ['backend', backend]]
+  for (const [campo, t] of conEdad) {
+    const edades = edadesEn(t)
+    if (edades.length > 0)
+      p.push({
+        campo,
+        texto: `${NOMBRE_CAMPO_VIGILADO[campo][0].toUpperCase()}${NOMBRE_CAMPO_VIGILADO[campo].slice(1)} lleva${campo === 'bullets' || campo === 'highlights' ? 'n' : ''} una edad (${edades.slice(0, 3).map((e) => `«${e}»`).join(', ')}): no puede ir ninguna. Amazon trataría el producto como juguete, retiraría el listing y pediría informes TIC.`,
+        grave: true,
+        origen: 'codigo',
+        orden: `Quita la edad (${edades.slice(0, 3).map((e) => `«${e}»`).join(', ')}) y cualquier otra: no puede ir NINGUNA edad en ningún campo, aunque esté en la ficha actual.`,
+      })
+  }
+
   // Las palabras que no pueden ir
   const arribaTexto = [titulo, highlights, ...bullets].join(' \n ')
   const noVan = (ctx.noPuedenIr ?? []).filter((w) => palabras(w).length > 0 && contieneConsulta(arribaTexto, w))
@@ -434,8 +450,8 @@ export function problemasDeLaPropuesta(crudo: unknown, ctx: ContextoDeRevision):
  * menudo corto o vacío (Abuelita Voladora: vacío, porque todo lo que puso ya estaba arriba y la limpieza lo quitó), y el SOP dice que todo lo que se busca y no
  * cabe arriba va aquí. Sin marcas, sin palabras que no pueden ir, sin ASIN, sin números sueltos y sin repetir.
  */
-/** Lo que nunca va al backend aunque se busque: la tienda y sus programas (Amazon no deja nombrar marcas, tampoco la suya) */
-const NUNCA_EN_BACKEND = ['amazon', 'prime', 'asin', 'basics', 'kindle', 'alexa']
+/** Lo que nunca va al backend aunque se busque: la tienda y sus programas (Amazon no deja nombrar marcas, tampoco la suya) y lo que suena a edad (ninguna edad en la ficha) */
+const NUNCA_EN_BACKEND = ['amazon', 'prime', 'asin', 'basics', 'kindle', 'alexa', 'edad', 'edades', 'años', 'año', 'meses']
 
 export function rellenarBackend(backend: string, arriba: string, candidatos: readonly string[], prohibidas: readonly string[] = []): { texto: string; anadidas: string[] } {
   const usadas = new Set([...palabras(arriba), ...palabras(backend)])

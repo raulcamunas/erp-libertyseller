@@ -6,6 +6,8 @@
 import { avisosRojos, cambiosDesdeLaPropuesta, cantidadesDe, marcasAjenasDe, motivoFichaCambiada, problemasDeLaPropuesta, problemasDeLaRevision, propuestaCaducada, rellenarBackend, sinMarcasAjenas, vigilarPropuesta, type ContextoDeRevision, type ContextoDeVigilancia, type TextosPropuestos } from './propuesta'
 import { hechosDeAtributos, textoDeHechos } from './hechos'
 import { bytesDe } from './cobertura'
+import { edadesEn, revisarFicha } from './norma'
+import { bloqueosDeEdicion } from './edicion'
 import { aplicarPropuesta, type DepsDeAplicar, type PropuestaGuardada } from './propuesta-servidor'
 
 let fallos = 0
@@ -256,15 +258,54 @@ console.log('\n=== los datos del producto salen de los atributos de Amazon ===')
   const de = (d: string) => h.find((x) => x.dato === d)?.valor
   ok('fuera los textos, las fotos y el cumplimiento', !h.some((x) => /item name|bullet point|compliance/.test(x.dato)), JSON.stringify(h))
   ok('marca', de('brand') === 'Creative Live Games', JSON.stringify(h))
-  ok('edad mínima con su unidad y en años', de('manufacturer minimum age') === '48 months (4 años)', JSON.stringify(h))
+  ok('las edades NO llegan a la IA (no pueden ir en la ficha)', de('manufacturer minimum age') === undefined && de('target age minimum') === undefined, JSON.stringify(h))
   ok('pilas: sí', de('batteries required') === 'sí', JSON.stringify(h))
   ok('medidas anidadas', de('item dimensions') === 'length 26.7 centimeters, width 8.5 centimeters', JSON.stringify(h))
   ok('material solo en su idioma', de('material') === 'Cartón, Plástico', JSON.stringify(h))
   ok('lo de otro marketplace no entra', de('color') === undefined, JSON.stringify(h))
   ok('pilas contadas en español', de('num batteries') === 'quantity 3, type aa (3 pilas)', JSON.stringify(h))
   ok('jugadores contados', de('maximum number of players') === '4 jugadores', JSON.stringify(h))
-  ok('edad en años', de('target age minimum') === '6 years (6 años)', JSON.stringify(h))
-  ok('y la comprobación de cifras las encuentra', cantidadesDe(textoDeHechos(h)).includes('3 pila') && cantidadesDe(textoDeHechos(h)).includes('4 año'), JSON.stringify(cantidadesDe(textoDeHechos(h))))
+  ok('«package» y «voltage» no se toman por edades', hechosDeAtributos({ item_package_quantity_x: [{ value: 2, marketplace_id: MP }], voltage: [{ value: 12, unit: 'volts', marketplace_id: MP }] }, MP).length === 2)
+  ok('y la comprobación de cifras las encuentra', cantidadesDe(textoDeHechos(h)).includes('3 pila') && cantidadesDe(textoDeHechos(h)).includes('4 jugador'), JSON.stringify(cantidadesDe(textoDeHechos(h))))
+}
+
+console.log('\n=== ninguna edad en la ficha (Raúl, 30 nov 2026: Amazon lo trata como juguete y pide informes TIC) ===')
+{
+  const si: Array<[string, string]> = [
+    ['A partir de 6 años, para toda la familia', 'a partir de 6 años'],
+    ['Para niños de 3 a 99 años', '3 a 99 años'],
+    ['Juego para adultos +18', '+18'],
+    ['Recomendado 14 años', 'recomendado 14 años'],
+    ['Edad recomendada: 8', 'edad'],
+    ['Apto 4+ con supervisión', '4+'],
+    ['Desde los cuatro años', 'desde los 4 años'],
+    ['Ages 8 and up', 'ages 8'],
+    ['Diversión para niños y niñas de 8 años', '8 años'],
+    ['Ideal a los 6 años', '6 años'],
+  ]
+  for (const [texto, esperado] of si) {
+    const e = edadesEn(texto)
+    ok(`edad en «${texto}»`, e.some((x) => x.includes(esperado)), JSON.stringify(e))
+  }
+  const no = ['Curado 12 Meses en Bodega', '2 años de garantía', 'Más de 20 años de experiencia', 'Funciona entre −40 °C y +60 °C', 'Para 2 a 4 jugadores', 'Para 4+ jugadores', 'Oferta 2+1', 'Arrancador 12/24V 7000A', 'Jamón Gran Reserva 24 meses', 'Pack de 5 tarjetas', 'Caudal de 170 a 230 L/min']
+  for (const texto of no) ok(`sin edad en «${texto}»`, edadesEn(texto).length === 0, JSON.stringify(edadesEn(texto)))
+
+  const ficha = { titulo: 'Nippon - Juego de Mesa Japonés de Preguntas', highlights: 'Trivial de cultura japonesa. A partir de 6 años', bullets: ['PARA TODOS: desde los 6 años'], descripcion: null, backend: 'juego 8 años' }
+  const inc = revisarFicha(ficha).incidencias
+  ok('la ficha con edad: grave en highlights, viñetas y backend', ['edad-highlights', 'edad-bullets', 'edad-backend'].every((id) => inc.some((i) => i.id === id && i.gravedad === 'grave')), JSON.stringify(inc.map((i) => i.id)))
+  ok('el título sin edad no se marca', !inc.some((i) => i.id === 'edad-titulo'))
+
+  const b = bloqueosDeEdicion({ titulo: ficha.titulo, highlights: 'Trivial japonés, a partir de 6 años', bullets: ['UNO: dos'], descripcion: 'Para niños de 8 años', backend: '' }, ['highlights', 'descripcion'])
+  ok('el editor no deja mandar highlights ni descripción con edad', b.bloqueos.filter((x) => /edad/.test(x)).length === 2, JSON.stringify(b.bloqueos))
+  const b2 = bloqueosDeEdicion({ titulo: ficha.titulo, highlights: 'Trivial japonés con palillos', bullets: ['UNO: dos'], descripcion: 'Para niños de 8 años', backend: '' }, ['highlights'])
+  ok('lo que no se toca no bloquea', !b2.bloqueos.some((x) => /edad/.test(x)), JSON.stringify(b2.bloqueos))
+
+  const ctxN: ContextoDeRevision = { fichaActual: ficha, consultasRelevantes: [], descartadas: [], marcasAjenas: [] }
+  const borrador = { nombreDelProducto: 'Nippon', terminoDeCategoria: 'Juego de Mesa', titulo: 'Nippon - Juego de Mesa Japonés de Preguntas Tipo Trivial', highlights: 'Caja de sushi, palillos y cartas, desde los 6 años', bullets: ['A: b.', 'C: d.', 'E: f.', 'G: h.', 'I: j.'], backend: 'otaku' }
+  const pe = problemasDeLaPropuesta(borrador, ctxN)
+  ok('un borrador con edad: grave y con la orden de quitarla', pe.some((x) => x.grave && x.campo === 'highlights' && /edad/.test(x.texto) && /Quita la edad/.test(x.orden ?? '')), JSON.stringify(pe))
+  const r = rellenarBackend('', '', ['juego de mesa 8 años', 'juego edad 6'])
+  ok('el backend no se llena con «años» ni «edad»', !/años|edad/.test(r.texto), r.texto)
 }
 
 console.log('\n=== lo que devuelve la revisión ===')

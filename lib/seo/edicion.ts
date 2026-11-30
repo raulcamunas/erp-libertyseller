@@ -12,7 +12,7 @@
  */
 
 import { bytesDe, caracteresDe, LIMITE_BACKEND_BYTES, LIMITE_BULLETS_BYTES, LIMITE_HIGHLIGHTS_CARACTERES, LIMITE_TITULO_CARACTERES } from './cobertura'
-import { revisarFicha, type Incidencia } from './norma'
+import { edadesEn, POR_QUE_SIN_EDADES, revisarFicha, type Incidencia } from './norma'
 
 export type CampoFicha = 'titulo' | 'highlights' | 'bullets' | 'descripcion' | 'backend'
 export const CAMPOS_FICHA: readonly CampoFicha[] = ['titulo', 'highlights', 'bullets', 'descripcion', 'backend']
@@ -94,6 +94,13 @@ export function bloqueosDeEdicion(t: TextosFicha, campos: readonly CampoFicha[])
   // Amazon solo admite los Item Highlights con el título en 75 caracteres o menos (aunque el título no se toque en este envío)
   if (toca('highlights') && normalizarTexto(t.highlights) && caracteresDe(t.titulo) > LIMITE_TITULO_CARACTERES && !toca('titulo'))
     bloqueos.push(`Item Highlights: Amazon solo los admite con el título en ${LIMITE_TITULO_CARACTERES} caracteres o menos (tiene ${caracteresDe(t.titulo)}). Recorta el título en este mismo envío.`)
+  // Ninguna edad en lo que se manda (Raúl, 30 nov 2026): Amazon lo trata como juguete, retira el listing y pide informes TIC
+  for (const campo of CAMPOS_FICHA) {
+    if (!toca(campo)) continue
+    const valor = campo === 'bullets' ? t.bullets.join(' \n ') : ((t[campo] as string | null | undefined) ?? '')
+    const edades = edadesEn(valor)
+    if (edades.length > 0) bloqueos.push(`${NOMBRE_DE_CAMPO[campo]}: lleva una edad (${edades.slice(0, 3).map((e) => `«${e}»`).join(', ')}). ${POR_QUE_SIN_EDADES} Quítala antes de mandar.`)
+  }
   if (toca('bullets')) {
     const llenas = t.bullets.filter((b) => normalizarTexto(b)).length
     if (llenas === 0) bloqueos.push('Hay que dejar al menos una viñeta.')

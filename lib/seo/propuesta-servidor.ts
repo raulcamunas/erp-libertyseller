@@ -23,6 +23,7 @@ import { cambiosAplicados, consultasGuardadas, fichasGuardadas, preciosDeListing
 import { diagnosticarTodas, embudoDelProducto, esDelProducto, NOMBRE_DE_ETAPA, RESPONSABLE } from './embudo'
 import { decisionesDeBusquedas } from './ajenas-servidor'
 import { marcasPropias } from './marcas-servidor'
+import { edadesEn, POR_QUE_SIN_EDADES } from './norma'
 import { isMissingSchema } from '@/lib/plataforma/eventos'
 import {
   avisosRojos,
@@ -253,6 +254,9 @@ export async function prepararPropuesta(c: { connectionId: string; marketplaceId
 
   // La marca que tiene Amazon y la del título: si no casan, que lo mire una persona (Creative Toys en el título, «Creative Live Games» en Amazon)
   const avisosPrevios: AvisoDeVigilancia[] = marcaDeAmazon && !contieneMarca(ficha.titulo, marcaDeAmazon) ? [{ nivel: 'ambar', campo: 'titulo', texto: `En Amazon la marca de este producto es «${marcaDeAmazon}» y el título no la lleva así: confirma con el cliente cuál es la buena.` }] : []
+  // La descripción no la reescribe la IA: si lleva una edad, que se quite a mano (ninguna edad en la ficha)
+  const edadEnDescripcion = edadesEn(ficha.descripcion)
+  if (edadEnDescripcion.length > 0) avisosPrevios.push({ nivel: 'rojo', campo: null, texto: `La descripción actual lleva una edad (${edadEnDescripcion.slice(0, 3).map((e) => `«${e}»`).join(', ')}) y la IA no la toca: quítala en el editor. ${POR_QUE_SIN_EDADES}` })
   const marcaDelTitulo = marcaPropiaDe(ficha.titulo)
 
   return {

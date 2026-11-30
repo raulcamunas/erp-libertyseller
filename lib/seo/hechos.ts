@@ -1,9 +1,8 @@
 /**
  * SEO · LOS DATOS DEL PRODUCTO QUE AMAZON YA TIENE, PARA LA IA QUE ESCRIBE LA FICHA. PURO (se prueba sin Amazon).
  *
- * La IA solo puede afirmar lo que esté en la ficha actual o aquí (edad, jugadores, pilas, medidas, materiales, qué trae la caja…). Antes del 30 nov 2026 solo
- * veía el título, las viñetas y la descripción: si la edad o las pilas no estaban escritas en el texto, no salían en la propuesta (Abuelita Voladora: 4+ y
- * pilas, que están en sus atributos y en la caja).
+ * La IA solo puede afirmar lo que esté en la ficha actual o aquí (jugadores, pilas, medidas, materiales, qué trae la caja…; las edades NO, ver NO_SON_DATOS). Antes del 30 nov 2026 solo
+ * veía el título, las viñetas y la descripción, y se inventaba lo que no estaba (Abuelita Voladora: «3 pilas AA»; Amazon dice que no lleva).
  *
  * Se convierten los atributos del listing (Listings API, includedData=attributes) en frases cortas «atributo: valor», sin lo que no describe el producto
  * (textos que se van a reescribir, fotos, cumplimiento normativo, precio, envío, identificadores).
@@ -24,6 +23,8 @@ const NO_SON_DATOS = [
   /^recommended_browse_nodes$|^product_site_launch_date$|^parentage_level$|^child_parent_sku_relationship$|^variation_theme$|^item_type_keyword$|^item_package_quantity$/,
   /^rtip_|^contains_liquid_contents$|^is_oem_authorized$|^batteries_lithium|^lithium_battery|^external_product_information$/,
   /^country_of_origin$|^manufacturer_contact|^importer_contact|^responsible_person/,
+  // Las edades: no pueden ir en la ficha (Amazon la trataría como juguete y pediría informes TIC), así que la IA ni las ve. No /age/ suelto: «package», «voltage»
+  /(^|_)ages?(_|$)/,
 ]
 
 const CLAVES_QUE_NO_SE_LEEN = new Set(['marketplace_id', 'language_tag'])
@@ -57,15 +58,11 @@ function aTexto(v: unknown, profundidad = 0): string {
 }
 
 /**
- * Las cuentas que la IA va a escribir en español, dichas también así, para que la comprobación de cifras las encuentre: la edad en años (Amazon la da en meses),
- * las pilas («quantity 3» → «3 pilas») y los jugadores («4» → «4 jugadores»).
+ * Las cuentas que la IA va a escribir en español, dichas también así, para que la comprobación de cifras las encuentre: las pilas («quantity 3» → «3 pilas») y los
+ * jugadores («4» → «4 jugadores»). Las edades no: no entran (ver NO_SON_DATOS).
  */
 function conCuentas(clave: string, valor: string): string {
   if (!valor) return valor
-  const meses = /age/.test(clave) ? valor.match(/^(\d+) months?$/) : null
-  if (meses && Number(meses[1]) % 12 === 0) return `${valor} (${Number(meses[1]) / 12} años)`
-  const anos = /age/.test(clave) ? valor.match(/^(\d+)\+? years?$/) : null
-  if (anos) return `${valor} (${anos[1]} años)`
   const pilas = /batter/.test(clave) ? valor.match(/quantity (\d+)/) : null
   if (pilas) return `${valor} (${pilas[1]} pilas)`
   if (/player/.test(clave) && /^\d+$/.test(valor)) return `${valor} jugadores`

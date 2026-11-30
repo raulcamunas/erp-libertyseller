@@ -59,6 +59,61 @@ export function repetidasEnTitulo(titulo: string): string[] {
   return [...cuenta.values()].filter((x) => x.n > 2).map((x) => x.forma)
 }
 
+/* ------------------------------------------------------------------ */
+/* Edades: ninguna en la ficha                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * LAS EDADES QUE LLEVA UN TEXTO DE LA FICHA. Regla de Raúl (30 nov 2026): NINGUNA edad en el listing, ni «a partir de 6 años», ni «+14», ni «4+». Si Amazon la ve,
+ * trata el producto como juguete, retira el listing y pide los informes TIC (ensayos de seguridad de juguetes). Pasa con los juegos de Creative Toys y con cualquier cosa
+ * que se pueda leer como pensada para niños.
+ *
+ * Cuidado con lo que NO es una edad: «curado 12 meses», «2 años de garantía», «más de 20 años de experiencia», «+60 °C», «2+1», «4+ jugadores», «12/24V».
+ * Devuelve los trozos encontrados (sin tildes, como se ven al normalizar), sin repetir.
+ */
+const NUMERO_CON_LETRA: Record<string, string> = { uno: '1', dos: '2', tres: '3', cuatro: '4', cinco: '5', seis: '6', siete: '7', ocho: '8', nueve: '9', diez: '10', once: '11', doce: '12', trece: '13', catorce: '14', quince: '15', dieciseis: '16', dieciocho: '18' }
+const NO_ES_EDAD_ANTES = /(garantia|curad[oa]s?|curacion|maduracion|madurad[oa]s?|experiencia|historia|tradicion|durante|hace|vida|duracion|dura|aguanta|envejecid[oa]s?|reserva|anejo|crianza|bodega)\W+(?:\w+\W+){0,2}$/
+const NO_ES_EDAD_DESPUES = /^\W*(?:de\s+)?(garantia|experiencia|historia|tradicion|curacion|maduracion|vida|duracion|crianza|envejecimiento|antiguedad)/
+
+export function edadesEn(texto: string | null | undefined): string[] {
+  const t = (texto ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/\b(uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieciseis|dieciocho)\b/g, (n) => NUMERO_CON_LETRA[n] ?? n)
+  if (!t.trim()) return []
+  const salida = new Set<string>()
+  const patrones = [
+    // a partir de 6 años, desde los 3 años, mayores de 14 años, niños de 3 a 99 años, recomendado 8 años
+    /\b(?:a partir de(?: los)?|desde(?: los)?|mayores de|menores de|recomendad[oa]s?(?: para)?(?: a partir de| desde)?(?: los)?|(?:ninos|ninas|bebes|chicos|chicas|adolescentes|nietos)(?: y (?:ninos|ninas))? de)\s+\d+(?:\s*(?:a|-|y)\s*\d+)?\s*(?:anos?|meses)\b/g,
+    // de 3 a 99 años, 6-12 años
+    /\b\d+\s*(?:a|-)\s*\d+\s*anos\b/g,
+    // la palabra «edad»
+    /\bedad(?:es)?\b/g,
+    // +14, +18 (no +60 °C, ni +5 %, ni 12/24V)
+    /(?:^|[^\w+])\+\s?\d{1,2}(?![\d.,]|\s*(?:°|º|grados|%|v\b|w\b|cm|mm|kg|g\b|ml|l\b|h\b|horas|min))/g,
+    // 4+, 18+ (no 2+1 ni 4+ jugadores)
+    /\b\d{1,2}\s?\+(?!\s*(?:\d|jugador|player|persona|pieza|unidad|uds?\b))/g,
+    // inglés, alemán, francés, italiano
+    /\b(?:ages?|aged)\s+\d+/g,
+    /\b\d+\s*(?:years?|yrs?)\s*(?:old|and up|and over|\+)/g,
+    /\b(?:ab|des|dai|dagli|a partir de)\s+\d+\s*(?:jahren?|ans|anni)\b/g,
+  ]
+  for (const re of patrones) for (const m of t.matchAll(re)) salida.add(m[0].replace(/^[^\w+]+/, '').trim())
+  // «6 años» suelto: es una edad salvo que hable de garantía, curación, experiencia…
+  for (const m of t.matchAll(/\b\d+\s*anos?\b/g)) {
+    const i = m.index ?? 0
+    const antes = t.slice(Math.max(0, i - 40), i)
+    const despues = t.slice(i + m[0].length, i + m[0].length + 30)
+    if (NO_ES_EDAD_ANTES.test(antes) || NO_ES_EDAD_DESPUES.test(despues)) continue
+    if (![...salida].some((x) => x.includes(m[0]))) salida.add(m[0])
+  }
+  return [...salida].map((x) => x.replace(/\banos\b/g, 'años').replace(/\bano\b/g, 'año'))
+}
+
+/** El porqué, para los avisos y los bloqueos */
+export const POR_QUE_SIN_EDADES = 'No se puede poner ninguna edad en la ficha: Amazon trataría el producto como juguete, retiraría el listing y pediría los informes TIC.'
+
 export function promocionalesEn(texto: string): string[] {
   const n = ` ${normalizar(texto)} `
   return PROMOCIONALES.filter((p) => n.includes(` ${p} `))
@@ -143,6 +198,19 @@ export function revisarFicha(f: TextosDeFicha): { medidas: MedidasDeFicha; incid
         accion: 'Quitarlas y usar ese sitio para otras búsquedas: Amazon indexa palabras sueltas y repetir no suma.',
       })
     if (/,/.test(f.backend ?? '')) inc.push({ id: 'backend-comas', resumen: 'comas en el backend', gravedad: 'info', campo: 'backend', texto: 'El backend lleva comas.', accion: 'Separar solo con espacios: las comas gastan bytes y no aportan.' })
+  }
+
+  // Ninguna edad en ningún campo (regla de Raúl, 30 nov 2026): Amazon lo trata como juguete y pide informes TIC
+  const conEdad: Array<[Campo, string, string]> = [
+    ['titulo', 'el título', titulo],
+    ['highlights', 'los Item Highlights', f.highlights ?? ''],
+    ['bullets', 'las viñetas', f.bullets.join(' \n ')],
+    ['backend', 'el backend', f.backend ?? ''],
+  ]
+  for (const [campo, nombre, texto] of conEdad) {
+    const edades = edadesEn(texto)
+    if (edades.length > 0)
+      inc.push({ id: `edad-${campo}`, resumen: `edad en ${nombre} (${edades.slice(0, 3).join(', ')})`, gravedad: 'grave', campo, texto: `${nombre[0].toUpperCase()}${nombre.slice(1)} ${campo === 'bullets' || campo === 'highlights' ? 'llevan' : 'lleva'} una edad: ${edades.slice(0, 4).map((e) => `«${e}»`).join(', ')}. ${POR_QUE_SIN_EDADES}`, accion: 'Quitarla.' })
   }
 
   inc.sort((a, b) => ORDEN[a.gravedad] - ORDEN[b.gravedad])
