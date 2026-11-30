@@ -117,6 +117,9 @@ export async function middleware(request: NextRequest) {
                        pathname.startsWith('/pcc/') ||
                        // El Sellerboard de cada cliente (migración 366): enlace + clave (cookie firmada) abren SOLO sus cuentas; los datos, /api/ventas-cliente/<token>
                        pathname.startsWith('/ventas/') ||
+                       // El alta del cliente (migración 368): el token de la dirección es la credencial y solo sirve para que ESE cliente nos dé acceso a su tienda y
+                       // a su publicidad; los datos, /api/alta/<token>
+                       pathname.startsWith('/alta/') ||
                        // El formulario donde un EMPLEADO envía sus datos de pago (migración 320): el token es la credencial, sirve UNA vez y solo para enviar
                        pathname.startsWith('/datos-de-pago/') ||
                        // El PORTAL del cliente para ese mismo envío (propuesta, etiquetas, cajas y envío), con el

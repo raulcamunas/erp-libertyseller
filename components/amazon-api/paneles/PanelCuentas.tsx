@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CalendarDays,
@@ -12,9 +12,13 @@ import {
   Link2,
   Loader2,
   Megaphone,
+  MoreHorizontal,
   MousePointerClick,
   Plug,
   RefreshCw,
+  Search,
+  Send,
+  Store,
   Tags,
   Trash2,
   Unplug,
@@ -35,6 +39,7 @@ import {
   type AmazonClient,
   type AmazonConnection,
   type AmazonConnectionStatus,
+  type AmazonRegion,
 } from '@/lib/types/amazon'
 import {
   CADENCIA_CLIENTE_LABELS,
@@ -57,7 +62,6 @@ import {
   LINEA,
   PANTALLA,
   RADIO,
-  TABLA,
   TEXTO,
   TIPO,
   type TonoEstado,
@@ -68,6 +72,8 @@ import { AltaClienteDialog } from '@/components/amazon/AltaClienteDialog'
 import { BorrarClienteDialog } from '@/components/amazon/BorrarClienteDialog'
 import { DesconectarDialog } from '@/components/amazon/DesconectarDialog'
 import { EnlaceDialog } from '@/components/amazon/EnlaceDialog'
+import { EnviarAltaDialog } from '@/components/amazon/EnviarAltaDialog'
+import type { AltaParaAdmin } from '@/lib/amazon/altas-servidor'
 import type { PropsPanel } from '../tipos'
 
 /**
@@ -183,15 +189,11 @@ export function PanelCuentas({ data, onData, configError, appDraft }: PropsPanel
   /**
    * EL ESTADO DE PUBLICIDAD, PEDIDO APARTE.
    *
-   * Son dos autorizaciones distintas del mismo cliente —Selling Partner para el
-   * catálogo y Advertising para las campañas— con aplicaciones, permisos y
-   * ciclos de vida independientes. Aquí se juntan en la misma fila porque para
-   * quien trabaja son «las conexiones de este cliente», que es justo lo que
-   * faltaba: dar de alta un cliente una vez y conectarle lo que haga falta.
+   * Son dos autorizaciones distintas del mismo cliente —Selling Partner para el catálogo y Advertising para las campañas— con aplicaciones, permisos y ciclos
+   * de vida independientes. Aquí se juntan en la misma tarjeta porque para quien trabaja son «las conexiones de este cliente».
    *
-   * Se pide en una llamada suya y no se mete en `AmazonView`: ese objeto lo
-   * carga la carcasa en CADA visita a Amazon API para las nueve pestañas, y las
-   * otras ocho no lo usan.
+   * Se pide en una llamada suya y no se mete en `AmazonView`: ese objeto lo carga la carcasa en CADA visita a Amazon API para las nueve pestañas, y las otras
+   * ocho no lo usan.
    */
   const [ads, setAds] = useState<Record<string, AdsDeCliente>>({})
 
@@ -208,8 +210,7 @@ export function PanelCuentas({ data, onData, configError, appDraft }: PropsPanel
         }>) {
           const perfiles = c.conexiones.flatMap((x) => x.perfiles)
           mapa[c.id] = {
-            // Una por región: Europa y Norteamérica son autorizaciones distintas
-            // y un token de una no lee las cuentas de la otra.
+            // Una por región: Europa y Norteamérica son autorizaciones distintas y un token de una no lee las cuentas de la otra.
             conectada: c.conexiones.length > 0,
             regiones: c.conexiones.length,
             perfiles: perfiles.length,
@@ -219,15 +220,27 @@ export function PanelCuentas({ data, onData, configError, appDraft }: PropsPanel
         setAds(mapa)
       })
       .catch(() => {
-        // Que no se pueda leer el estado de publicidad no puede tumbar la
-        // pantalla de cuentas, que es la que de verdad se viene a usar.
+        // Que no se pueda leer el estado de publicidad no puede tumbar la pantalla de cuentas, que es la que de verdad se viene a usar.
       })
     return () => {
       cancelado = true
     }
   }, [])
 
+  /** Las altas por enlace vivas (migración 368): para decir en cada tarjeta si se le ha mandado y si lo ha abierto */
+  const [altas, setAltas] = useState<AltaParaAdmin[]>([])
+  const cargarAltas = useCallback(() => {
+    fetch('/api/amazon/altas', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { altas?: AltaParaAdmin[] } | null) => {
+        if (j?.altas) setAltas(j.altas)
+      })
+      .catch(() => undefined)
+  }, [])
+  useEffect(() => cargarAltas(), [cargarAltas])
+
   const [alta, setAlta] = useState(false)
+  const [enviar, setEnviar] = useState<{ cliente: AmazonClient; region?: AmazonRegion } | null>(null)
   const [enlace, setEnlace] = useState<{ clientId?: string } | null>(null)
   const [desconectar, setDesconectar] = useState<AmazonConnection | null>(null)
   const [borrando, setBorrando] = useState<AmazonClient | null>(null)
@@ -235,16 +248,12 @@ export function PanelCuentas({ data, onData, configError, appDraft }: PropsPanel
   const [reintentando, setReintentando] = useState<string | null>(null)
   /** Qué cliente se está guardando, para bloquear sus dos desplegables */
   const [guardando, setGuardando] = useState<string | null>(null)
-  const [soloPendientes, setSoloPendientes] = useState(false)
+  const [filtro, setFiltro] = useState<'todos' | 'falta' | 'pendientes'>('todos')
+  const [busca, setBusca] = useState('')
 
   /**
-   * ¿Ya se ha dicho lo de la migración que falta?
-   *
-   * UNA VEZ Y NO UNA POR GUARDADO. Clasificar a los 16 clientes son entre 16 y 32
-   * guardados seguidos, y el servidor manda el mismo aviso en todos: 32 avisos
-   * idénticos no informan de nada y le quitan credibilidad a los que sí hay que
-   * atender. Va en un `ref` y no en el estado a propósito — cambia dentro del
-   * guardado y no tiene que repintar la tabla.
+   * ¿Ya se ha dicho lo de la migración que falta? UNA VEZ Y NO UNA POR GUARDADO: clasificar a los 16 clientes son entre 16 y 32 guardados seguidos, y el
+   * servidor manda el mismo aviso en todos.
    */
   const avisoDado = useRef(false)
 
@@ -258,55 +267,53 @@ export function PanelCuentas({ data, onData, configError, appDraft }: PropsPanel
     return mapa
   }, [data.connections])
 
-  const clientesPorId = useMemo(
-    () => new Map(data.clients.map((c) => [c.id, c])),
-    [data.clients]
-  )
+  const clientesPorId = useMemo(() => new Map(data.clients.map((c) => [c.id, c])), [data.clients])
 
   /**
-   * QUIÉNES SIGUEN SIN CLASIFICAR.
-   *
-   * No es «cuántos están en mixto»: mixto es una respuesta legítima —lo normal en
-   * cuanto un revendedor saca su marca— y confundirla con el hueco dejaría un
-   * aviso encendido para siempre. Lo que se mira es si alguien se ha pronunciado,
-   * que es lo que guarda `modelo_negocio_at`. Ver clienteSinClasificar().
+   * QUIÉNES SIGUEN SIN CLASIFICAR. No es «cuántos están en mixto»: mixto es una respuesta legítima. Lo que se mira es si alguien se ha pronunciado, que es lo
+   * que guarda `modelo_negocio_at`. Ver clienteSinClasificar().
    */
   const pendientes = useMemo(
-    () =>
-      new Set(
-        data.clients
-          .filter((c) =>
-            clienteSinClasificar({
-              modelo: c.modelo_negocio ?? 'mix',
-              clasificadoAt: c.modelo_negocio_at,
-            })
-          )
-          .map((c) => c.id)
-      ),
-    [data.clients]
+    () => new Set(data.clients.filter((c) => clienteSinClasificar({ modelo: c.modelo_negocio ?? 'mix', clasificadoAt: c.modelo_negocio_at })).map((c) => c.id)),
+    [data.clients],
   )
 
-  const visibles = soloPendientes
-    ? data.clients.filter((c) => pendientes.has(c.id))
-    : data.clients
+  /** El alta de cada cliente: la que sigue a medias antes que la terminada */
+  const altaDe = useMemo(() => {
+    const mapa = new Map<string, AltaParaAdmin>()
+    for (const a of altas) {
+      const ya = mapa.get(a.clientId)
+      if (!ya || (ya.completadoEn && !a.completadoEn)) mapa.set(a.clientId, a)
+    }
+    return mapa
+  }, [altas])
+
+  const tiendaViva = useCallback((id: string) => (porCliente.get(id) ?? []).some((c) => c.is_active && c.status === 'activa'), [porCliente])
+  const conAds = useCallback((id: string) => ads[id]?.conectada === true, [ads])
+  /** Sin tienda viva, o con el estado de publicidad leído y sin conectar */
+  const faltaAlgo = useCallback((id: string) => !tiendaViva(id) || (ads[id] !== undefined && !ads[id].conectada), [tiendaViva, ads])
+
+  const cuentas = useMemo(
+    () => ({
+      tienda: data.clients.filter((c) => tiendaViva(c.id)).length,
+      publicidad: data.clients.filter((c) => conAds(c.id)).length,
+      falta: data.clients.filter((c) => faltaAlgo(c.id)).length,
+    }),
+    [data.clients, tiendaViva, conAds, faltaAlgo],
+  )
+
+  const texto = busca.trim().toLowerCase()
+  const visibles = data.clients
+    .filter((c) => (filtro === 'pendientes' ? pendientes.has(c.id) : filtro === 'falta' ? faltaAlgo(c.id) : true))
+    .filter((c) => !texto || c.name.toLowerCase().includes(texto))
 
   const sinConfigurar = configError !== null
 
   /**
-   * GUARDA LA CLASIFICACIÓN DE UN CLIENTE, PINTÁNDOLA ANTES DE QUE VUELVA.
-   *
-   * Optimista porque un desplegable que no cambia al soltarlo se lee como roto, y
-   * con reversión porque un desplegable que cambia y no ha guardado nada es peor:
-   * la pantalla diría que ese catálogo ya no se barre de noche cuando sí.
-   *
-   * Se mandan SIEMPRE los dos valores aunque solo se haya tocado uno: `auto`
-   * significa una cosa u otra según el modelo, así que son un par y guardar medio
-   * par deja al cliente en un estado que nadie ha elegido.
+   * GUARDA LA CLASIFICACIÓN DE UN CLIENTE, PINTÁNDOLA ANTES DE QUE VUELVA. Optimista y con reversión. Se mandan SIEMPRE los dos valores aunque solo se haya
+   * tocado uno: `auto` significa una cosa u otra según el modelo, así que son un par.
    */
-  async function clasificar(
-    cliente: AmazonClient,
-    cambio: { modelo?: ModeloNegocio; politica?: PoliticaBsr }
-  ) {
+  async function clasificar(cliente: AmazonClient, cambio: { modelo?: ModeloNegocio; politica?: PoliticaBsr }) {
     const modelo = cambio.modelo ?? cliente.modelo_negocio ?? 'mix'
     const politica = cambio.politica ?? cliente.bsr_politica ?? 'auto'
 
@@ -320,11 +327,8 @@ export function PanelCuentas({ data, onData, configError, appDraft }: PropsPanel
       ...cliente,
       modelo_negocio: modelo,
       bsr_politica: politica,
-      // `undefined` significa que la columna todavía no existe en la base, y eso
-      // no lo arregla un guardado: se deja como estaba para que el contador siga
-      // cayendo a su criterio de reserva en vez de mentir.
-      modelo_negocio_at:
-        cliente.modelo_negocio_at === undefined ? undefined : new Date().toISOString(),
+      // `undefined` significa que la columna todavía no existe en la base: se deja como estaba para que el contador no mienta.
+      modelo_negocio_at: cliente.modelo_negocio_at === undefined ? undefined : new Date().toISOString(),
     })
     setGuardando(cliente.id)
 
@@ -347,19 +351,12 @@ export function PanelCuentas({ data, onData, configError, appDraft }: PropsPanel
   }
 
   /**
-   * Vuelve a probar una conexión marcada y, si Amazon responde, la reactiva.
-   *
-   * Es el único camino de vuelta que hay: una conexión que cae en «con problemas»
-   * —basta un 403 pasajero— deja de refrescarse, y lo único que quedaba antes era
-   * desconectar, o sea destruir la llave y pedirle al cliente que autorice otra
-   * vez. El servidor no reactiva a ciegas: si Amazon no contesta, la conexión se
-   * queda como estaba y el motivo viene en el mensaje.
+   * Vuelve a probar una conexión marcada y, si Amazon responde, la reactiva. Es el único camino de vuelta sin pedirle al cliente que autorice otra vez: el
+   * servidor no reactiva a ciegas y, si Amazon no contesta, el motivo viene en el mensaje.
    */
   async function reintentar(conn: AmazonConnection) {
     setReintentando(conn.id)
-    const res = await postAmazon<AmazonMutation & { retried?: boolean }>(
-      `/api/amazon/connections/${conn.id}/retry`
-    )
+    const res = await postAmazon<AmazonMutation & { retried?: boolean }>(`/api/amazon/connections/${conn.id}/retry`)
     setReintentando(null)
 
     if (!res.ok) {
@@ -373,139 +370,103 @@ export function PanelCuentas({ data, onData, configError, appDraft }: PropsPanel
 
   return (
     <div className={`${PANTALLA.cuerpo} h-full`}>
-      {/* -------- Cifras y acciones, en una sola fila de 32 px -------- */}
-      <div className={PANTALLA.filtros}>
+      {/* -------- Cifras, búsqueda, filtros y la acción principal -------- */}
+      <div className="flex shrink-0 flex-wrap items-center gap-[6px] min-w-0">
         <div className={CIFRAS.tira}>
           <span className={CIFRAS.celda}>
-            <span className={CIFRAS.valor}>{cifra(data.activeConnections)}</span>
-            <span className={CIFRAS.rotulo}>
-              {data.activeConnections === 1 ? 'cuenta conectada' : 'cuentas conectadas'}
-            </span>
+            <span className={CIFRAS.valor}>{cifra(data.clients.length)}</span>
+            <span className={CIFRAS.rotulo}>{data.clients.length === 1 ? 'cliente' : 'clientes'}</span>
           </span>
-          {/* El cupo SOLO existe mientras la aplicación siga en borrador en el
-              portal de Amazon. Condicionado para que el día que se publique deje
-              de hablarse de él sin que nadie tenga que acordarse. */}
+          <span className={CIFRAS.celda}>
+            <span className={CIFRAS.valor}>{cifra(cuentas.tienda)}</span>
+            <span className={CIFRAS.rotulo}>con tienda</span>
+          </span>
+          <span className={CIFRAS.celda}>
+            <span className={CIFRAS.valor}>{cifra(cuentas.publicidad)}</span>
+            <span className={CIFRAS.rotulo}>con publicidad</span>
+          </span>
+          {/* El cupo SOLO existe mientras la aplicación siga en borrador en el portal de Amazon */}
           {appDraft && (
             <span className={CIFRAS.celda}>
               <span className={CIFRAS.valor}>{cifra(data.remainingAuthorizations)}</span>
               <span className={CIFRAS.rotulo}>libres de {AMAZON_MAX_AUTHORIZATIONS}</span>
             </span>
           )}
-          <span className={CIFRAS.celda}>
-            <span className={`${CIFRAS.valor} ${pendientes.size > 0 ? CIFRAS.urgente : ''}`}>
-              {cifra(pendientes.size)}
-            </span>
-            <span className={CIFRAS.rotulo}>sin clasificar</span>
-          </span>
         </div>
 
-        {/* El filtro solo aparece cuando hay algo que filtrar: un chip que nunca
-            hace nada es ruido en la única fila de controles de la pantalla. */}
+        <label className="relative flex h-7 w-[200px] items-center">
+          <Search className={`pointer-events-none absolute left-2 h-[13px] w-[13px] ${TEXTO.t4}`} />
+          <input
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Buscar cliente"
+            className="h-7 w-full rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] pl-7 pr-2 text-[12px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)] focus:border-[var(--ls-acc-graf)]"
+          />
+        </label>
+
+        {cuentas.falta > 0 && (
+          <button
+            type="button"
+            onClick={() => setFiltro((f) => (f === 'falta' ? 'todos' : 'falta'))}
+            aria-pressed={filtro === 'falta'}
+            className={`${BOTON.chip} ${filtro === 'falta' ? BOTON.chipEncendido : ''}`}
+            title="Clientes sin la tienda o sin la publicidad conectada"
+          >
+            <Plug className="h-[13px] w-[13px]" />
+            Les falta algo · {cuentas.falta}
+          </button>
+        )}
         {pendientes.size > 0 && (
           <button
             type="button"
-            onClick={() => setSoloPendientes((v) => !v)}
-            aria-pressed={soloPendientes}
-            className={`${BOTON.chip} ${soloPendientes ? BOTON.chipEncendido : ''}`}
+            onClick={() => setFiltro((f) => (f === 'pendientes' ? 'todos' : 'pendientes'))}
+            aria-pressed={filtro === 'pendientes'}
+            className={`${BOTON.chip} ${filtro === 'pendientes' ? BOTON.chipEncendido : ''}`}
+            title="Nadie ha dicho todavía cómo vende este cliente: «mixto» es solo el valor por defecto"
           >
             <CircleHelp className="h-[13px] w-[13px]" />
-            Solo sin clasificar
+            Sin clasificar · {pendientes.size}
           </button>
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-[6px]">
-          <button
-            type="button"
-            onClick={() => setAlta(true)}
-            className={`${BOTON.base} ${BOTON.secundario}`}
-          >
+          <button type="button" onClick={() => setAlta(true)} className={`${BOTON.base} ${BOTON.alto} ${BOTON.primario}`}>
             <UserPlus className="h-[13px] w-[13px]" />
-            Añadir cliente
-          </button>
-          <button
-            type="button"
-            onClick={() => setEnlace({})}
-            disabled={sinConfigurar || data.clients.length === 0}
-            title={
-              sinConfigurar
-                ? 'Falta configurar el servidor'
-                : data.clients.length === 0
-                  ? 'Da de alta un cliente primero'
-                  : 'Genera el enlace de consentimiento para que lo abra el cliente'
-            }
-            className={`${BOTON.base} ${BOTON.primario}`}
-          >
-            <Link2 className="h-[13px] w-[13px]" />
-            Conectar cliente
+            Nuevo cliente
           </button>
         </div>
       </div>
 
-      {/* Se queda en pantalla porque es accionable HOY: con el cupo lleno, la
-          autorización siguiente falla con el cliente delante. El porqué y la
-          salida están detrás del botón de información. */}
+      {/* Accionable HOY: con el cupo lleno, la autorización siguiente falla con el cliente delante */}
       {appDraft && data.remainingAuthorizations === 0 && (
         <div className="shrink-0">
           <Aviso tono="ambar" icono={AlertTriangle}>
-            No quedan autorizaciones libres de {AMAZON_MAX_AUTHORIZATIONS}: no se puede conectar a
-            nadie más hasta publicar la aplicación en el Appstore de Amazon.
+            No quedan autorizaciones libres de {AMAZON_MAX_AUTHORIZATIONS}: no se puede conectar a nadie más hasta publicar la aplicación en el Appstore de Amazon.
           </Aviso>
         </div>
       )}
 
-      {/* -------- La tabla -------- */}
       {data.clients.length === 0 ? (
         <Vacio
           icono={<Plug />}
-          titulo="Todavía no hay ningún cliente dado de alta"
+          titulo="Todavía no hay ningún cliente"
           accion={
-            <button
-              type="button"
-              onClick={() => setAlta(true)}
-              className={`${BOTON.base} ${BOTON.alto} ${BOTON.primario}`}
-            >
+            <button type="button" onClick={() => setAlta(true)} className={`${BOTON.base} ${BOTON.alto} ${BOTON.primario}`}>
               <UserPlus className="h-[13px] w-[13px]" />
               Añadir el primero
             </button>
           }
         >
-          Un cliente se da de alta aquí y se conecta después, con su enlace de autorización.
+          Se le pone nombre y se le manda su enlace de alta: él mismo nos da acceso a su tienda y a su publicidad.
         </Vacio>
       ) : (
-        <div className={TABLA.caja}>
-          {/*
-            NO LLEVA EL `min-w-max` DE TABLA.tabla, Y ES LA DIFERENCIA ENTRE QUE
-            LA PANTALLA SE VEA O NO.
-
-            Ese `min-w-max` es lo correcto en una tabla de catálogo: doce columnas
-            de datos que no se pueden partir y que scrollean de lado dentro de su
-            caja. Aquí hay cinco, y debajo de cada cliente va una fila de
-            `colSpan` con los países de su cuenta. Con `min-w-max`, esa fila se
-            mide a `max-content`: no envuelve nunca, y una cuenta con ocho
-            marketplaces —la conectada tiene ocho, cinco de ellos de sandbox—
-            estiraba la tabla lo suficiente como para dejar «Se mide» y el botón
-            de conectar fuera de la ventana. O sea que la columna que dice si a
-            ese cliente se le mide el BSR había que ir a buscarla con la barra.
-
-            Con la tabla a `w-full` la fila de países envuelve y las cinco
-            columnas caben siempre. La primera lleva `w-full` para que se quede
-            ella con el espacio sobrante en vez de repartirlo entre todas.
-          */}
-          <table className="w-full border-separate border-spacing-0 text-[12.5px]">
-            <thead>
-              <tr>
-                <th className={`${TABLA.cabecera} w-full`}>Cliente</th>
-                <th className={TABLA.cabecera}>Modelo de negocio</th>
-                <th className={TABLA.cabecera}>Política de BSR</th>
-                <th className={TABLA.cabecera}>Se mide</th>
-                <th className={`${TABLA.cabecera} ${TABLA.derecha}`}>
-                  <span className="sr-only">Acciones</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
+        <div className="min-h-0 flex-1 overflow-y-auto pr-[2px]">
+          {visibles.length === 0 ? (
+            <p className={`py-10 text-center ${TIPO.m} ${TEXTO.t4}`}>Ningún cliente con ese filtro.</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-[10px] pb-4 2xl:grid-cols-2">
               {visibles.map((cliente) => (
-                <FilasCliente
+                <TarjetaCliente
                   key={cliente.id}
                   cliente={cliente}
                   conexiones={porCliente.get(cliente.id) ?? []}
@@ -515,16 +476,18 @@ export function PanelCuentas({ data, onData, configError, appDraft }: PropsPanel
                   guardando={guardando === cliente.id}
                   puedeConectar={!sinConfigurar}
                   reintentando={reintentando}
-                  onClasificar={(cambio) => clasificar(cliente, cambio)}
                   ads={ads[cliente.id] ?? null}
+                  alta={altaDe.get(cliente.id) ?? null}
+                  onClasificar={(cambio) => clasificar(cliente, cambio)}
+                  onEnviarAlta={(region) => setEnviar({ cliente, region })}
                   onConectar={() => setEnlace({ clientId: cliente.id })}
                   onBorrar={() => setBorrando(cliente)}
                   onDesconectar={setDesconectar}
                   onReintentar={reintentar}
                 />
               ))}
-            </tbody>
-          </table>
+            </div>
+          )}
         </div>
       )}
 
@@ -535,21 +498,28 @@ export function PanelCuentas({ data, onData, configError, appDraft }: PropsPanel
             onClose={() => setAlta(false)}
             onDone={(view, clientId) => {
               onData(view)
-              // Encadenado a propósito: quien acaba de dar de alta a un cliente lo
-              // ha hecho para conectarlo, no para verlo en una lista.
-              if (clientId && !sinConfigurar) setEnlace({ clientId })
+              // Encadenado a propósito: quien acaba de dar de alta a un cliente lo ha hecho para conectarlo, así que sale ya su enlace de alta
+              const nuevo = view.clients.find((c) => c.id === clientId)
+              if (nuevo && !sinConfigurar) setEnviar({ cliente: nuevo })
             }}
           />
         )}
 
-        {enlace && (
-          <EnlaceDialog
-            key="enlace"
-            clients={data.clients}
-            presetClientId={enlace.clientId}
-            onClose={() => setEnlace(null)}
+        {enviar && (
+          <EnviarAltaDialog
+            key="enviar"
+            cliente={enviar.cliente}
+            regionInicial={enviar.region}
+            onClose={(cambio) => {
+              setEnviar(null)
+              cargarAltas()
+              // Si mientras estaba abierta el cliente ha conectado algo, se recarga para que la tarjeta lo enseñe
+              if (cambio) window.location.reload()
+            }}
           />
         )}
+
+        {enlace && <EnlaceDialog key="enlace" clients={data.clients} presetClientId={enlace.clientId} onClose={() => setEnlace(null)} />}
 
         {borrando && (
           <BorrarClienteDialog
@@ -577,10 +547,15 @@ export function PanelCuentas({ data, onData, configError, appDraft }: PropsPanel
 }
 
 /* ------------------------------------------------------------------ */
-/* Un cliente: su fila de clasificación y las de sus cuentas           */
+/* Un cliente: su tarjeta                                              */
 /* ------------------------------------------------------------------ */
 
-function FilasCliente({
+function iniciales(nombre: string): string {
+  const partes = nombre.trim().split(/\s+/).filter(Boolean)
+  return ((partes[0]?.[0] ?? '?') + (partes[1]?.[0] ?? '')).toUpperCase()
+}
+
+function TarjetaCliente({
   cliente,
   conexiones,
   listingCounts,
@@ -590,7 +565,9 @@ function FilasCliente({
   puedeConectar,
   reintentando,
   ads,
+  alta,
   onClasificar,
+  onEnviarAlta,
   onConectar,
   onBorrar,
   onDesconectar,
@@ -606,46 +583,155 @@ function FilasCliente({
   reintentando: string | null
   /** null mientras se carga o si no se ha podido leer */
   ads: AdsDeCliente | null
+  alta: AltaParaAdmin | null
   onClasificar: (cambio: { modelo?: ModeloNegocio; politica?: PoliticaBsr }) => void
+  onEnviarAlta: (region?: AmazonRegion) => void
   onConectar: () => void
   onBorrar: () => void
   onDesconectar: (conn: AmazonConnection) => void
   onReintentar: (conn: AmazonConnection) => void
 }) {
-  // `?? 'mix'` y `?? 'auto'` no son paranoia: las migraciones de este módulo se
-  // lanzan a mano en el editor SQL de Supabase, así que el código puede estar
-  // desplegado antes que ellas y estas columnas llegar sin valor. Es el mismo
-  // criterio que ya aplica lib/plataforma/planificador.ts al leerlas.
+  // `?? 'mix'` y `?? 'auto'`: las migraciones se lanzan a mano y estas columnas pueden llegar sin valor.
   const modelo = cliente.modelo_negocio ?? 'mix'
   const politica = cliente.bsr_politica ?? 'auto'
   const cadencia = cadenciaBsrCliente({ modelo, politica })
   const { icono: IconoCadencia, tono: tonoCadencia } = CADENCIA_ADORNO[cadencia]
 
-  /** La cabecera de grupo se levanta una superficie sobre las filas de cuentas */
-  const celdaCliente = `${TABLA.celda} h-[30px] bg-[var(--ls-sup2)] border-t ${LINEA.fuerte}`
+  const tiendaViva = conexiones.some((c) => c.is_active && c.status === 'activa')
+  const tiendaConProblemas = conexiones.length > 0 && conexiones.some((c) => !(c.is_active && c.status === 'activa'))
+  const completo = tiendaViva && ads?.conectada === true
+  const altaPendiente = alta && !alta.completadoEn ? alta : null
+  /** Conectado, pero con algo que mirar: un refresco que falla, referencias sin confirmar, una autorización a punto de caducar o cuentas de Ads sin asignar */
+  const porRevisar =
+    conexiones.some((c) => c.last_sync_error || (staleCounts[c.id] ?? 0) > 0 || (c.is_active && c.status === 'activa' && needsReauthWarning(c.authorized_at))) ||
+    (ads?.sinAsignar ?? 0) > 0
 
   return (
-    <Fragment>
-      <tr className={cliente.is_active ? '' : 'opacity-60'}>
-        <td className={celdaCliente}>
-          <span className="flex items-center gap-[6px] min-w-0">
-            <span className={`${TIPO.m} font-semibold ${TEXTO.t1} truncate`} title={cliente.slug}>
+    <article className={`flex flex-col rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] ${cliente.is_active ? '' : 'opacity-60'}`}>
+      {/* -------- Cabecera: quién es y la acción que toca -------- */}
+      <header className="flex items-center gap-[10px] px-3 pt-3">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--ls-sup3)] text-[11.5px] font-semibold text-[var(--ls-t2)]">{iniciales(cliente.name)}</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-[6px] min-w-0">
+            <h3 className={`truncate text-[13.5px] font-semibold ${TEXTO.t1}`} title={cliente.slug}>
               {cliente.name}
-            </span>
+            </h3>
             {pendiente && (
               <span
                 className={`inline-flex h-4 shrink-0 items-center gap-[3px] ${RADIO.r1} border px-[5px] text-[10.5px] font-medium`}
                 style={{ borderColor: COLOR_ESTADO.ambar, color: COLOR_ESTADO.ambar }}
                 title="Nadie ha dicho todavía cómo vende este cliente: «mixto» es solo el valor por defecto"
               >
-                <CircleHelp className="h-[11px] w-[11px]" />
                 sin clasificar
               </span>
             )}
-          </span>
-        </td>
+          </div>
+          <p className={`mt-[1px] truncate ${TIPO.s} ${TEXTO.t4}`}>
+            {completo ? (
+              porRevisar ? (
+                <span style={{ color: COLOR_ESTADO.ambar }}>Todo conectado · hay algo que revisar</span>
+              ) : (
+                'Todo conectado'
+              )
+            ) : altaPendiente ? (
+              <>
+                Alta enviada <Momento iso={altaPendiente.creadoEn} /> · {altaPendiente.vistoEn ? <>la abrió <Momento iso={altaPendiente.vistoEn} /></> : 'aún sin abrir'}
+              </>
+            ) : (
+              'Le falta conectar ' + [!tiendaViva && 'la tienda', ads && !ads.conectada && 'la publicidad'].filter(Boolean).join(' y ')
+            )}
+          </p>
+        </div>
+        {!completo && (
+          <button
+            type="button"
+            onClick={() => onEnviarAlta(altaPendiente?.region)}
+            disabled={!puedeConectar}
+            title={puedeConectar ? 'Un enlace para que el cliente nos dé acceso a su tienda y a su publicidad él solo' : 'Falta configurar el servidor'}
+            className={`${BOTON.base} ${BOTON.alto} ${BOTON.primario}`}
+          >
+            <Send className="h-[13px] w-[13px]" />
+            {altaPendiente ? 'Ver alta' : 'Enviar alta'}
+          </button>
+        )}
+        <MenuCliente
+          items={[
+            ...(completo ? [{ icono: Send, texto: 'Enlace de alta', accion: () => onEnviarAlta(altaPendiente?.region) }] : []),
+            { icono: Link2, texto: conexiones.length === 0 ? 'Enlace directo de Seller Central' : 'Conectar otra región', accion: onConectar, deshabilitado: !puedeConectar },
+            { icono: Megaphone, texto: 'Publicidad: conectar o gestionar', href: '/dashboard/amazon-api?p=publicidad' },
+            {
+              icono: Trash2,
+              texto: 'Borrar cliente',
+              accion: onBorrar,
+              peligro: true,
+              titulo:
+                conexiones.length > 0
+                  ? 'Hay que desconectar antes su cuenta de Amazon: ahí es donde se destruye la llave de acceso a su tienda'
+                  : 'Borrar este cliente y todo lo suyo. No se puede deshacer',
+            },
+          ]}
+        />
+      </header>
 
-        <td className={celdaCliente}>
+      {/* -------- Las dos conexiones, lado a lado -------- */}
+      <div className="grid grid-cols-1 gap-[8px] p-3 sm:grid-cols-2">
+        <Bloque icono={Store} titulo="Tienda" tono={tiendaViva ? (tiendaConProblemas ? 'ambar' : 'verde') : conexiones.length > 0 ? 'rojo' : 'gris'} estado={tiendaViva ? 'Conectada' : conexiones.length > 0 ? 'Con problemas' : 'Sin conectar'}>
+          {conexiones.length === 0 ? (
+            <p className={`${TIPO.s} ${TEXTO.t4}`}>Su catálogo, pedidos y stock. Se conecta con su enlace de alta o con el enlace directo de Seller Central.</p>
+          ) : (
+            <div className="space-y-[10px]">
+              {conexiones.map((conn) => (
+                <Conexion
+                  key={conn.id}
+                  conn={conn}
+                  listings={listingCounts[conn.id] ?? 0}
+                  rancias={staleCounts[conn.id] ?? 0}
+                  reintentando={reintentando === conn.id}
+                  onDesconectar={() => onDesconectar(conn)}
+                  onReintentar={() => onReintentar(conn)}
+                />
+              ))}
+            </div>
+          )}
+        </Bloque>
+
+        <Bloque
+          icono={Megaphone}
+          titulo="Publicidad"
+          tono={!ads ? 'gris' : ads.conectada ? (ads.sinAsignar > 0 ? 'ambar' : 'verde') : 'gris'}
+          estado={!ads ? 'Comprobando…' : ads.conectada ? 'Conectada' : 'Sin conectar'}
+        >
+          {!ads ? (
+            <p className={`${TIPO.s} ${TEXTO.t4}`}>Comprobando…</p>
+          ) : !ads.conectada ? (
+            <p className={`${TIPO.s} ${TEXTO.t4}`}>Sus campañas de Amazon Ads. Se conecta con su enlace de alta o desde Publicidad.</p>
+          ) : (
+            <div className={`${TIPO.s} ${TEXTO.t2} space-y-[3px]`}>
+              <p className={TIPO.num}>
+                {ads.perfiles} {ads.perfiles === 1 ? 'cuenta de anunciante' : 'cuentas de anunciante'} · {ads.regiones} {ads.regiones === 1 ? 'región' : 'regiones'}
+              </p>
+              {ads.sinAsignar > 0 && (
+                <p style={{ color: COLOR_ESTADO.ambar }}>
+                  {ads.sinAsignar} sin asignar a ningún cliente ·{' '}
+                  <a href="/dashboard/amazon-api?p=publicidad" className="underline underline-offset-2">
+                    Gestionar
+                  </a>
+                </p>
+              )}
+              {ads.sinAsignar === 0 && (
+                <a href="/dashboard/amazon-api?p=publicidad" className={`${TEXTO.t4} underline underline-offset-2 hover:text-[var(--ls-t1)]`}>
+                  Gestionar
+                </a>
+              )}
+            </div>
+          )}
+        </Bloque>
+      </div>
+
+      {/* -------- Cómo vende: lo que decide qué se le mide -------- */}
+      <footer className="mt-auto flex flex-wrap items-center gap-x-[14px] gap-y-[6px] border-t border-[var(--ls-linea)] px-3 py-[8px]">
+        <span className="flex items-center gap-[6px]">
+          <span className={`${TIPO.s} ${TEXTO.t4}`}>Modelo</span>
           <Selector
             valor={modelo}
             opciones={MODELOS_NEGOCIO}
@@ -655,155 +741,128 @@ function FilasCliente({
             ancho="min-w-[148px]"
             onCambio={(v) => onClasificar({ modelo: v })}
           />
-        </td>
-
-        <td className={celdaCliente}>
+        </span>
+        <span className="flex items-center gap-[6px]">
+          <span className={`${TIPO.s} ${TEXTO.t4}`}>BSR</span>
           <Selector
             valor={politica}
             opciones={POLITICAS_BSR}
             etiquetas={POLITICA_BSR_LABELS}
             disabled={guardando}
             etiquetaAria={`Política de BSR de ${cliente.name}`}
-            // 206 px es lo que mide «Según el modelo de negocio», que es la
-            // opción por defecto y por tanto la que se lee en las 16 filas: con
-            // menos salía cortada justo en la palabra que la distingue.
             ancho="min-w-[206px]"
             onCambio={(v) => onClasificar({ politica: v })}
           />
-        </td>
-
-        <td className={celdaCliente}>
-          <span className="flex items-center gap-[5px]">
-            {guardando ? (
-              <span className={`${ESTADO.linea} ${TEXTO.t4}`}>
-                <Loader2 className={`${ESTADO.icono} animate-spin`} />
-                Guardando…
-              </span>
-            ) : (
-              <span className={ESTADO.linea}>
-                <IconoCadencia
-                  className={ESTADO.icono}
-                  style={{ color: COLOR_ESTADO[tonoCadencia] }}
-                />
-                {CADENCIA_CLIENTE_LABELS[cadencia]}
-              </span>
-            )}
-          </span>
-        </td>
-
-        <td className={`${celdaCliente} ${TABLA.derecha}`}>
-          <span className="flex items-center justify-end gap-[4px]">
-            <button
-              type="button"
-              onClick={onConectar}
-              disabled={!puedeConectar}
-              title={
-                puedeConectar
-                  ? 'Genera el enlace de consentimiento de este cliente'
-                  : 'Falta configurar el servidor'
-              }
-              className={`${BOTON.base} ${BOTON.secundario}`}
-            >
-              <Link2 className="h-[13px] w-[13px]" />
-              {conexiones.length === 0 ? 'Conectar' : 'Otra región'}
-            </button>
-            {/* Se ofrece SIEMPRE, también con cuentas conectadas, pero el
-                servidor lo rechaza mientras las haya y lo dice. Esconder el
-                botón dejaría la pregunta «¿y este cliente cómo se quita?» sin
-                respuesta en pantalla; enseñarlo con su motivo la contesta. */}
-            <button
-              type="button"
-              onClick={onBorrar}
-              title={
-                conexiones.length > 0
-                  ? 'Hay que desconectar antes su cuenta de Amazon: ahí es donde se destruye la llave de acceso a su tienda'
-                  : 'Borrar este cliente y todo lo suyo. No se puede deshacer'
-              }
-              className={BOTON.icono}
-            >
-              <Trash2 className="h-[13px] w-[13px]" />
-              <span className="sr-only">Borrar cliente</span>
-            </button>
-          </span>
-        </td>
-      </tr>
-
-      {conexiones.length === 0 ? (
-        <tr>
-          <td colSpan={5} className={`${TABLA.celda} pl-[18px] ${TEXTO.t4}`}>
-            <span className={ESTADO.linea}>
-              <CircleSlash className={ESTADO.icono} style={{ color: COLOR_ESTADO.gris }} />
-              Sin ninguna cuenta de Amazon conectada
+        </span>
+        <span className="ml-auto">
+          {guardando ? (
+            <span className={`${ESTADO.linea} ${TEXTO.t4}`}>
+              <Loader2 className={`${ESTADO.icono} animate-spin`} />
+              Guardando…
             </span>
-          </td>
-        </tr>
-      ) : (
-        conexiones.map((conn) => (
-          <FilaConexion
-            key={conn.id}
-            conn={conn}
-            listings={listingCounts[conn.id] ?? 0}
-            rancias={staleCounts[conn.id] ?? 0}
-            reintentando={reintentando === conn.id}
-            onDesconectar={() => onDesconectar(conn)}
-            onReintentar={() => onReintentar(conn)}
-          />
-        ))
-      )}
+          ) : (
+            <span className={ESTADO.linea} title="Qué se le mide del BSR">
+              <IconoCadencia className={ESTADO.icono} style={{ color: COLOR_ESTADO[tonoCadencia] }} />
+              {CADENCIA_CLIENTE_LABELS[cadencia]}
+            </span>
+          )}
+        </span>
+      </footer>
+    </article>
+  )
+}
 
-      {/* PUBLICIDAD, en su propia línea y siempre visible.
-          Un cliente sin Ads conectada tiene que verlo aquí, en la misma fila
-          donde ve lo demás: es la pregunta «¿qué le falta a este cliente?», y
-          esconderla en otra pestaña la deja sin contestar. */}
-      <tr>
-        <td colSpan={5} className={`${TABLA.celda} pl-[18px] ${TEXTO.t4}`}>
-          <span className={ESTADO.linea}>
-            <Megaphone
-              className={ESTADO.icono}
-              style={{ color: ads?.conectada ? COLOR_ESTADO.verde : COLOR_ESTADO.gris }}
-            />
-            {!ads ? (
-              'Publicidad · comprobando…'
-            ) : !ads.conectada ? (
-              <>
-                Publicidad · sin conectar
-                <a
-                  href="/dashboard/amazon-api?p=publicidad"
-                  className="underline underline-offset-2 hover:text-[var(--ls-t1)]"
-                >
-                  Conectar Amazon Ads
-                </a>
-              </>
+/** Un bloque de la tarjeta (Tienda o Publicidad) con su estado arriba */
+function Bloque({ icono: Icono, titulo, tono, estado, children }: { icono: LucideIcon; titulo: string; tono: TonoEstado; estado: string; children: React.ReactNode }) {
+  const apagado = tono === 'gris'
+  return (
+    <section className={`min-w-0 rounded-[8px] border p-[10px] ${apagado ? 'border-dashed border-[var(--ls-linea2)]' : 'border-[var(--ls-linea)] bg-[var(--ls-sup2)]'}`}>
+      <div className="mb-[6px] flex items-center justify-between gap-2">
+        <span className={`flex items-center gap-[6px] text-[12px] font-semibold ${TEXTO.t1}`}>
+          <Icono className="h-[14px] w-[14px]" style={{ color: apagado ? 'var(--ls-t4)' : COLOR_ESTADO[tono] }} />
+          {titulo}
+        </span>
+        <span className="inline-flex items-center gap-[5px] text-[11px] font-medium" style={{ color: COLOR_ESTADO[tono] }}>
+          <span className="h-[6px] w-[6px] rounded-full" style={{ background: COLOR_ESTADO[tono] }} />
+          {estado}
+        </span>
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/** El menú «⋯» de la tarjeta: lo que no hace falta a diario */
+function MenuCliente({
+  items,
+}: {
+  items: Array<{ icono: LucideIcon; texto: string; accion?: () => void; href?: string; deshabilitado?: boolean; peligro?: boolean; titulo?: string }>
+}) {
+  const [abierto, setAbierto] = useState(false)
+  const caja = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!abierto) return
+    const fuera = (e: MouseEvent) => {
+      if (caja.current && !caja.current.contains(e.target as Node)) setAbierto(false)
+    }
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAbierto(false)
+    }
+    window.addEventListener('mousedown', fuera)
+    window.addEventListener('keydown', tecla)
+    return () => {
+      window.removeEventListener('mousedown', fuera)
+      window.removeEventListener('keydown', tecla)
+    }
+  }, [abierto])
+
+  return (
+    <div ref={caja} className="relative shrink-0">
+      <button type="button" onClick={() => setAbierto((v) => !v)} aria-expanded={abierto} className={`${BOTON.icono} h-7 w-7`} title="Más">
+        <MoreHorizontal className="h-[15px] w-[15px]" />
+        <span className="sr-only">Más acciones</span>
+      </button>
+      {abierto && (
+        <div className="absolute right-0 top-8 z-30 min-w-[240px] rounded-[8px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] p-1 shadow-[var(--ls-sombra-2)]">
+          {items.map(({ icono: Icono, texto, accion, href, deshabilitado, peligro, titulo }) => {
+            const clase = `flex w-full items-center gap-2 rounded-[6px] px-2 py-[6px] text-left text-[12px] hover:bg-[var(--ls-sup3)] disabled:opacity-45 ${
+              peligro ? '' : 'text-[var(--ls-t2)] hover:text-[var(--ls-t1)]'
+            }`
+            const estilo = peligro ? { color: COLOR_ESTADO.rojo } : undefined
+            return href ? (
+              <a key={texto} href={href} className={clase} style={estilo} title={titulo}>
+                <Icono className="h-[13px] w-[13px] shrink-0" />
+                {texto}
+              </a>
             ) : (
-              <>
-                Publicidad · {ads.perfiles}{' '}
-                {ads.perfiles === 1 ? 'cuenta de anunciante' : 'cuentas de anunciante'}
-                {ads.regiones === 1 && ' · solo una región conectada'}
-                {ads.sinAsignar > 0 && (
-                  <span style={{ color: COLOR_ESTADO.ambar }}>
-                    · {ads.sinAsignar} sin asignar a ningún cliente
-                  </span>
-                )}
-                <a
-                  href="/dashboard/amazon-api?p=publicidad"
-                  className="underline underline-offset-2 hover:text-[var(--ls-t1)]"
-                >
-                  Gestionar
-                </a>
-              </>
-            )}
-          </span>
-        </td>
-      </tr>
-    </Fragment>
+              <button
+                key={texto}
+                type="button"
+                disabled={deshabilitado}
+                title={titulo}
+                onClick={() => {
+                  setAbierto(false)
+                  accion?.()
+                }}
+                className={clase}
+                style={estilo}
+              >
+                <Icono className="h-[13px] w-[13px] shrink-0" />
+                {texto}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
   )
 }
 
 /* ------------------------------------------------------------------ */
-/* Una cuenta conectada                                                */
+/* Una cuenta conectada (dentro del bloque «Tienda»)                   */
 /* ------------------------------------------------------------------ */
 
-function FilaConexion({
+function Conexion({
   conn,
   listings,
   rancias,
@@ -821,13 +880,8 @@ function FilaConexion({
 }) {
   const estado = conn.status as AmazonConnectionStatus
   /**
-   * Una conexión desactivada a mano NO está viva aunque su `status` siga diciendo
-   * «activa»: lo que importa es si se está usando. Se pinta en gris y no en
-   * verde, o la pantalla diría que esa cuenta se está refrescando cuando no.
-   *
-   * Y los dos mapas se leen con `??` porque `status` es TEXT en la base: un valor
-   * que no esté en el mapa tiene que dar un icono, no `undefined` y una pantalla
-   * en blanco. Es el mismo criterio de connectionStatusLabel().
+   * Una conexión desactivada a mano NO está viva aunque su `status` siga diciendo «activa»: se pinta en gris. Y los mapas se leen con `??` porque `status` es
+   * TEXT en la base: un valor que no esté en el mapa tiene que dar un icono, no una pantalla en blanco.
    */
   const desactivada = !conn.is_active
   const viva = conn.is_active && estado === 'activa'
@@ -837,134 +891,74 @@ function FilaConexion({
   const tono: TonoEstado = desactivada ? 'gris' : (TONO_CONEXION[estado] ?? 'gris')
 
   return (
-    <tr className={TABLA.fila}>
-      <td
-        colSpan={5}
-        className={`h-auto whitespace-normal border-b px-2 py-[5px] pl-[18px] ${LINEA.normal} ${TEXTO.t2}`}
-      >
-        {/*
-          Los botones NO van dentro de la misma tira que envuelve. Estando ahí,
-          una cuenta con ocho países empujaba «Desconectar» a una línea suya al
-          final, o sea que el botón que destruye una llave de acceso cambiaba de
-          sitio según cuántos mercados tuviera el cliente. Fuera de la tira y
-          pegados arriba a la derecha, están siempre en el mismo punto.
-        */}
-        <div className="flex items-start justify-between gap-2 min-w-0">
-          <div className="flex flex-1 flex-wrap items-center gap-x-[10px] gap-y-[4px] min-w-0">
-            <span
-              className={ESTADO.linea}
-              title={AMAZON_CONNECTION_STATUS_HINTS[estado] ?? undefined}
-            >
+    <div className="min-w-0">
+      <div className="flex items-start justify-between gap-2 min-w-0">
+        <div className="min-w-0">
+          <p className={`flex flex-wrap items-center gap-x-[6px] ${TIPO.s} ${TEXTO.t2}`}>
+            <span className={ESTADO.linea} title={AMAZON_CONNECTION_STATUS_HINTS[estado] ?? undefined}>
               <Icono className={ESTADO.icono} style={{ color: COLOR_ESTADO[tono] }} />
               <span className={ESTADO.fuerte}>
-                {connectionStatusLabel(conn.status)}
+                {AMAZON_REGIONS[conn.region]?.label ?? conn.region}
+                {!viva && ` · ${connectionStatusLabel(conn.status)}`}
                 {desactivada && ' · desactivada'}
               </span>
             </span>
-
-            <span className={`${TIPO.s} ${TEXTO.t3}`}>
-              {AMAZON_REGIONS[conn.region]?.label ?? conn.region} · {conn.selling_partner_id}
+            <span className={`${TEXTO.t4} ${TIPO.num}`} title="Id de vendedor">
+              {conn.selling_partner_id}
             </span>
-
-            <Marketplaces conn={conn} />
-
-            <span className={`${TIPO.s} ${TEXTO.t4} ${TIPO.num}`}>
-              {cifra(listings)} {listings === 1 ? 'referencia' : 'referencias'} · refrescado{' '}
-              <Momento iso={conn.last_sync_at} />
-            </span>
-          </div>
-
-          <span className="flex shrink-0 items-center gap-[5px]">
-            {/* Solo cuando hay algo que reintentar. Un botón siempre visible que
-                casi nunca hace falta es ruido; este aparece exactamente cuando es
-                la única salida que hay. */}
-            {(!viva || conn.last_sync_error) && (
-              <button
-                type="button"
-                onClick={onReintentar}
-                disabled={reintentando}
-                title="Vuelve a preguntarle a Amazon. Si responde, la cuenta se reactiva sin que el cliente tenga que hacer nada"
-                className={`${BOTON.base} ${BOTON.secundario}`}
-              >
-                {reintentando ? (
-                  <Loader2 className="h-[13px] w-[13px] animate-spin" />
-                ) : (
-                  <RefreshCw className="h-[13px] w-[13px]" />
-                )}
-                Reintentar
-              </button>
-            )}
+          </p>
+          <p className={`mt-[2px] ${TIPO.s} ${TEXTO.t4} ${TIPO.num}`}>
+            {cifra(listings)} {listings === 1 ? 'referencia' : 'referencias'} · refrescado <Momento iso={conn.last_sync_at} />
+          </p>
+        </div>
+        {/* Siempre en el mismo sitio, arriba a la derecha: el botón que destruye una llave no cambia de sitio según cuántos países tenga */}
+        <span className="flex shrink-0 items-center gap-[2px]">
+          {(!viva || conn.last_sync_error) && (
             <button
               type="button"
-              onClick={onDesconectar}
-              title="Destruye la llave de acceso. El cliente tendría que volver a autorizar"
+              onClick={onReintentar}
+              disabled={reintentando}
+              title="Vuelve a preguntarle a Amazon. Si responde, la cuenta se reactiva sin que el cliente tenga que hacer nada"
               className={`${BOTON.base} ${BOTON.secundario}`}
             >
-              <Unplug className="h-[13px] w-[13px]" />
-              Desconectar
+              {reintentando ? <Loader2 className="h-[13px] w-[13px] animate-spin" /> : <RefreshCw className="h-[13px] w-[13px]" />}
+              Reintentar
             </button>
-          </span>
-        </div>
+          )}
+          <button type="button" onClick={onDesconectar} title="Desconectar: destruye la llave de acceso. El cliente tendría que volver a autorizar" className={BOTON.icono}>
+            <Unplug className="h-[13px] w-[13px]" />
+            <span className="sr-only">Desconectar</span>
+          </button>
+        </span>
+      </div>
 
-        {/* -------- Lo accionable de hoy. Nada de esto va detrás del botón -------- */}
-        {conn.status_detail && !viva && (
-          <Linea tono="ambar">{conn.status_detail}</Linea>
-        )}
+      <div className="mt-[6px]">
+        <Marketplaces conn={conn} />
+      </div>
 
-        {conn.last_sync_error && (
-          <Linea tono="rojo">Último refresco: {conn.last_sync_error}</Linea>
-        )}
-
-        {/* Se pinta aquí y no solo en el catálogo porque el recuento de al lado es
-            justo el número que se lee como si fuera el total, y no lo es. */}
-        {/* ============ DOS AVISOS DISTINTOS DONDE ANTES HABÍA UNO ENGAÑOSO ============
-            El de antes decía «Catálogo incompleto: Amazon declara 5.447 y por
-            esta vía solo se leen 1.000». Cierto sobre searchListingsItems y
-            falso sobre el ERP: el censo trae el resto por el informe cada seis
-            horas, así que el espejo está entero. Ese aviso mandaba a buscar una
-            avería que no existía.
-
-            Ahora se separan las dos preguntas. La de arriba es informativa —así
-            funciona esto—; la de abajo es la única que significa que algo va
-            mal, y sale de contar cuántas referencias llevan más de un día sin
-            que Amazon las confirme. */}
-        {rancias > 0 && (
-          <Linea tono="rojo">
-            {cifra(rancias)} referencias llevan más de un día sin que Amazon las confirme. Ni el
-            ciclo ni el censo las están alcanzando: su precio y su stock en el ERP son de hace
-            más de veinticuatro horas.
-          </Linea>
-        )}
-
-        {/* SIN `rancias === 0` DELANTE, A PROPÓSITO.
-            Antes esta línea decía «todo al día» cuando el contador de rancias
-            estaba a cero — y ese contador mira `last_seen_at`, que con el
-            barrido completo solo avanza en las mil primeras por orden de SKU.
-            O sea que podía decir «todo al día» con el espejo congelado en el
-            resto del catálogo, que es exactamente lo que pasó con el SKU 47680.
-            Ahora explica cómo funciona y no promete nada. */}
-        {conn.last_sync_truncated && (
-          // Sin triángulo y en color de contexto A PROPÓSITO. Esto no es un
-          // aviso, es cómo funciona: ponerle el icono de alerta es lo que hacía
-          // que se leyera como una avería.
-          <p className={`mt-[3px] ${TIPO.s} ${TEXTO.t4} leading-[1.45]`}>
-            El ciclo de 15 minutos alcanza 1.000 referencias por país
-            {conn.last_sync_declared
-              ? ` de las ${cifra(conn.last_sync_declared)} que declara Amazon`
-              : ''}
-            ; del resto se encarga el censo del catálogo cada 6 horas.
-          </p>
-        )}
-
-        {avisaRenovacion && (
-          <Linea tono="ambar">
-            {dias > 0
-              ? `La autorización caduca en ${dias} ${dias === 1 ? 'día' : 'días'}: pídele al cliente que vuelva a autorizar.`
-              : 'La autorización ha pasado del año que dura: hay que pedirle al cliente que vuelva a autorizar.'}
-          </Linea>
-        )}
-      </td>
-    </tr>
+      {/* -------- Lo accionable de hoy. Nada de esto va escondido -------- */}
+      {conn.status_detail && !viva && <Linea tono="ambar">{conn.status_detail}</Linea>}
+      {conn.last_sync_error && <Linea tono="rojo">Último refresco: {conn.last_sync_error}</Linea>}
+      {rancias > 0 && (
+        <Linea tono="rojo">
+          {cifra(rancias)} referencias llevan más de un día sin que Amazon las confirme: su precio y su stock en el ERP son de hace más de veinticuatro horas.
+        </Linea>
+      )}
+      {/* Sin triángulo: no es un aviso, es cómo funciona */}
+      {conn.last_sync_truncated && (
+        <p className={`mt-[3px] ${TIPO.s} ${TEXTO.t4} leading-[1.45]`}>
+          El ciclo de 15 minutos alcanza 1.000 referencias por país
+          {conn.last_sync_declared ? ` de las ${cifra(conn.last_sync_declared)} que declara Amazon` : ''}; del resto se encarga el censo del catálogo cada 6 horas.
+        </p>
+      )}
+      {avisaRenovacion && (
+        <Linea tono="ambar">
+          {dias > 0
+            ? `La autorización caduca en ${dias} ${dias === 1 ? 'día' : 'días'}: pídele al cliente que vuelva a autorizar.`
+            : 'La autorización ha pasado del año que dura: hay que pedirle al cliente que vuelva a autorizar.'}
+        </Linea>
+      )}
+    </div>
   )
 }
 
@@ -1321,14 +1315,22 @@ export function InfoCuentas() {
 
       <SeccionInfo titulo="Cómo se conecta una cuenta">
         <p>
-          Nosotros no metemos las claves de nadie. Se da de alta el cliente, se genera un enlace de
-          consentimiento y es <strong>él</strong> quien entra en su Seller Central y autoriza. A
-          partir de ahí guardamos una llave de acceso cifrada, nunca su contraseña.
+          Nosotros no metemos las claves de nadie. Se da de alta el cliente y se le manda su{' '}
+          <strong>enlace de alta</strong> («Enviar alta»): una página donde él mismo nos da acceso
+          a su tienda y luego a su publicidad, y que pasa sola al paso siguiente en cuanto lo ve.
+          Mientras tanto, la ventana del enlace enseña en directo si lo ha abierto y qué ha
+          conectado, y al terminar cada paso sale un aviso en #notificaciones-erp. A partir de ahí
+          guardamos una llave de acceso cifrada, nunca su contraseña.
+        </p>
+        <p>
+          El enlace de alta vale 30 días. Si se prefiere, la misma ventana da los dos enlaces de
+          Amazon sueltos (el de la tienda caduca en 24 horas y sirve una vez; el de publicidad, 7
+          días), y el menú «⋯» de cada cliente tiene el enlace directo de Seller Central.
         </p>
         <p>
           Una autorización cubre una <strong>región entera</strong>: la misma llave vale para
           España, Francia, Italia y Alemania. Estados Unidos es otra región y necesita su propia
-          autorización — de ahí el botón «Otra región».
+          autorización — de ahí «Conectar otra región» en el menú «⋯».
         </p>
       </SeccionInfo>
 
