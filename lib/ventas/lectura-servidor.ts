@@ -31,10 +31,12 @@ import { aLaLineaEntera,
   parsearDevoluciones,
   firmaSinFecha,
   leerDinero,
+  leerDiferidos,
   MERCADO_DE_PAIS,
   movimientosDePublicidad,
   parsearPedidosVentas,
   resumirDias,
+  sinDiferidosLiberados,
   type LineaGuardada,
   type Movimiento,
 } from './lectura'
@@ -229,6 +231,16 @@ export async function pasadaVentas(presupuestoMs: number): Promise<ResultadoPasa
           if (r) {
             salida.hechos.push(`${connection.name}: ${r}`)
             cambio = true
+            // 2b · Lo que Amazon aún no ha liberado (cobros a entrega + 7 días): tarifas reales y reembolsos de los últimos días, al mismo ritmo que el dinero
+            if (quedan() > 25_000) {
+              try {
+                const d = await pasoDiferidos(service, c, creds, mercado, porEuro, quedan() - 15_000)
+                if (d) salida.hechos.push(`${connection.name}: ${d}`)
+              } catch (e) {
+                // Una cuenta sin el permiso de finanzas nuevo (403) se queda como antes, con lo liberado: no es un fallo que haya que enseñar cada hora
+                if (!(e instanceof AmazonApiError && e.httpStatus === 403)) errores.push(`diferidos: ${mensajeDe(e)}`)
+              }
+            }
           }
         } catch (e) {
           errores.push(`dinero: ${mensajeDe(e)}`)
@@ -454,6 +466,62 @@ async function pasoDinero(service: Servicio, c: Cuenta, creds: Parameters<typeof
 }
 
 /* ------------------------------------------------------------------ */
+/* 2b · Lo diferido (Finances 2024-06-19)                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * LO QUE AMAZON AÚN NO HA LIBERADO (ver leerDiferidos en lectura.ts). Lee las transacciones DIFERIDAS de los últimos 45 días y:
+ *   · pone sus tarifas REALES en las líneas que aún las tenían estimadas (lo liberado manda: una línea ya con las de la v0 no se toca);
+ *   · cambia los reembolsos provisionales (`d|r|…`) por los de ahora: los que Amazon ya ha liberado dejan de estar y llegan por la v0.
+ * No guarda nada si la lectura no termina (se reintenta en la próxima pasada).
+ */
+async function pasoDiferidos(service: Servicio, c: Cuenta, creds: Parameters<typeof consultarInforme>[0], mercado: string, porEuro: Record<string, number>, presupuestoMs: number): Promise<string | null> {
+  const arranque = Date.now()
+  const desde = new Date(Date.now() - 45 * DIA_MS)
+  const transacciones: unknown[] = []
+  let siguiente: string | undefined
+  let paginas = 0
+  do {
+    if (Date.now() - arranque > presupuestoMs) return null
+    const { data } = await spApiRequest<{ payload?: { transactions?: unknown[]; nextToken?: string } }>(creds, 'listTransactions', {
+      method: 'GET',
+      path: '/finances/2024-06-19/transactions',
+      query: siguiente ? { nextToken: siguiente } : { postedAfter: iso(desde), transactionStatus: 'DEFERRED' },
+      maxAttempts: 3,
+    })
+    transacciones.push(...(data?.payload?.transactions ?? []))
+    siguiente = data?.payload?.nextToken
+    paginas++
+  } while (siguiente && paginas < 100)
+  const { tarifas: sueltas, reembolsos } = leerDiferidos(transacciones, mercado, porEuro)
+  const tarifas = juntarTarifas(sueltas)
+  const m354 = await con354(service)
+  const m362 = await con362(service)
+
+  const pedidos = [...new Set(tarifas.map((t) => t.pedido))]
+  const lineas = new Map<string, Record<string, unknown>>()
+  for (let i = 0; i < pedidos.length; i += 150) {
+    const { data, error } = await service.from('ventas_lineas').select('*').eq('connection_id', c.connection_id).in('pedido', pedidos.slice(i, i + 150))
+    if (error) throw error
+    for (const l of (data ?? []) as Array<Record<string, unknown>>) lineas.set(`${l.pedido}|${l.sku}`, l)
+  }
+  const actualizar: Array<Record<string, unknown>> = []
+  for (const t0 of tarifas) {
+    const l = lineas.get(`${t0.pedido}|${t0.sku}`)
+    if (!l || l.tarifas_reales === true) continue
+    const t = aLaLineaEntera(t0, Number(l.unidades))
+    actualizar.push({ ...l, ventas: t.cobrado > 0 ? t.cobrado : l.ventas, promo: t.promo || l.promo, tarifa_referral: t.referral, tarifa_fba: t.fba, otras_tarifas: t.otras, tarifas_reales: true, ...(m354 ? { iva_amazon: t.iva ?? null } : {}), ...(m362 ? { iva_retenido: t.ivaRetenido ?? null } : {}) })
+  }
+  await enTrozos(actualizar, (t) => service.from('ventas_lineas').upsert(t, { onConflict: 'connection_id,pedido,sku' }))
+
+  const { error } = await service.from('ventas_movimientos').delete().eq('connection_id', c.connection_id).like('clave', 'd|%')
+  if (error) throw error
+  const filas = [...new Map(reembolsos.map((m) => [m.clave, { connection_id: c.connection_id, ...sinIva354(m, m354, m362) }])).values()]
+  await enTrozos(filas, (t) => service.from('ventas_movimientos').upsert(t, { onConflict: 'connection_id,clave' }))
+  return `diferidos: ${transacciones.length} transacciones, ${actualizar.length} pedidos con sus tarifas reales, ${filas.length} reembolsos sin liberar`
+}
+
+/* ------------------------------------------------------------------ */
 /* 3 · Publicidad por producto                                         */
 /* ------------------------------------------------------------------ */
 
@@ -643,7 +711,8 @@ export async function rehacerResumen(service: Servicio, connectionId: string): P
   const filas = resumirDias(
     lineas.map(({ canal, ...l }) => ({ ...l, fbm: canal === 'fbm', envio: l.envio == null ? null : Number(l.envio), iva_amazon: l.iva_amazon == null ? null : Number(l.iva_amazon), iva_retenido: l.iva_retenido == null ? null : Number(l.iva_retenido), unidades: Number(l.unidades), ventas: l.ventas == null ? null : Number(l.ventas), promo: Number(l.promo), tarifa_referral: l.tarifa_referral == null ? null : Number(l.tarifa_referral), tarifa_fba: l.tarifa_fba == null ? null : Number(l.tarifa_fba), otras_tarifas: l.otras_tarifas == null ? null : Number(l.otras_tarifas) })),
     // Las comisiones de pedidos que no están entre las líneas (anteriores a la ventana) no cuentan aquí: las cuenta el historial con su pedido
-    movimientos.filter((m) => m.tipo !== 'tarifa_pedido' && !hayLinea.has(m.clave)).map((m) => ({ ...m, importe: Number(m.importe), extra: Number(m.extra), unidades: Number(m.unidades), extra_unidades: Number(m.extra_unidades), iva: m.iva == null ? undefined : Number(m.iva), iva_retenido: m.iva_retenido == null ? undefined : Number(m.iva_retenido) })),
+    // Un reembolso diferido que Amazon ya ha liberado no cuenta dos veces (el provisional `d|r|…` se va en cuanto llega el de la v0)
+    sinDiferidosLiberados(movimientos.filter((m) => m.tipo !== 'tarifa_pedido' && !hayLinea.has(m.clave))).map((m) => ({ ...m, importe: Number(m.importe), extra: Number(m.extra), unidades: Number(m.unidades), extra_unidades: Number(m.extra_unidades), iva: m.iva == null ? undefined : Number(m.iva), iva_retenido: m.iva_retenido == null ? undefined : Number(m.iva_retenido) })),
     devoluciones,
   ).filter((f) => f.dia >= desde)
   const { error } = await service.from('ventas_dia').delete().eq('connection_id', connectionId).gte('dia', desde)

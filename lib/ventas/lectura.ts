@@ -485,6 +485,137 @@ export function leerDinero(eventos: Record<string, unknown>, mercadoPorDefecto: 
 }
 
 /* ------------------------------------------------------------------ */
+/* 2b · Lo DIFERIDO (Finances 2024-06-19)                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * LO QUE AMAZON AÚN NO HA LIBERADO. En Europa Amazon cobra cada pedido 7 días después de la entrega («DD7») y la API de siempre (Finances v0) no da esos
+ * movimientos hasta liberarlos: las tarifas de los últimos ~10 días salían estimadas y los reembolsos de esos días no salían (Creative Toys, nov 2026: 42
+ * reembolsos contra 49 de Sellerboard; los 7 que faltaban estaban aquí). La API de transacciones sí los da, con su desglose:
+ *   · Shipment → las tarifas reales del pedido (comisión, FBA, servicios digitales, gastos de envío…), con la MISMA forma que las de la v0.
+ *   · Refund   → un reembolso PROVISIONAL (clave `d|r|<pedido>|<sku>|<transacción>`), que se rehace en cada lectura y desaparece cuando Amazon lo libera
+ *                (entonces llega por la v0 con su clave `r|…`).
+ * El desglose: ProductCharges / Shipping / Other (lo cobrado; lo que acaba en «Tax» es IVA), PromoRebates (promociones), AmazonFees y DigitalServicesFee
+ * (tarifas, con su Base + Tax: van CON el IVA dentro, como en la v0). Comprobado con las 936 diferidas de Creative Toys del 30 nov 2026.
+ */
+type ImporteV2 = { currencyAmount?: number; currencyCode?: string } | undefined
+interface DesgloseV2 {
+  breakdownType?: string
+  breakdownAmount?: ImporteV2
+  breakdowns?: DesgloseV2[]
+}
+interface TransaccionV2 {
+  transactionType?: string
+  transactionId?: string
+  transactionStatus?: string
+  postedDate?: string
+  marketplaceDetails?: { marketplaceId?: string; marketplaceName?: string }
+  relatedIdentifiers?: Array<{ relatedIdentifierName?: string; relatedIdentifierValue?: string }>
+  items?: Array<{ breakdowns?: DesgloseV2[]; contexts?: Array<{ contextType?: string; sku?: string; quantityShipped?: number }> }>
+}
+
+const eurV2 = (m: ImporteV2, porEuro: Record<string, number>): number => (m && typeof m.currencyAmount === 'number' ? aEuros(m.currencyAmount, m.currencyCode, porEuro) : 0)
+
+/** Las hojas del desglose (lo que no se desglosa más) con su camino: ['AmazonFees', 'Commission', 'Base'] */
+function hojasDelDesglose(bs: DesgloseV2[] | undefined, camino: string[] = []): Array<{ camino: string[]; importe: ImporteV2 }> {
+  return (bs ?? []).flatMap((b) => {
+    const c = [...camino, String(b.breakdownType ?? '')]
+    return b.breakdowns && b.breakdowns.length ? hojasDelDesglose(b.breakdowns, c) : [{ camino: c, importe: b.breakdownAmount }]
+  })
+}
+
+const CARGOS_V2 = new Set(['ProductCharges', 'Shipping', 'Other', 'Giftwrap', 'GiftWrap', 'Tax'])
+/** Qué es cada hoja del desglose */
+export function claseDeHoja(camino: readonly string[]): 'cargo' | 'iva' | 'promo' | 'referral' | 'fba' | 'otras' | 'retenido' {
+  if (camino.some((x) => /Withheld|MarketplaceFacilitator/i.test(x))) return 'retenido'
+  const arriba = camino[0] ?? ''
+  if (arriba === 'PromoRebates') return 'promo'
+  if (CARGOS_V2.has(arriba)) return arriba === 'Tax' || /Tax$/i.test(camino[camino.length - 1] ?? '') ? 'iva' : 'cargo'
+  const tarifa = arriba === 'AmazonFees' || arriba === 'Fees' ? (camino[1] ?? '') : arriba
+  if (REFERRAL.has(tarifa)) return 'referral'
+  if (FBA.test(tarifa)) return 'fba'
+  return 'otras'
+}
+
+export function leerDiferidos(transacciones: readonly unknown[], mercadoPorDefecto: string, porEuro: Record<string, number>): { tarifas: TarifasDePedido[]; reembolsos: Movimiento[] } {
+  const tarifas: TarifasDePedido[] = []
+  const reembolsos: Movimiento[] = []
+  for (const t0 of transacciones) {
+    const t = t0 as TransaccionV2
+    if (t.transactionStatus && t.transactionStatus !== 'DEFERRED') continue
+    const tipo = t.transactionType ?? ''
+    if (tipo !== 'Shipment' && tipo !== 'Refund') continue
+    const pedido = t.relatedIdentifiers?.find((r) => r.relatedIdentifierName === 'ORDER_ID')?.relatedIdentifierValue ?? ''
+    const mercado = mercadoDeCanal(t.marketplaceDetails?.marketplaceName) ?? t.marketplaceDetails?.marketplaceId ?? mercadoPorDefecto
+    const dia = t.postedDate ? diaEnZona(t.postedDate, zonaDeMercado(mercado)) : null
+    if (!pedido || !dia) continue
+    const sinIva = SIN_IVA.has(mercado)
+    ;(t.items ?? []).forEach((it, i) => {
+      const producto = it.contexts?.find((c) => c.contextType === 'ProductContext' || c.sku)
+      const sku = String(producto?.sku ?? '')
+      if (!sku) return
+      const suma = { cargo: 0, iva: 0, promo: 0, referral: 0, fba: 0, otras: 0, retenido: 0 }
+      let principal = 0
+      for (const h of hojasDelDesglose(it.breakdowns)) {
+        const v = eurV2(h.importe, porEuro)
+        const clase = claseDeHoja(h.camino)
+        suma[clase] += v
+        if (clase === 'cargo' && /Principal$/i.test(h.camino[h.camino.length - 1] ?? '') && h.camino[0] === 'ProductCharges') principal += v
+      }
+      const cargos = suma.cargo + suma.iva
+      if (tipo === 'Shipment') {
+        tarifas.push({
+          pedido,
+          sku,
+          marketplace_id: mercado,
+          dia,
+          referral: r2(suma.referral),
+          fba: r2(suma.fba),
+          otras: r2(suma.otras),
+          // Como la v0: lo cobrado son todos los cargos; en EE. UU. el impuesto que Amazon retiene no es venta
+          cobrado: r2(cargos + (sinIva ? suma.retenido : 0)),
+          promo: r2(-suma.promo),
+          unidades: Number(producto?.quantityShipped ?? 0) || 0,
+          iva: sinIva ? 0 : r2(suma.iva),
+          ...(!sinIva && suma.retenido ? { ivaRetenido: r2(-suma.retenido) } : {}),
+        })
+      } else {
+        const devuelto = -(cargos + (sinIva ? suma.retenido : 0))
+        reembolsos.push({
+          clave: `d|r|${pedido}|${sku}|${t.transactionId ?? dia}#${i + 1}`,
+          dia,
+          marketplace_id: mercado,
+          sku,
+          tipo: 'reembolso',
+          unidades: principal !== 0 ? Number(producto?.quantityShipped ?? 1) || 1 : 0,
+          importe: r2(devuelto - suma.promo),
+          extra: r2(suma.referral + suma.fba + suma.otras),
+          extra_unidades: 0,
+          iva: sinIva ? 0 : r2(-suma.iva),
+          ...(!sinIva && suma.retenido ? { iva_retenido: r2(suma.retenido) } : {}),
+        })
+      }
+    })
+  }
+  return { tarifas, reembolsos }
+}
+
+/** Un reembolso diferido que Amazon YA ha liberado (llega por la v0 con `r|<pedido>|<sku>|…`) no cuenta dos veces: se quita el provisional */
+export function sinDiferidosLiberados<T extends { clave: string }>(movimientos: readonly T[]): T[] {
+  const liberados = new Set<string>()
+  for (const m of movimientos) {
+    if (!m.clave.startsWith('r|')) continue
+    const p = m.clave.split('|')
+    liberados.add(`${p[1]}|${p[2]}`)
+  }
+  return movimientos.filter((m) => {
+    if (!m.clave.startsWith('d|r|')) return true
+    const p = m.clave.split('|')
+    return !liberados.has(`${p[2]}|${p[3]}`)
+  })
+}
+
+/* ------------------------------------------------------------------ */
 /* 3 · La publicidad por producto (Amazon Ads)                         */
 /* ------------------------------------------------------------------ */
 
