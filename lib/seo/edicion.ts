@@ -91,6 +91,9 @@ export function bloqueosDeEdicion(t: TextosFicha, campos: readonly CampoFicha[])
     if (!toca(md.campo) || !md.pasa) continue
     bloqueos.push(`${NOMBRE_DE_CAMPO[md.campo]}: ${md.valor.toLocaleString('es-ES')} de ${md.limite.toLocaleString('es-ES')} ${md.unidad}.${md.campo === 'backend' ? ' Un byte de más y Amazon lo ignora entero.' : md.campo === 'titulo' ? ' Amazon reescribe los títulos fuera de norma.' : ''}`)
   }
+  // Amazon solo admite los Item Highlights con el título en 75 caracteres o menos (aunque el título no se toque en este envío)
+  if (toca('highlights') && normalizarTexto(t.highlights) && caracteresDe(t.titulo) > LIMITE_TITULO_CARACTERES && !toca('titulo'))
+    bloqueos.push(`Item Highlights: Amazon solo los admite con el título en ${LIMITE_TITULO_CARACTERES} caracteres o menos (tiene ${caracteresDe(t.titulo)}). Recorta el título en este mismo envío.`)
   if (toca('bullets')) {
     const llenas = t.bullets.filter((b) => normalizarTexto(b)).length
     if (llenas === 0) bloqueos.push('Hay que dejar al menos una viñeta.')
@@ -162,10 +165,11 @@ export function camposPisadosDesdeValidar(viva: TextosFicha, antes: TextosFicha,
 /* ------------------------------------------------------------------ */
 
 /**
- * LOS NOMBRES POSIBLES DEL ATRIBUTO. La Listings API no tiene un nombre fijo y documentado para los Item Highlights en todos los tipos de producto: se mira
- * en la definición del tipo (getDefinitionsProductType → propertyGroups[*].propertyNames) cuál de estos tiene. Si no tiene ninguno, se avisa y no se manda.
+ * LOS NOMBRES POSIBLES DEL ATRIBUTO. En la Listings API los Item Highlights se llaman `title_differentiation` (los «títulos modulares» de Amazon: item_name +
+ * title_differentiation; doc «Submit modular titles»). Hasta el 30 nov 2026 aquí solo se buscaban nombres con «highlight», así que nunca se leían ni se mandaban.
+ * Se mira en la definición del tipo (getDefinitionsProductType → propertyGroups[*].propertyNames) cuál de estos tiene. Si no tiene ninguno, se avisa y no se manda.
  */
-export const CANDIDATOS_HIGHLIGHTS = ['item_highlights', 'item_highlight', 'product_highlights', 'highlights'] as const
+export const CANDIDATOS_HIGHLIGHTS = ['title_differentiation', 'item_highlights', 'item_highlight', 'product_highlights', 'highlights'] as const
 
 /** De los atributos que admite el tipo de producto, el de los Item Highlights (o null si no lo tiene) */
 export function atributoDeHighlights(propiedades: Iterable<string>): string | null {

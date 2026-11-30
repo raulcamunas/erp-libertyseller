@@ -30,7 +30,7 @@ export function AvisoDeHighlights({ pegar, urlAmazon }: { pegar: () => void; /**
     <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex flex-wrap items-center gap-3 rounded-[14px] border px-4 py-3" style={{ borderColor: `color-mix(in srgb, ${COLOR_ESTADO.ambar} 40%, transparent)`, background: `color-mix(in srgb, ${COLOR_ESTADO.ambar} 9%, transparent)` }}>
       <TriangleAlert className="h-[18px] w-[18px] shrink-0" style={{ color: COLOR_ESTADO.ambar }} />
       <div className="min-w-0 flex-1 text-[12.5px] leading-[1.5] text-[var(--ls-t2)]">
-        <b className="text-[var(--ls-t1)]">No están guardados los Item Highlights de este producto.</b> Amazon todavía no deja leerlos por la API para este tipo de producto. Si el producto los tiene en Seller Central, pégalos aquí para que cuenten en el SEO (búsquedas cubiertas, puntuación y propuesta con IA).
+        <b className="text-[var(--ls-t1)]">No están guardados los Item Highlights de este producto.</b> Este tipo de producto no tiene el campo en la API de Amazon (o la ficha aún no se ha vuelto a leer). Si el producto los tiene en Seller Central, pégalos aquí para que cuenten en el SEO (búsquedas cubiertas, puntuación y propuesta con IA).
       </div>
       {urlAmazon && (
         <a href={urlAmazon} target="_blank" rel="noreferrer" className="inline-flex h-[32px] shrink-0 items-center gap-[6px] rounded-[9px] border px-3 text-[12.5px] font-semibold transition-colors hover:bg-[var(--ls-sup2)]" style={{ borderColor: `color-mix(in srgb, ${COLOR_ESTADO.ambar} 50%, transparent)`, color: COLOR_ESTADO.ambar }}>

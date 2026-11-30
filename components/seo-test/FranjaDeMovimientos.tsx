@@ -18,7 +18,7 @@ import { frasesSinVentas, sinVentasEnPeriodo, type TramoSinVentas } from '@/lib/
  * supresión, no SEO.
  */
 
-const pt = (d: number | null) => (d == null ? 'fuera' : `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d).toLocaleString('es-ES', { maximumFractionDigits: 1 })} pt`)
+const pt = (d: number | null) => (d == null ? 'ya no sale' : `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d).toLocaleString('es-ES', { maximumFractionDigits: 1 })} pt`)
 
 export function FranjaDeMovimientos({
   porProducto,
@@ -73,10 +73,14 @@ function ListaDeMovimientos({ porProducto, nombreDe, gastoSemanal, sinVentas, ve
         <h3 className="text-[13px] font-semibold text-[var(--ls-t1)]">Movimientos de la semana</h3>
         {conAlgo.length > 0 && (
           <span className="text-[12px] tabular-nums text-[var(--ls-t3)]" title="Búsquedas que se han movido más del 40 % frente a la media de las 4 semanas anteriores, sumando todos los productos">
-            {conAlgo.length} {conAlgo.length === 1 ? 'producto' : 'productos'} · <span style={{ color: COLOR_ESTADO.verde }}>▲ {resumen.suben}</span> · <span style={{ color: COLOR_ESTADO.rojo }}>▼ {resumen.bajan}</span> · {resumen.salen} salen
+            {conAlgo.length} {conAlgo.length === 1 ? 'producto' : 'productos'} · <span style={{ color: COLOR_ESTADO.verde }}>▲ {resumen.suben}</span> · <span style={{ color: COLOR_ESTADO.rojo }}>▼ {resumen.bajan}</span> · {resumen.salen} ya no salen
           </span>
         )}
       </div>
+      <p className="mt-0.5 text-[12px] leading-[1.45] text-[var(--ls-t4)]">
+        Cómo le ha ido a cada producto en sus búsquedas en la última semana de Brand Analytics{semanaDe(porProducto)}, frente a la media de las 4 anteriores. <span style={{ color: COLOR_ESTADO.verde }}>▲ Sube</span> o{' '}
+        <span style={{ color: COLOR_ESTADO.rojo }}>▼ baja</span>: su parte de las impresiones de esa búsqueda ha cambiado un 40 % o más. <b className="font-semibold text-[var(--ls-t3)]">Ya no sale</b>: antes aparecía en esa búsqueda y esta semana no (o muy abajo). Pulsa una búsqueda para verla.
+      </p>
       {conAlgo.length === 0 ? (
         <p className="mt-1 text-[12.5px] text-[var(--ls-t3)]">Semana estable: ninguna búsqueda se ha movido más del 40 %.</p>
       ) : (
@@ -105,7 +109,7 @@ function ListaDeMovimientos({ porProducto, nombreDe, gastoSemanal, sinVentas, ve
                   <span className="min-w-0 truncate font-semibold text-[var(--ls-t1)]" title={nombreDe(asin)}>{nombreDe(asin)}</span>
                   <span className="font-mono text-[11px] text-[var(--ls-t4)]">{asin}</span>
                   <span className="tabular-nums text-[var(--ls-t3)]">
-                    <span style={{ color: COLOR_ESTADO.verde }}>▲ {mov.suben.length}</span> suben · <span style={{ color: COLOR_ESTADO.rojo }}>▼ {mov.bajan.length}</span> bajan · {mov.salen.length} salen del informe
+                    <span style={{ color: COLOR_ESTADO.verde }}>▲ {mov.suben.length}</span> suben · <span style={{ color: COLOR_ESTADO.rojo }}>▼ {mov.bajan.length}</span> bajan · {mov.salen.length} ya no {mov.salen.length === 1 ? 'sale' : 'salen'}
                   </span>
                 </p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
@@ -136,7 +140,7 @@ function ChipDeMovimiento({ m, tipo, onClick }: { m: Mov; tipo: 'sube' | 'baja' 
     <button
       type="button"
       onClick={onClick}
-      title={`Cuota de impresiones: ${m.cuotaAhora == null ? 'fuera del informe' : `${m.cuotaAhora.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`} frente a una media de ${m.cuotaMedia.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`}
+      title={`Cuota de impresiones: ${m.cuotaAhora == null ? 'esta semana no sale en esta búsqueda' : `${m.cuotaAhora.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`} frente a una media de ${m.cuotaMedia.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`}
       className="inline-flex max-w-full items-center gap-1 rounded-full border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-2 py-0.5 text-[12px] hover:bg-[var(--ls-sup2)] [@media(pointer:coarse)]:min-h-[36px]"
     >
       <Icono className="h-3 w-3 shrink-0" style={{ color }} aria-hidden />
@@ -146,6 +150,16 @@ function ChipDeMovimiento({ m, tipo, onClick }: { m: Mov; tipo: 'sube' | 'baja' 
       </span>
     </button>
   )
+}
+
+/** « (semana del 16 al 22 nov)»: la semana que se mira, la más reciente de los productos */
+function semanaDe(porProducto: ReadonlyArray<{ mov: Movimientos }>): string {
+  const s = porProducto.map((p) => p.mov.semana).filter((x): x is string => !!x).sort().at(-1)
+  if (!s) return ''
+  const d = new Date(`${s}T00:00:00Z`)
+  const h = new Date(d.getTime() + 6 * 86_400_000)
+  const f = (x: Date, mes: boolean) => x.toLocaleDateString('es-ES', { day: 'numeric', ...(mes ? { month: 'short' } : {}), timeZone: 'UTC' })
+  return ` (semana del ${f(d, d.getUTCMonth() !== h.getUTCMonth())} al ${f(h, true)})`
 }
 
 /** El gasto PPC de las 5 semanas que se miran (las 4 anteriores y la de ahora), en orden */

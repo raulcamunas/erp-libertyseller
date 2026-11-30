@@ -101,7 +101,7 @@ export function PanelDeLaCuenta({ datos, puntuaciones, sinHighlights, fueraDeNor
         </div>
         <div className="mt-auto flex flex-wrap gap-x-4 gap-y-1 pt-3 text-[11.5px]">
           {fueraDeNorma > 0 && <span style={{ color: COLOR_ESTADO.rojo }}>{fueraDeNorma} fuera de la norma 2026</span>}
-          {sinHighlights > 0 && <span style={{ color: COLOR_ESTADO.ambar }}>{sinHighlights} sin Item Highlights guardados</span>}
+          {sinHighlights > 0 && <span style={{ color: COLOR_ESTADO.ambar }}>{sinHighlights} sin Item Highlights</span>}
           {fueraDeNorma === 0 && sinHighlights === 0 && <span style={{ color: COLOR_ESTADO.verde }}>Todas dentro de norma y con highlights</span>}
         </div>
       </motion.div>

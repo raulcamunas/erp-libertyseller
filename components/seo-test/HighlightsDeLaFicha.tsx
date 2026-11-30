@@ -9,7 +9,7 @@ import type { FichaGuardada } from '@/lib/seo/datos'
 import { llamar } from '@/components/marketing-test/llamar'
 
 /**
- * LOS ITEM HIGHLIGHTS DE LA FICHA. Si Amazon los da por la API, se enseñan tal cual. Si no (Opinas: tipo SIGNAGE), un administrativo los copia de Seller Central y
+ * LOS ITEM HIGHLIGHTS DE LA FICHA. Si Amazon los da por la API (atributo title_differentiation), se enseñan tal cual y se editan en el editor. Si no (Opinas: tipo SIGNAGE), un administrativo los copia de Seller Central y
  * los pega aquí (migración 334): el ERP los usa como parte de la ficha en las recomendaciones (qué palabras faltan, Helium 10, la propuesta con IA). Si un día
  * Amazon los devuelve, mandan los de Amazon.
  */

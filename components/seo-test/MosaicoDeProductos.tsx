@@ -118,7 +118,7 @@ export function MosaicoDeProductos({
         tareas: suyas.length,
         graveTarea: suyas.some((t) => t.gravedad === 'grave'),
         graves: ficha ? revisarFicha(ficha).incidencias.filter((i) => i.gravedad === 'grave').length : 0,
-        sinHighlights: !!ficha && !ficha.origenHighlights,
+        sinHighlights: !!ficha && !ficha.highlights?.trim(),
         suben: mov?.suben.length ?? 0,
         bajan: mov?.bajan.length ?? 0,
         gasto: gasto4(p.asin),

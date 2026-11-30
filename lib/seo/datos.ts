@@ -427,12 +427,16 @@ export async function fichasGuardadas(connectionId: string, marketplaceId: strin
   }))
 }
 
-/** Los de Amazon mandan; si Amazon no trae ninguno (null o vacío), los puestos a mano */
+/**
+ * Los de Amazon mandan; si Amazon no trae ninguno (null o vacío), los puestos a mano. Un texto vacío ('') de Amazon quiere decir que el tipo de producto SÍ tiene el campo
+ * (title_differentiation) y está vacío: se escriben en el editor y se mandan por la API, así que no se pide copiarlos de Seller Central (origen 'amazon').
+ */
 function conHighlightsAMano(f: Record<string, unknown>): Pick<FichaGuardada, 'highlights' | 'highlightsManual' | 'origenHighlights'> {
   const deAmazon = typeof f.highlights === 'string' && f.highlights.trim() ? f.highlights : null
   const manual = typeof f.highlights_manual === 'string' && f.highlights_manual.trim() ? { texto: f.highlights_manual, at: (f.highlights_manual_at as string | null) ?? null, por: (f.highlights_manual_por as string | null) ?? null } : null
   if (deAmazon) return { highlights: deAmazon, highlightsManual: manual, origenHighlights: 'amazon' }
   if (manual) return { highlights: manual.texto, highlightsManual: manual, origenHighlights: 'manual' }
+  if (typeof f.highlights === 'string') return { highlights: '', highlightsManual: null, origenHighlights: 'amazon' }
   return { highlights: (f.highlights as string | null) ?? null, highlightsManual: null, origenHighlights: null }
 }
 

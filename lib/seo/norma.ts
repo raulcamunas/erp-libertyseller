@@ -7,7 +7,7 @@
  *   · Viñetas: cinco, y 1.000 bytes sumando las cinco.
  *   · Backend: 249 bytes; un byte de más y Amazon ignora el campo ENTERO. Sin repetir palabras que ya están arriba (título y viñetas): Amazon indexa palabras sueltas, repetir no suma y gasta
  *     bytes que podrían llevar otra búsqueda.
- *   · Item Highlights (125 caracteres): la Listings API no los devuelve en lo que lee el ERP, así que no se pueden revisar aquí; la pantalla lo dice en vez de darlos por buenos.
+ *   · Item Highlights (125 caracteres): en la Listings API son `title_differentiation` (lib/seo/edicion.ts). Se leen y se mandan si el tipo de producto los tiene; si no, se pegan a mano.
  */
 
 import { bytesDe, caracteresDe, LIMITE_BACKEND_BYTES, LIMITE_BULLETS_BYTES, LIMITE_TITULO_CARACTERES, normalizar, palabras, raiz, tokens, type TextosDeFicha } from './cobertura'

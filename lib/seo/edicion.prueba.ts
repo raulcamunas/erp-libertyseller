@@ -28,6 +28,13 @@ console.log('\n=== atributo de los Item Highlights ===')
 {
   ok('lo encuentra por nombre conocido', atributoDeHighlights(['item_name', 'bullet_point', 'item_highlights']) === 'item_highlights')
   ok('o por parecido', atributoDeHighlights(['item_name', 'key_highlight_text']) === 'key_highlight_text')
+  ok('el de Amazon de verdad: title_differentiation (títulos modulares)', atributoDeHighlights(['item_name', 'bullet_point', 'title_differentiation']) === 'title_differentiation')
+  ok('se leen de title_differentiation', highlightsDeAtributos({ title_differentiation: [{ value: 'Pack de 2', marketplace_id: ES, language_tag: 'es_ES' }] }, ES) === 'Pack de 2')
+  {
+    const largo = { ...base, titulo: 'x'.repeat(80), highlights: 'Pack de 2' }
+    ok('highlights con un título de más de 75 sin tocar → bloqueo', bloqueosDeEdicion(largo, ['highlights']).bloqueos.some((b) => b.includes('75')))
+    ok('highlights con el título dentro → sin ese bloqueo', bloqueosDeEdicion({ ...largo, titulo: 'Corto' }, ['highlights']).bloqueos.length === 0)
+  }
   ok('si el tipo no lo tiene → null', atributoDeHighlights(['item_name', 'bullet_point']) === null)
   const atributos = { item_highlights: [{ value: 'Pack de 2 · 3 años', marketplace_id: ES, language_tag: 'es_ES' }, { value: 'Otro país', marketplace_id: 'X' }] }
   ok('lee los highlights de este marketplace', highlightsDeAtributos(atributos, ES) === 'Pack de 2 · 3 años')
