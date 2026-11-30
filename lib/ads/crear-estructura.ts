@@ -5,7 +5,9 @@
  * Dos pasos, y el segundo solo se da si la persona ha visto el primero:
  *
  *   1. `previsualizar`  lee las campañas que ya hay en la cuenta (en vivo) y devuelve el plan con lo que se crearía y lo que ya existe. No escribe nada.
- *   2. `crear`          crea lo que falta, campaña por campaña: la campaña PAUSADA, su grupo de anuncios, el anuncio del producto y, en la automática, sus grupos de segmentación.
+ *   2. `crear`          crea lo que falta, campaña por campaña: la campaña (en pausa), su grupo de anuncios, el anuncio del producto, en la automática sus grupos de segmentación y, con
+ *                       todo montado, la ACTIVA (Raúl, 30 nov 2026: «en vez de que aparezcan en pausa, quiero que directamente aparezcan activas»). Se crea en pausa y se activa al
+ *                       final para que no gaste nada con la configuración a medias; si activarla falla, se queda creada y en pausa, y se dice.
  *
  *
  * ============ CADA PASO DEJA RASTRO, TAMBIÉN EL QUE FALLA ============
@@ -17,7 +19,7 @@
  */
 
 import { campanasDe } from './campanas'
-import { archivarCampana, configurarAutomatica, crearAnuncio, crearCampana, crearGrupo } from './escritura'
+import { archivarCampana, configurarAutomatica, crearAnuncio, crearCampana, crearGrupo, ponerEstadoDeCampana } from './escritura'
 import { anotarCambio, guardarEstructura, type CuentaDeAnunciante, type ProductoDeAds } from './cuenta'
 import { diagnosticoDeProducto, planDeEstructura, yaExistentes, type CampanaPlan, type DiagnosticoDeProducto, type OpcionesDePlan, type Rol } from './estructura'
 import { AdsError } from './oauth'
@@ -61,6 +63,8 @@ export interface ResultadoDeCampana {
   estado: 'creada' | 'ya-existia' | 'error'
   campaignId?: string
   adGroupId?: string
+  /** Solo en las creadas: si ha quedado activa (lo normal) o en pausa porque activarla falló */
+  activa?: boolean
   error?: string
 }
 
@@ -87,7 +91,7 @@ export async function crear(cuenta: CuentaDeAnunciante & { id: string }, product
     const comun = { perfilId: cuenta.id, productoId: producto.id, nombreCampana: c.nombre, origen: 'estructura' as const, userId }
     try {
       campaignId = await crearCampana(cuenta.conexionId, cuenta.profileId, c)
-      await anotarCambio({ ...comun, campaignId, entidad: 'campaña', accion: 'crear', campo: 'estado · presupuesto diario', valorNuevo: `PAUSADA · ${euros(c.presupuestoDiario)} al día`, motivo: `Estructura de arranque de ${producto.resumen} (${c.rol}, ${c.repartoPct} % del presupuesto)` })
+      await anotarCambio({ ...comun, campaignId, entidad: 'campaña', accion: 'crear', campo: 'estado · presupuesto diario', valorNuevo: `PAUSADA hasta montarla · ${euros(c.presupuestoDiario)} al día`, motivo: `Estructura de arranque de ${producto.resumen} (${c.rol}, ${c.repartoPct} % del presupuesto)` })
 
       adGroupId = await crearGrupo(cuenta.conexionId, cuenta.profileId, campaignId, c.grupo, c.pujaBase)
       await anotarCambio({ ...comun, campaignId, entidad: 'grupo', accion: 'crear', campo: 'puja por defecto', valorNuevo: `${c.grupo} · ${euros(c.pujaBase)}` })
@@ -108,7 +112,19 @@ export async function crear(cuenta: CuentaDeAnunciante & { id: string }, product
       }
 
       await guardarEstructura({ perfilId: cuenta.id, productoId: producto.id, rol: c.rol, campaignId, adGroupId, nombre: c.nombre, presupuestoDiario: c.presupuestoDiario, pujaBase: c.pujaBase, userId })
-      resultados.push({ rol: c.rol, nombre: c.nombre, estado: 'creada', campaignId, adGroupId })
+
+      // Con todo montado, se activa. Si falla, la campaña ya está bien hecha: se queda en pausa y se dice (no se archiva)
+      let activa = false
+      let porQueNo: string | undefined
+      try {
+        await ponerEstadoDeCampana(cuenta, campaignId, 'ENABLED')
+        activa = true
+        await anotarCambio({ ...comun, campaignId, entidad: 'campaña', accion: 'cambiar', campo: 'estado', valorAnterior: 'PAUSADA', valorNuevo: 'ACTIVA', motivo: 'Se activa al terminar de montarla (las campañas nuevas nacen activas)' })
+      } catch (e) {
+        porQueNo = e instanceof Error ? e.message : String(e)
+        await anotarCambio({ ...comun, campaignId, entidad: 'campaña', accion: 'cambiar', campo: 'estado', valorAnterior: 'PAUSADA', valorNuevo: 'ACTIVA', ok: false, error: porQueNo, motivo: 'No se ha podido activar: queda creada y en pausa' })
+      }
+      resultados.push({ rol: c.rol, nombre: c.nombre, estado: 'creada', campaignId, adGroupId, activa, ...(porQueNo ? { error: `Creada, pero sigue en pausa: no se ha podido activar (${porQueNo}). Actívala desde Campañas.` } : {}) })
     } catch (e) {
       const mensaje = e instanceof Error ? e.message : String(e)
       await anotarCambio({ ...comun, campaignId, entidad: 'campaña', accion: 'crear', ok: false, error: mensaje, motivo: 'La creación se ha cortado' })

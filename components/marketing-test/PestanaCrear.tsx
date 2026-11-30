@@ -26,7 +26,7 @@ const num = (s: string): number => {
 
 /**
  * CREAR LA ESTRUCTURA DE 4 CAMPAÑAS DE UN PRODUCTO, a un clic y con la nomenclatura del SOP («ASIN | SKU | RESUMEN | ESTRATEGIA»):
- * AUTO RADAR · MANUAL AMPLIA · MANUAL EXACTA / DOMINIO · ATAQUE ASIN. Nacen PAUSADAS y sin keywords: no gastan nada hasta que alguien las active (el SOP pide cargar antes las negativas).
+ * AUTO RADAR · MANUAL AMPLIA · MANUAL EXACTA / DOMINIO · ATAQUE ASIN. Nacen ACTIVAS (Raúl, 30 nov 2026): se montan en pausa y se activan solas al terminar. Las manuales nacen sin keywords.
  * Primero se ve la vista previa —lo que se crearía y lo que ya existe—, y solo entonces se crea.
  */
 export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; moneda: string | null; irA: (pestana: string) => void }) {
@@ -92,17 +92,20 @@ export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; mone
     if (faltan?.listaTruncada) { toast.error('La cuenta tiene tantas campañas que no se han visto todas: no se crea nada para no duplicar.'); return }
     const total = hacer.reduce((a, x) => a + x.f.faltan.length, 0)
     const detalle = hacer.map((x) => `· ${x.f.resumen} (${x.f.asin}): ${x.f.faltan.join(', ')}`).join('\n')
-    if (!window.confirm(`Se van a crear ${total} campaña${total === 1 ? '' : 's'} PAUSADA${total === 1 ? '' : 's'} en la cuenta de Amazon Ads del cliente:\n\n${detalle}\n\nNo gastan nada hasta que las actives. ¿Seguimos?`)) return
+    if (!window.confirm(`Se van a crear ${total} campaña${total === 1 ? '' : 's'} ACTIVA${total === 1 ? '' : 'S'} en la cuenta de Amazon Ads del cliente:\n\n${detalle}\n\nEmpiezan a gastar en cuanto se crean. ¿Seguimos?`)) return
     setCreandoFalta(lista.length === 1 ? lista[0].productoId : 'todo')
     let bien = 0
     let mal = 0
+    let enPausa = 0
     try {
       for (const { f, p } of hacer) {
         const r = await llamar<{ resultados: ResultadoDeCampana[] }>('/api/ads/cuenta/estructura', { metodo: 'POST', cuerpo: { perfilId, productoId: f.productoId, presupuestoDiario: p.presupuesto, pujaBase: p.puja, accion: 'crear' } })
         bien += r.resultados.filter((x) => x.estado === 'creada').length
         mal += r.resultados.filter((x) => x.estado === 'error').length
+        enPausa += r.resultados.filter((x) => x.estado === 'creada' && x.activa === false).length
       }
-      if (mal === 0) toast.success(`${bien} campaña${bien === 1 ? '' : 's'} creada${bien === 1 ? '' : 's'}, pausada${bien === 1 ? '' : 's'}.`)
+      if (mal === 0 && enPausa === 0) toast.success(`${bien} campaña${bien === 1 ? '' : 's'} creada${bien === 1 ? '' : 's'} y activa${bien === 1 ? '' : 's'}.`)
+      else if (mal === 0) toast.error(`${bien} creadas, pero ${enPausa} siguen en pausa porque no se han podido activar: actívalas desde Campañas.`)
       else toast.error(`${bien} creadas y ${mal} con error: mira el Log de cambios.`)
     } catch (e) {
       toast.error(`${e instanceof Error ? e.message : 'No se ha podido crear.'}${bien ? ` (ya se habían creado ${bien})` : ''}`)
@@ -147,7 +150,7 @@ export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; mone
     const nuevas = vista.campanas.filter((c) => !c.yaExiste)
     const total = nuevas.reduce((a, c) => a + c.presupuestoDiario, 0)
     const ok = window.confirm(
-      `Se van a crear ${nuevas.length} campañas PAUSADAS en la cuenta de Amazon Ads del cliente para «${producto.resumen}» (${producto.asin}), con ${fmt(total)} ${moneda ?? ''} de presupuesto diario entre todas.\n\nNo gastan nada hasta que las actives. ¿Seguimos?`
+      `Se van a crear ${nuevas.length} campañas ACTIVAS en la cuenta de Amazon Ads del cliente para «${producto.resumen}» (${producto.asin}), con ${fmt(total)} ${moneda ?? ''} de presupuesto diario entre todas.\n\nEmpiezan a gastar en cuanto se crean. ¿Seguimos?`
     )
     if (!ok) return
     setOcupado('crear')
@@ -156,7 +159,9 @@ export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; mone
       setResultados(r.resultados)
       const bien = r.resultados.filter((x) => x.estado === 'creada').length
       const mal = r.resultados.filter((x) => x.estado === 'error').length
-      if (mal === 0) toast.success(`${bien} campañas creadas, pausadas.`)
+      const enPausa = r.resultados.filter((x) => x.estado === 'creada' && x.activa === false).length
+      if (mal === 0 && enPausa === 0) toast.success(`${bien} campañas creadas y activas.`)
+      else if (mal === 0) toast.error(`${bien} creadas, pero ${enPausa} siguen en pausa porque no se han podido activar: mira el detalle.`)
       else toast.error(`${bien} creadas y ${mal} con error: mira el detalle.`)
       setVista(null)
       await Promise.all([cargar(), cargarFaltan()])
@@ -189,7 +194,7 @@ export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; mone
         <div className={`${AVISO.base} ${AVISO.conTono}`} style={{ borderLeftColor: COLOR_ESTADO.ambar }}>
           <CircleAlert className={AVISO.icono} />
           <span>
-            La ficha de cuenta <span className={AVISO.fuerte}>no está firmada</span>. Se pueden crear las campañas (nacen pausadas), pero lo ideal es firmar antes los parámetros.{' '}
+            La ficha de cuenta <span className={AVISO.fuerte}>no está firmada</span>. Se pueden crear las campañas (nacen activas y empiezan a gastar), pero lo ideal es firmar antes los parámetros.{' '}
             <button type="button" className="underline" onClick={() => irA('ficha')}>Ir a la ficha</button>
           </span>
         </div>
@@ -211,7 +216,7 @@ export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; mone
               if (conHueco.length === 0) return <p className={`${TIPO.s} ${TEXTO.t2}`}>Todos los productos activos tienen las 4 campañas (Automática, Amplia, Exacta dominio y Ataque ASIN).</p>
               return (
                 <>
-                  <p className={`${TIPO.s} ${TEXTO.t3}`}>Se compara cada producto con la estructura de 4 campañas, reconociendo las que ya tiene aunque se llamen de otra forma. Se crean PAUSADAS y, con ellas, el agente ya tiene a dónde promover.</p>
+                  <p className={`${TIPO.s} ${TEXTO.t3}`}>Se compara cada producto con la estructura de 4 campañas, reconociendo las que ya tiene aunque se llamen de otra forma. Se crean ACTIVAS y, con ellas, el agente ya tiene a dónde promover.</p>
                   <ul className="flex flex-col divide-y divide-[var(--linea,rgba(255,255,255,0.08))]">
                     {conHueco.map((f) => {
                       const pl = plan(f)
@@ -352,7 +357,7 @@ export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; mone
             </p>
             <div>
               <button type="button" disabled={ocupado !== null || vista.listaTruncada || vista.campanas.every((c) => c.yaExiste)} onClick={crear} className={`${BOTON.base} ${BOTON.alto} ${BOTON.primario}`}>
-                <Rocket className="h-3 w-3" /> {ocupado === 'crear' ? 'Creando en Amazon…' : `Crear ${vista.campanas.filter((c) => !c.yaExiste).length} campañas pausadas`}
+                <Rocket className="h-3 w-3" /> {ocupado === 'crear' ? 'Creando en Amazon…' : `Crear ${vista.campanas.filter((c) => !c.yaExiste).length} campañas activas`}
               </button>
             </div>
           </div>
@@ -371,10 +376,10 @@ export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; mone
           <div className={`${TARJETA.cuerpo} flex flex-col gap-[6px]`}>
             {resultados.map((r) => (
               <div key={r.rol} className="flex items-start gap-2">
-                {r.estado === 'error' ? <CircleAlert className="mt-[2px] h-[13px] w-[13px] shrink-0" style={{ color: COLOR_ESTADO.rojo }} /> : <CheckCircle2 className="mt-[2px] h-[13px] w-[13px] shrink-0" style={{ color: r.estado === 'creada' ? COLOR_ESTADO.verde : COLOR_ESTADO.gris }} />}
+                {r.estado === 'error' ? <CircleAlert className="mt-[2px] h-[13px] w-[13px] shrink-0" style={{ color: COLOR_ESTADO.rojo }} /> : <CheckCircle2 className="mt-[2px] h-[13px] w-[13px] shrink-0" style={{ color: r.estado === 'creada' ? (r.activa === false ? COLOR_ESTADO.ambar : COLOR_ESTADO.verde) : COLOR_ESTADO.gris }} />}
                 <div className={TIPO.s}>
                   <div className={TEXTO.t1}>{r.nombre}</div>
-                  <div className={TEXTO.t3}>{r.estado === 'creada' ? 'Creada, pausada.' : r.estado === 'ya-existia' ? 'Ya existía: no se ha tocado.' : r.error}</div>
+                  <div className={TEXTO.t3}>{r.estado === 'creada' ? (r.activa === false ? r.error ?? 'Creada, pero sigue en pausa.' : 'Creada y activa.') : r.estado === 'ya-existia' ? 'Ya existía: no se ha tocado.' : r.error}</div>
                 </div>
               </div>
             ))}

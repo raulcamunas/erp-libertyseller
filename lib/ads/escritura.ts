@@ -6,10 +6,10 @@
  * permisos y dejando qué rastro está en crear-estructura.ts.
  *
  *
- * ============ LAS CAMPAÑAS NACEN PAUSADAS ============
+ * ============ LAS CAMPAÑAS SE CREAN EN PAUSA Y SE ACTIVAN AL TERMINAR ============
  *
- * Una campaña pausada con su presupuesto y sus pujas puestos no gasta nada. El SOP (sección 08, «Montaje») lo pide así: primero se crean vacías con su nomenclatura, después se cargan las
- * negativas, y solo entonces se activa. Activar es un acto aparte y de una persona.
+ * `crearCampana` la crea en pausa: mientras se le ponen el grupo, el anuncio y las segmentaciones de la automática no gasta nada. Desde el 30 nov 2026 (Raúl: «quiero que directamente
+ * aparezcan activas») crear-estructura.ts la ACTIVA en cuanto está montada; antes se quedaba en pausa hasta que una persona la activara.
  *
  *
  * ============ LA v3 DEVUELVE 207 ============
@@ -98,7 +98,7 @@ function idDe(elemento: Record<string, unknown>, campo: string): string {
   return String(id)
 }
 
-/** Crea una campaña PAUSADA. Devuelve su campaignId */
+/** Crea una campaña en pausa (crear-estructura.ts la activa al terminar de montarla). Devuelve su campaignId */
 export async function crearCampana(conexionId: string, profileId: number, c: CampanaPlan): Promise<string> {
   const res = await llamarAds<unknown>(conexionId, '/sp/campaigns', {
     perfilId: profileId,
