@@ -21,7 +21,12 @@ export function fichaDe(datos: DatosSeo, asin: string): FichaGuardada | null {
   return datos.fichas.find((f) => f.asin === asin) ?? null
 }
 
-export const nombreDe = (p: ProductoSeguido, ficha: FichaGuardada | null) => p.nombre || ficha?.titulo || p.asin
+/**
+ * El nombre de un producto en SEO: el TÍTULO DE AMAZON de su ficha. El `nombre` guardado al seguirlo es el corto de Marketing Test o de Sellerboard («OPINAS PLACA
+ * RESENAS») y parecía el de un ASIN padre (Raúl, 30 nov 2026: «¿por qué salen los ASIN padre?»; B0GV4HNVYG es el producto que se vende). Solo si aún no se ha leído
+ * la ficha, el guardado.
+ */
+export const nombreDe = (p: ProductoSeguido, ficha: FichaGuardada | null) => ficha?.titulo?.trim() || p.nombre || p.asin
 
 /**
  * Un <select> pequeño que en el móvil no se sale de la pantalla. Un select mide lo que su opción más larga (70 letras de título), y con solo un
