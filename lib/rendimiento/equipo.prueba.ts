@@ -28,11 +28,15 @@ const PERFILES: Perfil[] = [
 function base(opciones: { sinPuesto?: boolean; falla?: boolean } = {}) {
   const llamadas: string[] = []
   const cliente = {
-    from(_tabla: string) {
+    from() {
       let filtro: ((p: Perfil) => boolean) | null = null
       let usaPuesto = false
+      let columnas = ['id', 'full_name', 'email']
       const b = {
-        select: (_c: string) => b,
+        select: (c: string) => {
+          columnas = c.split(',').map((x) => x.trim())
+          return b
+        },
         or(texto: string) {
           llamadas.push(`or ${texto}`)
           usaPuesto = texto.includes('puesto')
@@ -45,12 +49,12 @@ function base(opciones: { sinPuesto?: boolean; falla?: boolean } = {}) {
           filtro = (p) => (p as Record<string, unknown>)[col] === valor
           return b
         },
-        order: (_c: string, _o?: unknown) => b,
+        order: () => b,
         then<T>(res: (v: unknown) => T) {
           if (opciones.falla) return Promise.resolve({ data: null, error: { code: '57014', message: 'tiempo agotado' } }).then(res)
           if (opciones.sinPuesto && usaPuesto) return Promise.resolve({ data: null, error: { code: '42703', message: 'column profiles.puesto does not exist' } }).then(res)
           const filas = PERFILES.filter(filtro ?? (() => true)).sort((a, c) => (a.full_name ?? '').localeCompare(c.full_name ?? ''))
-          return Promise.resolve({ data: filas.map(({ id, full_name, email }) => ({ id, full_name, email })), error: null }).then(res)
+          return Promise.resolve({ data: filas.map((p) => Object.fromEntries(columnas.map((k) => [k, (p as Record<string, unknown>)[k]]))), error: null }).then(res)
         },
       }
       return b
@@ -79,18 +83,20 @@ async function main() {
     ok('con una sola lectura', llamadas.length === 1 && llamadas[0] === `or ${FILTRO_DEL_EQUIPO_MEDIDO}`, llamadas.join(' | '))
   }
 
-  console.log('\n=== el informe semanal solo mide a los comerciales (los managers se miden por otra parte) ===')
+  console.log('\n=== el informe semanal: los comerciales, más los añadidos y menos los quitados (Raúl, 30 nov 2026) ===')
   {
-    const { cliente, llamadas } = base()
-    const r = await leerComercialesDelInforme(cliente)
-    ok('salen los dos comerciales y NO la manager (Jhanna), ni el administrador ni gestión', r.error === null && r.data?.map((p) => p.id).join() === 'alejandro,maoli', r.data?.map((p) => p.id).join())
-    ok('con una sola lectura por `is_comercial`, sin mirar `puesto`', llamadas.length === 1 && llamadas[0] === 'eq is_comercial=true', llamadas.join(' | '))
-    const sin = await leerComercialesDelInforme(base({ sinPuesto: true }).cliente)
-    ok('con o sin la migración 257 sale lo mismo', sin.error === null && sin.data?.map((p) => p.id).join() === 'alejandro,maoli')
-    const mal = await leerComercialesDelInforme(base({ falla: true }).cliente)
+    const lista = { anadir: ['naomi@x', 'JHANNA@x'], quitar: ['maoli@x'] }
+    const { cliente } = base()
+    const r = await leerComercialesDelInforme(cliente, lista)
+    ok('sale el comercial, entran la autónoma y la manager añadidas y se va la comercial quitada; nunca el administrador ni gestión', r.error === null && r.data?.map((p) => p.id).join() === 'alejandro,jhanna,naomi', r.data?.map((p) => p.id).join())
+    const nadie = await leerComercialesDelInforme(base().cliente, { anadir: [], quitar: [] })
+    ok('sin añadidos ni quitados, solo los comerciales (como antes)', nadie.data?.map((p) => p.id).join() === 'alejandro,maoli', nadie.data?.map((p) => p.id).join())
+    const sin = await leerComercialesDelInforme(base({ sinPuesto: true }).cliente, lista)
+    ok('sin la migración 257 no se vacía: los comerciales menos los quitados', sin.error === null && sin.data?.map((p) => p.id).join() === 'alejandro', sin.data?.map((p) => p.id).join())
+    const mal = await leerComercialesDelInforme(base({ falla: true }).cliente, lista)
     ok('si la lectura falla, error y ningún dato (no un informe vacío como si no hubiera nadie)', mal.data === null && mal.error !== null)
     const panel = await leerEquipoMedido(base().cliente)
-    ok('el panel de Rendimiento SIGUE midiendo a la manager: no se ha tocado', panel.data?.some((p) => p.id === 'jhanna') === true)
+    ok('el panel de Rendimiento no cambia: sigue midiendo a todo el equipo', panel.data?.map((p) => p.id).join() === 'alejandro,jhanna,maoli,naomi')
   }
 
   console.log('\n=== una base sin la migración 257 (sin `puesto`) ===')

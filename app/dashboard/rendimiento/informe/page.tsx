@@ -58,7 +58,7 @@ export default async function InformeSemanalPage({ searchParams }: { searchParam
 
   const hoy = hoyMadrid()
 
-  // Solo los comerciales: los managers (Jhanna) se miden por otra parte y no salen en el informe del lunes, aunque sigan en el panel de Rendimiento (lib/rendimiento/equipo.ts)
+  // Los comerciales, más y menos quien diga PERSONAS_DEL_INFORME (lib/rendimiento/equipo.ts): 30 nov 2026, sin Sharon y con Naomi y Jhanna
   const { data: comerciales, error: errorComerciales } = await leerComercialesDelInforme(supabase)
   if (errorComerciales) {
     console.error('Informe semanal: no se ha podido leer el equipo comercial', errorComerciales)
