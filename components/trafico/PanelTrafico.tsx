@@ -84,7 +84,7 @@ const empiezaPorMenos = (t: string | null | undefined) => Boolean(t && (t.starts
 /* La entrada con clave                                                */
 /* ------------------------------------------------------------------ */
 
-export function EntrarConClave({ token, titulo, alEntrar, etiqueta = 'Tráfico y conversión' }: { token: string; titulo: string; alEntrar: () => void; etiqueta?: string }) {
+export function EntrarConClave({ token, titulo, alEntrar, etiqueta = 'Tráfico y conversión', ruta }: { token: string; titulo: string; alEntrar: () => void; etiqueta?: string; /** A dónde se manda la clave (por defecto, la de Tráfico) */ ruta?: string }) {
   const [clave, setClave] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
@@ -94,7 +94,7 @@ export function EntrarConClave({ token, titulo, alEntrar, etiqueta = 'Tráfico y
     setEnviando(true)
     setError(null)
     try {
-      const r = await fetch(`/api/trafico/${token}/entrar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clave }) })
+      const r = await fetch(ruta ?? `/api/trafico/${token}/entrar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clave }) })
       const j = (await r.json().catch(() => ({}))) as { error?: string }
       if (!r.ok) throw new Error(j.error ?? 'No se ha podido entrar.')
       alEntrar()

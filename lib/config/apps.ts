@@ -1,5 +1,6 @@
 import {
   MessagesSquare,
+  KeyRound,
   Crown,
   Boxes,
   Home,
@@ -524,6 +525,16 @@ export const apps: AppConfig[] = [
     category: 'analytics'
   },
   {
+    id: 'ventas-accesos',
+    name: 'Accesos de clientes',
+    nombreCorto: 'Accesos',
+    description: 'Un enlace y una clave para que cada cliente vea su tablero de ventas al día y ponga el coste de sus productos',
+    icon: KeyRound,
+    route: '/dashboard/ventas/accesos',
+    status: 'new',
+    category: 'analytics'
+  },
+  {
     id: 'ventas-resenas',
     name: 'Reseñas',
     nombreCorto: 'Reseñas',
@@ -755,6 +766,8 @@ export const APPS_SOLO_ADMIN: ReadonlySet<string> = new Set([
   'ventas-flujo',
   'ventas-configuracion',
   'ventas-envio',
+  // Crea los enlaces con clave que dan a un cliente sus cifras de negocio
+  'ventas-accesos',
   // 'marketing-test', 'seo-test' y 'cumplimiento' ESTUVIERON AQUÍ hasta el 14 nov 2026: desde ese día las cuentas
   // de los clientes las llevan los administrativos, persona a persona con la casilla (lib/cuentas/acceso.ts).
   // 'tax-reports' ESTUVO AQUÍ Y SE HA QUITADO. No porque el fichero haya dejado
@@ -1098,7 +1111,7 @@ export const GRUPOS_DEL_MENU: readonly GrupoDelMenu[] = [
     name: 'Sellerboard',
     description: 'Tablero de ventas y beneficio, productos con su COGS y reseñas',
     icon: Coins,
-    apps: ['ventas', 'ventas-productos', 'ventas-envio', 'ventas-flujo', 'ventas-resenas', 'ventas-configuracion'],
+    apps: ['ventas', 'ventas-productos', 'ventas-envio', 'ventas-flujo', 'ventas-resenas', 'ventas-accesos', 'ventas-configuracion'],
     despuesDe: 'correo',
   },
   {

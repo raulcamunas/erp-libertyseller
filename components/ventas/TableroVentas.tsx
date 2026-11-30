@@ -17,6 +17,7 @@ import { SelectorDeProductos, type ProductoElegible } from './SelectorDeProducto
 import { VistaGrafico } from './VistaGrafico'
 import { VistaPyG } from './VistaPyG'
 import { AltoEstable, SERIES_GRAFICA, type SerieGrafica, Buscador, Chip, CuentaDeResultados, Desglose, MotivosDeReembolso, entero, euros, ponerMonedaDelPanel, fechaCorta, GraficaVentas, pais, bandera, pct, RepartoDelDinero, RepartoPorCanal, ROJO, TablaPedidos, TablaProductos, VERDE } from './piezas'
+import { ponerApiDeVentas, rutaVentas } from './api'
 
 /**
  * VENTAS · EL TABLERO (el «Sellerboard» propio, 26 nov 2026). Una cuenta arriba; cinco baldosas con su periodo (Hoy, Ayer, Este mes, Pronóstico, Mes
@@ -37,7 +38,13 @@ async function pedir<T>(url: string, init?: RequestInit): Promise<T> {
 const minimo = (xs: string[]) => xs.reduce((a, b) => (b < a ? b : a))
 const maximo = (xs: string[]) => xs.reduce((a, b) => (b > a ? b : a))
 
-export function TableroVentas({ cuentaInicial = null }: { cuentaInicial?: string | null } = {}) {
+/**
+ * `cliente`: el tablero tal como lo ve un CLIENTE desde su enlace con clave (/ventas/<token>, migración 366): con su nombre como título, sin «Todas las cuentas» ni
+ * «Añadir cuenta» y sin los avisos técnicos de la lectura. Los datos los pide a la ruta del enlace (components/ventas/api.ts), que solo da sus cuentas.
+ */
+export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuentaInicial?: string | null; cliente?: { titulo: string } | null } = {}) {
+  // En el ERP, siempre a /api/ventas (la página del cliente pone la suya antes de pintar el tablero)
+  if (!cliente) ponerApiDeVentas(null)
   const router = useRouter()
   const [cuentas, setCuentas] = useState<CuentaDelPanel[] | null>(null)
   const [libres, setLibres] = useState<Array<{ id: string; nombre: string; cliente: string | null }>>([])
@@ -135,7 +142,7 @@ export function TableroVentas({ cuentaInicial = null }: { cuentaInicial?: string
 
   // Las cuentas
   const cargarCuentas = useCallback(async () => {
-    const r = await pedir<{ cuentas: CuentaDelPanel[]; libres: Array<{ id: string; nombre: string; cliente: string | null }> }>('/api/ventas?que=cuentas')
+    const r = await pedir<{ cuentas: CuentaDelPanel[]; libres: Array<{ id: string; nombre: string; cliente: string | null }> }>(rutaVentas('?que=cuentas'))
     setCuentas(r.cuentas)
     setLibres(r.libres)
     setCuentaId((x) => x ?? r.cuentas[0]?.id ?? null)
@@ -173,8 +180,8 @@ export function TableroVentas({ cuentaInicial = null }: { cuentaInicial?: string
     }
     const claveComp = `${cuentaId}|${rangoComparacion?.desde}|${rangoComparacion?.hasta}`
     const conComp = cache.current.compDe !== claveComp
-    const principal = pedir<Datos>(`/api/ventas?cuenta=${cuentaId}&desde=${rangoPrincipal.desde}&hasta=${rangoPrincipal.hasta}${conProductos ? '' : '&productos=0'}`)
-    const comp = rangoComparacion && conComp ? pedir<Datos>(`/api/ventas?cuenta=${cuentaId}&desde=${rangoComparacion.desde}&hasta=${rangoComparacion.hasta}&productos=0&sesiones=0`) : Promise.resolve(null)
+    const principal = pedir<Datos>(rutaVentas(`?cuenta=${cuentaId}&desde=${rangoPrincipal.desde}&hasta=${rangoPrincipal.hasta}${conProductos ? '' : '&productos=0'}`))
+    const comp = rangoComparacion && conComp ? pedir<Datos>(rutaVentas(`?cuenta=${cuentaId}&desde=${rangoComparacion.desde}&hasta=${rangoComparacion.hasta}&productos=0&sesiones=0`)) : Promise.resolve(null)
     Promise.all([principal, comp])
       .then(([a, b]) => {
         if (n !== peticion.current) return
@@ -199,7 +206,7 @@ export function TableroVentas({ cuentaInicial = null }: { cuentaInicial?: string
     if (!cuentaId || pestana !== 'pedidos') return
     let vivo = true
     setLineas(null)
-    pedir<Datos>(`/api/ventas?cuenta=${cuentaId}&desde=${periodoElegido.desde}&hasta=${periodoElegido.desde}&productos=0&sesiones=0&lineasDesde=${periodoElegido.desde}&lineasHasta=${periodoElegido.hasta}`)
+    pedir<Datos>(rutaVentas(`?cuenta=${cuentaId}&desde=${periodoElegido.desde}&hasta=${periodoElegido.desde}&productos=0&sesiones=0&lineasDesde=${periodoElegido.desde}&lineasHasta=${periodoElegido.hasta}`))
       .then((r) => vivo && setLineas(r.lineas ?? []))
       .catch(() => vivo && setLineas([]))
     return () => {
@@ -223,7 +230,7 @@ export function TableroVentas({ cuentaInicial = null }: { cuentaInicial?: string
   const onCoste = useCallback(
     async (sku: string, coste: number | null): Promise<boolean> => {
       if (!cuentaId) return false
-      const r = await fetch('/api/ventas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'coste', cuenta: cuentaId, sku, coste }) })
+      const r = await fetch(rutaVentas(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'coste', cuenta: cuentaId, sku, coste }) })
       const j = await r.json().catch(() => null)
       if (!r.ok) {
         toast.error(j?.error ?? 'No se ha podido guardar el COGS')
@@ -262,7 +269,7 @@ export function TableroVentas({ cuentaInicial = null }: { cuentaInicial?: string
   }, [])
   useEffect(() => {
     if (!conCambio || porEuro) return
-    fetch('/api/ventas?que=cambios', { cache: 'no-store' })
+    fetch(rutaVentas('?que=cambios'), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { porEuro?: Record<string, number> } | null) => j?.porEuro && setPorEuro(j.porEuro))
       .catch(() => undefined)
@@ -375,12 +382,13 @@ export function TableroVentas({ cuentaInicial = null }: { cuentaInicial?: string
 
   return (
     <Marco
+      {...(cliente ? { titulo: cliente.titulo, subtitulo: 'Tus ventas, tarifas, publicidad y beneficio en Amazon, al día' } : {})}
       acciones={
         <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-wrap">
-          <Link href="/dashboard/ventas" title="Todas las cuentas" aria-label="Todas las cuentas" className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] text-[12.5px] font-medium text-[var(--ls-t2)] transition-colors hover:text-[var(--ls-t1)] sm:h-11 sm:w-auto sm:rounded-[13px] sm:px-3">
+          {!cliente && <Link href="/dashboard/ventas" title="Todas las cuentas" aria-label="Todas las cuentas" className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] text-[12.5px] font-medium text-[var(--ls-t2)] transition-colors hover:text-[var(--ls-t1)] sm:h-11 sm:w-auto sm:rounded-[13px] sm:px-3">
             <ArrowLeft className="h-[14px] w-[14px]" />
             <span className="hidden sm:inline">Todas las cuentas</span>
-          </Link>
+          </Link>}
           {conCambio && (
             <select
               value={monedaVista}
@@ -403,7 +411,7 @@ export function TableroVentas({ cuentaInicial = null }: { cuentaInicial?: string
               ))}
             </select>
           )}
-          {cuentas && <SelectorDeCuenta className="min-w-0 flex-1 sm:flex-none" cuentas={cuentas} valor={cuentaId} onCambio={(id) => { setCuentaId(id); setSeleccion(null); router.replace(`/dashboard/ventas?cuenta=${id}`, { scroll: false }) }} onAnadir={() => setAnadir(true)} />}
+          {cuentas && <SelectorDeCuenta className="min-w-0 flex-1 sm:flex-none" cuentas={cuentas} valor={cuentaId} onCambio={(id) => { setCuentaId(id); setSeleccion(null); router.replace(cliente ? `?cuenta=${id}` : `/dashboard/ventas?cuenta=${id}`, { scroll: false }) }} onAnadir={cliente ? undefined : () => setAnadir(true)} />}
           <button type="button" onClick={() => { cache.current = { productosDe: null, productos: null, compDe: null }; setReloj((x) => x + 1) }} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] text-[var(--ls-t2)] hover:text-[var(--ls-t1)] sm:h-11 sm:w-11 sm:rounded-[13px]" title="Volver a leer" aria-label="Volver a leer">
             {cargando ? <Loader2 className="h-[14px] w-[14px] animate-spin" /> : <RefreshCw className="h-[14px] w-[14px]" />}
           </button>
@@ -417,7 +425,7 @@ export function TableroVentas({ cuentaInicial = null }: { cuentaInicial?: string
 .ventas-brillo { background: linear-gradient(90deg, var(--ls-sup2) 25%, color-mix(in srgb, var(--ls-t1) 9%, var(--ls-sup2)) 45%, var(--ls-sup2) 65%); background-size: 260% 100%; animation: ventas-brillo 1.4s ease-in-out infinite; }`}</style>
 
       {cuenta?.estado.primeraLectura && <ProgresoDeLectura estado={cuenta.estado} />}
-      {cuenta?.estado.error && !cuenta.estado.primeraLectura && (
+      {!cliente && cuenta?.estado.error && !cuenta.estado.primeraLectura && (
         <div className="mb-3 flex items-start gap-2 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-3 py-2 text-[11.5px] text-[var(--ls-t3)] sm:mb-4 sm:p-3 sm:text-[12px]" title={cuenta.estado.error}>
           <AlertTriangle className="mt-[1px] h-[14px] w-[14px] shrink-0" style={{ color: 'var(--ls-e-ambar)' }} /> <span className="line-clamp-2 sm:line-clamp-none">Última lectura con avisos: {cuenta.estado.error}</span>
         </div>
@@ -636,7 +644,7 @@ export function TableroVentas({ cuentaInicial = null }: { cuentaInicial?: string
               key={l.id}
               type="button"
               onClick={async () => {
-                await pedir('/api/ventas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'anadir', cuenta: l.id }) })
+                await pedir(rutaVentas(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'anadir', cuenta: l.id }) })
                 setAnadir(false)
                 await cargarCuentas()
                 setCuentaId(l.id)

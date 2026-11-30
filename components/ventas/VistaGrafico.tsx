@@ -10,6 +10,7 @@ import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { sumarDias, totalizar, type FilaPanel, type Totales } from '@/lib/ventas/panel'
 import type { BsrDelProducto, CuentaDelPanel, LineaDelPanel } from '@/lib/ventas/panel-servidor'
 import { AltoEstable, bandera, Buscador, Desglose, entero, euros, fechaCorta, pais, pct, TablaPedidos, TablaProductos, type Agrupar } from './piezas'
+import { rutaVentas } from './api'
 
 /**
  * VENTAS · LA VISTA «GRÁFICO» (como la de Sellerboard, 26 nov 2026). Barras y líneas por mes, semana o día de las métricas que se elijan (con tres vistas
@@ -138,8 +139,8 @@ export function VistaGrafico({ cuenta, hoy, skus }: { cuenta: CuentaDelPanel; ho
     let vivo = true
     setCargando(true)
     setError(null)
-    const a = pedir<Datos>(`/api/ventas?cuenta=${cuenta.id}&desde=${rangoTotal.desde}&hasta=${rangoTotal.hasta}&productos=0`)
-    const b = comparar ? pedir<Datos>(`/api/ventas?cuenta=${cuenta.id}&desde=${menosUnAnio(rangoTotal.desde)}&hasta=${menosUnAnio(rangoTotal.hasta)}&productos=0&sesiones=0`) : Promise.resolve({ filas: [] as FilaPanel[], productos: null, lineas: null })
+    const a = pedir<Datos>(rutaVentas(`?cuenta=${cuenta.id}&desde=${rangoTotal.desde}&hasta=${rangoTotal.hasta}&productos=0`))
+    const b = comparar ? pedir<Datos>(rutaVentas(`?cuenta=${cuenta.id}&desde=${menosUnAnio(rangoTotal.desde)}&hasta=${menosUnAnio(rangoTotal.hasta)}&productos=0&sesiones=0`)) : Promise.resolve({ filas: [] as FilaPanel[], productos: null, lineas: null })
     Promise.all([a, b])
       .then(([x, y]) => {
         if (!vivo) return
@@ -197,7 +198,7 @@ export function VistaGrafico({ cuenta, hoy, skus }: { cuenta: CuentaDelPanel; ho
     if (pestana !== 'pedidos') return
     let vivo = true
     setLineas(null)
-    pedir<Datos>(`/api/ventas?cuenta=${cuenta.id}&desde=${rangoDetalle.desde}&hasta=${rangoDetalle.desde}&productos=0&sesiones=0&lineasDesde=${rangoDetalle.desde}&lineasHasta=${rangoDetalle.hasta}`)
+    pedir<Datos>(rutaVentas(`?cuenta=${cuenta.id}&desde=${rangoDetalle.desde}&hasta=${rangoDetalle.desde}&productos=0&sesiones=0&lineasDesde=${rangoDetalle.desde}&lineasHasta=${rangoDetalle.hasta}`))
       .then((r) => vivo && setLineas(r.lineas ?? []))
       .catch(() => vivo && setLineas([]))
     return () => {

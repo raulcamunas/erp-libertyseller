@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import type { BsrDelProducto, InventarioDelProducto } from '@/lib/ventas/panel-servidor'
+import { rutaVentas } from './api'
 
 /**
  * VENTAS · EL CATÁLOGO DE CADA CUENTA EN EL NAVEGADOR (títulos, costes, stock, BSR, inventario), compartido entre el tablero, Gráfico y P&L. Antes cada
@@ -32,7 +33,7 @@ export function catalogoGuardado(cuenta: string): Promise<CatalogoDeCuenta | nul
 export function catalogoDe(cuenta: string): Promise<CatalogoDeCuenta | null> {
   const guardado = catalogoGuardado(cuenta)
   if (guardado) return guardado
-  const valor = fetch(`/api/ventas?que=productos&cuenta=${cuenta}`, { cache: 'no-store' })
+  const valor = fetch(rutaVentas(`?que=productos&cuenta=${cuenta}`), { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
     .then((j: { productos?: CatalogoDeCuenta } | null) => j?.productos ?? null)
     .catch(() => null)

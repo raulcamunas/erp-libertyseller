@@ -8,6 +8,7 @@ import { sumarDias, totalizar, variacion, type FilaPanel, type Totales } from '@
 import type { CuentaDelPanel, LineaDelPanel } from '@/lib/ventas/panel-servidor'
 import { AltoEstable, bandera, Buscador, entero, euros, fechaCorta, pais, pct, ROJO, TablaPedidos, TablaProductos, VERDE, type Agrupar } from './piezas'
 import { cubetas, Fila, lunesDe, Menu, menosUnAnio, MODOS, RangoLibre, type Cubeta, type Modo } from './VistaGrafico'
+import { rutaVentas } from './api'
 
 /**
  * VENTAS · LA VISTA «P&L» (la cuenta de resultados por periodos, como la de Sellerboard). Una fila por concepto (con su detalle desplegable) y una columna por
@@ -146,8 +147,8 @@ export function VistaPyG({ cuenta, hoy, skus }: { cuenta: CuentaDelPanel; hoy: s
   useEffect(() => {
     let vivo = true
     setCargando(true)
-    const a = pedir<Datos>(`/api/ventas?cuenta=${cuenta.id}&desde=${extra}&hasta=${rangoTotal.hasta}&productos=0&sesiones=0`)
-    const b = comparar === 'anio' ? pedir<Datos>(`/api/ventas?cuenta=${cuenta.id}&desde=${menosUnAnio(rangoTotal.desde)}&hasta=${menosUnAnio(rangoTotal.hasta)}&productos=0&sesiones=0`) : Promise.resolve({ filas: [] as FilaPanel[], productos: null, lineas: null })
+    const a = pedir<Datos>(rutaVentas(`?cuenta=${cuenta.id}&desde=${extra}&hasta=${rangoTotal.hasta}&productos=0&sesiones=0`))
+    const b = comparar === 'anio' ? pedir<Datos>(rutaVentas(`?cuenta=${cuenta.id}&desde=${menosUnAnio(rangoTotal.desde)}&hasta=${menosUnAnio(rangoTotal.hasta)}&productos=0&sesiones=0`)) : Promise.resolve({ filas: [] as FilaPanel[], productos: null, lineas: null })
     Promise.all([a, b])
       .then(([x, y]) => {
         if (!vivo) return
@@ -190,7 +191,7 @@ export function VistaPyG({ cuenta, hoy, skus }: { cuenta: CuentaDelPanel; hoy: s
     if (pestana !== 'pedidos') return
     let vivo = true
     setLineas(null)
-    pedir<Datos>(`/api/ventas?cuenta=${cuenta.id}&desde=${rangoDetalle.desde}&hasta=${rangoDetalle.desde}&productos=0&sesiones=0&lineasDesde=${rangoDetalle.desde}&lineasHasta=${rangoDetalle.hasta}`)
+    pedir<Datos>(rutaVentas(`?cuenta=${cuenta.id}&desde=${rangoDetalle.desde}&hasta=${rangoDetalle.desde}&productos=0&sesiones=0&lineasDesde=${rangoDetalle.desde}&lineasHasta=${rangoDetalle.hasta}`))
       .then((r) => vivo && setLineas(r.lineas ?? []))
       .catch(() => vivo && setLineas([]))
     return () => {

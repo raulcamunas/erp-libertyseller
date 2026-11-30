@@ -9,6 +9,7 @@ import { marketplaceById } from '@/lib/types/amazon'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { ivaDeLaCuenta, ivaDeVentas, ivaSinPais, totalizar, variacion, type FilaPanel, type Iva, type Periodo, type Totales } from '@/lib/ventas/panel'
 import type { BsrDelProducto, InventarioDelProducto, LineaDelPanel } from '@/lib/ventas/panel-servidor'
+import { rutaVentas } from './api'
 
 /** Lo que acompaña a cada producto como en Sellerboard: inventario FBA, BSR y sesiones del periodo (por «país|ASIN») */
 export interface ExtrasProductos {
@@ -780,7 +781,7 @@ export function MotivosDeReembolso({ cuenta, desde, hasta, skus, mercados }: { c
     const q = new URLSearchParams({ que: 'motivos', cuenta, desde, hasta })
     if (skus?.size) q.set('skus', [...skus].join(','))
     if (mercados?.size) q.set('mercados', [...mercados].join(','))
-    fetch(`/api/ventas?${q}`, { cache: 'no-store' })
+    fetch(rutaVentas(`?${q}`), { cache: 'no-store' })
       .then(async (r) => {
         const j = await r.json()
         if (!r.ok) throw new Error(j?.error ?? `Error ${r.status}`)
@@ -1000,7 +1001,7 @@ export function RepartoPorCanal({ cuenta, hoy, mercados, skus }: { cuenta: strin
     const q = new URLSearchParams({ que: 'canal', cuenta, desde, hasta: hoy })
     if (mercados) q.set('mercados', [...mercados].join(','))
     if (skus) q.set('skus', [...skus].join(','))
-    fetch(`/api/ventas?${q}`, { cache: 'no-store' })
+    fetch(rutaVentas(`?${q}`), { cache: 'no-store' })
       .then(async (r) => {
         const j = await r.json().catch(() => null)
         if (!r.ok) throw new Error(j?.error ?? 'No se han podido leer las ventas por canal')
