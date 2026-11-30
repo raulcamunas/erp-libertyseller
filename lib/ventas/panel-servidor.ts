@@ -324,7 +324,32 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
       }
     }
   }
+
+  // Lo que Amazon NO recibió de los envíos que cerró en el periodo (migración 364): en el día del cierre, en su SKU (Sellerboard, «Missing from inbound»)
+  for (const p of await perdidasDeEntrada(connectionId, desde, hasta, mercado)) {
+    const f = filas.find((x) => x.dia === p.dia && x.sku === p.sku && x.mkt === p.mkt)
+    if (f) f.perdidasEntrada = (f.perdidasEntrada ?? 0) + p.unidades
+    else filas.push({ dia: p.dia, mkt: p.mkt, sku: p.sku, asin: null, unidades: 0, pedidos: 0, ventas: 0, promo: 0, referral: 0, fba: 0, otras: 0, estimadas: 0, reembolsos: 0, reembolsado: 0, comisionReembolso: 0, ajustes: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0, perdidasEntrada: p.unidades })
+  }
   return filas
+}
+
+/** Las unidades que Amazon no recibió de cada envío cerrado en el periodo, por día de cierre y SKU. Sin la migración 364, ninguna */
+async function perdidasDeEntrada(connectionId: string, desde: string, hasta: string, mercado: string): Promise<Array<{ dia: string; mkt: string; sku: string; unidades: number }>> {
+  const filas = await todasLasPaginas<{ cerrado_dia: string; marketplace_id: string | null; sku: string; enviadas: number; recibidas: number }>((d) =>
+    createServiceClient().from('ventas_entrantes').select('cerrado_dia, marketplace_id, sku, enviadas, recibidas, envio').eq('connection_id', connectionId).gte('cerrado_dia', desde).lte('cerrado_dia', hasta).order('envio').order('sku').range(d, d + 999),
+  ).catch(() => [])
+  const por = new Map<string, { dia: string; mkt: string; sku: string; unidades: number }>()
+  for (const r of filas) {
+    const faltan = n(r.enviadas) - n(r.recibidas)
+    if (faltan <= 0) continue
+    const mkt = r.marketplace_id ?? mercado
+    const k = `${r.cerrado_dia}|${mkt}|${r.sku}`
+    const x = por.get(k) ?? { dia: String(r.cerrado_dia), mkt, sku: r.sku, unidades: 0 }
+    x.unidades += faltan
+    por.set(k, x)
+  }
+  return [...por.values()]
 }
 
 /** Los lotes de COGS de una cuenta (migración 354) */

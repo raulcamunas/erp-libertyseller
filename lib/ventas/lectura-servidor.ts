@@ -22,6 +22,7 @@ import { llamarAds } from '@/lib/ads/datos'
 import { AdsError } from '@/lib/ads/oauth'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { diaEnZona, zonaDeMercado } from '@/lib/fba/pedidos'
+import { lineasDeEnvio, listarEnviosCerradosEntre } from '@/lib/fba/inbound'
 import { consultarInforme, descargarInforme } from '@/lib/plataforma/amazon/informes'
 import { createServiceClient } from '@/lib/supabase/service'
 import { leerPagosDeAmazon } from './flujo-servidor'
@@ -72,6 +73,9 @@ interface Cuenta {
   devoluciones_informe_id?: string | null
   devoluciones_pedido_at?: string | null
   devoluciones_leido_at?: string | null
+  /** Migración 364: hasta qué día se han mirado los envíos a Amazon cerrados (lo que no recibió) y cuándo */
+  entrantes_leido_hasta?: string | null
+  entrantes_leido_at?: string | null
 }
 
 interface InformeAds {
@@ -243,6 +247,16 @@ export async function pasadaVentas(presupuestoMs: number): Promise<ResultadoPasa
         } catch (e) {
           errores.push(`devoluciones: ${mensajeDe(e)}`)
           await guardar(service, c.connection_id, { devoluciones_informe_id: null }).catch(() => undefined)
+        }
+      }
+
+      // 3b' · Los envíos a Amazon cerrados: lo que se mandó y Amazon no recibió (su coste es una pérdida en el panel). Sin la migración 364, nada
+      if (quedan() > 25_000) {
+        try {
+          const r = await pasoEntrantes(service, c, creds, mercado, quedan() - 15_000)
+          if (r) salida.hechos.push(`${connection.name}: ${r}`)
+        } catch (e) {
+          errores.push(`envíos a Amazon: ${mensajeDe(e)}`)
         }
       }
 
@@ -804,4 +818,58 @@ async function pasoDevoluciones(service: Servicio, c: Cuenta, creds: Parameters<
   if (!data.reportId) throw new Error('Amazon ha aceptado el informe de devoluciones sin devolver su identificador')
   await guardar(service, c.connection_id, { devoluciones_informe_id: data.reportId, devoluciones_pedido_at: new Date().toISOString() })
   return 'pedido el informe de devoluciones'
+}
+
+/**
+ * LO QUE AMAZON NO RECIBIÓ (migración 364). Recorre los envíos a Amazon CERRADOS por tramos de una semana (la primera vez, 400 días atrás; luego, lo de cada día)
+ * y apunta en `ventas_entrantes` lo enviado y lo recibido de cada SKU, con el día del tramo como día de cierre. Cada envío se lee una vez; los cerrados en los
+ * últimos 45 días se vuelven a mirar una vez al día (Amazon corrige a veces lo recibido después de cerrar). El panel resta el coste de lo que falta.
+ */
+async function pasoEntrantes(service: Servicio, c: Cuenta, creds: Parameters<typeof consultarInforme>[0], mercado: string, presupuestoMs: number): Promise<string | null> {
+  if (!('entrantes_leido_hasta' in c)) return null
+  const hoy = hoyEn()
+  const ahora = Date.now()
+  const alDia = c.entrantes_leido_hasta != null && c.entrantes_leido_hasta >= desplazar(hoy, -1)
+  if (alDia && c.entrantes_leido_at && ahora - Date.parse(c.entrantes_leido_at) < 6 * 60 * MIN) return null
+  const arranque = Date.now()
+  const sinTiempo = () => Date.now() - arranque > presupuestoMs
+  let desde = c.entrantes_leido_hasta ?? desplazar(hoy, -400)
+  let leidos = 0
+  const apuntar = async (envio: { shipmentId: string; estado: string }, dia: string) => {
+    const lineas = await lineasDeEnvio(creds, mercado, envio.shipmentId)
+    const filas = lineas.map((l) => ({ connection_id: c.connection_id, envio: envio.shipmentId, sku: l.sku, marketplace_id: mercado, enviadas: l.enviadas, recibidas: l.recibidas, estado: envio.estado, cerrado_dia: dia, actualizado_en: new Date().toISOString() }))
+    if (filas.length) await enTrozos(filas, (t) => service.from('ventas_entrantes').upsert(t, { onConflict: 'connection_id,envio,sku' }))
+    leidos++
+  }
+  while (desde < hoy && !sinTiempo()) {
+    const hasta = [desplazar(desde, 7), hoy].sort()[0]
+    const fin = hasta >= hoy ? new Date(ahora - 3 * MIN) : new Date(`${hasta}T00:00:00Z`)
+    const envios = await listarEnviosCerradosEntre(creds, mercado, new Date(`${desde}T00:00:00Z`), fin)
+    const ids = envios.map((e) => e.shipmentId)
+    const conocidos = new Set<string>()
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error } = await service.from('ventas_entrantes').select('envio').eq('connection_id', c.connection_id).in('envio', ids.slice(i, i + 100))
+      if (error) throw error
+      for (const r of (data ?? []) as Array<{ envio: string }>) conocidos.add(r.envio)
+    }
+    for (const e of envios) {
+      if (conocidos.has(e.shipmentId)) continue
+      // Sin tiempo: lo apuntado se queda; el tramo se repite en la próxima pasada (los ya apuntados no se vuelven a leer)
+      if (sinTiempo()) return leidos ? `envíos a Amazon: ${leidos} cerrados leídos` : null
+      await apuntar(e, desplazar(hasta, -1) > hoy ? hoy : desplazar(hasta, -1))
+    }
+    await guardar(service, c.connection_id, { entrantes_leido_hasta: hasta, entrantes_leido_at: new Date().toISOString() })
+    desde = hasta
+  }
+  // Al día: los cerrados hace poco, otra vez (lo recibido puede cambiar después de cerrar). Su día de cierre no cambia
+  if (desde >= hoy && !sinTiempo()) {
+    const { data } = await service.from('ventas_entrantes').select('envio, cerrado_dia, estado, actualizado_en').eq('connection_id', c.connection_id).gte('cerrado_dia', desplazar(hoy, -45)).lt('actualizado_en', new Date(ahora - 24 * 3_600_000).toISOString()).limit(200)
+    const porEnvio = new Map<string, { dia: string; estado: string }>()
+    for (const r of (data ?? []) as Array<{ envio: string; cerrado_dia: string; estado: string | null }>) porEnvio.set(r.envio, { dia: r.cerrado_dia, estado: r.estado ?? 'CLOSED' })
+    for (const [envio, x] of [...porEnvio.entries()].slice(0, 10)) {
+      if (sinTiempo()) break
+      await apuntar({ shipmentId: envio, estado: x.estado }, x.dia)
+    }
+  }
+  return leidos ? `envíos a Amazon: ${leidos} cerrados leídos` : null
 }

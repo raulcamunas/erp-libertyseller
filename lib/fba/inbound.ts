@@ -166,6 +166,29 @@ export async function listarEnviosDeCuenta(creds: AmazonCredentials, marketplace
 }
 
 /**
+ * Los envíos CERRADOS (Amazon ya terminó de recibirlos) cuya última actualización cae en [desde, hasta). Para el panel de ventas: lo que se mandó y Amazon no
+ * recibió es una pérdida (lib/ventas/lectura-servidor.ts → ventas_entrantes). La fecha de cierre que se apunta es la del tramo en que aparece.
+ */
+export async function listarEnviosCerradosEntre(creds: AmazonCredentials, marketplaceId: string, desde: Date, hasta: Date): Promise<EnvioInbound[]> {
+  const salida: EnvioInbound[] = []
+  let nextToken: string | undefined
+  let vueltas = 0
+  do {
+    const query: Record<string, string | string[]> = nextToken
+      ? { MarketplaceId: marketplaceId, QueryType: 'NEXT_TOKEN', NextToken: nextToken }
+      : { MarketplaceId: marketplaceId, QueryType: 'DATE_RANGE', LastUpdatedAfter: desde.toISOString(), LastUpdatedBefore: hasta.toISOString(), ShipmentStatusList: ['CLOSED'] }
+    const { data } = await spApiRequest<RespuestaEnvios>(creds, 'getInboundShipments', { method: 'GET', path: '/fba/inbound/v0/shipments', query })
+    for (const crudo of (data.payload?.ShipmentData ?? data.ShipmentData ?? []) as Array<Record<string, unknown>>) {
+      const id = texto(crudo.ShipmentId)
+      if (id && !salida.some((e) => e.shipmentId === id)) salida.push({ shipmentId: id, nombre: texto(crudo.ShipmentName), estado: texto(crudo.ShipmentStatus) ?? 'CLOSED', centro: texto(crudo.DestinationFulfillmentCenterId) })
+    }
+    nextToken = data.payload?.NextToken
+    vueltas++
+  } while (nextToken && vueltas < 20)
+  return salida
+}
+
+/**
  * Cuántas unidades ha recibido Amazon de cada referencia de un envío.
  *
  * Una llamada por envío: la API no admite pedir varios a la vez. Por eso quien

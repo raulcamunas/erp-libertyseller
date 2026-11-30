@@ -118,7 +118,14 @@ export function filasDeDesglose(t: Totales, sesiones?: number | null): FilaDesgl
       ],
       nota: t.estimadas ? `${euros(t.estimadas)} son estimadas (pedidos que Amazon aún no ha cobrado)` : undefined,
     },
-    { texto: 'Coste de los productos', valor: euros(-t.cogs), signo: 'menos', nota: t.unidadesSinCoste ? `${entero(t.unidadesSinCoste)} unidades sin coste puesto` : undefined },
+    {
+      texto: 'Coste de los productos',
+      valor: euros(-(t.cogs + t.perdidasEntrada)),
+      signo: 'menos',
+      // Como Sellerboard: lo vendido y lo que Amazon no recibió de los envíos que cerró (lo que reembolsa por ello va en «Ajustes»)
+      hijos: t.unidadesPerdidasEntrada ? [{ texto: 'De lo vendido', valor: euros(-t.cogs) }, { texto: `No recibido por Amazon (${entero(t.unidadesPerdidasEntrada)} uds)`, valor: euros(-t.perdidasEntrada) }] : undefined,
+      nota: t.unidadesSinCoste ? `${entero(t.unidadesSinCoste)} unidades sin coste puesto` : undefined,
+    },
     { texto: 'IVA', valor: euros(-t.iva), signo: 'menos' },
     ...(t.envio ? [{ texto: 'Costo de envío (FBM)', valor: euros(-t.envio), signo: 'menos' as const }] : []),
     ...(t.pickpack ? [{ texto: 'FBM Pick & Pack', valor: euros(-t.pickpack), signo: 'menos' as const }] : []),
@@ -266,7 +273,7 @@ export function RepartoDelDinero({ t }: { t: Totales }) {
     { texto: 'Tarifas', valor: -t.tarifas, color: NARANJA },
     { texto: 'IVA', valor: t.iva, color: '#8B8580' },
     { texto: 'Publicidad', valor: t.publicidad, color: '#a78bfa' },
-    { texto: 'Productos', valor: t.cogs, color: '#60A5FA' },
+    { texto: 'Productos', valor: t.cogs + t.perdidasEntrada, color: '#60A5FA' },
     { texto: 'Reembolsos', valor: -t.costeReembolso, color: ROJO },
     { texto: 'Promos', valor: t.promo, color: COLOR_ESTADO.ambar },
   ].filter((p) => p.valor > 0.005)
@@ -676,7 +683,7 @@ export function CuentaDeResultados({ periodos, totales }: { periodos: Periodo[];
     { texto: 'Comisión de venta', f: (t) => euros(t.referral) },
     { texto: 'Logística de Amazon (FBA)', f: (t) => euros(t.fba) },
     { texto: 'Otras tarifas', f: (t) => euros(t.otras) },
-    { texto: 'Coste de los productos', f: (t) => (t.unidadesSinCoste ? `${euros(-t.cogs)} · ⚠ ${entero(t.unidadesSinCoste)} uds sin coste` : euros(-t.cogs)) },
+    { texto: 'Coste de los productos', f: (t) => (t.unidadesSinCoste ? `${euros(-(t.cogs + t.perdidasEntrada))} · ⚠ ${entero(t.unidadesSinCoste)} uds sin coste` : euros(-(t.cogs + t.perdidasEntrada))) },
     { texto: 'IVA', f: (t) => euros(-t.iva) },
     // Las mismas líneas que el desglose: sumadas dan la ganancia neta (antes faltaban el envío FBM y el pick & pack)
     ...(totales.some((t) => t.envio) ? [{ texto: 'Costo de envío (FBM)', f: (t: Totales) => euros(-t.envio) }] : []),

@@ -55,13 +55,13 @@ export function exportarProductos(o: { filas: readonly FilaPanel[]; iva: Iva; co
     lineas.push(fila([
       `${p.titulo}${p.coste != null ? ` COG: ${num(p.coste)}` : ''} / Price: ${num(t.precioMedio)}`,
       p.asin, p.sku, t.unidades, t.reembolsos || '', num(t.ventas), t.promo ? num(-t.promo) : '', t.publicidad ? num(-t.publicidad) : '', t.publicidad ? num(-t.publicidad) : '',
-      t.tasaReembolso != null && t.reembolsos ? num(t.tasaReembolso * 100) : '', t.costeReembolso ? num(t.costeReembolso) : '', num(t.tarifas), t.cogs ? num(-t.cogs) : '', num(-t.iva), t.envio ? num(-t.envio) : '',
+      t.tasaReembolso != null && t.reembolsos ? num(t.tasaReembolso * 100) : '', t.costeReembolso ? num(t.costeReembolso) : '', num(t.tarifas), t.cogs + t.perdidasEntrada ? num(-(t.cogs + t.perdidasEntrada)) : '', num(-t.iva), t.envio ? num(-t.envio) : '',
       num(t.bruto), num(t.neto), num(t.pago), t.ajustes ? num(t.ajustes) : '', t.margen != null ? num(t.margen * 100) : '', t.roi != null ? num(t.roi * 100) : '', t.tacos != null && t.publicidad ? num(t.tacos * 100) : '', num(t.precioMedio),
     ]))
   }
   // La fila del total: también lo que no es de ningún producto (tarifas de la cuenta, ajustes), como el pie de Sellerboard
   const T = totalizar(o.filas.filter((f) => !q || f.sku), o.iva, o.costes)
-  if (!q) lineas.push(fila(['TOTAL (con las tarifas de la cuenta)', '', '', T.unidades, T.reembolsos, num(T.ventas), num(-T.promo), num(-T.publicidad), num(-T.publicidad), T.tasaReembolso != null ? num(T.tasaReembolso * 100) : '', num(T.costeReembolso), num(T.tarifas), num(-T.cogs), num(-T.iva), num(-T.envio), num(T.bruto), num(T.neto), num(T.pago), num(T.ajustes), T.margen != null ? num(T.margen * 100) : '', T.roi != null ? num(T.roi * 100) : '', T.tacos != null ? num(T.tacos * 100) : '', num(T.precioMedio)]))
+  if (!q) lineas.push(fila(['TOTAL (con las tarifas de la cuenta)', '', '', T.unidades, T.reembolsos, num(T.ventas), num(-T.promo), num(-T.publicidad), num(-T.publicidad), T.tasaReembolso != null ? num(T.tasaReembolso * 100) : '', num(T.costeReembolso), num(T.tarifas), num(-(T.cogs + T.perdidasEntrada)), num(-T.iva), num(-T.envio), num(T.bruto), num(T.neto), num(T.pago), num(T.ajustes), T.margen != null ? num(T.margen * 100) : '', T.roi != null ? num(T.roi * 100) : '', T.tacos != null ? num(T.tacos * 100) : '', num(T.precioMedio)]))
   descargar(nombreDe(o.cuenta, 'Productos', o.desde, o.hasta), lineas)
   return productos.length
 }

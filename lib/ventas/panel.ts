@@ -84,6 +84,9 @@ export interface FilaPanel {
   /** Migración 362 · base (ventas − promo − reembolsado) e IVA de los pedidos en los que Amazon RETIENE el IVA como facilitador: su IVA es lo retenido */
   baseRetenida?: number
   ivaRetenido?: number
+  /** Migración 364 · unidades que Amazon NO recibió de los envíos que cerró ese día (enviadas − recibidas): su coste es una pérdida (Sellerboard,
+   *  «Missing from inbound»). Lo que Amazon reembolsa por ellas ya va en «ajustes» */
+  perdidasEntrada?: number
 }
 
 export interface Totales {
@@ -113,6 +116,9 @@ export interface Totales {
   valorDevuelto: number
   /** Unidades vendidas de SKU sin coste puesto: el beneficio está inflado por ellas */
   unidadesSinCoste: number
+  /** Unidades que Amazon no recibió de los envíos cerrados en el periodo, y su coste (en positivo; dentro de «Coste de los productos») */
+  unidadesPerdidasEntrada: number
+  perdidasEntrada: number
   bruto: number
   neto: number
   /** Lo que Amazon pagará por esto: ventas − promociones + tarifas CON su IVA ± reembolsos + ajustes (el «Pago estimado» de Sellerboard) */
@@ -127,7 +133,7 @@ export interface Totales {
 const r2 = (n: number) => Math.round(n * 100) / 100
 
 export function vacios(): Totales {
-  return { ventas: 0, unidades: 0, pedidos: 0, reembolsos: 0, promo: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0, tarifas: 0, referral: 0, fba: 0, otras: 0, estimadas: 0, costeReembolso: 0, reembolsado: 0, ajustes: 0, iva: 0, cogs: 0, envio: 0, pickpack: 0, valorDevuelto: 0, unidadesSinCoste: 0, bruto: 0, neto: 0, pago: 0, margen: null, roi: null, tacos: null, tasaReembolso: null, precioMedio: null }
+  return { ventas: 0, unidades: 0, pedidos: 0, reembolsos: 0, promo: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0, tarifas: 0, referral: 0, fba: 0, otras: 0, estimadas: 0, costeReembolso: 0, reembolsado: 0, ajustes: 0, iva: 0, cogs: 0, envio: 0, pickpack: 0, valorDevuelto: 0, unidadesSinCoste: 0, unidadesPerdidasEntrada: 0, perdidasEntrada: 0, bruto: 0, neto: 0, pago: 0, margen: null, roi: null, tacos: null, tasaReembolso: null, precioMedio: null }
 }
 
 /** Suma unas filas y saca el beneficio. `costes` = coste por unidad de cada SKU (euros) */
@@ -197,6 +203,11 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
         if (aj.devolucionesPendientes) t.valorDevuelto += c * (f.devueltasVendibles ?? 0)
         else t.valorDevuelto += c * (f.reembolsos - (f.devueltasInservibles ?? 0))
       }
+      // Lo que Amazon no recibió de un envío que ha cerrado: se pierde su coste (no va al ritmo de las ventas: no se multiplica en el pronóstico)
+      if (f.perdidasEntrada) {
+        t.unidadesPerdidasEntrada += f.perdidasEntrada
+        if (c != null && c > 0) t.perdidasEntrada += c * f.perdidasEntrada
+      }
     }
   }
   t.costeReembolso += t.valorDevuelto
@@ -207,7 +218,7 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
     t.pago -= t.publicidad * (pct / 100)
     t.publicidad *= 1 + pct / 100
   }
-  t.bruto = t.ventas - t.promo + t.tarifas + t.costeReembolso - t.publicidad - t.iva - t.cogs - t.envio - t.pickpack + t.ajustes
+  t.bruto = t.ventas - t.promo + t.tarifas + t.costeReembolso - t.publicidad - t.iva - t.cogs - t.perdidasEntrada - t.envio - t.pickpack + t.ajustes
   t.neto = t.bruto
   if (escala !== 1) {
     for (const k of ['ventas', 'unidades', 'pedidos', 'reembolsos', 'promo', 'publicidad', 'ventasPpc', 'unidadesPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'cogs', 'envio', 'pickpack', 'valorDevuelto', 'unidadesSinCoste', 'bruto', 'neto', 'pago'] as const) {
@@ -219,13 +230,14 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
     t.tarifas -= fijoOtras * sobra
     t.ajustes -= fijoAjustes * sobra
     t.bruto -= (fijoOtras + fijoAjustes) * sobra
+    t.bruto += t.perdidasEntrada * sobra
     t.neto = t.bruto
     t.pago -= fijoPago * sobra
     t.unidades = Math.round(t.unidades)
     t.pedidos = Math.round(t.pedidos)
     t.reembolsos = Math.round(t.reembolsos)
   }
-  for (const k of ['ventas', 'promo', 'publicidad', 'ventasPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'cogs', 'envio', 'pickpack', 'valorDevuelto', 'bruto', 'neto', 'pago'] as const) t[k] = r2(t[k])
+  for (const k of ['ventas', 'promo', 'publicidad', 'ventasPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'cogs', 'perdidasEntrada', 'envio', 'pickpack', 'valorDevuelto', 'bruto', 'neto', 'pago'] as const) t[k] = r2(t[k])
   // «Utilizar las ventas netas para calcular el margen»: sobre las ventas sin IVA
   const base = aj.margenSobreNeto ? t.ventas - t.iva : t.ventas
   t.margen = base > 0 ? t.neto / base : null
@@ -240,7 +252,7 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
 /** Suma los totales de varias cuentas (el «Todas las cuentas»): todas las cifras que se suman, y los cocientes recalculados sobre la suma */
 export function sumarTotales(lista: readonly Totales[]): Totales {
   const t = vacios()
-  const aditivos = ['ventas', 'unidades', 'pedidos', 'reembolsos', 'promo', 'publicidad', 'ventasPpc', 'unidadesPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'cogs', 'envio', 'pickpack', 'valorDevuelto', 'unidadesSinCoste', 'bruto', 'neto', 'pago'] as const
+  const aditivos = ['ventas', 'unidades', 'pedidos', 'reembolsos', 'promo', 'publicidad', 'ventasPpc', 'unidadesPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'cogs', 'unidadesPerdidasEntrada', 'perdidasEntrada', 'envio', 'pickpack', 'valorDevuelto', 'unidadesSinCoste', 'bruto', 'neto', 'pago'] as const
   for (const x of lista) for (const k of aditivos) t[k] += x[k]
   for (const k of aditivos) t[k] = r2(t[k])
   t.margen = t.ventas > 0 ? t.neto / t.ventas : null

@@ -78,7 +78,7 @@ const FILAS: FilaPyG[] = [
       { id: 'otras', texto: 'Otras (envío retenido, suscripción, almacenamiento…)', valor: (t) => t.otras, formato: 'euros' },
     ],
   },
-  { id: 'cogs', texto: 'Coste de los productos', valor: (t) => -t.cogs, formato: 'euros' },
+  { id: 'cogs', texto: 'Coste de los productos', valor: (t) => -(t.cogs + t.perdidasEntrada), formato: 'euros' },
   { id: 'iva', texto: 'IVA', valor: (t) => -t.iva, formato: 'euros' },
   { id: 'envio', texto: 'Costo de envío (FBM)', valor: (t) => -t.envio, formato: 'euros' },
   { id: 'pickpack', texto: 'FBM Pick & Pack', valor: (t) => -t.pickpack, formato: 'euros' },

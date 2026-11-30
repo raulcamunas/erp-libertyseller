@@ -275,5 +275,18 @@ console.log('=== el resumen del día ===')
   ok('sin unidades en el dinero no se inventa nada', aLaLineaEntera({ ...t, unidades: 0 }, 10).cobrado === 82.12)
 }
 
+// Unidades que Amazon no recibió de un envío cerrado (Portico, oct 2026): su coste se pierde, aparte, y no se multiplica en el pronóstico
+{
+  const base = { mkt: 'ATVPDKIKX0DER', asin: null, pedidos: 0, promo: 0, referral: 0, fba: 0, otras: 0, estimadas: 0, reembolsos: 0, reembolsado: 0, comisionReembolso: 0, ajustes: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0 }
+  const venta: FilaPanel = { ...base, dia: '2026-10-05', sku: 'PUMP', unidades: 2, pedidos: 2, ventas: 90 }
+  const perdida: FilaPanel = { ...base, dia: '2026-10-20', sku: 'PUMP', unidades: 0, ventas: 0, perdidasEntrada: 3 }
+  const sin = totalizar([venta], 0, { PUMP: 20 })
+  const con = totalizar([venta, perdida], 0, { PUMP: 20 })
+  ok('lo no recibido resta su coste, aparte de lo vendido', con.perdidasEntrada === 60 && con.unidadesPerdidasEntrada === 3 && con.cogs === sin.cogs && casi(con.neto, sin.neto - 60), JSON.stringify({ c: con.perdidasEntrada, n: con.neto, s: sin.neto }))
+  const doble = totalizar([venta, perdida], 0, { PUMP: 20 }, 2)
+  ok('en el pronóstico no se multiplica', casi(doble.neto, sin.neto * 2 - 60), String(doble.neto))
+  ok('sin coste puesto no resta (pero cuenta las unidades)', totalizar([perdida], 0, {}).perdidasEntrada === 0 && totalizar([perdida], 0, {}).unidadesPerdidasEntrada === 3)
+}
+
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTODO BIEN')
 if (fallos) process.exit(1)
