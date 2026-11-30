@@ -248,6 +248,7 @@ console.log('\n=== los datos del producto salen de los atributos de Amazon ===')
       color: [{ value: 'Rojo', marketplace_id: 'A13V1IB3VIYZZH' }],
       num_batteries: [{ quantity: 3, type: 'aa', marketplace_id: MP }],
       maximum_number_of_players: [{ value: 4, marketplace_id: MP }],
+      target_age_minimum: [{ value: 6, unit: 'years', marketplace_id: MP }],
     },
     MP,
     'es_ES'
@@ -262,6 +263,7 @@ console.log('\n=== los datos del producto salen de los atributos de Amazon ===')
   ok('lo de otro marketplace no entra', de('color') === undefined, JSON.stringify(h))
   ok('pilas contadas en español', de('num batteries') === 'quantity 3, type aa (3 pilas)', JSON.stringify(h))
   ok('jugadores contados', de('maximum number of players') === '4 jugadores', JSON.stringify(h))
+  ok('edad en años', de('target age minimum') === '6 years (6 años)', JSON.stringify(h))
   ok('y la comprobación de cifras las encuentra', cantidadesDe(textoDeHechos(h)).includes('3 pila') && cantidadesDe(textoDeHechos(h)).includes('4 año'), JSON.stringify(cantidadesDe(textoDeHechos(h))))
 }
 

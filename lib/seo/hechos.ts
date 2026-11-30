@@ -64,6 +64,8 @@ function conCuentas(clave: string, valor: string): string {
   if (!valor) return valor
   const meses = /age/.test(clave) ? valor.match(/^(\d+) months?$/) : null
   if (meses && Number(meses[1]) % 12 === 0) return `${valor} (${Number(meses[1]) / 12} años)`
+  const anos = /age/.test(clave) ? valor.match(/^(\d+)\+? years?$/) : null
+  if (anos) return `${valor} (${anos[1]} años)`
   const pilas = /batter/.test(clave) ? valor.match(/quantity (\d+)/) : null
   if (pilas) return `${valor} (${pilas[1]} pilas)`
   if (/player/.test(clave) && /^\d+$/.test(valor)) return `${valor} jugadores`
