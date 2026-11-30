@@ -124,7 +124,7 @@ export function filasDeDesglose(t: Totales, sesiones?: number | null): FilaDesgl
       valor: euros(-(t.cogs + t.perdidasEntrada)),
       signo: 'menos',
       // Como Sellerboard: lo vendido y lo que Amazon no recibió de los envíos que cerró (lo que reembolsa por ello va en «Ajustes»)
-      hijos: t.unidadesPerdidasEntrada ? [{ texto: 'De lo vendido', valor: euros(-t.cogs) }, { texto: `No recibido por Amazon (${entero(t.unidadesPerdidasEntrada)} uds)`, valor: euros(-t.perdidasEntrada) }] : undefined,
+      hijos: t.unidadesPerdidasEntrada ? [{ texto: 'De lo vendido', valor: euros(-t.cogs) }, { texto: `Perdido o no devuelto en Amazon (${entero(t.unidadesPerdidasEntrada)} uds)`, valor: euros(-t.perdidasEntrada) }] : undefined,
       nota: t.unidadesSinCoste ? `${entero(t.unidadesSinCoste)} unidades sin coste puesto` : undefined,
     },
     { texto: 'IVA', valor: euros(-t.iva), signo: 'menos' },

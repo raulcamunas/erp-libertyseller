@@ -22,7 +22,6 @@ import { llamarAds } from '@/lib/ads/datos'
 import { AdsError } from '@/lib/ads/oauth'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { diaEnZona, zonaDeMercado } from '@/lib/fba/pedidos'
-import { lineasDeEnvio, listarEnviosCerradosEntre } from '@/lib/fba/inbound'
 import { consultarInforme, descargarInforme } from '@/lib/plataforma/amazon/informes'
 import { createServiceClient } from '@/lib/supabase/service'
 import { leerPagosDeAmazon } from './flujo-servidor'
@@ -136,18 +135,28 @@ async function con362(service: Servicio): Promise<boolean> {
   hay362 = { valor: !error, at: Date.now() }
   return hay362.valor
 }
+/** ¿Está lanzada la migración 369 (lo que Amazon pierde, por los ajustes, en cada día)? */
+let hay369: { valor: boolean; at: number } | null = null
+async function con369(service: Servicio): Promise<boolean> {
+  if (hay369 && (hay369.valor || Date.now() - hay369.at < MIN)) return hay369.valor
+  const { error } = await service.from('ventas_dia').select('perdidas').limit(1)
+  hay369 = { valor: !error, at: Date.now() }
+  return hay369.valor
+}
+const SIN_369_DIA = ['perdidas'] as const
 const SIN_361_DIA = ['ventas_fuera', 'promo_fuera'] as const
 const SIN_362_DIA = ['base_retenida', 'iva_retenido'] as const
 const SIN_ENVIO_DIA = ['unidades_fbm', 'pedidos_fbm', 'envio_cobrado'] as const
 const SIN_354_DIA = ['lineas_fbm', 'tarifa_entrante', 'tarifa_almacenamiento', 'tarifa_suscripcion', 'devueltas_vendibles', 'devueltas_inservibles', 'iva_amazon'] as const
 /** La fila del resumen sin las columnas de migraciones que aún no estén lanzadas (`m354` por defecto: se mira la base una vez) */
-const filaDia = <T extends Record<string, unknown>>(f: T, envio: boolean, m354 = hay354?.valor ?? false, m361 = hay361?.valor ?? false, m362 = hay362?.valor ?? false): Record<string, unknown> => {
-  if (envio && m354 && m361 && m362) return f
+const filaDia = <T extends Record<string, unknown>>(f: T, envio: boolean, m354 = hay354?.valor ?? false, m361 = hay361?.valor ?? false, m362 = hay362?.valor ?? false, m369 = hay369?.valor ?? false): Record<string, unknown> => {
+  if (envio && m354 && m361 && m362 && m369) return f
   const copia: Record<string, unknown> = { ...f }
   if (!envio) for (const k of SIN_ENVIO_DIA) delete copia[k]
   if (!m354) for (const k of SIN_354_DIA) delete copia[k]
   if (!m361) for (const k of SIN_361_DIA) delete copia[k]
   if (!m362) for (const k of SIN_362_DIA) delete copia[k]
+  if (!m369) for (const k of SIN_369_DIA) delete copia[k]
   return copia
 }
 const sinIva354 = <T extends { iva?: number; iva_retenido?: number }>(m: T, m354: boolean, m362 = hay362?.valor ?? false) => {
@@ -247,16 +256,6 @@ export async function pasadaVentas(presupuestoMs: number): Promise<ResultadoPasa
         } catch (e) {
           errores.push(`devoluciones: ${mensajeDe(e)}`)
           await guardar(service, c.connection_id, { devoluciones_informe_id: null }).catch(() => undefined)
-        }
-      }
-
-      // 3b' · Los envíos a Amazon cerrados: lo que se mandó y Amazon no recibió (su coste es una pérdida en el panel). Sin la migración 364, nada
-      if (quedan() > 25_000) {
-        try {
-          const r = await pasoEntrantes(service, c, creds, mercado, quedan() - 15_000)
-          if (r) salida.hechos.push(`${connection.name}: ${r}`)
-        } catch (e) {
-          errores.push(`envíos a Amazon: ${mensajeDe(e)}`)
         }
       }
 
@@ -649,7 +648,8 @@ export async function rehacerResumen(service: Servicio, connectionId: string): P
   ).filter((f) => f.dia >= desde)
   const { error } = await service.from('ventas_dia').delete().eq('connection_id', connectionId).gte('dia', desde)
   if (error) throw error
-  await enTrozos(filas.map((f) => filaDia({ connection_id: connectionId, ...f }, envio, m354, m361, m362)), (t) => service.from('ventas_dia').insert(t))
+  const m369 = await con369(service)
+  await enTrozos(filas.map((f) => filaDia({ connection_id: connectionId, ...f }, envio, m354, m361, m362, m369)), (t) => service.from('ventas_dia').insert(t))
   // La poda: lo de detalle que ya no entra en la ventana (el resumen de esos días se queda)
   const corte = desplazar(hoy, -(DIAS_VENTANA + 5))
   await service.from('ventas_lineas').delete().eq('connection_id', connectionId).lt('dia', corte)
@@ -772,7 +772,8 @@ async function pasoHistorial(service: Servicio, c: Cuenta, creds: Parameters<typ
   const m354 = await con354(service)
   const m361 = await con361(service)
   const m362 = await con362(service)
-  await enTrozos(filas.map((f) => filaDia({ connection_id: c.connection_id, ...f }, envio, m354, m361, m362)), (t) => service.from('ventas_dia').insert(t))
+  const m369 = await con369(service)
+  await enTrozos(filas.map((f) => filaDia({ connection_id: c.connection_id, ...f }, envio, m354, m361, m362, m369)), (t) => service.from('ventas_dia').insert(t))
   await guardar(service, c.connection_id, { historico_informe_id: null, historico_hasta: desde, historico_at: new Date().toISOString() })
   return `historial ${desde} → ${hasta}: ${lineas.length} líneas${porDinero ? ` sacadas del dinero (informe ${est.estado}, ${pedidos.length} pedidos)` : ''}, ${filas.length} filas`
 }
@@ -820,56 +821,3 @@ async function pasoDevoluciones(service: Servicio, c: Cuenta, creds: Parameters<
   return 'pedido el informe de devoluciones'
 }
 
-/**
- * LO QUE AMAZON NO RECIBIÓ (migración 364). Recorre los envíos a Amazon CERRADOS por tramos de una semana (la primera vez, 400 días atrás; luego, lo de cada día)
- * y apunta en `ventas_entrantes` lo enviado y lo recibido de cada SKU, con el día del tramo como día de cierre. Cada envío se lee una vez; los cerrados en los
- * últimos 45 días se vuelven a mirar una vez al día (Amazon corrige a veces lo recibido después de cerrar). El panel resta el coste de lo que falta.
- */
-async function pasoEntrantes(service: Servicio, c: Cuenta, creds: Parameters<typeof consultarInforme>[0], mercado: string, presupuestoMs: number): Promise<string | null> {
-  if (!('entrantes_leido_hasta' in c)) return null
-  const hoy = hoyEn()
-  const ahora = Date.now()
-  const alDia = c.entrantes_leido_hasta != null && c.entrantes_leido_hasta >= desplazar(hoy, -1)
-  if (alDia && c.entrantes_leido_at && ahora - Date.parse(c.entrantes_leido_at) < 6 * 60 * MIN) return null
-  const arranque = Date.now()
-  const sinTiempo = () => Date.now() - arranque > presupuestoMs
-  let desde = c.entrantes_leido_hasta ?? desplazar(hoy, -400)
-  let leidos = 0
-  const apuntar = async (envio: { shipmentId: string; estado: string }, dia: string) => {
-    const lineas = await lineasDeEnvio(creds, mercado, envio.shipmentId)
-    const filas = lineas.map((l) => ({ connection_id: c.connection_id, envio: envio.shipmentId, sku: l.sku, marketplace_id: mercado, enviadas: l.enviadas, recibidas: l.recibidas, estado: envio.estado, cerrado_dia: dia, actualizado_en: new Date().toISOString() }))
-    if (filas.length) await enTrozos(filas, (t) => service.from('ventas_entrantes').upsert(t, { onConflict: 'connection_id,envio,sku' }))
-    leidos++
-  }
-  while (desde < hoy && !sinTiempo()) {
-    const hasta = [desplazar(desde, 7), hoy].sort()[0]
-    const fin = hasta >= hoy ? new Date(ahora - 3 * MIN) : new Date(`${hasta}T00:00:00Z`)
-    const envios = await listarEnviosCerradosEntre(creds, mercado, new Date(`${desde}T00:00:00Z`), fin)
-    const ids = envios.map((e) => e.shipmentId)
-    const conocidos = new Set<string>()
-    for (let i = 0; i < ids.length; i += 100) {
-      const { data, error } = await service.from('ventas_entrantes').select('envio').eq('connection_id', c.connection_id).in('envio', ids.slice(i, i + 100))
-      if (error) throw error
-      for (const r of (data ?? []) as Array<{ envio: string }>) conocidos.add(r.envio)
-    }
-    for (const e of envios) {
-      if (conocidos.has(e.shipmentId)) continue
-      // Sin tiempo: lo apuntado se queda; el tramo se repite en la próxima pasada (los ya apuntados no se vuelven a leer)
-      if (sinTiempo()) return leidos ? `envíos a Amazon: ${leidos} cerrados leídos` : null
-      await apuntar(e, desplazar(hasta, -1) > hoy ? hoy : desplazar(hasta, -1))
-    }
-    await guardar(service, c.connection_id, { entrantes_leido_hasta: hasta, entrantes_leido_at: new Date().toISOString() })
-    desde = hasta
-  }
-  // Al día: los cerrados hace poco, otra vez (lo recibido puede cambiar después de cerrar). Su día de cierre no cambia
-  if (desde >= hoy && !sinTiempo()) {
-    const { data } = await service.from('ventas_entrantes').select('envio, cerrado_dia, estado, actualizado_en').eq('connection_id', c.connection_id).gte('cerrado_dia', desplazar(hoy, -45)).lt('actualizado_en', new Date(ahora - 24 * 3_600_000).toISOString()).limit(200)
-    const porEnvio = new Map<string, { dia: string; estado: string }>()
-    for (const r of (data ?? []) as Array<{ envio: string; cerrado_dia: string; estado: string | null }>) porEnvio.set(r.envio, { dia: r.cerrado_dia, estado: r.estado ?? 'CLOSED' })
-    for (const [envio, x] of [...porEnvio.entries()].slice(0, 10)) {
-      if (sinTiempo()) break
-      await apuntar({ shipmentId: envio, estado: x.estado }, x.dia)
-    }
-  }
-  return leidos ? `envíos a Amazon: ${leidos} cerrados leídos` : null
-}

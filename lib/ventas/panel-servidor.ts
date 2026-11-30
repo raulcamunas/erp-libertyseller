@@ -213,6 +213,15 @@ async function con362(): Promise<boolean> {
   return hay362.valor
 }
 
+/** ¿Está la migración 369 (lo que Amazon pierde, por los ajustes)? */
+let hay369: { valor: boolean; at: number } | null = null
+async function con369(): Promise<boolean> {
+  if (hay369 && (hay369.valor || Date.now() - hay369.at < 60_000)) return hay369.valor
+  const { error } = await createServiceClient().from('ventas_dia').select('perdidas').limit(1)
+  hay369 = { valor: !error, at: Date.now() }
+  return hay369.valor
+}
+
 /** Los ajustes de una cuenta (Configuración) y su mercado principal. 30 s */
 const ajustesDeCuenta = (connectionId: string) =>
   enCache(`ajustes:${connectionId}`, 30_000, async () => {
@@ -227,10 +236,10 @@ const ajustesDeCuenta = (connectionId: string) =>
 
 export async function filasDelPanel(connectionId: string, desde: string, hasta: string): Promise<FilaPanel[]> {
   const s = createServiceClient()
-  const [envio, m354, m361, m362, { ajustes, mercado }] = await Promise.all([conEnvio(), con354(), con361(), con362(), ajustesDeCuenta(connectionId)])
+  const [envio, m354, m361, m362, m369, { ajustes, mercado }] = await Promise.all([conEnvio(), con354(), con361(), con362(), con369(), ajustesDeCuenta(connectionId)])
   let filas: FilaPanel[] = []
   const fbm: Array<{ unidades: number; pedidos: number; cobrado: number; lineas: number }> = []
-  const columnas = [COLUMNAS_DIA, envio ? 'unidades_fbm, pedidos_fbm, envio_cobrado' : '', m354 ? COLUMNAS_354 : '', m361 ? 'ventas_fuera, promo_fuera' : '', m362 ? 'base_retenida, iva_retenido' : ''].filter(Boolean).join(', ')
+  const columnas = [COLUMNAS_DIA, envio ? 'unidades_fbm, pedidos_fbm, envio_cobrado' : '', m354 ? COLUMNAS_354 : '', m361 ? 'ventas_fuera, promo_fuera' : '', m362 ? 'base_retenida, iva_retenido' : '', m369 ? 'perdidas' : ''].filter(Boolean).join(', ')
   const crudas = await todasLasPaginas<Record<string, unknown>>((d) => s.from('ventas_dia').select(columnas).eq('connection_id', connectionId).gte('dia', desde).lte('dia', hasta).order('dia').order('marketplace_id').order('sku').range(d, d + 999))
   for (const r of crudas) {
     const f: FilaPanel = {
@@ -254,6 +263,8 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
       ventasPpc: n(r.ventas_ppc),
       unidadesPpc: n(r.unidades_ppc),
     }
+    // Lo que Amazon pierde (perdido, dañado, devoluciones que no volvieron; en negativo lo que aparece): su coste, como Sellerboard (migración 369)
+    if (m369 && r.perdidas) f.perdidasEntrada = n(r.perdidas)
     if (m362 && (r.base_retenida || r.iva_retenido)) {
       f.baseRetenida = n(r.base_retenida)
       f.ivaRetenido = n(r.iva_retenido)
@@ -345,12 +356,6 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
     }
   }
 
-  // Lo que Amazon NO recibió de los envíos que cerró en el periodo (migración 364): en el día del cierre, en su SKU (Sellerboard, «Missing from inbound»)
-  for (const p of await perdidasDeEntrada(connectionId, desde, hasta, mercado)) {
-    const f = filas.find((x) => x.dia === p.dia && x.sku === p.sku && x.mkt === p.mkt)
-    if (f) f.perdidasEntrada = (f.perdidasEntrada ?? 0) + p.unidades
-    else filas.push({ dia: p.dia, mkt: p.mkt, sku: p.sku, asin: null, unidades: 0, pedidos: 0, ventas: 0, promo: 0, referral: 0, fba: 0, otras: 0, estimadas: 0, reembolsos: 0, reembolsado: 0, comisionReembolso: 0, ajustes: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0, perdidasEntrada: p.unidades })
-  }
   return filas
 }
 
@@ -365,24 +370,6 @@ async function publicidadExterna(connectionId: string, desde: string, hasta: str
     s.from('ventas_publicidad_externa').select('dia, marketplace_id, sku, publicidad, ventas_ppc, unidades_ppc').eq('connection_id', connectionId).gte('dia', desde).lte('dia', hasta).order('dia').order('sku').range(d, d + 999),
   ).catch(() => [])
   return { hastaDia, filas: filas.map((r) => ({ dia: String(r.dia), mkt: r.marketplace_id, sku: r.sku, publicidad: n(r.publicidad), ventasPpc: n(r.ventas_ppc), unidadesPpc: n(r.unidades_ppc) })) }
-}
-
-/** Las unidades que Amazon no recibió de cada envío cerrado en el periodo, por día de cierre y SKU. Sin la migración 364, ninguna */
-async function perdidasDeEntrada(connectionId: string, desde: string, hasta: string, mercado: string): Promise<Array<{ dia: string; mkt: string; sku: string; unidades: number }>> {
-  const filas = await todasLasPaginas<{ cerrado_dia: string; marketplace_id: string | null; sku: string; enviadas: number; recibidas: number }>((d) =>
-    createServiceClient().from('ventas_entrantes').select('cerrado_dia, marketplace_id, sku, enviadas, recibidas, envio').eq('connection_id', connectionId).gte('cerrado_dia', desde).lte('cerrado_dia', hasta).order('envio').order('sku').range(d, d + 999),
-  ).catch(() => [])
-  const por = new Map<string, { dia: string; mkt: string; sku: string; unidades: number }>()
-  for (const r of filas) {
-    const faltan = n(r.enviadas) - n(r.recibidas)
-    if (faltan <= 0) continue
-    const mkt = r.marketplace_id ?? mercado
-    const k = `${r.cerrado_dia}|${mkt}|${r.sku}`
-    const x = por.get(k) ?? { dia: String(r.cerrado_dia), mkt, sku: r.sku, unidades: 0 }
-    x.unidades += faltan
-    por.set(k, x)
-  }
-  return [...por.values()]
 }
 
 /** Los lotes de COGS de una cuenta (migración 354) */

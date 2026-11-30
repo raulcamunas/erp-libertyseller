@@ -572,6 +572,9 @@ export interface FilaDia {
    *  no lleva el % de IVA de la cuenta, y su IVA es lo retenido */
   base_retenida: number
   iva_retenido: number
+  /** Migración 369 · unidades que cuestan su coste sin venderse por los ajustes de Amazon (perdidas, dañadas, devoluciones que no volvieron; en negativo
+   *  las que aparecen después). Ver unidadesPerdidasDeAjuste */
+  perdidas: number
 }
 
 /** De qué tipo es una tarifa de la cuenta, por su clave (que lleva la lista, el motivo y los tipos de tarifa) */
@@ -585,6 +588,25 @@ export function tipoDeTarifa(clave: string): 'entrante' | 'almacenamiento' | 'su
 /** Comisión de venta por defecto cuando un SKU todavía no tiene ninguna real: el 15 % de casi todas las categorías, CON el 21 % de IVA dentro, como
  *  vienen las reales (el panel les quita el IVA al sumar: lib/ventas/panel.ts) */
 export const REFERRAL_POR_DEFECTO = 0.15 * 1.21
+
+/**
+ * LO QUE AMAZON PIERDE, COMO SELLERBOARD (migración 369). De un ajuste de Amazon (su `clave` lleva el tipo: `o|AdjustmentEventList|<fecha>|<tipo>|…`):
+ *   · perdido o dañado en el almacén, faltante de entrada o devolución que no volvió (Amazon lo reembolsa) → esas unidades cuestan su coste (+);
+ *   · lo que aparece después y Amazon se cobra de vuelta (clawback) → el coste vuelve (−).
+ * Sellerboard lo llama «Missing from inbound» y «Cost of missing returns»; comprobado al céntimo con Creative Toys (nov 2026: −25,97 € y −29,82 €).
+ * Lo que Amazon paga por ellas ya va en «ajustes».
+ */
+const AJUSTE_QUE_PIERDE = /^(WAREHOUSE_LOST|WAREHOUSE_LOST_MANUAL|WAREHOUSE_DAMAGE|WAREHOUSE_DAMAGE_EXCEPTION|MISSING_FROM_INBOUND|INBOUND_CARRIER_DAMAGE|REVERSAL_REIMBURSEMENT)$/i
+const AJUSTE_QUE_DEVUELVE = /^(COMPENSATED_CLAWBACK|MISSING_FROM_INBOUND_CLAWBACK)$/i
+export function unidadesPerdidasDeAjuste(clave: string, unidades: number): number {
+  const partes = clave.split('|')
+  if (partes[0] !== 'o' || partes[1] !== 'AdjustmentEventList') return 0
+  const tipo = (partes[3] ?? '').trim()
+  const u = Math.abs(Number(unidades)) || 0
+  if (AJUSTE_QUE_PIERDE.test(tipo)) return u
+  if (AJUSTE_QUE_DEVUELVE.test(tipo)) return -u
+  return 0
+}
 
 /**
  * Junta las líneas de pedido y los movimientos en una fila por país × SKU × día. Las líneas sin precio toman el precio medio de ese SKU; las que aún no
@@ -619,7 +641,7 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
     const k = `${dia}|${mercado}|${sku}`
     let f = filas.get(k)
     if (!f) {
-      f = { marketplace_id: mercado, sku, dia, asin, unidades: 0, pedidos: 0, ventas: 0, promo: 0, tarifa_referral: 0, tarifa_fba: 0, otras_tarifas: 0, tarifas_estimadas: 0, reembolsos: 0, reembolsado: 0, comision_reembolso: 0, ajustes: 0, publicidad: 0, ventas_ppc: 0, unidades_ppc: 0, unidades_fbm: 0, pedidos_fbm: 0, envio_cobrado: 0, lineas_fbm: 0, tarifa_entrante: 0, tarifa_almacenamiento: 0, tarifa_suscripcion: 0, devueltas_vendibles: 0, devueltas_inservibles: 0, iva_amazon: null, ventas_fuera: 0, promo_fuera: 0, base_retenida: 0, iva_retenido: 0, _pedidos: new Set(), _fbm: new Set() }
+      f = { marketplace_id: mercado, sku, dia, asin, unidades: 0, pedidos: 0, ventas: 0, promo: 0, tarifa_referral: 0, tarifa_fba: 0, otras_tarifas: 0, tarifas_estimadas: 0, reembolsos: 0, reembolsado: 0, comision_reembolso: 0, ajustes: 0, publicidad: 0, ventas_ppc: 0, unidades_ppc: 0, unidades_fbm: 0, pedidos_fbm: 0, envio_cobrado: 0, lineas_fbm: 0, tarifa_entrante: 0, tarifa_almacenamiento: 0, tarifa_suscripcion: 0, devueltas_vendibles: 0, devueltas_inservibles: 0, iva_amazon: null, ventas_fuera: 0, promo_fuera: 0, base_retenida: 0, iva_retenido: 0, perdidas: 0, _pedidos: new Set(), _fbm: new Set() }
       filas.set(k, f)
     }
     if (!f.asin && asin) f.asin = asin
@@ -701,7 +723,10 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
       f.otras_tarifas += m.importe
     } else {
       const f = fila(m.marketplace_id, m.sku, m.dia, null)
-      if (m.tipo === 'ajuste') f.ajustes += m.importe
+      if (m.tipo === 'ajuste') {
+        f.ajustes += m.importe
+        f.perdidas += unidadesPerdidasDeAjuste(m.clave, m.unidades)
+      }
       else {
         f.otras_tarifas += m.importe
         const t = tipoDeTarifa(m.clave)

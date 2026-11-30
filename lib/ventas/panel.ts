@@ -84,8 +84,9 @@ export interface FilaPanel {
   /** Migración 362 · base (ventas − promo − reembolsado) e IVA de los pedidos en los que Amazon RETIENE el IVA como facilitador: su IVA es lo retenido */
   baseRetenida?: number
   ivaRetenido?: number
-  /** Migración 364 · unidades que Amazon NO recibió de los envíos que cerró ese día (enviadas − recibidas): su coste es una pérdida (Sellerboard,
-   *  «Missing from inbound»). Lo que Amazon reembolsa por ellas ya va en «ajustes» */
+  /** Migración 369 · unidades que cuestan su coste sin venderse según los AJUSTES de Amazon de ese día: perdidas o dañadas en el almacén, faltantes de
+   *  entrada y devoluciones que no volvieron; en negativo las que aparecen después (clawback). Como Sellerboard («Missing from inbound» + «Cost of
+   *  missing returns»). Lo que Amazon reembolsa por ellas ya va en «ajustes» */
   perdidasEntrada?: number
 }
 
@@ -203,7 +204,7 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
         if (aj.devolucionesPendientes) t.valorDevuelto += c * (f.devueltasVendibles ?? 0)
         else t.valorDevuelto += c * (f.reembolsos - (f.devueltasInservibles ?? 0))
       }
-      // Lo que Amazon no recibió de un envío que ha cerrado: se pierde su coste (no va al ritmo de las ventas: no se multiplica en el pronóstico)
+      // Lo que Amazon pierde o no devuelve (ajustes de Amazon): se pierde su coste (no va al ritmo de las ventas: no se multiplica en el pronóstico)
       if (f.perdidasEntrada) {
         t.unidadesPerdidasEntrada += f.perdidasEntrada
         if (c != null && c > 0) t.perdidasEntrada += c * f.perdidasEntrada
