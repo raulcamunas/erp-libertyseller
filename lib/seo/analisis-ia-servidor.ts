@@ -9,6 +9,7 @@ import { claveDeMarca, marcaDelTitulo } from './marcas'
 import { anadirMarcasDeIa, marcasParaDiagnostico, marcasPropias } from './marcas-servidor'
 import { IDIOMA_DE_MARKETPLACE } from './propuesta'
 import {
+  esAjena,
   esVacia,
   instruccionesDeAnalisis,
   instruccionesDePalabras,
@@ -63,6 +64,26 @@ export async function analisisGuardado(c: Cuenta, asin: string): Promise<{ anali
     throw error
   }
   return { analisis: data ? deFila(data as Fila) : null, disponible: true }
+}
+
+/**
+ * Las búsquedas que el análisis con IA GUARDADO de cada producto da por ajenas (de otro producto o de otra marca), de toda la cuenta y país. Para que la nota de
+ * las tarjetas y del selector sea la misma que la del editor (Raúl, 30 nov 2026: jamón de Montevalle 59 en la tarjeta y 80 en el editor, porque la tarjeta
+ * contaba «jamón york», «pavo» o «bacon» como búsquedas del producto). Solo LEE: no pide análisis nuevos. Sin la migración 370, nada.
+ */
+export async function ajenasGuardadasDeLaCuenta(c: Cuenta): Promise<Record<string, string[]>> {
+  const { data, error } = await createServiceClient().from('seo_analisis_ia').select('asin, busquedas').eq('connection_id', c.connectionId).eq('marketplace_id', c.marketplaceId).limit(2000)
+  if (error) {
+    if (isMissingSchema(error)) return {}
+    throw error
+  }
+  const salida: Record<string, string[]> = {}
+  for (const f of (data ?? []) as Array<{ asin: string; busquedas: unknown }>) {
+    const lista = Array.isArray(f.busquedas) ? (f.busquedas as Array<{ q?: unknown; tipo?: unknown }>) : []
+    const ajenas = lista.filter((b) => typeof b.q === 'string' && esAjena(b.tipo as Parameters<typeof esAjena>[0])).map((b) => b.q as string)
+    if (ajenas.length > 0) salida[f.asin] = ajenas
+  }
+  return salida
 }
 
 /** Lo que ve la IA de un producto (para la huella y para la llamada) */

@@ -10,6 +10,7 @@ import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import type { ConsultaAnterior, ConsultaGuardada, FichaGuardada, ProductoSeguido, PuntoDeEvolucion } from '@/lib/seo/datos'
 import { cuotasDe, diagnosticarTodas, embudoDelProducto, ETAPAS, NOMBRE_DE_ETAPA, RESPONSABLE, RESPONSABLE_INFRAEXPUESTA, type BusquedaDiagnosticada, type ContextoDeEmbudo, type Etapa, type FilaDeEmbudo, type Veredicto } from '@/lib/seo/embudo'
 import { consultasDelProducto } from '@/lib/seo/tareas'
+import { marcaDelTitulo } from '@/lib/seo/marcas'
 import type { DatosSeo } from './useCuentaSeo'
 
 /** Las búsquedas de un producto en el periodo pedido (o, si no hay del mes, las de la semana) */
@@ -68,8 +69,7 @@ export function SelectorDeProducto({ productos, datos, asin, setAsin }: { produc
       const mes = consultasDe(datos, p.asin, 'MONTH')
       const consultas = mes.length > 0 ? mes : consultasDe(datos, p.asin, 'WEEK')
       const r = consultas.length > 0 ? resumenDeProducto(consultas, ficha, datos.precios?.[p.asin] ?? null, decisiones) : null
-      const diag = consultas.length > 0 ? diagnosticoDe(datos, p.asin) : null
-      const nota = ficha ? puntuarListing({ titulo: ficha.titulo ?? '', highlights: ficha.highlights ?? '', bullets: ficha.bullets, descripcion: ficha.descripcion, backend: ficha.backend ?? '' }, diag?.busquedas ?? []).total : null
+      const nota = notaDeProducto(datos, p.asin)
       const compras = consultas.reduce((s, c) => s + (c.comprasAsin ?? 0), 0)
       return { p, ficha, nombre: nombreDe(p, ficha), nota, compras, cuota: r?.cuotaCompras ?? null, busquedas: r?.busquedas ?? 0 }
     })
@@ -281,11 +281,24 @@ export interface DiagnosticoDeProducto {
 }
 
 /** El diagnóstico de un producto con las búsquedas del periodo pedido (o, sin `periodo`, las del mes si hay y si no las de la semana) */
+/**
+ * LA NOTA SEO DE UN PRODUCTO, igual en las tarjetas, el selector y el editor: su ficha de Amazon contra sus búsquedas SIN las que su análisis con IA da por
+ * ajenas, y con su marca (para el orden del título). Antes las tarjetas no quitaban las ajenas: el jamón de Montevalle salía 59 fuera y 80 en el editor.
+ */
+export function notaDeProducto(datos: DatosSeo, asin: string): number | null {
+  const ficha = fichaDe(datos, asin)
+  if (!ficha) return null
+  const diag = diagnosticoDe(datos, asin)
+  return puntuarListing({ titulo: ficha.titulo ?? '', highlights: ficha.highlights ?? '', bullets: ficha.bullets, descripcion: ficha.descripcion, backend: ficha.backend ?? '' }, diag.busquedas, { marca: marcaDelTitulo(ficha.titulo) }).total
+}
+
 export function diagnosticoDe(datos: DatosSeo, asin: string, periodo?: 'MONTH' | 'WEEK', extra?: { ajenas?: readonly string[] }): DiagnosticoDeProducto {
   const elegido = periodo ? { filas: consultasDe(datos, asin, periodo), periodo } : consultasDelProducto(datos.consultas, asin)
   const decisiones = decisionesDe(datos)
-  // `extra.ajenas`: las búsquedas que el análisis con IA de ESTE producto dice que son de otro producto o de otra marca (solo valen para él)
-  const { contexto, busquedas } = diagnosticarTodas(elegido.filas, datos.precios?.[asin] ?? null, { ficha: fichaDe(datos, asin), ...decisiones, ajenas: extra?.ajenas?.length ? [...decisiones.ajenas, ...extra.ajenas] : decisiones.ajenas })
+  // Las búsquedas que el análisis con IA de ESTE producto dice que son de otro producto o de otra marca (solo valen para él): las que se pasan (el editor, con el
+  // análisis recién pedido) o, si no, las de su análisis guardado. Así todas las pantallas diagnostican y puntúan igual
+  const propias = extra?.ajenas?.length ? extra.ajenas : (datos.ajenasIa?.[asin] ?? [])
+  const { contexto, busquedas } = diagnosticarTodas(elegido.filas, datos.precios?.[asin] ?? null, { ficha: fichaDe(datos, asin), ...decisiones, ajenas: propias.length ? [...decisiones.ajenas, ...propias] : decisiones.ajenas })
   return {
     periodo: elegido.periodo,
     contexto,

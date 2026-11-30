@@ -4,6 +4,7 @@ import { avanzarSeo, leerEstadoSeo } from '@/lib/seo/lectura'
 import { cambiosAplicados, consultasDelAnterior, consultasGuardadas, evolucionDeCuenta, fichasGuardadas, periodosMostrados, preciosDeListings, productosSeguidos } from '@/lib/seo/datos'
 import { abrirCuentaSeo, errorDeRutaSeo } from '@/lib/seo/ruta'
 import { decisionesDeBusquedas } from '@/lib/seo/ajenas-servidor'
+import { ajenasGuardadasDeLaCuenta } from '@/lib/seo/analisis-ia-servidor'
 
 /**
  * SEO TEST · TODO LO DE UNA CUENTA Y PAÍS. Solo administradores. Solo LEE de Amazon.
@@ -42,10 +43,12 @@ export async function GET(request: NextRequest) {
     ])
     // Lo de apoyo no tumba la pantalla: sin precio se estima con Brand Analytics y sin cambios no hay ventana que vigilar
     const asins = productos.map((p) => p.asin)
-    const [precios, cambios, decisiones] = await Promise.all([
+    const [precios, cambios, decisiones, ajenasIa] = await Promise.all([
       preciosDeListings(c.connectionId, c.marketplaceId, asins).catch((e) => (console.error('SEO: precios:', e instanceof Error ? e.message : e), {})),
       cambiosAplicados(c.connectionId, c.marketplaceId).catch((e) => (console.error('SEO: cambios aplicados:', e instanceof Error ? e.message : e), [])),
       decisionesDeBusquedas(c.connectionId, c.marketplaceId).catch((e) => (console.error('SEO: búsquedas decididas:', e instanceof Error ? e.message : e), { ajenas: [], nuestras: [], disponible: false })),
+      // Las ajenas del análisis con IA guardado de cada producto: la nota de las tarjetas es así la misma que la del editor
+      ajenasGuardadasDeLaCuenta(c).catch((e) => (console.error('SEO: ajenas del análisis con IA:', e instanceof Error ? e.message : e), {} as Record<string, string[]>)),
     ])
     return NextResponse.json({
       lectura: {
@@ -72,6 +75,7 @@ export async function GET(request: NextRequest) {
       precios,
       cambios,
       decisiones,
+      ajenasIa,
     })
   } catch (error) {
     return errorDeRutaSeo(error, 'SEO: leer la cuenta')

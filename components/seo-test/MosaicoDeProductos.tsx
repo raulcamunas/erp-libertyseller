@@ -9,10 +9,9 @@ import type { GastoSemanal } from '@/lib/seo/periodo-mostrado'
 import type { Movimientos } from '@/lib/seo/movimientos'
 import type { Tarea } from '@/lib/seo/tareas'
 import { revisarFicha } from '@/lib/seo/norma'
-import { puntuarListing } from '@/lib/seo/puntuacion'
 import { resumenDeProducto } from '@/lib/seo/resumen'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
-import { Casilla, consultasDe, decisionesDe, diagnosticoDe, estiloDeVeredicto, fichaDe, nombreDe, serieDe } from './comun'
+import { Casilla, consultasDe, decisionesDe, diagnosticoDe, estiloDeVeredicto, fichaDe, nombreDe, notaDeProducto, serieDe } from './comun'
 import type { DatosSeo } from './useCuentaSeo'
 import { AnilloDePuntuacion, colorDePuntuacion } from './TarjetaDelEstudio'
 import { FichaDelProducto } from './FichaDelProducto'
@@ -108,7 +107,7 @@ export function MosaicoDeProductos({
       const serie = serieDe(datos, p.asin, 'WEEK').map((x) => x.cuotaCompras).filter((x): x is number => x != null).slice(-12)
       const ultima = serie[serie.length - 1]
       const penultima = serie[serie.length - 2]
-      const puntuacion = ficha ? puntuarListing({ titulo: ficha.titulo ?? '', highlights: ficha.highlights ?? '', bullets: ficha.bullets, descripcion: ficha.descripcion, backend: ficha.backend ?? '' }, diag?.busquedas ?? []).total : null
+      const puntuacion = notaDeProducto(datos, p.asin)
       const mov = movimientos.get(p.asin)
       const suyas = tareas.filter((t) => t.asin === p.asin)
       return {
