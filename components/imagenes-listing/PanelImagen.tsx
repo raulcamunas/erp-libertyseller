@@ -111,6 +111,18 @@ function EditorDeTextos({ valor, onCambio, ruta = '' }: { valor: unknown; onCamb
   return null
 }
 
+/** Los errores de la IA, en cristiano: qué ha pasado y qué se puede hacer */
+export function errorLegible(msg: string | undefined, hayIntentos: boolean): string {
+  const m = msg ?? ''
+  if (/moderation_blocked|safety system|filtro de OpenAI/i.test(m)) {
+    return `El filtro de seguridad de OpenAI bloqueó la imagen como «violencia» (pasa con cuchillos, armas o fuego en la mano). ${hayIntentos ? 'Puedes elegir el intento que hay o rehacerla' : 'Rehazla'} con otra indicación, por ejemplo «sin personas» o «el producto sobre la encimera».`
+  }
+  if (/OpenAI 5\d\d|timeout|aborted|fetch failed|ECONNRESET/i.test(m)) return 'OpenAI no respondió a tiempo. Vuelve a lanzarla.'
+  if (/OpenAI 429/.test(m)) return 'OpenAI está saturado (demasiadas peticiones). Espera un minuto y vuelve a lanzarla.'
+  if (/interrump/i.test(m)) return 'Se cortó porque el ERP se reinició (un despliegue). Vuelve a lanzarla.'
+  return m.replace(/^OpenAI \d+: /, 'OpenAI: ').slice(0, 220)
+}
+
 const haceCuanto = (iso: string) => {
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000))
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`
@@ -134,7 +146,7 @@ function PanelEscena({ nombre, coste, escena, enlaces, onElegir, onRehacer, rend
           <Loader2 size={15} className="animate-spin" /> Generando y revisando… {haceCuanto(escena.inicio)}{escena.instruccion ? ` · «${escena.instruccion}»` : ''}
         </div>
       )}
-      {escena?.estado === 'error' && <p className="mb-3 rounded-[10px] bg-[color-mix(in_srgb,var(--ls-e-rojo)_12%,transparent)] px-3 py-2 text-[12.5px] text-[var(--ls-e-rojo)]">{escena.error}</p>}
+      {escena?.estado === 'error' && <p className="mb-3 rounded-[10px] bg-[color-mix(in_srgb,var(--ls-e-rojo)_12%,transparent)] px-3 py-2 text-[12.5px] leading-snug text-[var(--ls-e-rojo)]">{errorLegible(escena.error, escena.intentos.length > 0)}</p>}
       {escena && escena.intentos.length > 0 && (
         <>
           <div className="grid grid-cols-4 gap-1.5">

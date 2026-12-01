@@ -8,6 +8,7 @@ import { CheckCircle2, CircleDashed, FileText, ImagePlus, Loader2, Sparkles, Tra
 import { Boton } from '@/components/ui-ls'
 import type { EstadoDeEscena, Plan, ProyectoCompleto } from '@/lib/imagenes-listing/tipos'
 import { Campo, CLASE_CAMPO, Seccion, dolares } from './piezas'
+import { errorLegible } from './PanelImagen'
 
 const ESTUDIO = 'linear-gradient(45deg, #eee 25%, transparent 25%, transparent 75%, #eee 75%), linear-gradient(45deg, #eee 25%, #fff 25%, #fff 75%, #eee 75%)'
 const TIPOS: Record<string, string> = { producto: 'Producto', accesorio: 'Accesorio', envase: 'Envase', texto: 'Texto / ficha', otro: 'Otra' }
@@ -38,11 +39,11 @@ export function Progreso({ datos }: { datos: ProyectoCompleto }) {
   return (
     <ul>
       <Paso texto="Textos, identidad y escenas (el plan)" estado={pl.estado === 'listo' ? 'hecho' : pl.estado === 'generando' ? 'en-curso' : pl.estado === 'error' ? 'error' : 'pendiente'} detalle={pl.error} />
-      <Paso texto="Render de estudio de la foto principal" estado={estadoEscena(e.render)} detalle={e.render?.estado === 'lista' && !e.render.aprobado ? 'No aprobado: se usa la foto real (puedes activarlo tú)' : e.render?.error} />
+      <Paso texto="Render de estudio de la foto principal" estado={estadoEscena(e.render)} detalle={e.render?.estado === 'lista' && !e.render.aprobado ? 'No aprobado: se usa la foto real (puedes activarlo tú)' : e.render?.estado === 'error' ? errorLegible(e.render.error, e.render.intentos.length > 0) : undefined} />
       {extras.map((k) => <Paso key={k} texto="Render de lo que va al lado" estado={estadoEscena(e[k])} />)}
-      <Paso texto="Escena del beneficio" estado={estadoEscena(e.foto2)} detalle={e.foto2?.error} />
-      <Paso texto="Escena de uso real" estado={estadoEscena(e.foto4)} detalle={e.foto4?.error} />
-      <Paso texto="Los tres pasos de uso" estado={estadoEscena(e.pasos)} detalle={e.pasos?.error} />
+      <Paso texto="Escena del beneficio" estado={estadoEscena(e.foto2)} detalle={e.foto2?.estado === 'error' ? errorLegible(e.foto2.error, e.foto2.intentos.length > 0) : undefined} />
+      <Paso texto="Escena de uso real" estado={estadoEscena(e.foto4)} detalle={e.foto4?.estado === 'error' ? errorLegible(e.foto4.error, e.foto4.intentos.length > 0) : undefined} />
+      <Paso texto="Los tres pasos de uso" estado={estadoEscena(e.pasos)} detalle={e.pasos?.estado === 'error' ? errorLegible(e.pasos.error, e.pasos.intentos.length > 0) : undefined} />
       <Paso texto="La alternativa barata (comparativa)" estado={estadoEscena(e.generico)} />
     </ul>
   )
