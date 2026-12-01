@@ -41,16 +41,18 @@ const archivoDeImagen = (id: IdImagen) => {
   return img.grupo === 'listing' ? `${String(i + 1).padStart(2, '0')}-${nombreDeArchivo(img.nombre)}.jpg` : `aplus-${img.id.slice(-1)}-${nombreDeArchivo(img.nombre.replace(/^A\+ \d · /, ''))}.jpg`
 }
 
-/** El ancho disponible de un elemento (para escalar la vista grande) */
-function useAncho<T extends HTMLElement>(): [React.RefObject<T>, number] {
-  const ref = useRef<T>(null)
+/** El ancho disponible de un elemento (para escalar la vista grande). Con ref de función: el elemento aparece después de cargar */
+function useAncho<T extends HTMLElement>(): [(el: T | null) => void, number] {
   const [ancho, setAncho] = useState(0)
-  useEffect(() => {
-    if (!ref.current) return
-    const o = new ResizeObserver(([e]) => setAncho(Math.floor(e.contentRect.width)))
-    o.observe(ref.current)
-    return () => o.disconnect()
+  const observador = useRef<ResizeObserver | null>(null)
+  const ref = useCallback((el: T | null) => {
+    observador.current?.disconnect()
+    observador.current = null
+    if (!el) return
+    observador.current = new ResizeObserver(([e]) => setAncho(Math.floor(e.contentRect.width)))
+    observador.current.observe(el)
   }, [])
+  useEffect(() => () => observador.current?.disconnect(), [])
   return [ref, ancho]
 }
 

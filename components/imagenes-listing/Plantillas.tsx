@@ -86,7 +86,11 @@ const flex1: CSSProperties = { flex: 1, minWidth: 0 }
 /* ======================================================================================================================= PIEZAS */
 function Lienzo({ ancho, alto, t, children, blanco }: { ancho: number; alto: number; t: Tema; children: ReactNode; blanco?: boolean }) {
   return (
-    <div style={{ position: 'relative', width: ancho, height: alto, overflow: 'hidden', fontFamily: `'${t.fX}', sans-serif`, color: t.tinta, background: '#FFFFFF', WebkitFontSmoothing: 'antialiased', boxSizing: 'border-box' }}>
+    // Todo lo heredable, fijado: la maqueta va dentro de botones y paneles del ERP (un botón centra el texto) y al exportar se copia tal cual
+    <div style={{
+      position: 'relative', width: ancho, height: alto, overflow: 'hidden', fontFamily: `'${t.fX}', sans-serif`, color: t.tinta, background: '#FFFFFF', WebkitFontSmoothing: 'antialiased',
+      boxSizing: 'border-box', textAlign: 'left', lineHeight: 'normal', letterSpacing: 'normal', whiteSpace: 'normal', fontWeight: 400, fontStyle: 'normal', textTransform: 'none', fontSize: 16, wordSpacing: 'normal',
+    }}>
       {!blanco && <Fondo t={t} />}
       {children}
     </div>
