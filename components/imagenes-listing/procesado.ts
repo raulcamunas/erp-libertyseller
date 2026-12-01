@@ -252,3 +252,48 @@ export async function prepararLogo(file: File): Promise<LogoPreparado> {
   const v = vectorizar(recorte, caja.ancho, caja.alto)
   return { png, ancho: caja.ancho, alto: caja.alto, vector: v.d && v.d.length <= 600_000 ? { d: v.d, ancho: v.ancho, alto: v.alto } : null }
 }
+
+/* ======================================================================================================================= NITIDEZ */
+/**
+ * Una foto pequeña (la del móvil, recortada) ampliada con buena interpolación y un enfoque suave (máscara de enfoque), para que no se vea
+ * borrosa cuando ocupa media imagen de 2000 px. Lo hacía el motor de fuera del ERP (`amp`). Conserva la transparencia.
+ */
+export function nitida(url: string, ancho: number, alto: number): Promise<{ url: string; ancho: number; alto: number }> {
+  const k = Math.min(2.5, 1800 / Math.max(ancho, alto))
+  if (k < 1.15) return Promise.resolve({ url, ancho, alto })
+  return derivada(`nit|${url.split('?')[0]}`, async () => {
+    const img = await cargarImagen(url)
+    const W = Math.round(img.naturalWidth * k), H = Math.round(img.naturalHeight * k)
+    const { c, ctx } = lienzo(W, H)
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(img, 0, 0, W, H)
+    const datos = ctx.getImageData(0, 0, W, H)
+    const px = datos.data
+    // Desenfoque de caja 3×3 dos veces (casi gaussiano) y original + 0,6 × (original − desenfocado), solo en el color
+    const desenfocar = (src: Uint8ClampedArray) => {
+      const out = new Uint8ClampedArray(src.length)
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++) {
+          let r = 0, g = 0, b = 0, n = 0
+          for (let dy = -1; dy <= 1; dy++) {
+            const yy = Math.min(H - 1, Math.max(0, y + dy))
+            for (let dx = -1; dx <= 1; dx++) {
+              const i = (yy * W + Math.min(W - 1, Math.max(0, x + dx))) * 4
+              r += src[i]; g += src[i + 1]; b += src[i + 2]; n++
+            }
+          }
+          const o = (y * W + x) * 4
+          out[o] = r / n; out[o + 1] = g / n; out[o + 2] = b / n; out[o + 3] = src[o + 3]
+        }
+      return out
+    }
+    const borroso = desenfocar(desenfocar(px))
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i + 3] === 0) continue
+      for (let k2 = 0; k2 < 3; k2++) px[i + k2] = px[i + k2] + 0.6 * (px[i + k2] - borroso[i + k2])
+    }
+    ctx.putImageData(datos, 0, 0)
+    return JSON.stringify({ url: URL.createObjectURL(await aBlob(c, 'image/png')), ancho: W, alto: H })
+  }).then((s) => JSON.parse(s) as { url: string; ancho: number; alto: number })
+}

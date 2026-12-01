@@ -358,7 +358,7 @@ function Producto({ t, img, x, y, w, h, estilo }: { t: Tema; img: ImagenLista | 
       ...(estudio ? { padding: '5%', borderRadius: t.rad(40), background: 'radial-gradient(75% 70% at 50% 42%, #FFFFFF 0%, #F3F1EC 68%, #E4E0D8 100%)', boxShadow: t.sombra('0 24px 60px rgba(0,0,0,.35)') } : {}),
     }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={img.url} alt="" style={{
+      <img src={img.url} alt="" data-producto={img.render ? undefined : '1'} style={{
         position: 'relative', width: '100%', height: '100%', objectFit: 'contain',
         ...(img.render ? { mixBlendMode: 'multiply' } : { filter: t.d.sombras ? 'drop-shadow(0 34px 34px rgba(0,0,0,.25))' : undefined }), ...estilo,
       }} />
@@ -374,7 +374,7 @@ function Escena({ t, url, r, x, y, w, h, posicion = '50% 50%', radio = 0, sombra
     return <img src={url} alt="" style={{ ...base, objectFit: 'cover', objectPosition: posicion }} />
   }
   return (
-    <div style={{ ...base, background: `radial-gradient(70% 60% at 50% 60%, #FFFFFF 0%, ${t.p.claro} 55%, ${mezclar(t.p.acento, '#FFFFFF', 0.55)} 100%)` }}>
+    <div data-falta="escena" style={{ ...base, background: `radial-gradient(70% 60% at 50% 60%, #FFFFFF 0%, ${t.p.claro} 55%, ${mezclar(t.p.acento, '#FFFFFF', 0.55)} 100%)` }}>
       {r.heroe && <Producto t={{ ...t, oscuro: false }} img={r.heroe} x={w * 0.2} y={h * 0.3} w={w * 0.6} h={h * 0.6} />}
     </div>
   )
@@ -387,6 +387,46 @@ interface Props {
   plan: Plan
   d: Diseno
   r: Recursos
+  /** La composición de esta imagen (COMPOSICIONES); sin ella, la del diseño general */
+  composicion?: string
+}
+
+/** Las composiciones de cada imagen, para elegirlas una a una (las primeras son las del diseño general) */
+export const COMPOSICIONES: Partial<Record<IdImagen, ReadonlyArray<{ id: string; nombre: string }>>> = {
+  beneficio: [{ id: 'degradado', nombre: 'Foto entera' }, { id: 'panel', nombre: 'Foto en panel' }, { id: 'banda', nombre: 'Banda arriba' }, { id: 'partida', nombre: 'Foto y columna' }, { id: 'tarjetas', nombre: 'Tarjetas flotantes' }],
+  detalles: [{ id: 'lista', nombre: 'Lista y producto' }, { id: 'alrededor', nombre: 'Alrededor' }, { id: 'lupas', nombre: 'Lupas' }, { id: 'mosaico', nombre: 'Mosaico' }],
+  lifestyle: [{ id: 'degradado', nombre: 'Foto entera' }, { id: 'panel', nombre: 'Foto en panel' }, { id: 'banda', nombre: 'Banda arriba' }, { id: 'partida', nombre: 'Foto y columna' }, { id: 'cita', nombre: 'Titular centrado' }],
+  comparativa: [{ id: 'vs', nombre: 'Tarjetas con VS' }, { id: 'tabla', nombre: 'Tabla' }, { id: 'columnas', nombre: 'Dos columnas' }],
+  uso: [{ id: 'mosaico', nombre: 'Mosaico' }, { id: 'filas', nombre: 'Filas' }, { id: 'numeros', nombre: 'Números grandes' }, { id: 'linea', nombre: 'Línea de pasos' }],
+  cierre: [{ id: 'clasico', nombre: 'Lista y foto' }, { id: 'central', nombre: 'Producto en el centro' }],
+  aplus1: [{ id: 'clasico', nombre: 'Datos y producto' }, { id: 'centrado', nombre: 'Producto centrado' }, { id: 'banda', nombre: 'Banda oscura' }],
+  aplus2: [{ id: 'lineas', nombre: 'Con líneas' }, { id: 'rejilla', nombre: 'Rejilla' }],
+  aplus3: [{ id: 'degradado', nombre: 'Foto entera' }, { id: 'panel', nombre: 'Foto en panel' }, { id: 'banda', nombre: 'Banda lateral' }],
+  aplus4: [{ id: 'clasico', nombre: 'Preguntas y sello' }, { id: 'columnas', nombre: 'Dos columnas' }],
+}
+
+/** La composición que sale si no se elige ninguna (la del diseño general) */
+export function composicionPorDefecto(id: IdImagen, d: Diseno): string | undefined {
+  if (id === 'beneficio' || id === 'lifestyle' || id === 'aplus3') return d.escena
+  if (id === 'detalles') return d.detalles
+  if (id === 'comparativa') return d.comparativa
+  if (id === 'uso') return d.pasos
+  return COMPOSICIONES[id]?.[0]?.id
+}
+
+/** Foto a un lado y columna de texto al otro (beneficio y lifestyle) */
+function Partida({ t, r, url, titular, subtitulo, items }: { t: Tema; r: Recursos; url?: string; titular: string; subtitulo: string; items: Array<{ icono: string; titulo: string; texto?: string }> }) {
+  return (
+    <Lienzo ancho={2000} alto={2000} t={t}>
+      <Escena t={t} r={r} url={url} x={0} y={0} w={1060} h={2000} posicion="45% 50%" />
+      <div style={{ ...abs(1060, 0, 8, 2000), background: t.p.acento }} />
+      <Titular t={t} texto={titular} x={1150} y={170} ancho={780} tam={104} sub={subtitulo} subTam={38} />
+      <MarcaTexto t={t} r={r} y={56} />
+      <Bloque x={1150} y={760} w={780} h={1160} max={64} gap=".45em">
+        {items.map((it, i) => <Tarjeta key={i} t={t} unaLinea={false} izq={<Insignia t={t} em={2.4} icono={it.icono} />} titulo={it.titulo} texto={it.texto} />)}
+      </Bloque>
+    </Lienzo>
+  )
 }
 
 function Principal({ plan, d, r }: Props) {
@@ -444,9 +484,33 @@ function ConEscena({ t, r, url, titular, subtitulo, abajo }: { t: Tema; r: Recur
   )
 }
 
-function Beneficio({ plan, d, r }: Props) {
+function Beneficio({ plan, d: d0, r, composicion }: Props) {
+  const c = composicion ?? d0.escena
+  const d = ['degradado', 'panel', 'banda'].includes(c) ? { ...d0, escena: c as Diseno['escena'] } : d0
   const t = tema(d)
   const f2 = plan.foto2
+  if (c === 'partida') return <Partida t={t} r={r} url={r.escenas.foto2} titular={f2.titular} subtitulo={f2.subtitulo} items={(f2.beneficios ?? []).map((b) => ({ icono: b.icono, titulo: b.titulo, texto: b.texto }))} />
+  if (c === 'tarjetas') {
+    const bs = (f2.beneficios ?? []).slice(0, 4)
+    return (
+      <Lienzo ancho={2000} alto={2000} t={t} blanco>
+        <Escena t={t} r={r} url={r.escenas.foto2} x={0} y={0} w={2000} h={2000} />
+        <div style={{ ...abs(0, 0, 2000, 760), background: velo('180deg') }} />
+        <div style={{ ...abs(0, 1300, 2000, 700), background: velo('0deg', 0.55) }} />
+        <Titular t={t} texto={f2.titular} x={80} y={80} ancho={d.marcaVisible && r.marca ? 1300 : 1840} tam={132} claro sub={f2.subtitulo} subTam={48} />
+        <MarcaTexto t={t} r={r} claro />
+        <div style={{ ...abs(60, 1440, 1880, 500), display: 'flex', gap: 28 }}>
+          {bs.map((b, i) => (
+            <div key={i} style={{ flex: 1, minWidth: 0, borderRadius: t.rad(36), background: 'rgba(255,255,255,.95)', boxShadow: t.sombra('0 24px 50px rgba(0,0,0,.3)'), padding: '40px 30px', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
+              <div style={{ fontSize: 56 }}><Insignia t={t} em={2.1} icono={b.icono} /></div>
+              <div data-ajustar="2" data-fs={54} style={{ ...t.tit, fontSize: 54, color: t.p.oscuro, marginTop: 24, width: '100%', overflow: 'hidden' }}>{b.titulo}</div>
+              <div data-ajustar="4" data-fs={34} style={{ fontSize: 34, lineHeight: 1.3, fontWeight: 500, color: mezclar(t.p.oscuro, '#FFFFFF', 0.25), marginTop: 14, width: '100%', overflow: 'hidden' }}>{b.texto}</div>
+            </div>
+          ))}
+        </div>
+      </Lienzo>
+    )
+  }
   const items = [...(f2.beneficios ?? []).map((b) => ({ icono: b.icono, texto: b.titulo })), ...(plan.foto3.datos ?? []).slice(0, f2.beneficios?.length >= 4 ? 0 : 1).map((x) => ({ icono: x.icono, texto: `${x.valor} · ${x.etiqueta}` }))]
   return (
     <ConEscena t={t} r={r} url={r.escenas.foto2} titular={f2.titular} subtitulo={f2.subtitulo}
@@ -454,9 +518,32 @@ function Beneficio({ plan, d, r }: Props) {
   )
 }
 
-function Lifestyle({ plan, d, r }: Props) {
+function Lifestyle({ plan, d: d0, r, composicion }: Props) {
+  const c = composicion ?? d0.escena
+  const d = ['degradado', 'panel', 'banda'].includes(c) ? { ...d0, escena: c as Diseno['escena'] } : d0
   const t = tema(d)
   const f4 = plan.foto4
+  if (c === 'partida') return <Partida t={t} r={r} url={r.escenas.foto4} titular={f4.titular} subtitulo={f4.subtitulo} items={(f4.claves ?? []).map((k) => ({ icono: k.icono, titulo: k.texto }))} />
+  if (c === 'cita') {
+    return (
+      <Lienzo ancho={2000} alto={2000} t={t} blanco>
+        <Escena t={t} r={r} url={r.escenas.foto4} x={0} y={0} w={2000} h={2000} />
+        <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(70% 55% at 50% 45%, rgba(0,0,0,.62) 0%, rgba(0,0,0,.42) 60%, rgba(0,0,0,.7) 100%)' }} />
+        <MarcaTexto t={t} r={r} claro />
+        <div style={{ ...abs(150, 520, 1700, 760), display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ width: 140, height: 10, borderRadius: 5, background: t.p.acento, marginBottom: 46 }} />
+          <Titular t={t} texto={f4.titular} ancho={1700} tam={150} claro alinear="center" sub={f4.subtitulo} subTam={50} enFlujo />
+        </div>
+        <div style={{ ...abs(60, 1560, 1880, 340), display: 'flex', gap: 24, alignItems: 'stretch' }}>
+          {(f4.claves ?? []).slice(0, 4).map((k, i) => (
+            <div key={i} data-llenar={40} style={{ flex: 1, minWidth: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+              <Tarjeta t={t} sobreFoto unaLinea={false} izq={<Insignia t={t} em={2.3} icono={k.icono} />} titulo={k.texto} />
+            </div>
+          ))}
+        </div>
+      </Lienzo>
+    )
+  }
   return (
     <ConEscena t={t} r={r} url={r.escenas.foto4} titular={f4.titular} subtitulo={f4.subtitulo}
       abajo={(_, panel) => (
@@ -467,10 +554,11 @@ function Lifestyle({ plan, d, r }: Props) {
   )
 }
 
-function Detalles({ plan, d, r }: Props) {
+function Detalles({ plan, d, r, composicion }: Props) {
   const t = tema(d)
   const f3 = plan.foto3
-  const etiquetas = (f3.etiquetas ?? []).slice(0, d.detalles === 'alrededor' ? 6 : 5)
+  const c = composicion ?? d.detalles
+  const etiquetas = (f3.etiquetas ?? []).slice(0, c === 'lista' ? 5 : 6)
   const mini = (q: Plan['foto3']['etiquetas'][number], em: number, borde: string) => {
     const u = r.minis[claveMini(q.foto, q.caja)]
     return u
@@ -478,7 +566,57 @@ function Detalles({ plan, d, r }: Props) {
       : <Insignia t={t} em={em} icono="lupa" />
   }
   const datos = (f3.datos ?? []).map((x) => ({ icono: x.icono, texto: `${x.valor} · ${x.etiqueta}` }))
-  if (d.detalles === 'alrededor' && r.pieza) {
+  if (c === 'lupas') {
+    // El producto arriba y cada pieza en un círculo grande, como una lupa, con su nombre y para qué sirve
+    const n = etiquetas.length, cols = n <= 4 ? Math.max(2, n) : 3, filas = Math.ceil(n / cols)
+    const anchoCelda = Math.floor(1880 / cols), lado = filas > 1 ? Math.min(300, anchoCelda - 120) : Math.min(400, anchoCelda - 70)
+    return (
+      <Lienzo ancho={2000} alto={2000} t={t}>
+        <Titular t={t} texto={f3.titular} x={80} y={70} ancho={1840} tam={112} alinear="center" sub={f3.subtitulo} subTam={42} />
+        <Producto t={t} img={r.heroe} x={560} y={430} w={880} h={filas > 1 ? 420 : 560} />
+        <div style={{ ...abs(60, filas > 1 ? 900 : 1000, 1880, filas > 1 ? 1060 : 640), display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, rowGap: 30 }}>
+          {etiquetas.map((q, i) => {
+            const u = r.minis[claveMini(q.foto, q.caja)]
+            return (
+              <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: '0 24px' }}>
+                <div style={{ width: lado, height: lado, borderRadius: '50%', border: `10px solid ${t.p.acento}`, boxShadow: t.sombra(`0 18px 40px ${t.p.oscuro}33`), background: u ? `url('${u}') center / cover` : t.sup, position: 'relative' }}>
+                  <div style={{ ...t.tit, position: 'absolute', right: -8, top: -8, width: 74, height: 74, borderRadius: '50%', background: t.p.oscuro, color: '#FFFFFF', fontSize: 34, textTransform: 'none', ...centro }}>{String(i + 1).padStart(2, '0')}</div>
+                </div>
+                <div data-ajustar="1" data-fs={52} style={{ ...t.tit, fontSize: 52, maxWidth: anchoCelda - 40, whiteSpace: 'nowrap', marginTop: 22, color: t.tinta }}>{q.texto}</div>
+                <div data-ajustar="2" data-fs={31} style={{ fontSize: 31, lineHeight: 1.3, fontWeight: 500, color: t.tinta2, width: anchoCelda - 60, marginTop: 8, overflow: 'hidden' }}>{q.detalle}</div>
+              </div>
+            )
+          })}
+        </div>
+        {filas === 1 && <Franja t={t} items={datos} y={1690} alto={250} />}
+      </Lienzo>
+    )
+  }
+  if (c === 'mosaico') {
+    // Tarjetas con la pieza en grande arriba y su explicación debajo; la franja de datos al pie
+    const n = etiquetas.length, cols = n <= 4 ? 2 : 3, filas = Math.ceil(n / cols)
+    return (
+      <Lienzo ancho={2000} alto={2000} t={t}>
+        <Titular t={t} texto={f3.titular} x={80} y={70} ancho={1840} tam={112} alinear="center" sub={f3.subtitulo} subTam={42} />
+        <div style={{ ...abs(60, 430, 1880, 1180), display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${filas}, 1fr)`, gap: 28 }}>
+          {etiquetas.map((q, i) => {
+            const u = r.minis[claveMini(q.foto, q.caja)]
+            return (
+              <div key={i} style={{ borderRadius: t.rad(32), overflow: 'hidden', background: t.oscuro ? 'rgba(255,255,255,.06)' : '#FFFFFF', boxShadow: t.sombra(`0 14px 34px ${t.p.oscuro}1F`), display: 'flex', flexDirection: filas > 1 ? 'row' : 'column', minHeight: 0 }}>
+                <div style={{ flex: filas > 1 ? '0 0 44%' : '0 0 58%', background: u ? `url('${u}') center / cover` : t.sup, borderBottom: filas > 1 ? undefined : `6px solid ${t.p.acento}`, borderRight: filas > 1 ? `6px solid ${t.p.acento}` : undefined }} />
+                <div data-llenar={56} style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', padding: '.6em .7em', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '.2em' }}>
+                  <div style={{ ...t.tit, fontSize: '1em', color: t.tinta }}>{q.texto}</div>
+                  <div style={{ fontSize: '.6em', lineHeight: 1.3, fontWeight: 500, color: t.tinta2 }}>{q.detalle}</div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+        <Franja t={t} items={datos} y={1660} alto={270} />
+      </Lienzo>
+    )
+  }
+  if (c === 'alrededor' && r.pieza) {
     const pz = r.pieza
     // El recorte de la foto principal, centrado; las piezas a izquierda y derecha según dónde caen, con una línea hasta la pieza
     const bx = 600, by = 480, bw = 800, bh = 1080
@@ -540,7 +678,8 @@ function Detalles({ plan, d, r }: Props) {
   )
 }
 
-function Comparativa({ plan, d, r }: Props) {
+function Comparativa({ plan, d: d0, r, composicion }: Props) {
+  const d = composicion ? { ...d0, comparativa: composicion as Diseno['comparativa'] } : d0
   const t = tema(d)
   const { p } = t
   const f5 = plan.foto5
@@ -667,7 +806,7 @@ function Comparativa({ plan, d, r }: Props) {
   )
 }
 
-function Uso({ plan, d, r }: Props) {
+function Uso({ plan, d, r, composicion }: Props) {
   const t = tema(d)
   const { p } = t
   const f6 = plan.foto6
@@ -681,8 +820,29 @@ function Uso({ plan, d, r }: Props) {
     <div style={{ ...t.tit, width: tam, height: tam, borderRadius: d.icono === 'cuadrado' ? tam * 0.26 : '50%', background: p.acento, color: p.sobreAcento, fontSize: tam * 0.52, ...centro, textTransform: 'none', boxShadow: t.sombra('0 8px 20px rgba(0,0,0,.25)') }}>{String(i + 1).padStart(2, '0')}</div>
   )
   const titular = <Titular t={t} texto={f6.titular} x={80} y={70} ancho={1840} tam={112} alinear="center" sub={f6.subtitulo} subTam={42} />
+  const c = composicion ?? d.pasos
 
-  if (d.pasos === 'filas') {
+  if (c === 'linea') {
+    // Una línea de tiempo: cada paso en un círculo grande, unidos por una línea, con su número, título y texto debajo
+    // El bloque (círculo + título + texto) centrado en el alto que queda bajo el titular
+    const lado = 560, arriba = 760, xs = pasos.map((_, i) => 60 + i * 633 + (600 - lado) / 2)
+    return (
+      <Lienzo ancho={2000} alto={2000} t={t}>
+        {titular}
+        <div style={{ ...abs(xs[0] + lado / 2, arriba + lado / 2 - 4, (xs[xs.length - 1] ?? xs[0]) - xs[0], 8), background: `repeating-linear-gradient(90deg, ${t.p.acento} 0 26px, transparent 26px 44px)` }} />
+        {pasos.map((paso, i) => (
+          <div key={i}>
+            <div style={{ ...abs(xs[i], arriba, lado, lado), borderRadius: '50%', border: `12px solid ${t.oscuro ? 'rgba(255,255,255,.9)' : '#FFFFFF'}`, boxShadow: t.sombra(`0 24px 50px ${p.oscuro}40`), ...fondoFoto(i) }} />
+            <div style={{ ...abs(xs[i] + lado - 130, arriba - 14) }}>{numero(i, 140)}</div>
+            <div data-ajustar="1" data-fs={66} style={{ ...abs(60 + i * 633, arriba + lado + 50, undefined, undefined), ...t.tit, fontSize: 66, maxWidth: 600, width: 600, whiteSpace: 'nowrap', textAlign: 'center', color: t.tinta }}>{paso.titulo}</div>
+            <div data-ajustar="4" data-fs={38} style={{ ...abs(80 + i * 633, arriba + lado + 150, 560, undefined), fontSize: 38, lineHeight: 1.35, fontWeight: 500, color: t.tinta2, textAlign: 'center', overflow: 'hidden' }}>{paso.texto}</div>
+          </div>
+        ))}
+      </Lienzo>
+    )
+  }
+
+  if (c === 'filas') {
     return (
       <Lienzo ancho={2000} alto={2000} t={t}>
         {titular}
@@ -704,7 +864,7 @@ function Uso({ plan, d, r }: Props) {
     )
   }
 
-  if (d.pasos === 'numeros') {
+  if (c === 'numeros') {
     return (
       <Lienzo ancho={2000} alto={2000} t={t}>
         {titular}
@@ -741,13 +901,14 @@ function Uso({ plan, d, r }: Props) {
   )
 }
 
-function Cierre({ plan, d, r }: Props) {
+function Cierre({ plan, d, r, composicion }: Props) {
   const t = tema(d)
   const { p } = t
   const f7 = plan.foto7
-  const incluye = (f7.incluye ?? []).slice(0, 5)
+  const central = composicion === 'central'
+  const incluye = (f7.incluye ?? []).slice(0, central ? 4 : 5)
   const nPack = Math.max(1, ...incluye.slice(0, 1).map((x) => Number((x.cantidad || '').match(/\d+/)?.[0] ?? 1)))
-  const x = 1140, y = 460, w = 800, h = 1080
+  const [x, y, w, h] = central ? [460, 420, 1080, 820] : [1140, 460, 800, 1080]
   const fondoTarjeta = `radial-gradient(80% 70% at 50% 40%, #FFFFFF 0%, ${mezclar(p.oscuro, '#FFFFFF', 0.95)} 55%, ${mezclar(p.acento, '#FFFFFF', 0.7)} 100%)`
   let tarjeta: ReactNode
   const img = (im: ImagenLista, estilo: CSSProperties) => (
@@ -786,6 +947,29 @@ function Cierre({ plan, d, r }: Props) {
     </div>
   )
   const esenciales = incluye.length <= 2 ? (plan.foto3.datos ?? []).slice(0, 4) : []
+  const cantidad = (it: (typeof incluye)[number]) => (
+    <div style={{ width: '2.4em', height: '2.4em', borderRadius: '50%', background: '#FFFFFF', border: `.08em solid ${p.acento}`, flex: 'none', ...centro }}><span style={{ ...t.tit, fontSize: '.95em', color: p.oscuro, textTransform: 'none' }}>{it.cantidad}×</span></div>
+  )
+  if (central) {
+    // El producto en una tarjeta grande en el centro, lo que trae en fila debajo y para quién es al pie
+    const fila = incluye.length ? incluye.map((it) => ({ izq: cantidad(it), titulo: it.pieza, texto: it.para_que })) : []
+    const relleno = fila.length <= 2 ? (plan.foto3.datos ?? []).slice(0, 4 - fila.length).map((x2) => ({ izq: <Insignia t={t} em={2.4} icono={x2.icono} />, titulo: x2.valor, texto: x2.etiqueta })) : []
+    const todas = [...fila, ...relleno]
+    return (
+      <Lienzo ancho={2000} alto={2000} t={t}>
+        <Titular t={t} texto={f7.titular} x={80} y={70} ancho={1840} tam={112} alinear="center" sub={f7.subtitulo} subTam={42} />
+        {tarjeta}
+        <div style={{ ...abs(60, 1280, 1880, 300), display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, todas.length)}, 1fr)`, gap: 22 }}>
+          {todas.map((it, i) => (
+            <div key={i} data-llenar={50} style={{ overflow: 'hidden', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+              <Tarjeta t={t} unaLinea={false} izq={it.izq} titulo={it.titulo} texto={it.texto} />
+            </div>
+          ))}
+        </div>
+        <Franja t={t} items={(f7.ideal_para ?? []).slice(0, 5).map((s) => ({ icono: 'check', texto: s }))} y={1630} alto={290} />
+      </Lienzo>
+    )
+  }
   return (
     <Lienzo ancho={2000} alto={2000} t={t}>
       <Titular t={t} texto={f7.titular} x={80} y={70} ancho={1840} tam={112} alinear="center" sub={f7.subtitulo} subTam={42} />
@@ -804,10 +988,38 @@ function Cierre({ plan, d, r }: Props) {
   )
 }
 
-function Aplus1({ plan, d, r }: Props) {
+function Aplus1({ plan, d, r, composicion }: Props) {
   const t = tema(d)
   const a1 = plan.aplus1
   const datos = a1.datos ?? []
+  const tarjeta = (x: (typeof datos)[number], i: number, tt: Tema = t) => <Tarjeta key={i} t={tt} blanca={!tt.oscuro} unaLinea={false} izq={<Insignia t={tt} em={2.1} contenido={String(i + 1).padStart(2, '0')} />} titulo={x.valor} texto={x.etiqueta} />
+  if (composicion === 'centrado') {
+    // El producto en el centro y los datos a los dos lados
+    const mitad = Math.ceil(datos.length / 2)
+    return (
+      <Lienzo ancho={1940} alto={1200} t={t}>
+        <Titular t={t} texto={a1.titular} x={170} y={60} ancho={1600} tam={92} alinear="center" sub={a1.subtitulo} subTam={34} />
+        <MarcaTexto t={t} r={r} y={40} />
+        <Producto t={t} img={r.heroe} x={640} y={380} w={660} h={760} />
+        <Bloque x={70} y={400} w={560} h={720} max={60} gap=".5em">{datos.slice(0, mitad).map((x, i) => tarjeta(x, i))}</Bloque>
+        <Bloque x={1310} y={400} w={560} h={720} max={60} gap=".5em">{datos.slice(mitad).map((x, i) => tarjeta(x, i + mitad))}</Bloque>
+      </Lienzo>
+    )
+  }
+  if (composicion === 'banda') {
+    // Banda oscura a la izquierda con el titular y los datos; el producto sobre claro a la derecha
+    const tOscuro: Tema = { ...t, oscuro: true, tinta: '#FFFFFF', tinta2: 'rgba(255,255,255,.78)', sup: 'rgba(255,255,255,.08)' }
+    return (
+      <Lienzo ancho={1940} alto={1200} t={t}>
+        <div style={{ ...abs(0, 0, 1060, 1200), background: `linear-gradient(160deg, ${t.p.oscuro}, ${mezclar(t.p.oscuro, t.p.acento, 0.35)})` }} />
+        <div style={{ ...abs(1060, 0, 10, 1200), background: t.p.acento }} />
+        <Titular t={tOscuro} texto={a1.titular} x={80} y={80} ancho={900} tam={96} claro sub={a1.subtitulo} subTam={34} />
+        <Bloque x={80} y={470} w={900} h={660} max={66} gap=".5em">{datos.map((x, i) => tarjeta(x, i, tOscuro))}</Bloque>
+        <MarcaTexto t={t} r={r} y={40} />
+        <Producto t={t} img={r.heroe} x={1150} y={150} w={720} h={960} />
+      </Lienzo>
+    )
+  }
   const palabraLarga = Math.max(0, ...datos.flatMap((x) => `${x.valor} ${x.etiqueta}`.split(/\s+/).map((w) => w.length)))
   const rejilla = datos.length >= 4 && palabraLarga <= 11
   const tarjetas = datos.map((x, i) => <Tarjeta key={i} t={t} blanca={!t.oscuro} unaLinea={false} izq={<Insignia t={t} em={2.1} contenido={String(i + 1).padStart(2, '0')} />} titulo={x.valor} texto={x.etiqueta} />)
@@ -823,10 +1035,36 @@ function Aplus1({ plan, d, r }: Props) {
   )
 }
 
-function Aplus2({ plan, d, r }: Props) {
+function Aplus2({ plan, d, r, composicion }: Props) {
   const t = tema(d)
   const { p } = t
   const a2 = plan.aplus2
+  if (composicion === 'rejilla') {
+    // Cuatro tarjetas con la pieza en grande, su número y su explicación
+    const etis = (plan.foto3.etiquetas ?? []).slice(0, 4)
+    return (
+      <Lienzo ancho={1940} alto={1200} t={t}>
+        <Titular t={t} texto={a2.titular} x={80} y={50} ancho={1780} tam={92} alinear="center" />
+        <div style={{ ...abs(80, 290, 1780, 860), display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, etis.length)}, 1fr)`, gap: 30 }}>
+          {etis.map((q, i) => {
+            const u = r.minis[claveMini(q.foto, q.caja)]
+            return (
+              <div key={i} style={{ borderRadius: t.rad(34), overflow: 'hidden', background: t.oscuro ? 'rgba(255,255,255,.06)' : '#FFFFFF', boxShadow: t.sombra(`0 16px 36px ${p.oscuro}22`), display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                <div style={{ height: 430, flex: 'none', background: u ? `url('${u}') center / cover` : t.sup, position: 'relative' }}>
+                  <div style={{ ...t.tit, position: 'absolute', left: 22, top: 22, width: 84, height: 84, borderRadius: '50%', background: p.acento, color: p.sobreAcento, fontSize: 38, textTransform: 'none', ...centro }}>{String(i + 1).padStart(2, '0')}</div>
+                </div>
+                <div style={{ height: 8, background: p.acento, flex: 'none' }} />
+                <div data-llenar={50} style={{ flex: 1, minHeight: 0, overflow: 'hidden', padding: '.5em .6em', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '.2em' }}>
+                  <div style={{ ...t.tit, fontSize: '1em', color: t.tinta }}>{q.texto}</div>
+                  <div style={{ fontSize: '.62em', lineHeight: 1.3, fontWeight: 500, color: t.tinta2 }}>{q.detalle}</div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </Lienzo>
+    )
+  }
   const pz = r.pieza
   const bw = 820, bh = 900
   const esc = pz ? Math.min(bw / pz.ancho, bh / pz.alto) : 1
@@ -880,7 +1118,8 @@ function Aplus2({ plan, d, r }: Props) {
   )
 }
 
-function Aplus3({ plan, d, r }: Props) {
+function Aplus3({ plan, d: d0, r, composicion }: Props) {
+  const d = composicion ? { ...d0, escena: composicion as Diseno['escena'] } : d0
   const t = tema(d)
   const { p } = t
   const a3 = plan.aplus3
@@ -920,12 +1159,38 @@ function Aplus3({ plan, d, r }: Props) {
   )
 }
 
-function Aplus4({ plan, d, r }: Props) {
+function Aplus4({ plan, d, r, composicion }: Props) {
   const t = tema(d)
   const { p } = t
   const a4 = plan.aplus4
   const sello = plan.marca.sello
   const radio = d.tarjeta === 'pildora' ? '.6em' : d.tarjeta === 'recta' ? 0 : `${(0.6 * d.radio) / 40}em`
+  const pregunta = (q: (typeof a4.preguntas)[number], i: number) => (
+    <div key={i} style={{ background: t.oscuro ? 'rgba(255,255,255,.08)' : '#FFFFFF', borderRadius: radio, padding: '.55em .8em', boxShadow: t.sombra(`0 .25em .6em ${p.oscuro}14`), borderLeft: `.28em solid ${p.acento}`, border: d.tarjeta === 'contorno' ? `.05em solid ${p.acento}` : undefined }}>
+      <div style={{ ...t.tit, fontSize: '1em', lineHeight: 1.1 }}>{q.pregunta}</div>
+      <div style={{ fontSize: '.72em', lineHeight: 1.35, fontWeight: 500, color: t.tinta2, marginTop: '.2em' }}>{q.respuesta}</div>
+    </div>
+  )
+  if (composicion === 'columnas') {
+    // El titular a lo ancho, las preguntas en dos columnas y el producto con el sello en una franja a la derecha
+    const ps = a4.preguntas ?? []
+    const mitad = Math.ceil(ps.length / 2)
+    return (
+      <Lienzo ancho={1940} alto={1200} t={t}>
+        <Titular t={t} texto={a4.titular} x={80} y={60} ancho={1300} tam={92} />
+        <Bloque x={80} y={330} w={640} h={820} max={50} gap=".5em">{ps.slice(0, mitad).map(pregunta)}</Bloque>
+        <Bloque x={750} y={330} w={640} h={820} max={50} gap=".5em">{ps.slice(mitad).map((q, i) => pregunta(q, i + mitad))}</Bloque>
+        <div style={{ ...abs(1450, 0, 490, 1200), background: `linear-gradient(170deg, ${p.oscuro}, ${mezclar(p.oscuro, p.acento, 0.35)})` }} />
+        <Producto t={{ ...t, oscuro: true }} img={r.heroe} x={1490} y={90} w={410} h={560} />
+        <div style={{ ...abs(1480, 720, 430), textAlign: 'center' }}>
+          {d.marcaVisible && d.marcaModo === 'logo' && r.logo && <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 18 }}><Logo t={t} logo={r.logo} maxAncho={340} maxAlto={80} claro /></div>}
+          <div data-ajustar="1" data-fs={38} style={{ ...t.tit, fontSize: 38, color: mezclar(p.acento, '#FFFFFF', 0.2), whiteSpace: 'nowrap', maxWidth: 400, margin: '0 auto' }}>{sello?.linea1}</div>
+          <div data-ajustar="1" data-fs={60} style={{ ...t.tit, fontSize: 60, color: '#FFFFFF', whiteSpace: 'nowrap', maxWidth: 400, margin: '0 auto' }}>{sello?.linea2}</div>
+          <div data-ajustar="1" data-fs={44} style={{ ...t.tit, fontSize: 44, color: mezclar(p.acento, '#FFFFFF', 0.2), whiteSpace: 'nowrap', maxWidth: 400, margin: '0 auto' }}>{sello?.linea3}</div>
+        </div>
+      </Lienzo>
+    )
+  }
   return (
     <Lienzo ancho={1940} alto={1200} t={t}>
       <div style={{ ...abs(80, 60, 1140, 1080), display: 'flex', flexDirection: 'column' }}>

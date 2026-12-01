@@ -7,7 +7,7 @@ import { useRef, useState, type DragEvent } from 'react'
 import { CheckCircle2, CircleDashed, FileText, ImagePlus, Loader2, Sparkles, Trash2, TriangleAlert, Wand2 } from 'lucide-react'
 import { Boton } from '@/components/ui-ls'
 import type { EstadoDeEscena, Plan, ProyectoCompleto } from '@/lib/imagenes-listing/tipos'
-import { Campo, CLASE_CAMPO, Seccion, dolares } from './piezas'
+import { Campo, CLASE_CAMPO, Interruptor, Seccion, dolares } from './piezas'
 import { errorLegible } from './PanelImagen'
 
 const ESTUDIO = 'linear-gradient(45deg, #eee 25%, transparent 25%, transparent 75%, #eee 75%), linear-gradient(45deg, #eee 25%, #fff 25%, #fff 75%, #eee 75%)'
@@ -49,12 +49,21 @@ export function Progreso({ datos }: { datos: ProyectoCompleto }) {
   )
 }
 
+export interface InfoDelProducto {
+  nombre: string
+  marca: string
+  notas: string
+  asin: string
+  busquedas: string
+  sinPersonas: boolean
+}
+
 export function PanelProducto({ datos, enlaces, plan, info, onInfo, onSubir, subiendo, onQuitarFoto, onGenerar, generando, onBorrar }: {
   datos: ProyectoCompleto
   enlaces: Record<string, string>
   plan: Plan | null
-  info: { nombre: string; marca: string; notas: string }
-  onInfo: (i: { nombre: string; marca: string; notas: string }) => void
+  info: InfoDelProducto
+  onInfo: (i: InfoDelProducto) => void
   onSubir: (archivos: File[]) => void
   subiendo: { hecho: number; total: number } | null
   onQuitarFoto: (id: string) => void
@@ -127,6 +136,18 @@ export function PanelProducto({ datos, enlaces, plan, info, onInfo, onSubir, sub
       <Seccion titulo="Lo que sabemos del producto" ayuda="Descripción, ficha de Amazon, manual, medidas, para quién es, qué lo hace mejor… Cuanto más, mejores textos. También puedes soltar aquí archivos .txt.">
         <textarea className={`${CLASE_CAMPO} min-h-[220px] resize-y font-[450] leading-relaxed`} value={info.notas} onChange={(e) => onInfo({ ...info, notas: e.target.value })} placeholder="Pega aquí todo lo que tengas del producto…" maxLength={60_000} />
         <p className="mt-1 flex items-center gap-1 text-[11px] text-[var(--ls-t4)]"><FileText size={12} /> {info.notas.length.toLocaleString('es-ES')} caracteres</p>
+      </Seccion>
+
+      <Seccion titulo="Para que escriba mejor y gaste menos">
+        <div className="space-y-3">
+          <Campo etiqueta="ASIN en Amazon (opcional)" ayuda="Si ya se vende y SEO tiene sus datos, la IA usa las búsquedas reales de los compradores (Brand Analytics).">
+            <input className={`${CLASE_CAMPO} uppercase`} value={info.asin} onChange={(e) => onInfo({ ...info, asin: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) })} placeholder="B0XXXXXXXX" />
+          </Campo>
+          <Campo etiqueta="Búsquedas importantes (opcional)" ayuda="Una por línea: las palabras con las que el comprador lo busca. Van a los titulares y textos.">
+            <textarea className={`${CLASE_CAMPO} min-h-[70px] resize-y`} value={info.busquedas} onChange={(e) => onInfo({ ...info, busquedas: e.target.value })} placeholder={'chaira de afilar\nafilador de cuchillos profesional'} maxLength={3000} />
+          </Campo>
+          <Interruptor activo={info.sinPersonas} onCambio={(v) => onInfo({ ...info, sinPersonas: v })} texto="Escenas sin personas" detalle="Para productos difíciles de sujetar (cuchillos, herramientas, instrumentos…): más baratas y sin manos raras." />
+        </div>
       </Seccion>
 
       <Seccion titulo="Crear con IA" ayuda={`Llevas ${dolares(datos.coste)} en este producto.`}>

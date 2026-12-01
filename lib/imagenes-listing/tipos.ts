@@ -176,6 +176,8 @@ export type IdImagen = (typeof IMAGENES)[number]['id']
 /** Lo que el editor guarda de cada imagen además del plan: ocultarla del ZIP, la escena que va en ella… */
 export interface AjustesDeImagen {
   oculta?: boolean
+  /** La composición de esta imagen (una de COMPOSICIONES en Plantillas.tsx); sin ella, la del diseño general */
+  composicion?: string
   /** Ruta de la escena elegida para esta imagen (si no, la elegida de su escena) */
   escena?: string | null
 }
@@ -204,8 +206,29 @@ export interface Proyecto {
   costeTextos: number
   /** El logo subido: sin fondo (sus colores) y vectorizado (un color, para pintarlo del que se quiera) */
   logo?: LogoDelProyecto | null
+  /** El kit de marca del cliente (diseño, logo y ambiente compartidos entre sus productos) */
+  kitId?: string | null
+  /** Escenas sin personas (más baratas y fiables con cuchillos, herramientas o productos difíciles de sujetar) */
+  sinPersonas?: boolean
+  /** El ASIN del producto en Amazon: sus búsquedas reales (Brand Analytics) van a los textos */
+  asin?: string
+  /** Búsquedas o palabras clave importantes, escritas a mano (una por línea) */
+  busquedas?: string
   creado: string
   creadoPor: string | null
+  actualizado: string
+}
+
+/** El kit de marca de un cliente: lo que se repite en todos sus productos */
+export interface KitDeMarca {
+  id: string
+  nombre: string
+  marca: string
+  diseno: Diseno
+  logo: LogoDelProyecto | null
+  /** Una escena aprobada de uno de sus productos: las escenas nuevas salen en el mismo set (luz, superficies, ambiente) */
+  ambiente: { ruta: string; desde: string } | null
+  creado: string
   actualizado: string
 }
 
@@ -216,6 +239,8 @@ export interface ProyectoCompleto {
   /** El plan tal como lo escribió la IA (para «deshacer mis cambios») */
   planIa: Plan | null
   escenas: Partial<Record<string, EstadoDeEscena>>
+  /** Su kit de marca, si tiene */
+  kit: KitDeMarca | null
   /** ruta → enlace firmado (12 h) */
   enlaces: Record<string, string>
   coste: number

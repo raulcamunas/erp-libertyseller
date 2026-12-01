@@ -14,19 +14,19 @@ import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { Boton, CabeceraDeModulo, Confirmacion, EstadoVacio, Esqueleto, Insignia, PanelLateral, Pestanas } from '@/components/ui-ls'
 import { completarDiseno, enlaceDeFuentes, PAREJAS, parejaDe } from '@/lib/imagenes-listing/estilos'
-import { IMAGENES, type AjustesDeImagen, type Diseno, type IdImagen, type Plan, type Proyecto, type ProyectoCompleto } from '@/lib/imagenes-listing/tipos'
+import { IMAGENES, type AjustesDeImagen, type Diseno, type IdImagen, type KitDeMarca, type Plan, type Proyecto, type ProyectoCompleto } from '@/lib/imagenes-listing/tipos'
 import { cssDeFuentes, descargarBlob, esperarFuentes, formatoPeso, jpegOptimo, nombreDeArchivo, PERFILES, pintar, zip, type PerfilDePeso } from './exportar'
 import { PanelDiseno } from './PanelDiseno'
 import { CLAVE_DE_TEXTOS, ESCENA_DE_IMAGEN, PanelImagen } from './PanelImagen'
-import { PanelProducto } from './PanelProducto'
+import { PanelProducto, type InfoDelProducto } from './PanelProducto'
 import { Chips, dolares, Seccion } from './piezas'
-import { TAMANOS, type Recursos } from './Plantillas'
+import { COMPOSICIONES, composicionPorDefecto, TAMANOS, type Recursos } from './Plantillas'
 import { prepararFoto, prepararLogo } from './procesado'
 import { normalizarPlan, useRecursos } from './useRecursos'
 import { Vista, type VistaRef } from './Vista'
 
 type Pestana = 'imagen' | 'diseno' | 'producto'
-interface Info { nombre: string; marca: string; notas: string }
+type Info = InfoDelProducto
 
 const api = async <T,>(url: string, init?: RequestInit): Promise<T> => {
   const r = await fetch(url, { cache: 'no-store', ...init, headers: init?.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json', ...init?.headers } : init?.headers })
@@ -58,7 +58,7 @@ function useAncho<T extends HTMLElement>(): [(el: T | null) => void, number] {
 }
 
 /** El visor a pantalla completa: la imagen lo más grande que quepa, con flechas (y ← →) para pasar y Esc para cerrar */
-function Visor({ sel, onSel, onCerrar, plan, d, r }: { sel: IdImagen; onSel: (id: IdImagen) => void; onCerrar: () => void; plan: Plan; d: Diseno; r: Recursos }) {
+function Visor({ sel, onSel, onCerrar, plan, d, r, ajustes }: { sel: IdImagen; onSel: (id: IdImagen) => void; onCerrar: () => void; plan: Plan; d: Diseno; r: Recursos; ajustes: Proyecto['imagenes'] }) {
   const [tam, setTam] = useState({ w: 0, h: 0 })
   const idx = IMAGENES.findIndex((i) => i.id === sel)
   const mover = useCallback((k: number) => onSel(IMAGENES[(idx + k + IMAGENES.length) % IMAGENES.length].id), [idx, onSel])
@@ -86,7 +86,7 @@ function Visor({ sel, onSel, onCerrar, plan, d, r }: { sel: IdImagen; onSel: (id
       </div>
       <div className="flex items-center gap-5" onClick={(e) => e.stopPropagation()}>
         <button type="button" aria-label="Anterior" className={boton} onClick={() => mover(-1)}><ChevronLeft size={24} /></button>
-        <Vista key={`v-${sel}`} id={sel} plan={plan} d={d} r={r} ancho={ancho} className="rounded-[4px] shadow-2xl" />
+        <Vista key={`v-${sel}`} id={sel} plan={plan} d={d} r={r} ancho={ancho} composicion={ajustes[sel]?.composicion} className="rounded-[4px] shadow-2xl" />
         <button type="button" aria-label="Siguiente" className={boton} onClick={() => mover(1)}><ChevronRight size={24} /></button>
       </div>
     </div>,
@@ -101,7 +101,9 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
   const [plan, setPlanLocal] = useState<Plan | null>(null)
   const [diseno, setDisenoLocal] = useState<Diseno | null>(null)
   const [ajustes, setAjustesLocal] = useState<Proyecto['imagenes']>({})
-  const [info, setInfoLocal] = useState<Info>({ nombre: '', marca: '', notas: '' })
+  const [info, setInfoLocal] = useState<Info>({ nombre: '', marca: '', notas: '', asin: '', busquedas: '', sinPersonas: false })
+  const [avisos, setAvisos] = useState<Partial<Record<IdImagen, string[]>>>({})
+  const [kits, setKits] = useState<KitDeMarca[] | null>(null)
   const [sel, setSel] = useState<IdImagen>('principal')
   const [pestana, setPestana] = useState<Pestana>('imagen')
   const [error, setError] = useState<string | null>(null)
@@ -138,7 +140,7 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
       }
       if (!tocado.current.diseno) setDisenoLocal(j.proyecto.diseno ? completarDiseno(j.proyecto.diseno, j.plan) : j.plan ? completarDiseno(null, j.plan) : null)
       if (!tocado.current.ajustes) setAjustesLocal(j.proyecto.imagenes ?? {})
-      if (!tocado.current.info) setInfoLocal({ nombre: j.proyecto.nombre, marca: j.proyecto.marca, notas: j.proyecto.notas })
+      if (!tocado.current.info) setInfoLocal({ nombre: j.proyecto.nombre, marca: j.proyecto.marca, notas: j.proyecto.notas, asin: j.proyecto.asin ?? '', busquedas: j.proyecto.busquedas ?? '', sinPersonas: !!j.proyecto.sinPersonas })
       setError(null)
     } catch (e) {
       setError((e as Error).message)
@@ -245,9 +247,9 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
     } catch (e) { toast.error((e as Error).message) }
   }
 
-  const rehacerEscena = async (clave: string, instruccion: string) => {
+  const rehacerEscena = async (clave: string, instruccion: string, sinPersonas?: boolean) => {
     try {
-      await api(`/api/imagenes-listing/${id}`, { method: 'POST', body: JSON.stringify({ accion: 'escena', clave, instruccion }) })
+      await api(`/api/imagenes-listing/${id}`, { method: 'POST', body: JSON.stringify({ accion: 'escena', clave, instruccion, sinPersonas }) })
       await cargar()
     } catch (e) { toast.error((e as Error).message) }
   }
@@ -266,6 +268,56 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
       toast.error((e as Error).message)
       await cargar()
     }
+  }
+
+  /* ------------------------------------------------------------------------------------------------ kit de marca y copiar estilo */
+  const cargarKits = useCallback(async () => {
+    try { setKits((await api<{ kits: KitDeMarca[] }>('/api/imagenes-listing/kits')).kits) } catch { setKits([]) }
+  }, [])
+  useEffect(() => { if (pestana === 'diseno' && kits === null) void cargarKits() }, [pestana, kits, cargarKits])
+
+  const aplicarKit = async (kid: string | null) => {
+    try {
+      await guardarAhora.current()
+      await api(`/api/imagenes-listing/${id}`, { method: 'POST', body: JSON.stringify({ accion: 'kit', kitId: kid }) })
+      // El diseño pasa a ser el del kit: se deja de mandar el de la pantalla y se lee el del servidor
+      if (kid) tocado.current.diseno = false
+      await cargar()
+      toast.success(kid ? 'Kit aplicado: diseño, logo y marca del cliente' : 'Kit desvinculado (el diseño se queda)')
+    } catch (e) { toast.error((e as Error).message) }
+  }
+  const guardarKit = async (o: { nombre?: string; kitId?: string }) => {
+    try {
+      await guardarAhora.current()
+      await api(`/api/imagenes-listing/${id}`, { method: 'POST', body: JSON.stringify({ accion: 'guardar-kit', ...o }) })
+      await Promise.all([cargar(), cargarKits()])
+      toast.success(o.kitId ? 'Kit actualizado: los productos nuevos de esta marca saldrán así' : 'Kit guardado: aplícalo a los demás productos de esta marca')
+    } catch (e) { toast.error((e as Error).message) }
+  }
+  const quitarAmbiente = async (kid: string) => {
+    try {
+      await api(`/api/imagenes-listing/kits?kit=${kid}&ambiente=1`, { method: 'DELETE' })
+      await cargar()
+    } catch (e) { toast.error((e as Error).message) }
+  }
+  const fijarAmbiente = async (ruta: string) => {
+    try {
+      await api(`/api/imagenes-listing/${id}`, { method: 'POST', body: JSON.stringify({ accion: 'ambiente', ruta }) })
+      await cargar()
+      toast.success('Ambiente de la marca guardado: las escenas nuevas de sus productos saldrán en este set')
+    } catch (e) { toast.error((e as Error).message) }
+  }
+  const copiarEstilo = async (f: File) => {
+    if (!d) return
+    try {
+      const fd = new FormData()
+      fd.append('imagen', f, f.name)
+      const j = await api<{ cambios: Partial<Diseno>; explicacion: string }>(`/api/imagenes-listing/${id}/estilo`, { method: 'POST', body: fd })
+      const antes = d
+      setDiseno({ ...d, ...j.cambios, colores: { ...d.colores, ...(j.cambios.colores ?? {}) } })
+      toast.success(j.explicacion || 'Estilo copiado', { duration: 12_000, action: { label: 'Deshacer', onClick: () => setDiseno(antes) } })
+      void cargar()
+    } catch (e) { toast.error((e as Error).message) }
   }
 
   const reescribir = async (instruccion: string) => {
@@ -442,7 +494,7 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
               <div ref={refGrande} className="flex justify-center bg-[repeating-conic-gradient(var(--ls-sup2)_0%_25%,var(--ls-sup)_0%_50%)] bg-[length:22px_22px] p-3">
                 {anchoGrande > 0 && (
                   <button type="button" title="Ver a pantalla completa" onClick={() => setVisor(true)} className="cursor-zoom-in">
-                    <Vista key={`g-${sel}`} id={sel} plan={listo.p} d={listo.d} r={listo.r}
+                    <Vista key={`g-${sel}`} id={sel} plan={listo.p} d={listo.d} r={listo.r} composicion={ajustes[sel]?.composicion}
                       ancho={Math.min(anchoGrande, TAMANOS[sel][0] === 2000 ? 760 : 900)} className="rounded-[6px] shadow-[var(--ls-sombra-2)]" />
                   </button>
                 )}
@@ -459,7 +511,9 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
                       return (
                         <button key={i.id} type="button" onClick={() => { setSel(i.id); setPestana('imagen') }} title={i.nombre}
                           className={`relative flex-none overflow-hidden rounded-[8px] border-2 transition ${sel === i.id ? 'border-[var(--ls-acc-graf)]' : 'border-transparent hover:border-[var(--ls-linea2)]'} ${ajustes[i.id]?.oculta ? 'opacity-40' : ''}`}>
-                          <Vista ref={(v) => { vistas.current[i.id] = v }} id={i.id} plan={listo.p} d={listo.d} r={listo.r} ancho={g === 'listing' ? 112 : 172} diferir />
+                          <Vista ref={(v) => { vistas.current[i.id] = v }} id={i.id} plan={listo.p} d={listo.d} r={listo.r} ancho={g === 'listing' ? 112 : 172} diferir composicion={ajustes[i.id]?.composicion}
+                            onAvisos={(a) => setAvisos((x) => (JSON.stringify(x[i.id] ?? []) === JSON.stringify(a) ? x : { ...x, [i.id]: a }))} />
+                          {(avisos[i.id]?.length ?? 0) > 0 && <span title={avisos[i.id]!.join('\n')} className="absolute left-1 top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--ls-e-ambar)] px-1 text-[10px] font-bold text-black">{avisos[i.id]!.length}</span>}
                           <span className="absolute inset-x-0 bottom-0 truncate bg-black/60 px-1 text-[9.5px] font-medium text-white">{i.nombre}</span>
                           {gen && <span className="absolute right-1 top-1 rounded-full bg-black/70 p-0.5"><Loader2 size={11} className="animate-spin text-white" /></span>}
                         </button>
@@ -481,12 +535,16 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
               {pestana === 'imagen' && plan && (
                 <PanelImagen imagen={sel} nombre={nombreDeImagen(sel)} plan={plan} planIa={datos.planIa} fotos={fotos} enlaces={enlaces} escenas={datos.escenas} ajustes={ajustes[sel] ?? {}}
                   onPlan={setPlan} onAjustes={(a: AjustesDeImagen) => setAjustes({ ...ajustes, [sel]: a })} onReescribir={reescribir} onEscena={rehacerEscena}
-                  onElegir={(c, ruta) => void elegir(c, { ruta })} onAprobar={(c, v) => void elegir(c, { aprobado: v })} onDescargar={() => void descargar([sel])} />
+                  onElegir={(c, ruta) => void elegir(c, { ruta })} onAprobar={(c, v) => void elegir(c, { aprobado: v })} onDescargar={() => void descargar([sel])}
+                  avisos={avisos[sel] ?? []} composiciones={COMPOSICIONES[sel]} composicion={ajustes[sel]?.composicion ?? (listo ? composicionPorDefecto(sel, listo.d) : undefined)}
+                  muestra={(c) => (listo ? <Vista key={`m-${sel}-${c}`} id={sel} plan={listo.p} d={listo.d} r={listo.r} ancho={124} diferir composicion={c} /> : null)}
+                  sinPersonas={info.sinPersonas} onAmbiente={datos.kit ? fijarAmbiente : undefined} />
               )}
               {pestana === 'diseno' && plan && d && (
                 <PanelDiseno d={d} plan={plan} onCambio={setDiseno} onMarca={(m) => setPlan({ ...plan, producto: { ...plan.producto, marca: m } })}
                   logo={datos.proyecto.logo && enlaces[datos.proyecto.logo.ruta] ? { url: enlaces[datos.proyecto.logo.ruta], vector: datos.proyecto.logo.vector } : null}
-                  onSubirLogo={subirLogo} onQuitarLogo={quitarLogo} />
+                  onSubirLogo={subirLogo} onQuitarLogo={quitarLogo}
+                  kits={kits} kit={datos.kit ?? null} enlaces={enlaces} onAplicarKit={aplicarKit} onGuardarKit={guardarKit} onQuitarAmbiente={quitarAmbiente} onCopiarEstilo={copiarEstilo} />
               )}
               {pestana === 'producto' && panelProducto}
             </div>
@@ -511,6 +569,17 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
           </Seccion>
           <Seccion titulo="Tamaño del listing"><Chips etiqueta="Tamaño del listing" opciones={[{ id: '2000', nombre: '2000 × 2000 (zoom)' }, { id: '1600', nombre: '1600 × 1600' }]} valor={ladoListing} onCambio={setLadoListing} /></Seccion>
           <Seccion titulo="Tamaño de las A+"><Chips etiqueta="Tamaño A+" opciones={[{ id: '970', nombre: '970 × 600 (el de Amazon)' }, { id: '1940', nombre: '1940 × 1200 (doble)' }]} valor={tamAplus} onCambio={setTamAplus} /></Seccion>
+          {visibles.some((v) => (avisos[v]?.length ?? 0) > 0) && (
+            <Seccion titulo="Antes de descargar" ayuda="Avisos de calidad: no impiden la descarga.">
+              <ul className="space-y-1.5">
+                {visibles.filter((v) => (avisos[v]?.length ?? 0) > 0).map((v) => (
+                  <li key={v} className="text-[12px] leading-snug text-[var(--ls-t2)]">
+                    <button type="button" className="font-semibold text-[var(--ls-e-ambar)] hover:underline" onClick={() => { setSel(v); setPestana('imagen'); setPanelDescarga(false) }}>{nombreDeImagen(v)}</button>: {avisos[v]!.join(' ')}
+                  </li>
+                ))}
+              </ul>
+            </Seccion>
+          )}
           <Seccion titulo={`Van ${visibles.length} de ${IMAGENES.length}`} ayuda="Quita una desde su panel («En la descarga»).">
             <ul className="space-y-1">
               {IMAGENES.map((i) => {
@@ -528,7 +597,7 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
         </div>
       </PanelLateral>
 
-      {visor && listo && <Visor sel={sel} onSel={setSel} onCerrar={() => setVisor(false)} plan={listo.p} d={listo.d} r={listo.r} />}
+      {visor && listo && <Visor sel={sel} onSel={setSel} onCerrar={() => setVisor(false)} plan={listo.p} d={listo.d} r={listo.r} ajustes={ajustes} />}
 
       <Confirmacion abierto={borrar} onCambio={setBorrar} titulo="¿Borrar este producto?" descripcion="Se borran sus fotos, sus textos y todas las escenas de la IA. No se puede deshacer." palabra="BORRAR" textoConfirmar="Borrar" onConfirmar={borrarProyecto} />
     </div>

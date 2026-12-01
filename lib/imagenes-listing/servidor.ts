@@ -21,13 +21,13 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { precioDe } from '@/lib/ia/precios'
 import { MANUAL_DE_IMAGENES } from './manual'
 import { controlarTextos } from './control'
-import { disenoInicial } from './estilos'
+import { COMPARATIVAS, DETALLES, ESCENAS_ESTILO, FONDOS, FRANJAS, ICONOS_ESTILO, PAREJAS, PASOS, TARJETAS, TITULARES, completarDiseno, disenoInicial } from './estilos'
 import {
   ESQUEMA_MANOS, ESQUEMA_PLAN, ESQUEMA_REVISION, ESQUEMA_TEXTO_IMPRESO, INSTRUCCIONES_CORRECCION, INSTRUCCIONES_MANOS, INSTRUCCIONES_PLAN,
   INSTRUCCIONES_REVISION, INSTRUCCIONES_TEXTO_IMPRESO, INSTRUCCIONES_TEXTOS_DE_IMAGEN, MANOS, SIN_TEXTO,
 } from './plan'
 import { cortesDeTriptico, mascaraDeFondo } from './recorte'
-import type { ClaveDeEscena, EstadoDeEscena, FotoDelBanco, IdImagen, IntentoDeEscena, Plan, Proyecto, ProyectoCompleto, ResumenDeProyecto } from './tipos'
+import type { ClaveDeEscena, Diseno, EstadoDeEscena, FotoDelBanco, IdImagen, IntentoDeEscena, KitDeMarca, Plan, Proyecto, ProyectoCompleto, ResumenDeProyecto } from './tipos'
 
 export const BUCKET = 'imagenes-listing'
 const MODELO_PLAN = 'gpt-6-sol'
@@ -114,7 +114,7 @@ export async function listarProyectos(): Promise<ResumenDeProyecto[]> {
     .sort((a, b) => b.actualizado.localeCompare(a.actualizado))
 }
 
-export async function crearProyecto(datos: { nombre: string; marca: string; notas: string; creadoPor: string | null }): Promise<Proyecto> {
+export async function crearProyecto(datos: { nombre: string; marca: string; notas: string; creadoPor: string | null; kitId?: string | null }): Promise<Proyecto> {
   const s = db()
   await asegurarBucket(s)
   const p: Proyecto = {
@@ -122,7 +122,8 @@ export async function crearProyecto(datos: { nombre: string; marca: string; nota
     fotos: [], diseno: null, imagenes: {}, plan: { estado: 'sin' }, costeTextos: 0, creado: ahora(), creadoPor: datos.creadoPor, actualizado: ahora(),
   }
   await escribirJson(s, `${carpeta(p.id)}/proyecto.json`, p)
-  return p
+  if (datos.kitId) await aplicarKit(p.id, datos.kitId)
+  return (await leerProyecto(p.id)) ?? p
 }
 
 export async function leerProyecto(id: string): Promise<Proyecto | null> {
@@ -204,12 +205,14 @@ export async function proyectoCompleto(id: string): Promise<ProyectoCompleto | n
   const proyecto = await leerProyecto(id)
   if (!proyecto) return null
   proyecto.plan = planVigente(proyecto)
-  const [plan, planIa, escenas] = await Promise.all([leerJson<Plan>(s, `${carpeta(id)}/plan.json`), leerJson<Plan>(s, `${carpeta(id)}/plan-ia.json`), leerEscenas(s, id)])
+  const [plan, planIa, escenas, kit] = await Promise.all([leerJson<Plan>(s, `${carpeta(id)}/plan.json`), leerJson<Plan>(s, `${carpeta(id)}/plan-ia.json`), leerEscenas(s, id), proyecto.kitId ? leerKit(proyecto.kitId) : Promise.resolve(null)])
   const rutas: string[] = []
+  if (kit?.logo?.ruta) rutas.push(kit.logo.ruta)
+  if (kit?.ambiente?.ruta) rutas.push(kit.ambiente.ruta)
   if (proyecto.logo?.ruta) rutas.push(proyecto.logo.ruta)
   for (const f of proyecto.fotos) rutas.push(f.ruta, f.rutaRecorte)
   for (const e of Object.values(escenas)) for (const i of e?.intentos ?? []) rutas.push(i.ruta, ...(i.partes ?? []))
-  return { proyecto, plan, planIa, escenas, enlaces: await firmar(s, rutas), coste: await costeDe(s, proyecto, escenas) }
+  return { proyecto, plan, planIa, escenas, kit, enlaces: await firmar(s, rutas), coste: await costeDe(s, proyecto, escenas) }
 }
 
 export async function guardarPlanEditado(id: string, plan: Plan) {
@@ -261,6 +264,114 @@ export async function quitarLogo(id: string) {
     q.logo = null
   })
   if (vieja) await db().storage.from(BUCKET).remove([vieja])
+}
+
+/* ======================================================================================================================= KITS DE MARCA */
+// Un kit por cliente o marca en kits/<id>.json (y su logo y su ambiente en kits/<id>/): lo que se repite en todos sus productos
+const rutaKit = (kid: string) => `kits/${kid}.json`
+const kitValido = (kid: string) => /^[0-9a-f-]{36}$/i.test(kid)
+
+async function copiar(s: Db, de: string, a: string) {
+  const { error } = await s.storage.from(BUCKET).copy(de, a)
+  if (error) throw new Error(`No se ha podido copiar ${de}: ${error.message}`)
+}
+
+export async function listarKits(): Promise<KitDeMarca[]> {
+  const s = db()
+  await asegurarBucket(s)
+  const { data } = await s.storage.from(BUCKET).list('kits', { limit: 500 })
+  const kits = await Promise.all((data ?? []).filter((x) => x.id && x.name.endsWith('.json')).map((x) => leerJson<KitDeMarca>(s, `kits/${x.name}`)))
+  return kits.filter((k): k is KitDeMarca => !!k).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+}
+
+export async function leerKit(kid: string): Promise<KitDeMarca | null> {
+  if (!kitValido(kid)) return null
+  return leerJson<KitDeMarca>(db(), rutaKit(kid))
+}
+
+/** Guarda el diseño y el logo de un producto como kit (nuevo, o pisando uno que ya existe) y deja el producto unido a él */
+export async function guardarKitDesde(id: string, o: { nombre?: string; kitId?: string }): Promise<KitDeMarca> {
+  const s = db()
+  const p = await leerProyecto(id)
+  if (!p) throw new Error('Ese proyecto no existe')
+  const plan = await leerJson<Plan>(s, `${carpeta(id)}/plan.json`)
+  const previo = o.kitId ? await leerKit(o.kitId) : null
+  if (o.kitId && !previo) throw new Error('Ese kit no existe')
+  const kid = previo?.id ?? randomUUID()
+  let logo = previo?.logo ?? null
+  if (p.logo) {
+    const destino = `kits/${kid}/logo-${Date.now().toString(36)}.png`
+    await copiar(s, p.logo.ruta, destino)
+    if (logo?.ruta) await s.storage.from(BUCKET).remove([logo.ruta])
+    logo = { ...p.logo, ruta: destino }
+  }
+  const kit: KitDeMarca = {
+    id: kid, nombre: (o.nombre ?? previo?.nombre ?? plan?.producto.marca ?? p.marca ?? 'Kit').trim().slice(0, 80) || 'Kit',
+    marca: plan?.producto.marca || p.marca || previo?.marca || '', diseno: completarDiseno(p.diseno, plan), logo,
+    ambiente: previo?.ambiente ?? null, creado: previo?.creado ?? ahora(), actualizado: ahora(),
+  }
+  await escribirJson(s, rutaKit(kid), kit)
+  await cambiarProyecto(id, (q) => { q.kitId = kid })
+  return kit
+}
+
+/** Aplica un kit a un producto: su diseño, su logo y su marca (si el producto no tiene) */
+export async function aplicarKit(id: string, kid: string | null) {
+  const s = db()
+  if (!kid) {
+    await cambiarProyecto(id, (q) => { q.kitId = null })
+    return
+  }
+  const kit = await leerKit(kid)
+  if (!kit) throw new Error('Ese kit no existe')
+  let logo: Proyecto['logo'] = null
+  if (kit.logo) {
+    const destino = `${carpeta(id)}/logo-${Date.now().toString(36)}.png`
+    await copiar(s, kit.logo.ruta, destino)
+    logo = { ...kit.logo, ruta: destino }
+  }
+  let vieja: string | undefined
+  await cambiarProyecto(id, (q) => {
+    q.kitId = kid
+    q.diseno = { ...kit.diseno }
+    if (logo) { vieja = q.logo?.ruta; q.logo = logo }
+    if (!q.marca && kit.marca) q.marca = kit.marca
+  })
+  if (vieja) await s.storage.from(BUCKET).remove([vieja])
+}
+
+/** Una escena aprobada de este producto pasa a ser el ambiente de su kit: las escenas nuevas de la marca salen en el mismo set */
+export async function fijarAmbiente(id: string, rutaEscena: string) {
+  const s = db()
+  const p = await leerProyecto(id)
+  if (!p?.kitId) throw new Error('Este producto no tiene kit de marca: guárdalo antes como kit')
+  if (!rutaEscena.startsWith(`${carpeta(id)}/escenas/`) || !/\.(jpg|webp|png)$/.test(rutaEscena)) throw new Error('Esa escena no es de este producto')
+  const kit = await leerKit(p.kitId)
+  if (!kit) throw new Error('El kit de este producto ya no existe')
+  const destino = `kits/${kit.id}/ambiente-${Date.now().toString(36)}.jpg`
+  await copiar(s, rutaEscena, destino)
+  if (kit.ambiente?.ruta) await s.storage.from(BUCKET).remove([kit.ambiente.ruta])
+  kit.ambiente = { ruta: destino, desde: p.nombre }
+  kit.actualizado = ahora()
+  await escribirJson(s, rutaKit(kit.id), kit)
+  return kit
+}
+
+export async function quitarAmbiente(kid: string) {
+  const s = db()
+  const kit = await leerKit(kid)
+  if (!kit) return
+  if (kit.ambiente?.ruta) await s.storage.from(BUCKET).remove([kit.ambiente.ruta])
+  kit.ambiente = null
+  kit.actualizado = ahora()
+  await escribirJson(s, rutaKit(kid), kit)
+}
+
+export async function borrarKit(kid: string) {
+  const s = db()
+  const kit = await leerKit(kid)
+  if (!kit) return
+  await s.storage.from(BUCKET).remove([rutaKit(kid), ...(kit.logo ? [kit.logo.ruta] : []), ...(kit.ambiente ? [kit.ambiente.ruta] : [])])
 }
 
 /* ======================================================================================================================= OPENAI */
@@ -364,13 +475,44 @@ async function corregirTextos(p: Proyecto, plan: Plan): Promise<{ plan: Plan; co
   return { plan, coste }
 }
 
+/**
+ * Las búsquedas con las que los compradores llegan al producto (Brand Analytics, ya leídas por SEO en `seo_consultas`): las de más volumen
+ * del último periodo de ese ASIN, en cualquier país. Más las que escriba el equipo a mano. Si no hay nada, cadena vacía.
+ */
+async function busquedasReales(p: Proyecto): Promise<string> {
+  const lineas: string[] = []
+  const asin = (p.asin ?? '').trim().toUpperCase()
+  if (/^[A-Z0-9]{10}$/.test(asin)) {
+    try {
+      const { data } = await db().from('seo_consultas').select('consulta, periodo, desde, volumen, clics_asin, compras_asin').eq('asin', asin).order('desde', { ascending: false }).limit(1500)
+      const filas = (data ?? []) as Array<{ consulta: string; periodo: string; desde: string; volumen: number | null; clics_asin: number | null; compras_asin: number | null }>
+      const ultimo = filas.find((f) => f.periodo === 'MONTH')?.desde ?? filas[0]?.desde
+      const vistas = new Set<string>()
+      for (const f of filas.filter((x) => x.desde === ultimo).sort((a, b) => (b.volumen ?? 0) - (a.volumen ?? 0))) {
+        const q = f.consulta.trim().toLowerCase()
+        if (vistas.has(q) || vistas.size >= 25) continue
+        vistas.add(q)
+        lineas.push(`- «${f.consulta}» (volumen ${f.volumen ?? '?'}${f.compras_asin ? `, ${f.compras_asin} compras de este producto` : ''})`)
+      }
+    } catch (e) {
+      console.warn(`[imagenes-listing] búsquedas de ${asin}: ${(e as Error).message}`)
+    }
+  }
+  const manual = (p.busquedas ?? '').split(/\n|,/).map((x) => x.trim()).filter(Boolean).slice(0, 30)
+  for (const m of manual) lineas.push(`- «${m}» (prioritaria, la ha puesto el equipo)`)
+  return lineas.length
+    ? `\n\nLAS BÚSQUEDAS REALES DE LOS COMPRADORES EN AMAZON (por volumen): úsalas de forma natural en titulares, beneficios, comparativa y preguntas, sin forzarlas ni repetirlas; son las palabras con las que el comprador piensa en el producto:\n${lineas.join('\n')}`
+    : ''
+}
+
 async function generarPlan(id: string) {
   const s = db()
   const p = await leerProyecto(id)
   if (!p) return
   try {
     if (!p.fotos.length) throw new Error('Sube al menos una foto del producto')
-    const contenido: Contenido = [{ type: 'text', text: `EL MANUAL DE IMÁGENES DE LA AGENCIA:\n\n${MANUAL_DE_IMAGENES}\n\nLO QUE SABEMOS DEL PRODUCTO (notas del equipo):\n\n${loQueSabemos(p).slice(0, 40_000)}\n\nLAS FOTOS (se citan por su identificador):` }]
+    const busquedas = await busquedasReales(p)
+    const contenido: Contenido = [{ type: 'text', text: `EL MANUAL DE IMÁGENES DE LA AGENCIA:\n\n${MANUAL_DE_IMAGENES}\n\nLO QUE SABEMOS DEL PRODUCTO (notas del equipo):\n\n${loQueSabemos(p).slice(0, 40_000)}${busquedas}\n\nLAS FOTOS (se citan por su identificador):` }]
     for (const f of p.fotos.slice(0, 16)) {
       contenido.push({ type: 'text', text: `Imagen ${f.id} (archivo original: ${f.nombre}; ${f.ancho}×${f.alto} px)` })
       contenido.push({ type: 'image_url', image_url: { url: await comoDataUrl(await descargar(s, f.ruta)) } })
@@ -470,7 +612,7 @@ async function guardarIntento(id: string, claveEscena: string, n: number, png: B
 const escenaVacia = (claveEscena: ClaveDeEscena, instruccion?: string): EstadoDeEscena => ({ clave: claveEscena, estado: 'generando', inicio: ahora(), instruccion, intentos: [], elegida: null, paraRevision: false, coste: 0 })
 
 /** Genera una escena: intentos con revisión (luna general, sol las manos recortadas y el visto bueno final con personas), la versión sin personas si hace falta */
-async function generarEscena(id: string, claveEscena: ClaveDeEscena, instruccion?: string) {
+async function generarEscena(id: string, claveEscena: ClaveDeEscena, instruccion?: string, opciones: { sinPersonas?: boolean } = {}) {
   const s = db()
   const ruta = `${carpeta(id)}/escenas/${claveEscena}.json`
   const previa = await leerJson<EstadoDeEscena>(s, ruta)
@@ -501,6 +643,14 @@ async function generarEscena(id: string, claveEscena: ClaveDeEscena, instruccion
     const franja = (arriba: boolean) => `Leave the ${arriba ? 'top' : 'bottom'} quarter of the frame calm and uncluttered (a headline will be placed there).`
     const extra = instruccion ? ` ADDITIONAL REQUEST FROM THE DESIGNER (follow it): ${instruccion}` : ''
     const bodegon = (escena: string, mas = '') => `STILL LIFE WITH NO PEOPLE, NO HANDS, NO ARMS AND NO BODY PARTS anywhere in the image. ${pr.bodegon_en} ${mas} ${igual} ${estilo} ${SIN_TEXTO}${extra}`
+    // Sin personas: por producto (los difíciles de sujetar) o por escena (al rehacerla)
+    const sinPersonas = opciones.sinPersonas ?? !!p.sinPersonas
+    // El ambiente del kit de marca: una escena aprobada de otro producto de la marca, como última referencia (mismo set, luz y color)
+    const kit = p.kitId ? await leerKit(p.kitId) : null
+    const ambiente = kit?.ambiente && ['foto2', 'foto4', 'aplus3', 'pasos'].includes(claveEscena)
+      ? await sharp(await descargar(s, kit.ambiente.ruta)).resize({ width: 1024, height: 1024, fit: 'inside' }).png().toBuffer().catch(() => null)
+      : null
+    const enAmbiente = ambiente ? ' BRAND PHOTO SET: use the SAME setting, surfaces, background, props style, lighting and color grading as the LAST reference image (the brand\'s own photo set), but with this product; do not copy any other product from it.' : ''
 
     let encargo: Encargo
     let refsEscena = refs
@@ -540,13 +690,21 @@ async function generarEscena(id: string, claveEscena: ClaveDeEscena, instruccion
         `Ultra high-end e-commerce STUDIO PRODUCT PHOTOGRAPH of EXACTLY the item in the reference photo (a ${tipoDe(f) === 'envase' ? 'package / box' : 'product accessory'}), same view and angle. Reproduce EVERY printed word, letter, logo, illustration and color EXACTLY as in the reference, letter by letter. Perfectly clean, new and straight. Professional studio lighting, crisp detail. Seamless PURE WHITE background (#FFFFFF) with only a soft contact shadow; the item fills about 85% of the frame. No props, no other objects, no added text. ${soloLaFoto}${extra}` }
     } else if (claveEscena === 'foto2' || claveEscena === 'foto4') {
       const f = plan[claveEscena]
-      encargo = { tam: '1024x1024', intentos: 3, calidadBase: 'medium', notaMinima: 7, forma: 'jpg', prompt: `${f.escena_en} ${franja(f.texto_arriba)} ${uso} ${igual} ${estilo} ${SIN_TEXTO}${extra}`, bodegon: bodegon(f.escena_en, franja(f.texto_arriba)) }
+      encargo = sinPersonas
+        ? { tam: '1024x1024', intentos: 2, calidadBase: 'medium', notaMinima: 7, forma: 'jpg', prompt: bodegon(f.escena_en, `${franja(f.texto_arriba)}${enAmbiente}`) }
+        : { tam: '1024x1024', intentos: 3, calidadBase: 'medium', notaMinima: 7, forma: 'jpg', prompt: `${f.escena_en} ${franja(f.texto_arriba)} ${uso} ${igual} ${estilo}${enAmbiente} ${SIN_TEXTO}${extra}`, bodegon: bodegon(f.escena_en, `${franja(f.texto_arriba)}${enAmbiente}`) }
     } else if (claveEscena === 'aplus3') {
-      encargo = { tam: '1536x1024', intentos: 2, calidadBase: 'medium', notaMinima: 7, forma: 'jpg', prompt: `Wide photo. ${plan.aplus3.escena_en} The left 40% of the frame is dark and calm for text. ${uso} ${igual} ${estilo} ${SIN_TEXTO}${extra}`, bodegon: bodegon(plan.aplus3.escena_en, 'The left 40% of the frame is dark and calm for text.') }
+      const izquierda = 'The left 40% of the frame is dark and calm for text.'
+      encargo = sinPersonas
+        ? { tam: '1536x1024', intentos: 2, calidadBase: 'medium', notaMinima: 7, forma: 'jpg', prompt: `Wide photo. ${bodegon(plan.aplus3.escena_en, `${izquierda}${enAmbiente}`)}` }
+        : { tam: '1536x1024', intentos: 2, calidadBase: 'medium', notaMinima: 7, forma: 'jpg', prompt: `Wide photo. ${plan.aplus3.escena_en} ${izquierda} ${uso} ${igual} ${estilo}${enAmbiente} ${SIN_TEXTO}${extra}`, bodegon: bodegon(plan.aplus3.escena_en, `${izquierda}${enAmbiente}`) }
     } else if (claveEscena === 'pasos') {
       const pasos = plan.foto6.pasos.map((x, i) => `PANEL ${i + 1} (${['left', 'center', 'right'][i]}): ${x.escena_en}`).join(' ')
-      encargo = { tam: '1536x1024', intentos: 2, calidadBase: 'medium', notaMinima: 7, forma: 'pasos', prompt:
-        `A single image made of THREE EQUAL VERTICAL PANELS side by side, separated by two straight, thin, pure white vertical gutters; each panel is a separate vertical photo of the same person in the same place, showing one step: ${pasos} ${uso} ${igual} ${estilo} ${SIN_TEXTO}${extra}` }
+      encargo = sinPersonas
+        ? { tam: '1536x1024', intentos: 2, calidadBase: 'medium', notaMinima: 7, forma: 'pasos', prompt:
+          `A single image made of THREE EQUAL VERTICAL PANELS side by side, separated by two straight, thin, pure white vertical gutters; each panel is a separate vertical STILL LIFE photo in the same place, with NO PEOPLE, NO HANDS and NO BODY PARTS: the product and the objects arranged to show each step clearly (its position, what goes where, the result). ${pasos} ${igual} ${estilo}${enAmbiente} ${SIN_TEXTO}${extra}` }
+        : { tam: '1536x1024', intentos: 2, calidadBase: 'medium', notaMinima: 7, forma: 'pasos', prompt:
+          `A single image made of THREE EQUAL VERTICAL PANELS side by side, separated by two straight, thin, pure white vertical gutters; each panel is a separate vertical photo of the same person in the same place, showing one step: ${pasos} ${uso} ${igual} ${estilo}${enAmbiente} ${SIN_TEXTO}${extra}` }
     } else if (claveEscena === 'generico') {
       // La alternativa barata de la comparativa: modelo barato, sin revisión, y sin su fondo blanco
       const { png, coste } = await generarImagen(`${plan.foto5.generico_en} Centered on a pure white background, soft shadow. ${SIN_TEXTO}${extra}`, '1024x1024', [], MODELO_BARATO, 'medium')
@@ -568,6 +726,8 @@ async function generarEscena(id: string, claveEscena: ClaveDeEscena, instruccion
       throw new Error(`Escena desconocida: ${claveEscena}`)
     }
 
+    if (ambiente) refsEscena = [...refsEscena.slice(0, 4), ambiente]
+    if (sinPersonas && ['foto2', 'foto4', 'aplus3', 'pasos'].includes(claveEscena)) usoRevision = 'Still life with NO people and NO hands: hands or people in the image are a mistake.'
     // Los intentos, con su revisión
     let mejor: IntentoDeEscena | null = null
     let corregir: string[] = []
@@ -579,7 +739,7 @@ async function generarEscena(id: string, claveEscena: ClaveDeEscena, instruccion
       const guardado = await guardarIntento(id, claveEscena, n, png, encargo.forma)
       const { v, coste: cr } = await revisar(png, refsRevision, usoRevision, erroresRevision, hechosRevision)
       e.coste += cr
-      if (tipo === 'bodegon' && v.cajas_manos.length) Object.assign(v, { ok: false, nota: Math.min(v.nota, 4), problemas: ['hands appeared in the no-people version', ...v.problemas] })
+      if ((tipo === 'bodegon' || (sinPersonas && claveEscena !== 'render' && !claveEscena.startsWith('render-'))) && v.cajas_manos.length) Object.assign(v, { ok: false, nota: Math.min(v.nota, 4), problemas: ['hands appeared in the no-people version', ...v.problemas] })
       if (tipo === 'intento' && v.cajas_manos.length) {
         const m = await revisarManos(png, v.cajas_manos, usoRevision, erroresRevision)
         e.coste += m.coste
@@ -704,12 +864,12 @@ async function lanzarEscenasEnTanda(id: string, claves: ClaveDeEscena[]) {
   }))
 }
 
-export async function lanzarEscena(id: string, claveEscena: ClaveDeEscena, instruccion?: string): Promise<boolean> {
+export async function lanzarEscena(id: string, claveEscena: ClaveDeEscena, instruccion?: string, opciones: { sinPersonas?: boolean } = {}): Promise<boolean> {
   if (enCurso.has(`${id}:${claveEscena}`)) return false
   const s = db()
   const previa = await leerJson<EstadoDeEscena>(s, `${carpeta(id)}/escenas/${claveEscena}.json`)
   await escribirJson(s, `${carpeta(id)}/escenas/${claveEscena}.json`, { ...escenaVacia(claveEscena, instruccion), intentos: previa?.intentos ?? [], coste: previa?.coste ?? 0 })
-  return lanzar(`${id}:${claveEscena}`, () => generarEscena(id, claveEscena, instruccion?.slice(0, 600)))
+  return lanzar(`${id}:${claveEscena}`, () => generarEscena(id, claveEscena, instruccion?.slice(0, 600), opciones))
 }
 
 export async function lanzarTodasLasEscenas(id: string): Promise<boolean> {
@@ -749,10 +909,63 @@ export async function reescribirTextos(id: string, imagen: IdImagen, instruccion
   if (!p || !plan || !k) throw new Error('Esta imagen no tiene textos que reescribir')
   const esquema = (ESQUEMA_PLAN as { properties: Record<string, unknown> }).properties[k]
   const { datos, coste } = await pedirJson<Plan[typeof k]>(MODELO_PLAN, INSTRUCCIONES_TEXTOS_DE_IMAGEN,
-    `LO QUE SABEMOS DEL PRODUCTO:\n${loQueSabemos(p).slice(0, 8000)}\nHechos: ${plan.producto.hechos.join(' | ')}\nMarca de venta: ${plan.producto.marca}\n\nLO QUE PIDE EL EQUIPO: ${instruccion.slice(0, 600)}\n\nLOS TEXTOS DE LA IMAGEN:\n${JSON.stringify(plan[k])}`,
+    `LO QUE SABEMOS DEL PRODUCTO:\n${loQueSabemos(p).slice(0, 8000)}\nHechos: ${plan.producto.hechos.join(' | ')}\nMarca de venta: ${plan.producto.marca}${await busquedasReales(p)}\n\nLO QUE PIDE EL EQUIPO: ${instruccion.slice(0, 600)}\n\nLOS TEXTOS DE LA IMAGEN:\n${JSON.stringify(plan[k])}`,
     esquema, 'low', 6000)
   const nuevo = { ...plan, [k]: conservar(plan[k], datos) } as Plan
   await escribirJson(s, `${carpeta(id)}/plan.json`, nuevo)
   await cambiarProyecto(id, (q) => { q.costeTextos = (q.costeTextos ?? 0) + coste })
   return nuevo
+}
+
+/* ======================================================================================================================= COPIAR EL ESTILO DE UNA IMAGEN */
+const opciones = (l: ReadonlyArray<{ id: string; nombre: string; detalle?: string }>) => l.map((o) => `${o.id} (${o.nombre}${o.detalle ? `: ${o.detalle}` : ''})`).join('; ')
+const ids = (l: ReadonlyArray<{ id: string }>) => l.map((o) => o.id)
+
+const ESQUEMA_ESTILO = {
+  type: 'object', additionalProperties: false,
+  properties: {
+    pareja: { type: 'string', enum: PAREJAS.map((x) => x.id) }, mayusculas: { type: 'boolean' },
+    oscuro: { type: 'string' }, acento: { type: 'string' }, claro: { type: 'string' },
+    titular: { type: 'string', enum: ids(TITULARES) }, tarjeta: { type: 'string', enum: ids(TARJETAS) }, icono: { type: 'string', enum: ids(ICONOS_ESTILO) },
+    franja: { type: 'string', enum: ids(FRANJAS) }, fondo: { type: 'string', enum: ids(FONDOS) }, escena: { type: 'string', enum: ids(ESCENAS_ESTILO) },
+    comparativa: { type: 'string', enum: ids(COMPARATIVAS) }, pasos: { type: 'string', enum: ids(PASOS) }, detalles: { type: 'string', enum: ids(DETALLES) },
+    radio: { type: 'number' }, sombras: { type: 'boolean' }, explicacion: { type: 'string' },
+  },
+  required: ['pareja', 'mayusculas', 'oscuro', 'acento', 'claro', 'titular', 'tarjeta', 'icono', 'franja', 'fondo', 'escena', 'comparativa', 'pasos', 'detalles', 'radio', 'sombras', 'explicacion'],
+}
+
+const INSTRUCCIONES_ESTILO = `Eres el director de arte de una agencia de Amazon. Te paso una imagen de listing (o de contenido A+) que le gusta al equipo. Describe su ESTILO
+eligiendo, entre las opciones del editor, las que más se le parecen. No describas el producto: solo el diseño.
+- pareja (tipografía de titulares y texto): ${PAREJAS.map((x) => `${x.id} (${x.nombre}: ${x.titulo.familia}${x.mayusculas ? ', en mayúsculas' : ''}; para ${x.para})`).join('; ')}
+- mayusculas: si los titulares van en mayúsculas.
+- oscuro, acento, claro: colores REALES de la imagen en #RRGGBB: oscuro = el de los textos y bandas oscuras; acento = el color vivo de cajas, iconos y detalles; claro = el fondo de las infografías.
+- titular: ${opciones(TITULARES)}
+- tarjeta (cómo son las cajas de texto): ${opciones(TARJETAS)}
+- icono: ${opciones(ICONOS_ESTILO)}
+- franja (la banda de iconos): ${opciones(FRANJAS)}
+- fondo (de las infografías): ${opciones(FONDOS)}
+- escena (cómo va el texto sobre las fotos): ${opciones(ESCENAS_ESTILO)}
+- comparativa: ${opciones(COMPARATIVAS)}; pasos: ${opciones(PASOS)}; detalles: ${opciones(DETALLES)} (si la imagen no lo muestra, el que mejor encaje con su estilo)
+- radio: lo redondeado de las esquinas, de 0 (rectas) a 60 (muy redondas). sombras: si hay sombras.
+- explicacion: UNA frase en español de lo que has copiado («Tipografía condensada en mayúsculas, negro y amarillo, titulares en caja…»).`
+
+/** El estilo de una imagen de ejemplo, traducido a los ajustes del editor (gpt-6-luna con visión, ≈ medio céntimo) */
+export async function estiloDeImagen(id: string, imagen: Buffer): Promise<{ cambios: Partial<Diseno>; explicacion: string; coste: number }> {
+  const contenido: Contenido = [{ type: 'text', text: 'LA IMAGEN DE EJEMPLO:' }, { type: 'image_url', image_url: { url: await comoDataUrl(imagen, 1280) } }]
+  const { datos: r, coste } = await pedirJson<{
+    pareja: string; mayusculas: boolean; oscuro: string; acento: string; claro: string; titular: Diseno['titular']; tarjeta: Diseno['tarjeta']; icono: Diseno['icono']
+    franja: Diseno['franja']; fondo: Diseno['fondo']; escena: Diseno['escena']; comparativa: Diseno['comparativa']; pasos: Diseno['pasos']; detalles: Diseno['detalles']
+    radio: number; sombras: boolean; explicacion: string
+  }>(MODELO_JUEZ_GENERAL, INSTRUCCIONES_ESTILO, contenido, ESQUEMA_ESTILO, 'low', 4000)
+  await cambiarProyecto(id, (q) => { q.costeTextos = (q.costeTextos ?? 0) + coste })
+  const hex = (c: string, d: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c.toUpperCase() : d)
+  return {
+    cambios: {
+      pareja: r.pareja, mayusculas: r.mayusculas, colores: { oscuro: hex(r.oscuro, '#1E1B18'), acento: hex(r.acento, '#F26212'), claro: hex(r.claro, '#FAF7F3') },
+      titular: r.titular, tarjeta: r.tarjeta, icono: r.icono, franja: r.franja, fondo: r.fondo, escena: r.escena, comparativa: r.comparativa, pasos: r.pasos,
+      detalles: r.detalles, radio: Math.max(0, Math.min(60, Math.round(r.radio))), sombras: r.sombras,
+    },
+    explicacion: r.explicacion.slice(0, 300),
+    coste,
+  }
 }

@@ -5,7 +5,8 @@
  * sustituye a la foto real.
  */
 import { useState } from 'react'
-import { Check, ChevronDown, Download, EyeOff, Loader2, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, TriangleAlert, Wand2 } from 'lucide-react'
+import { Check, ChevronDown, Download, EyeOff, Loader2, Palmtree, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, TriangleAlert, Wand2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { Boton, Insignia } from '@/components/ui-ls'
 import { ICONOS_DISPONIBLES } from '@/lib/imagenes-listing/plan'
 import type { AjustesDeImagen, EstadoDeEscena, FotoDelBanco, IdImagen, Plan } from '@/lib/imagenes-listing/tipos'
@@ -129,12 +130,19 @@ const haceCuanto = (iso: string) => {
 }
 
 /** Una escena: sus intentos (con la nota del revisor), elegir uno y rehacerla con una indicación */
-function PanelEscena({ nombre, coste, escena, enlaces, onElegir, onRehacer, render, onAprobar, extra }: {
-  nombre: string; coste: string; escena?: EstadoDeEscena; enlaces: Record<string, string>; onElegir: (ruta: string) => void; onRehacer: (instruccion: string) => Promise<void>
+function PanelEscena({ nombre, coste, escena, enlaces, onElegir, onRehacer, render, onAprobar, extra, conPersonas, sinPersonasPorDefecto, onAmbiente }: {
+  nombre: string; coste: string; escena?: EstadoDeEscena; enlaces: Record<string, string>; onElegir: (ruta: string) => void; onRehacer: (instruccion: string, sinPersonas?: boolean) => Promise<void>
   render?: boolean; onAprobar?: (v: boolean) => void; extra?: React.ReactNode
+  /** La escena puede llevar personas (se ofrece hacerla sin ellas) */
+  conPersonas?: boolean
+  sinPersonasPorDefecto?: boolean
+  /** Hay kit de marca: esta escena puede ser su ambiente */
+  onAmbiente?: (ruta: string) => Promise<void>
 }) {
   const [instruccion, setInstruccion] = useState('')
   const [lanzando, setLanzando] = useState(false)
+  const [sinPersonas, setSinPersonas] = useState(!!sinPersonasPorDefecto)
+  const [fijando, setFijando] = useState(false)
   const elegida = escena?.intentos.find((i) => i.ruta === escena.elegida)
   const generando = escena?.estado === 'generando'
   return (
@@ -178,9 +186,15 @@ function PanelEscena({ nombre, coste, escena, enlaces, onElegir, onRehacer, rend
           <Interruptor activo={!!escena.aprobado} onCambio={onAprobar} texto="Usar el render en vez de la foto real" detalle={escena.aprobado ? 'Sale en la principal y en todas las que llevan el producto.' : escena.motivoRechazo ?? 'Se usa el recorte de la foto real.'} />
         </div>
       )}
+      {onAmbiente && escena?.estado === 'lista' && escena.elegida && (
+        <Boton tamano="sm" variante="fantasma" icono={Palmtree} cargando={fijando} className="mt-2" onClick={async () => { setFijando(true); try { await onAmbiente(escena.elegida!) } finally { setFijando(false) } }}>
+          Usar como ambiente de la marca
+        </Boton>
+      )}
       <div className="mt-3 space-y-2">
         <textarea className={`${CLASE_CAMPO} min-h-[56px] resize-y`} rows={2} value={instruccion} onChange={(e) => setInstruccion(e.target.value)} placeholder="Qué cambiarías (opcional): «más luz», «en una cocina de madera», «que se vea la caja»…" maxLength={600} />
-        <Boton variante="secundario" icono={RefreshCw} cargando={lanzando} disabled={generando} onClick={async () => { setLanzando(true); try { await onRehacer(instruccion.trim()); setInstruccion('') } finally { setLanzando(false) } }}>
+        {conPersonas && <Interruptor activo={sinPersonas} onCambio={setSinPersonas} texto="Sin personas" detalle="Solo el producto y su ambiente: más barato y sin manos raras." />}
+        <Boton variante="secundario" icono={RefreshCw} cargando={lanzando} disabled={generando} onClick={async () => { setLanzando(true); try { await onRehacer(instruccion.trim(), conPersonas ? sinPersonas : undefined); setInstruccion('') } finally { setLanzando(false) } }}>
           {escena ? 'Rehacer' : 'Generar'} · {coste}
         </Boton>
       </div>
@@ -190,7 +204,7 @@ function PanelEscena({ nombre, coste, escena, enlaces, onElegir, onRehacer, rend
 
 const SUGERENCIAS = ['Más corto y directo', 'Más emocional', 'Más técnico, con cifras', 'Enfocado a regalo', 'Habla al comprador de tú', 'Sin repetir palabras del titular']
 
-export function PanelImagen({ imagen, nombre, plan, planIa, fotos, enlaces, escenas, ajustes, onPlan, onAjustes, onReescribir, onEscena, onElegir, onAprobar, onDescargar }: {
+export function PanelImagen({ imagen, nombre, plan, planIa, fotos, enlaces, escenas, ajustes, onPlan, onAjustes, onReescribir, onEscena, onElegir, onAprobar, onDescargar, avisos, composiciones, composicion, muestra, sinPersonas, onAmbiente }: {
   imagen: IdImagen
   nombre: string
   plan: Plan
@@ -202,10 +216,19 @@ export function PanelImagen({ imagen, nombre, plan, planIa, fotos, enlaces, esce
   onPlan: (p: Plan) => void
   onAjustes: (a: AjustesDeImagen) => void
   onReescribir: (instruccion: string) => Promise<void>
-  onEscena: (clave: string, instruccion: string) => Promise<void>
+  onEscena: (clave: string, instruccion: string, sinPersonas?: boolean) => Promise<void>
   onElegir: (clave: string, ruta: string) => void
   onAprobar: (clave: string, aprobado: boolean) => void
   onDescargar: () => void
+  /** Los avisos de calidad de esta imagen */
+  avisos: string[]
+  /** Las composiciones de esta imagen, la que está puesta y una miniatura de cada una */
+  composiciones?: ReadonlyArray<{ id: string; nombre: string }>
+  composicion?: string
+  muestra: (composicion: string) => ReactNode
+  /** El producto va sin personas por defecto */
+  sinPersonas: boolean
+  onAmbiente?: (ruta: string) => Promise<void>
 }) {
   const [pedido, setPedido] = useState('')
   const [reescribiendo, setReescribiendo] = useState(false)
@@ -222,6 +245,30 @@ export function PanelImagen({ imagen, nombre, plan, planIa, fotos, enlaces, esce
         <Boton tamano="sm" variante="fantasma" icono={ajustes.oculta ? EyeOff : Check} onClick={() => onAjustes({ ...ajustes, oculta: !ajustes.oculta })}>{ajustes.oculta ? 'Fuera de la descarga' : 'En la descarga'}</Boton>
         <Boton tamano="sm" variante="secundario" icono={Download} onClick={onDescargar}>Descargar</Boton>
       </div>
+
+      {avisos.length > 0 && (
+        <div className="mx-4 mt-3 rounded-[12px] border border-[color-mix(in_srgb,var(--ls-e-ambar)_40%,transparent)] bg-[color-mix(in_srgb,var(--ls-e-ambar)_10%,transparent)] px-3 py-2.5">
+          <p className="mb-1 flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ls-e-ambar)]"><TriangleAlert size={14} /> Antes de descargarla</p>
+          <ul className="space-y-1 text-[12px] leading-snug text-[var(--ls-t2)]">{avisos.map((a) => <li key={a}>· {a}</li>)}</ul>
+        </div>
+      )}
+
+      {composiciones && composiciones.length > 1 && (
+        <Seccion titulo="Composición" ayuda="Gratis. Cómo se reparte esta imagen; el resto del diseño se queda.">
+          <div className="grid grid-cols-3 gap-2">
+            {composiciones.map((c) => {
+              const activa = c.id === composicion
+              return (
+                <button key={c.id} type="button" onClick={() => onAjustes({ ...ajustes, composicion: c.id })}
+                  className={`overflow-hidden rounded-[10px] border-2 text-left transition ${activa ? 'border-[var(--ls-acc-graf)]' : 'border-transparent opacity-85 hover:opacity-100'}`}>
+                  <div className="pointer-events-none bg-white">{muestra(c.id)}</div>
+                  <span className={`block truncate px-1.5 py-1 text-[11px] ${activa ? 'bg-[var(--ls-sel)] text-[var(--ls-t1)]' : 'bg-[var(--ls-sup2)] text-[var(--ls-t3)]'}`}>{c.nombre}</span>
+                </button>
+              )
+            })}
+          </div>
+        </Seccion>
+      )}
 
       {imagen === 'principal' && (
         <Seccion titulo="Fotos del producto" ayuda="Gratis: elige la foto que es el producto y las que van a su lado (la caja, un accesorio).">
@@ -251,7 +298,9 @@ export function PanelImagen({ imagen, nombre, plan, planIa, fotos, enlaces, esce
       {esc && (
         <Seccion titulo={esc.nombre} ayuda={imagen === 'aplus3' && !escenas.aplus3 ? 'Ahora usa la escena de la foto Lifestyle. Puedes generarle una propia, panorámica.' : undefined}>
           <PanelEscena nombre={esc.nombre} coste={esc.coste} escena={escenas[esc.clave]} enlaces={enlaces} render={esc.clave === 'render'}
-            onElegir={(ruta) => onElegir(esc.clave, ruta)} onRehacer={(i) => onEscena(esc.clave, i)} onAprobar={(v) => onAprobar(esc.clave, v)} />
+            conPersonas={['foto2', 'foto4', 'aplus3', 'pasos'].includes(esc.clave)} sinPersonasPorDefecto={sinPersonas}
+            onAmbiente={onAmbiente && ['foto2', 'foto4', 'aplus3'].includes(esc.clave) ? onAmbiente : undefined}
+            onElegir={(ruta) => onElegir(esc.clave, ruta)} onRehacer={(i, sp) => onEscena(esc.clave, i, sp)} onAprobar={(v) => onAprobar(esc.clave, v)} />
           {imagen === 'principal' && plan.foto1.extras.map((n) => fotos.find((f) => n === f.id || n.includes(f.id))).filter((f): f is FotoDelBanco => !!f && f.id !== principal?.id).slice(0, 2).map((f) => (
             <div key={f.id} className="mt-4 border-t border-[var(--ls-linea)] pt-3">
               <p className="mb-2 text-[12.5px] font-semibold text-[var(--ls-t2)]">Render de «{f.nombre}»</p>

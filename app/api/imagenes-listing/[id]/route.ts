@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { fail, requireAppAccess } from '@/lib/auth/api'
 import {
-  borrarProyecto, cambiarProyecto, elegirEscena, guardarPlanEditado, lanzarEscena, lanzarPlan, lanzarTodasLasEscenas, leerProyecto, proyectoCompleto, reescribirTextos,
+  aplicarKit, borrarProyecto, cambiarProyecto, elegirEscena, fijarAmbiente, guardarKitDesde, guardarPlanEditado, lanzarEscena, lanzarPlan, lanzarTodasLasEscenas, leerProyecto,
+  proyectoCompleto, reescribirTextos,
 } from '@/lib/imagenes-listing/servidor'
 import { IMAGENES, type ClaveDeEscena, type Diseno, type IdImagen, type Plan, type Proyecto } from '@/lib/imagenes-listing/tipos'
 
@@ -15,6 +16,9 @@ import { IMAGENES, type ClaveDeEscena, type Diseno, type IdImagen, type Plan, ty
  *   POST { accion: 'escena', clave, instruccion? }                         → rehace UNA escena (con lo que pida la persona)
  *   POST { accion: 'elegir', clave, ruta?, aprobado? }                     → la escena que vale de entre sus intentos; si un render sustituye a la foto
  *   POST { accion: 'textos', imagen, instruccion }                         → la IA reescribe solo los textos de una imagen (≈ 1 céntimo)
+ *   POST { accion: 'kit', kitId | null }                                    → aplica un kit de marca (diseño, logo, marca) o lo desvincula
+ *   POST { accion: 'guardar-kit', nombre?, kitId? }                         → guarda el diseño y el logo de este producto como kit (nuevo o pisando uno)
+ *   POST { accion: 'ambiente', ruta }                                       → una escena de este producto pasa a ser el ambiente de su kit
  */
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -37,7 +41,7 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   const s = await requireAppAccess('imagenes-listing')
   if (s instanceof NextResponse) return s
-  const b = (await request.json().catch(() => ({}))) as { nombre?: string; marca?: string; notas?: string; diseno?: Diseno; imagenes?: Proyecto['imagenes']; plan?: Plan }
+  const b = (await request.json().catch(() => ({}))) as { nombre?: string; marca?: string; notas?: string; diseno?: Diseno; imagenes?: Proyecto['imagenes']; plan?: Plan; sinPersonas?: boolean; asin?: string; busquedas?: string }
   try {
     const ids = new Set<string>(IMAGENES.map((i) => i.id))
     const p = await cambiarProyecto(params.id, (q) => {
@@ -46,6 +50,9 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
       if (typeof b.notas === 'string') q.notas = b.notas.slice(0, 60_000)
       if (b.diseno && typeof b.diseno === 'object') q.diseno = b.diseno
       if (b.imagenes && typeof b.imagenes === 'object') q.imagenes = Object.fromEntries(Object.entries(b.imagenes).filter(([k]) => ids.has(k))) as Proyecto['imagenes']
+      if (typeof b.sinPersonas === 'boolean') q.sinPersonas = b.sinPersonas
+      if (typeof b.asin === 'string') q.asin = b.asin.trim().toUpperCase().slice(0, 10)
+      if (typeof b.busquedas === 'string') q.busquedas = b.busquedas.slice(0, 3000)
     })
     if (!p) return fail(404, 'Ese proyecto no existe')
     if (b.plan && typeof b.plan === 'object' && b.plan.producto && b.plan.foto1) await guardarPlanEditado(params.id, b.plan)
@@ -70,7 +77,7 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
   const s = await requireAppAccess('imagenes-listing')
   if (s instanceof NextResponse) return s
-  const b = (await request.json().catch(() => ({}))) as { accion?: string; que?: string; clave?: unknown; instruccion?: string; ruta?: string | null; aprobado?: boolean; imagen?: string }
+  const b = (await request.json().catch(() => ({}))) as { accion?: string; que?: string; clave?: unknown; instruccion?: string; ruta?: string | null; aprobado?: boolean; imagen?: string; sinPersonas?: boolean; kitId?: string | null; nombre?: string }
   try {
     const p = await leerProyecto(params.id)
     if (!p) return fail(404, 'Ese proyecto no existe')
@@ -86,7 +93,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     if (b.accion === 'escena') {
       if (!claveValida(b.clave)) return fail(400, 'Escena desconocida')
       if (p.plan.estado !== 'listo') return fail(400, 'Primero hay que generar los textos (el plan)')
-      const lanzado = await lanzarEscena(params.id, b.clave, typeof b.instruccion === 'string' && b.instruccion.trim() ? b.instruccion.trim() : undefined)
+      const lanzado = await lanzarEscena(params.id, b.clave, typeof b.instruccion === 'string' && b.instruccion.trim() ? b.instruccion.trim() : undefined, typeof b.sinPersonas === 'boolean' ? { sinPersonas: b.sinPersonas } : {})
       if (!lanzado) return fail(409, 'Esa escena ya se está generando')
       return NextResponse.json({ lanzado })
     }
@@ -100,6 +107,18 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       if (!b.instruccion?.trim()) return fail(400, 'Escribe qué quieres cambiar')
       const plan = await reescribirTextos(params.id, b.imagen as IdImagen, b.instruccion.trim())
       return NextResponse.json({ plan })
+    }
+    if (b.accion === 'kit') {
+      await aplicarKit(params.id, typeof b.kitId === 'string' && b.kitId ? b.kitId : null)
+      return NextResponse.json({ ok: true })
+    }
+    if (b.accion === 'guardar-kit') {
+      const kit = await guardarKitDesde(params.id, { nombre: typeof b.nombre === 'string' ? b.nombre : undefined, kitId: typeof b.kitId === 'string' && b.kitId ? b.kitId : undefined })
+      return NextResponse.json({ kit })
+    }
+    if (b.accion === 'ambiente') {
+      if (typeof b.ruta !== 'string') return fail(400, 'Falta la escena')
+      return NextResponse.json({ kit: await fijarAmbiente(params.id, b.ruta) })
     }
     return fail(400, 'Acción desconocida')
   } catch (e) {

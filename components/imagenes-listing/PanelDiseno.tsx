@@ -3,12 +3,12 @@
  * IMÁGENES DE LISTING · EL PANEL DE DISEÑO: todo lo que cambia las 11 imágenes a la vez SIN GASTAR IA (tipografía, colores, estilos de cada pieza).
  */
 import { useRef, useState } from 'react'
-import { ImageUp, Loader2, RotateCcw, Trash2 } from 'lucide-react'
+import { BookMarked, Copy, ImageUp, Link2Off, Loader2, RotateCcw, Save, Trash2 } from 'lucide-react'
 import { Boton } from '@/components/ui-ls'
 import {
   COMPARATIVAS, DETALLES, ESCENAS_ESTILO, FONDOS, FRANJAS, ICONOS_ESTILO, LOOKS, PALETAS, PAREJAS, PASOS, TARJETAS, TITULARES, disenoInicial, paletaLegible,
 } from '@/lib/imagenes-listing/estilos'
-import type { Diseno, EstiloTitular, Plan } from '@/lib/imagenes-listing/tipos'
+import type { Diseno, EstiloTitular, KitDeMarca, Plan } from '@/lib/imagenes-listing/tipos'
 import { Chips, CLASE_CAMPO, Deslizador, Interruptor, Seccion } from './piezas'
 
 export interface LogoEnPanel {
@@ -127,9 +127,78 @@ function MuestraTitular({ estilo, d }: { estilo: EstiloTitular; d: Diseno }) {
   )
 }
 
-export function PanelDiseno({ d, plan, onCambio, onMarca, logo, onSubirLogo, onQuitarLogo }: {
+function SeccionKit({ kits, kit, enlaces, marca, onAplicar, onGuardar, onQuitarAmbiente }: {
+  kits: KitDeMarca[] | null; kit: KitDeMarca | null; enlaces: Record<string, string>; marca: string
+  onAplicar: (kid: string | null) => Promise<void>; onGuardar: (o: { nombre?: string; kitId?: string }) => Promise<void>; onQuitarAmbiente: (kid: string) => Promise<void>
+}) {
+  const [elegido, setElegido] = useState('')
+  const [nombre, setNombre] = useState(marca)
+  const [ocupado, setOcupado] = useState<string | null>(null)
+  const hacer = async (que: string, f: () => Promise<void>) => { setOcupado(que); try { await f() } finally { setOcupado(null) } }
+  return (
+    <Seccion titulo="Kit de marca" ayuda="El diseño, el logo y el ambiente de un cliente: guárdalo una vez y todos sus productos salen iguales.">
+      {kit ? (
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-3 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] p-2.5">
+            {kit.ambiente && enlaces[kit.ambiente.ruta]
+              // eslint-disable-next-line @next/next/no-img-element
+              ? <img src={enlaces[kit.ambiente.ruta]} alt="Ambiente" className="h-14 w-14 flex-none rounded-[8px] object-cover" />
+              : <span className="flex h-14 w-14 flex-none items-center justify-center rounded-[8px] bg-[var(--ls-sup3)] text-[var(--ls-t3)]"><BookMarked size={20} /></span>}
+            <span className="min-w-0">
+              <span className="block truncate text-[13.5px] font-semibold text-[var(--ls-t1)]">{kit.nombre}</span>
+              <span className="block text-[11.5px] leading-snug text-[var(--ls-t3)]">{kit.ambiente ? `Ambiente de «${kit.ambiente.desde}»: las escenas nuevas salen en ese set` : 'Sin ambiente: en una escena que te guste, pulsa «Usar como ambiente de la marca»'}</span>
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Boton tamano="sm" variante="secundario" icono={Save} cargando={ocupado === 'guardar'} onClick={() => void hacer('guardar', () => onGuardar({ kitId: kit.id }))}>Guardar los cambios en el kit</Boton>
+            {kit.ambiente && <Boton tamano="sm" variante="fantasma" icono={Trash2} cargando={ocupado === 'ambiente'} onClick={() => void hacer('ambiente', () => onQuitarAmbiente(kit.id))}>Quitar ambiente</Boton>}
+            <Boton tamano="sm" variante="fantasma" icono={Link2Off} cargando={ocupado === 'quitar'} onClick={() => void hacer('quitar', () => onAplicar(null))}>Desvincular</Boton>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {kits && kits.length > 0 && (
+            <div className="flex gap-2">
+              <select className={CLASE_CAMPO} value={elegido} onChange={(e) => setElegido(e.target.value)}>
+                <option value="">Elige el kit de un cliente…</option>
+                {kits.map((k) => <option key={k.id} value={k.id}>{k.nombre}</option>)}
+              </select>
+              <Boton variante="secundario" disabled={!elegido} cargando={ocupado === 'aplicar'} onClick={() => void hacer('aplicar', () => onAplicar(elegido))}>Aplicar</Boton>
+            </div>
+          )}
+          <div className="flex gap-2">
+            <input className={CLASE_CAMPO} value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre del kit (el cliente o la marca)" maxLength={80} />
+            <Boton variante="secundario" icono={Save} disabled={!nombre.trim()} cargando={ocupado === 'nuevo'} onClick={() => void hacer('nuevo', () => onGuardar({ nombre: nombre.trim() }))}>Guardar como kit</Boton>
+          </div>
+        </div>
+      )}
+    </Seccion>
+  )
+}
+
+function SeccionCopiarEstilo({ onCopiar }: { onCopiar: (f: File) => Promise<void> }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [copiando, setCopiando] = useState(false)
+  return (
+    <Seccion titulo="Copiar el estilo de una imagen" ayuda="Sube un listing que te guste (de un competidor o de un diseñador) y el editor se ajusta a su estilo: tipografía, colores y piezas. ≈ 0,005 $.">
+      <Boton variante="secundario" icono={copiando ? Loader2 : Copy} cargando={copiando} onClick={() => input.current?.click()}>{copiando ? 'Mirando la imagen…' : 'Subir imagen de ejemplo'}</Boton>
+      <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={async (e) => {
+        const f = e.target.files?.[0]
+        e.target.value = ''
+        if (!f) return
+        setCopiando(true)
+        try { await onCopiar(f) } finally { setCopiando(false) }
+      }} />
+    </Seccion>
+  )
+}
+
+export function PanelDiseno({ d, plan, onCambio, onMarca, logo, onSubirLogo, onQuitarLogo, kits, kit, enlaces, onAplicarKit, onGuardarKit, onQuitarAmbiente, onCopiarEstilo }: {
   d: Diseno; plan: Plan; onCambio: (d: Diseno) => void; onMarca: (marca: string) => void
   logo: LogoEnPanel | null; onSubirLogo: (f: File) => Promise<void>; onQuitarLogo: () => Promise<void>
+  kits: KitDeMarca[] | null; kit: KitDeMarca | null; enlaces: Record<string, string>
+  onAplicarKit: (kid: string | null) => Promise<void>; onGuardarKit: (o: { nombre?: string; kitId?: string }) => Promise<void>; onQuitarAmbiente: (kid: string) => Promise<void>
+  onCopiarEstilo: (f: File) => Promise<void>
 }) {
   const pon = (c: Partial<Diseno>) => onCambio({ ...d, ...c })
   const ia = plan.marca.colores
@@ -137,6 +206,8 @@ export function PanelDiseno({ d, plan, onCambio, onMarca, logo, onSubirLogo, onQ
   const mismo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   return (
     <div>
+      <SeccionKit kits={kits} kit={kit} enlaces={enlaces} marca={plan.producto.marca} onAplicar={onAplicarKit} onGuardar={onGuardarKit} onQuitarAmbiente={onQuitarAmbiente} />
+      <SeccionCopiarEstilo onCopiar={onCopiarEstilo} />
       <Seccion titulo="Estilo rápido" ayuda="Cambia varias piezas a la vez; la tipografía y los colores se quedan.">
         <div className="grid grid-cols-3 gap-1.5">
           {LOOKS.map((l) => (

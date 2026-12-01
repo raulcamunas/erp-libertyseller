@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Diseno, EstadoDeEscena, FotoDelBanco, Plan, ProyectoCompleto } from '@/lib/imagenes-listing/tipos'
 import { claveMini, type ImagenLista, type Recursos } from './Plantillas'
-import { esAlargado, inclinada, miniatura, puntosDelProducto } from './procesado'
+import { esAlargado, inclinada, miniatura, nitida, puntosDelProducto } from './procesado'
 
 /** La foto del banco a la que se refiere un nombre del plan («f1ab2», «f1ab2.jpg»…) */
 export const buscarFoto = (fotos: FotoDelBanco[], n: string | undefined | null) => (n ? fotos.find((f) => n === f.id || n.includes(f.id)) : undefined)
@@ -46,14 +46,19 @@ export function useRecursos(datos: ProyectoCompleto | null, enlaces: Record<stri
       const esc = d.escenas
       const principal = buscarFoto(fs, pl.foto1.principal) ?? fs[0]
       const tipoDe = (f: FotoDelBanco) => pl.fotos.find((x) => x.archivo === f.id || x.archivo.includes(f.id))?.tipo ?? 'producto'
-      const recorte = (f: FotoDelBanco): ImagenLista => ({ url: L[f.rutaRecorte], ancho: f.anchoRecorte || f.ancho, alto: f.altoRecorte || f.alto, render: false })
+      // Una foto real recortada sale ampliada y enfocada (si es pequeña): ocupa media imagen de 2000 px
+      const recorte = async (f: FotoDelBanco): Promise<ImagenLista> => {
+        const base = { url: L[f.rutaRecorte], ancho: f.anchoRecorte || f.ancho, alto: f.altoRecorte || f.alto }
+        const n = base.url ? await nitida(base.url, base.ancho, base.alto).catch(() => base) : base
+        return { ...n, render: false }
+      }
       const deRender = (e: EstadoDeEscena | undefined): ImagenLista | null => {
         const i = elegidaDe(e)
         if (!e || !i || !L[i.ruta]) return null
         return { url: L[i.ruta], ancho: i.ancho ?? e.ancho ?? 1000, alto: i.alto ?? e.alto ?? 1000, render: true }
       }
       const render = esc.render?.aprobado ? deRender(esc.render) : null
-      const recto = render ?? recorte(principal)
+      const recto = render ?? (await recorte(principal))
       const heroe = ds?.inclinarAlargados && esAlargado(recto.ancho, recto.alto) ? { ...(await inclinada(recto.url, recto.render)), render: recto.render } : recto
 
       const extras: ImagenLista[] = []
@@ -62,11 +67,12 @@ export function useRecursos(datos: ProyectoCompleto | null, enlaces: Record<stri
         const r = er?.aprobado ? deRender(er) : null
         if (r) extras.push(r)
         // Un envase cuyo render no se aprobó no sale (junto al render del producto queda feo); sin render intentado, sale su foto
-        else if (!(tipoDe(f) === 'envase' && er?.estado === 'lista')) extras.push(recorte(f))
+        else if (!(tipoDe(f) === 'envase' && er?.estado === 'lista')) extras.push(await recorte(f))
       }
 
       const urlPieza = L[principal.rutaRecorte]
       const puntos = urlPieza ? await puntosDelProducto(urlPieza, false).catch(() => null) : null
+      const piezaNitida = urlPieza ? await nitida(urlPieza, principal.anchoRecorte || principal.ancho, principal.altoRecorte || principal.alto).catch(() => null) : null
       const minis: Record<string, string> = {}
       await Promise.all((pl.foto3.etiquetas ?? []).map(async (q) => {
         const f = buscarFoto(fs, q.foto) ?? principal
@@ -82,7 +88,7 @@ export function useRecursos(datos: ProyectoCompleto | null, enlaces: Record<stri
       if (!vivo) return
       setRecursos({
         heroe, heroeRecto: recto, extras,
-        pieza: urlPieza ? { url: urlPieza, ancho: principal.anchoRecorte || principal.ancho, alto: principal.altoRecorte || principal.alto, puntos, caja: principal.cajaRecorte ?? [0, 0, 1, 1], foto: principal.id } : null,
+        pieza: urlPieza ? { url: piezaNitida?.url ?? urlPieza, ancho: piezaNitida?.ancho ?? (principal.anchoRecorte || principal.ancho), alto: piezaNitida?.alto ?? (principal.altoRecorte || principal.alto), puntos, caja: principal.cajaRecorte ?? [0, 0, 1, 1], foto: principal.id } : null,
         minis,
         escenas: { foto2: url('foto2'), foto4: url('foto4'), pasos, aplus3: url('aplus3'), generico: url('generico') },
         marca: pl.producto.marca || d.proyecto.marca,

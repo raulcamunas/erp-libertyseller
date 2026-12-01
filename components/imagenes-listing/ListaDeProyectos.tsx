@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { ImagePlus, Plus, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { Boton, CabeceraDeModulo, EstadoVacio, EsqueletoTarjeta, Insignia, PanelLateral, haceCuanto } from '@/components/ui-ls'
-import type { ResumenDeProyecto } from '@/lib/imagenes-listing/tipos'
+import type { KitDeMarca, ResumenDeProyecto } from '@/lib/imagenes-listing/tipos'
 import { Campo, CLASE_CAMPO, dolares } from './piezas'
 
 const ESTADO: Record<ResumenDeProyecto['plan'], { texto: string; tono: 'gris' | 'ambar' | 'verde' | 'rojo' }> = {
@@ -19,10 +19,12 @@ const ESTADO: Record<ResumenDeProyecto['plan'], { texto: string; tono: 'gris' | 
 export function ListaDeProyectos({ onAbrir }: { onAbrir: (id: string) => void }) {
   const [proyectos, setProyectos] = useState<ResumenDeProyecto[] | null>(null)
   const [nuevo, setNuevo] = useState(false)
-  const [form, setForm] = useState({ nombre: '', marca: '', notas: '' })
+  const [form, setForm] = useState({ nombre: '', marca: '', notas: '', kitId: '' })
+  const [kits, setKits] = useState<KitDeMarca[]>([])
   const [creando, setCreando] = useState(false)
 
   useEffect(() => {
+    fetch('/api/imagenes-listing/kits', { cache: 'no-store' }).then((r) => r.json()).then((j) => setKits(j.kits ?? [])).catch(() => undefined)
     fetch('/api/imagenes-listing', { cache: 'no-store' })
       .then(async (r) => {
         const j = await r.json()
@@ -35,7 +37,7 @@ export function ListaDeProyectos({ onAbrir }: { onAbrir: (id: string) => void })
   const crear = async () => {
     setCreando(true)
     try {
-      const r = await fetch('/api/imagenes-listing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) })
+      const r = await fetch('/api/imagenes-listing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, kitId: form.kitId || null }) })
       const j = await r.json()
       if (!r.ok) throw new Error(j.error ?? 'No se ha podido crear')
       onAbrir(j.proyecto.id)
@@ -84,6 +86,14 @@ export function ListaDeProyectos({ onAbrir }: { onAbrir: (id: string) => void })
         pie={<Boton variante="primario" icono={Plus} cargando={creando} disabled={!form.nombre.trim()} onClick={() => void crear()} className="w-full justify-center">Crear y subir fotos</Boton>}>
         <div className="space-y-4">
           <Campo etiqueta="Nombre del producto"><input autoFocus className={CLASE_CAMPO} value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} placeholder="Castañuelas de madera profesionales" maxLength={140} /></Campo>
+          {kits.length > 0 && (
+            <Campo etiqueta="Kit de marca del cliente (opcional)" ayuda="Sale ya con su tipografía, colores, logo y ambiente.">
+              <select className={CLASE_CAMPO} value={form.kitId} onChange={(e) => { const k = kits.find((x) => x.id === e.target.value); setForm({ ...form, kitId: e.target.value, marca: form.marca || k?.marca || '' }) }}>
+                <option value="">Sin kit</option>
+                {kits.map((k) => <option key={k.id} value={k.id}>{k.nombre}</option>)}
+              </select>
+            </Campo>
+          )}
           <Campo etiqueta="Marca con la que se vende" ayuda="Si la que lleva impresa es de otro fabricante, manda esta."><input className={CLASE_CAMPO} value={form.marca} onChange={(e) => setForm({ ...form, marca: e.target.value })} placeholder="Qbano" maxLength={80} /></Campo>
           <Campo etiqueta="Lo que sabemos del producto (opcional)" ayuda="Descripción, ficha, manual, medidas… Se puede completar luego.">
             <textarea className={`${CLASE_CAMPO} min-h-[160px] resize-y`} value={form.notas} onChange={(e) => setForm({ ...form, notas: e.target.value })} maxLength={60_000} />

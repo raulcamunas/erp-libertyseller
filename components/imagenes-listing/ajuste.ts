@@ -45,3 +45,34 @@ export function ajustarTextos(raiz: HTMLElement | null) {
   raiz.querySelectorAll<HTMLElement>('[data-llenar]').forEach(llenar)
   raiz.querySelectorAll<HTMLElement>('[data-ajustar]').forEach(ajustar)
 }
+
+/**
+ * LOS AVISOS DE CALIDAD de una imagen ya ajustada (por código, sin IA): lo que conviene mirar antes de descargarla.
+ * Se miden en la maqueta: textos que se han encogido mucho o que no caben, bloques con demasiado texto, una foto de producto pequeña que se va a
+ * ver borrosa y una escena de la IA que falta.
+ */
+export function revisarMaqueta(raiz: HTMLElement | null): string[] {
+  if (!raiz) return []
+  const avisos = new Set<string>()
+  const corto = (t: string | null) => {
+    const s = (t ?? '').trim().replace(/\s+/g, ' ')
+    return s.length > 38 ? `${s.slice(0, 36)}…` : s
+  }
+  raiz.querySelectorAll<HTMLElement>('[data-ajustar]').forEach((el) => {
+    if (!el.textContent?.trim()) return
+    const fs = parseFloat(el.style.fontSize) || 0, fs0 = Number(el.dataset.fs) || fs
+    if (el.scrollWidth > el.clientWidth + 2) avisos.add(`No cabe: «${corto(el.textContent)}». Acórtalo.`)
+    else if (fs0 >= 30 && fs < fs0 * 0.55) avisos.add(`Texto muy encogido para caber: «${corto(el.textContent)}». Acórtalo para que se lea mejor.`)
+  })
+  raiz.querySelectorAll<HTMLElement>('[data-llenar]').forEach((el) => {
+    const fs = parseFloat(el.style.fontSize) || 0
+    if (fs > 0 && fs < 20 && el.textContent?.trim()) avisos.add('Hay demasiado texto en un bloque: quita o acorta alguna línea.')
+  })
+  raiz.querySelectorAll<HTMLImageElement>('img[data-producto]').forEach((img) => {
+    if (img.naturalWidth && img.clientWidth && img.naturalWidth < img.clientWidth * 0.55 && img.naturalHeight < img.clientHeight * 0.55) {
+      avisos.add('La foto del producto es pequeña y puede verse borrosa: haz el render de estudio o sube una foto más grande.')
+    }
+  })
+  if (raiz.querySelector('[data-falta="escena"]')) avisos.add('Falta la escena de la IA: ahora sale el producto sobre un degradado.')
+  return [...avisos]
+}
