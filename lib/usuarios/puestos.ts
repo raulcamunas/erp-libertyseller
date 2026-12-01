@@ -1,5 +1,5 @@
 import type { RolUsuario } from '@/lib/types/users'
-import { PERMISOS_SUELTOS, apps } from '@/lib/config/apps'
+import { APPS_OCULTAS_A_ADMIN, PERMISOS_SUELTOS, apps } from '@/lib/config/apps'
 import { APPS_SIN_MARCAR_AL_HACER_CEO, PUESTO_CEO } from '@/lib/usuarios/ceo'
 
 /**
@@ -135,7 +135,8 @@ export function aplicarPuesto<T extends Casilla>(casillas: readonly T[], puesto:
   if (puesto === null) return casillas.map((c) => ({ ...c }))
   // El CEO: todas las aplicaciones (las que tienen tarjeta; no los permisos sueltos) menos lo que se desarrolla dentro del ERP
   if (puesto === PUESTO_CEO) {
-    const delCeo = new Set(apps.map((a) => a.id).filter((id) => !APPS_SIN_MARCAR_AL_HACER_CEO.has(id) && !PERMISOS_SUELTOS.some((p) => p.id === id)))
+    // Tampoco las que ya no se usan (APPS_OCULTAS_A_ADMIN): a Mario se le marcaron al hacerle CEO y le salían en el menú (1 dic 2026)
+    const delCeo = new Set(apps.map((a) => a.id).filter((id) => !APPS_SIN_MARCAR_AL_HACER_CEO.has(id) && !APPS_OCULTAS_A_ADMIN.has(id) && !PERMISOS_SUELTOS.some((p) => p.id === id)))
     return casillas.map((c) => ({ ...c, can_access: delCeo.has(c.app_id) ? true : modo === 'sustituir' ? false : c.can_access }))
   }
   const del = new Set(PERMISOS_DEL_PUESTO[puesto])

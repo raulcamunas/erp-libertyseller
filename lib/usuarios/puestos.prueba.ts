@@ -1,4 +1,4 @@
-import { PERMISOS_SUELTOS, PERMISO_CORREO_SUPERVISION, PERMISO_CRM_PROPIOS, PERMISO_EQUIPO_COMERCIAL, PERMISO_GESTION_LISTAS, apps } from '@/lib/config/apps'
+import { APPS_OCULTAS_A_ADMIN, PERMISOS_SUELTOS, PERMISO_CORREO_SUPERVISION, PERMISO_CRM_PROPIOS, PERMISO_EQUIPO_COMERCIAL, PERMISO_GESTION_LISTAS, apps } from '@/lib/config/apps'
 import {
   ETIQUETA_DE_PUESTO,
   OPCIONES_DE_ROL,
@@ -155,7 +155,8 @@ function ceo() {
   ok('y vuelve a salir como CEO en el desplegable y en la tabla', opcionDeRol('admin', 'ceo') === 'ceo' && etiquetaDeRol('admin', 'ceo') === 'CEO')
   ok('un admin a secas sigue siendo Admin', opcionDeRol('admin', null) === 'admin' && etiquetaDeRol('admin', null) === 'Admin')
   ok('un puesto «ceo» en un empleado no lo convierte en CEO', opcionDeRol('employee', 'ceo') === 'employee')
-  ok('al elegir CEO se marcan todas las aplicaciones menos el Chat y Tareas de clientes', marcadasCeo.length === apps.length - 2 && !marcadasCeo.includes('chat') && !marcadasCeo.includes('tareas-clientes') && marcadasCeo.includes('tesoreria') && marcadasCeo.includes('correo'), `${marcadasCeo.length} de ${apps.length}`)
+  ok('al elegir CEO se marcan todas las aplicaciones menos el Chat, Tareas de clientes y las que ya no se usan', marcadasCeo.length === apps.length - 2 - APPS_OCULTAS_A_ADMIN.size && !marcadasCeo.includes('chat') && !marcadasCeo.includes('tareas-clientes') && marcadasCeo.includes('tesoreria') && marcadasCeo.includes('correo'), `${marcadasCeo.length} de ${apps.length}`)
+  ok('las que ya no se usan (LinkedIn, Employee Tracker, Usos horarios…) no se marcan', [...APPS_OCULTAS_A_ADMIN].every((id) => !marcadasCeo.includes(id)) && !marcadasCeo.includes('linkedin') && !marcadasCeo.includes('tracker'))
   ok('no marca los permisos sueltos (equipo-comercial, crm-propios…)', PERMISOS_SUELTOS.every((p) => !marcadasCeo.includes(p.id)))
   const sumar = aplicarPuesto(casillasDe('chat'), 'ceo', 'sumar')
   ok('al editar a alguien a CEO se suman las aplicaciones y lo que ya tenía se conserva (también el Chat si lo tenía)', marcadas(sumar).includes('chat') && marcadas(sumar).includes('tesoreria'))

@@ -13,7 +13,7 @@ import {
   UsersRound,
   Wrench,
 } from 'lucide-react'
-import { APPS_SIN_EFECTO, GRUPOS_DEL_MENU, PERMISOS_SUELTOS, apps } from '@/lib/config/apps'
+import { APPS_OCULTAS_A_ADMIN, APPS_SIN_EFECTO, GRUPOS_DEL_MENU, PERMISOS_SUELTOS, apps } from '@/lib/config/apps'
 import { APPS_SIN_MARCAR_AL_HACER_CEO, PUESTO_CEO } from '@/lib/usuarios/ceo'
 import { PERMISOS_DEL_PUESTO, esPuesto } from '@/lib/usuarios/puestos'
 
@@ -138,7 +138,7 @@ export function casillasDelPuesto(puesto: string | null | undefined): ReadonlySe
   if (!puesto) return new Set()
   if (puesto === PUESTO_CEO) {
     const sueltos = new Set(PERMISOS_SUELTOS.map((p) => p.id))
-    return new Set(apps.map((a) => a.id).filter((id) => !APPS_SIN_MARCAR_AL_HACER_CEO.has(id) && !sueltos.has(id)))
+    return new Set(apps.map((a) => a.id).filter((id) => !APPS_SIN_MARCAR_AL_HACER_CEO.has(id) && !APPS_OCULTAS_A_ADMIN.has(id) && !sueltos.has(id)))
   }
   return esPuesto(puesto) ? new Set(PERMISOS_DEL_PUESTO[puesto]) : new Set()
 }
