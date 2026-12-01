@@ -45,6 +45,7 @@ import {
   Truck,
   Wallet,
   Settings2,
+  ImagePlus,
 } from 'lucide-react'
 import { LucideIcon } from 'lucide-react'
 import type { GrupoParaElMenu } from '@/lib/layout/menu'
@@ -361,6 +362,20 @@ export const apps: AppConfig[] = [
     description: 'Enlaces con clave para que un cliente vea su tráfico y conversión por juego, al día',
     icon: ChartNoAxesCombined,
     route: '/dashboard/trafico',
+    status: 'new',
+    category: 'core'
+  },
+  {
+    // IMÁGENES DE LISTING (1 dic 2026) — las 7 fotos del listing y las 4 de A+ de un producto con IA (textos, render de estudio, escenas con revisión)
+    // y un editor completo para ajustarlo todo sin gastar más (tipografías, colores, estilos). Descarga optimizada. NO sube nada a Amazon (decisión de
+    // Raúl). Sin migración: vive en el bucket privado `imagenes-listing`. Con la casilla, como cualquier app; el id va letra por letra igual que en
+    // middleware.ts y en requireAppAccess('imagenes-listing').
+    id: 'imagenes-listing',
+    name: 'Imágenes de listing',
+    nombreCorto: 'Imágenes',
+    description: 'Las fotos del listing y de A+ de un producto con IA, y un editor para dejarlas a tu gusto',
+    icon: ImagePlus,
+    route: '/dashboard/imagenes-listing',
     status: 'new',
     category: 'core'
   },
@@ -1090,9 +1105,9 @@ export const GRUPOS_DEL_MENU: readonly GrupoDelMenu[] = [
   {
     id: 'herramientas-agencia',
     name: 'Herramientas Agencia',
-    description: 'Teléfonos, Growth Partner, Amazon API e informes de marketing',
+    description: 'Teléfonos, Growth Partner, Amazon API, informes de marketing e imágenes de listing',
     icon: Wrench,
-    apps: ['telefonos', 'growth', 'amazon-api', 'marketing-ads', 'trafico'],
+    apps: ['telefonos', 'growth', 'amazon-api', 'marketing-ads', 'trafico', 'imagenes-listing'],
     despuesDe: 'correo',
   },
   {

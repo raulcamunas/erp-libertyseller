@@ -1,0 +1,428 @@
+'use client'
+/**
+ * IMÁGENES DE LISTING · EL EDITOR DE UN PRODUCTO.
+ * ===============================================
+ * A la izquierda, las 11 imágenes en vivo (la elegida en grande y todas en miniatura); a la derecha, tres pestañas:
+ *   Imagen   — los textos de la elegida (gratis), pedirle otros a la IA (≈ 1 céntimo) y su escena (elegir intento, rehacerla con una indicación)
+ *   Diseño   — tipografías, colores y estilos de cada pieza, para las 11 a la vez (gratis)
+ *   Producto — el banco de fotos, lo que se sabe del producto y los botones para crear o rehacer con IA
+ * Todo se guarda solo (un segundo después del último cambio). Descargar pasa por el optimizador (exportar.ts): JPEG con la calidad justa, sueltas o en ZIP.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, EyeOff, ImagePlus, Loader2, Palette, Package, PenLine } from 'lucide-react'
+import { toast } from 'sonner'
+import { Boton, CabeceraDeModulo, Confirmacion, EstadoVacio, Esqueleto, Insignia, PanelLateral, Pestanas } from '@/components/ui-ls'
+import { completarDiseno, enlaceDeFuentes, PAREJAS, parejaDe } from '@/lib/imagenes-listing/estilos'
+import { IMAGENES, type AjustesDeImagen, type Diseno, type IdImagen, type Plan, type Proyecto, type ProyectoCompleto } from '@/lib/imagenes-listing/tipos'
+import { cssDeFuentes, descargarBlob, esperarFuentes, formatoPeso, jpegOptimo, nombreDeArchivo, PERFILES, pintar, zip, type PerfilDePeso } from './exportar'
+import { PanelDiseno } from './PanelDiseno'
+import { ESCENA_DE_IMAGEN, PanelImagen } from './PanelImagen'
+import { PanelProducto } from './PanelProducto'
+import { Chips, dolares, Seccion } from './piezas'
+import { TAMANOS } from './Plantillas'
+import { prepararFoto } from './procesado'
+import { normalizarPlan, useRecursos } from './useRecursos'
+import { Vista, type VistaRef } from './Vista'
+
+type Pestana = 'imagen' | 'diseno' | 'producto'
+interface Info { nombre: string; marca: string; notas: string }
+
+const api = async <T,>(url: string, init?: RequestInit): Promise<T> => {
+  const r = await fetch(url, { cache: 'no-store', ...init, headers: init?.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json', ...init?.headers } : init?.headers })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error((j as { error?: string }).error ?? `Error ${r.status}`)
+  return j as T
+}
+
+const nombreDeImagen = (id: IdImagen) => IMAGENES.find((i) => i.id === id)?.nombre ?? id
+const archivoDeImagen = (id: IdImagen) => {
+  const i = IMAGENES.findIndex((x) => x.id === id)
+  const img = IMAGENES[i]
+  return img.grupo === 'listing' ? `${String(i + 1).padStart(2, '0')}-${nombreDeArchivo(img.nombre)}.jpg` : `aplus-${img.id.slice(-1)}-${nombreDeArchivo(img.nombre.replace(/^A\+ \d · /, ''))}.jpg`
+}
+
+/** El ancho disponible de un elemento (para escalar la vista grande) */
+function useAncho<T extends HTMLElement>(): [React.RefObject<T>, number] {
+  const ref = useRef<T>(null)
+  const [ancho, setAncho] = useState(0)
+  useEffect(() => {
+    if (!ref.current) return
+    const o = new ResizeObserver(([e]) => setAncho(Math.floor(e.contentRect.width)))
+    o.observe(ref.current)
+    return () => o.disconnect()
+  }, [])
+  return [ref, ancho]
+}
+
+export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => void }) {
+  const [datos, setDatos] = useState<ProyectoCompleto | null>(null)
+  const [enlaces, setEnlaces] = useState<Record<string, string>>({})
+  const enlacesRef = useRef<Record<string, string>>({})
+  const [plan, setPlanLocal] = useState<Plan | null>(null)
+  const [diseno, setDisenoLocal] = useState<Diseno | null>(null)
+  const [ajustes, setAjustesLocal] = useState<Proyecto['imagenes']>({})
+  const [info, setInfoLocal] = useState<Info>({ nombre: '', marca: '', notas: '' })
+  const [sel, setSel] = useState<IdImagen>('principal')
+  const [pestana, setPestana] = useState<Pestana>('imagen')
+  const [error, setError] = useState<string | null>(null)
+  const [guardado, setGuardado] = useState<'ok' | 'pendiente' | 'guardando' | 'error'>('ok')
+  const [subiendo, setSubiendo] = useState<{ hecho: number; total: number } | null>(null)
+  const [borrar, setBorrar] = useState(false)
+  const [panelDescarga, setPanelDescarga] = useState(false)
+  const [perfil, setPerfil] = useState<PerfilDePeso['id']>('equilibrado')
+  const [ladoListing, setLadoListing] = useState<'2000' | '1600'>('2000')
+  const [tamAplus, setTamAplus] = useState<'970' | '1940'>('970')
+  const [exportando, setExportando] = useState<{ hecho: number; total: number } | null>(null)
+  const [resultado, setResultado] = useState<Array<{ nombre: string; peso: number; calidad: number }>>([])
+  const tocado = useRef({ plan: false, diseno: false, ajustes: false, info: false })
+  const finPlan = useRef<string | undefined>(undefined)
+  const vistas = useRef<Partial<Record<IdImagen, VistaRef | null>>>({})
+  const [refGrande, anchoGrande] = useAncho<HTMLDivElement>()
+
+  /* ------------------------------------------------------------------------------------------------ cargar */
+  const cargar = useCallback(async () => {
+    try {
+      const j = await api<ProyectoCompleto>(`/api/imagenes-listing/${id}`)
+      // Los enlaces firmados cambian en cada lectura: se quedan los primeros (valen 12 h) para no recargar las imágenes
+      let cambio = false
+      const nuevos = { ...enlacesRef.current }
+      for (const [k, v] of Object.entries(j.enlaces)) if (!nuevos[k]) { nuevos[k] = v; cambio = true }
+      if (cambio) { enlacesRef.current = nuevos; setEnlaces(nuevos) }
+      setDatos(j)
+      const fin = j.proyecto.plan.fin
+      if (j.plan && (fin !== finPlan.current || !tocado.current.plan)) {
+        if (fin !== finPlan.current) tocado.current.plan = false
+        finPlan.current = fin
+        setPlanLocal(j.plan)
+      }
+      if (!tocado.current.diseno) setDisenoLocal(j.proyecto.diseno ? completarDiseno(j.proyecto.diseno, j.plan) : j.plan ? completarDiseno(null, j.plan) : null)
+      if (!tocado.current.ajustes) setAjustesLocal(j.proyecto.imagenes ?? {})
+      if (!tocado.current.info) setInfoLocal({ nombre: j.proyecto.nombre, marca: j.proyecto.marca, notas: j.proyecto.notas })
+      setError(null)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }, [id])
+
+  useEffect(() => { void cargar() }, [cargar])
+
+  const generando = !!datos && (datos.proyecto.plan.estado === 'generando' || Object.values(datos.escenas).some((e) => e?.estado === 'generando'))
+  useEffect(() => {
+    if (!generando) return
+    const t = setInterval(() => void cargar(), 4000)
+    return () => clearInterval(t)
+  }, [generando, cargar])
+
+  /* ------------------------------------------------------------------------------------------------ guardar solo */
+  const guardarAhora = useRef<() => Promise<void>>(async () => undefined)
+  const estado = useRef({ plan, diseno, ajustes, info })
+  estado.current = { plan, diseno, ajustes, info }
+  const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendiente = useRef(false)
+  guardarAhora.current = async () => {
+    if (temporizador.current) clearTimeout(temporizador.current)
+    if (!pendiente.current) return
+    pendiente.current = false
+    const s = estado.current
+    const cuerpo: Record<string, unknown> = {}
+    if (tocado.current.plan && s.plan) cuerpo.plan = s.plan
+    if (tocado.current.diseno && s.diseno) cuerpo.diseno = s.diseno
+    if (tocado.current.ajustes) cuerpo.imagenes = s.ajustes
+    if (tocado.current.info) Object.assign(cuerpo, s.info)
+    setGuardado('guardando')
+    try {
+      await api(`/api/imagenes-listing/${id}`, { method: 'PATCH', body: JSON.stringify(cuerpo) })
+      setGuardado(pendiente.current ? 'pendiente' : 'ok')
+    } catch (e) {
+      pendiente.current = true
+      setGuardado('error')
+      toast.error(`No se ha guardado: ${(e as Error).message}`)
+    }
+  }
+  const programar = () => {
+    pendiente.current = true
+    setGuardado('pendiente')
+    if (temporizador.current) clearTimeout(temporizador.current)
+    temporizador.current = setTimeout(() => void guardarAhora.current(), 1000)
+  }
+  useEffect(() => () => { void guardarAhora.current() }, [])
+  useEffect(() => {
+    const aviso = (e: BeforeUnloadEvent) => { if (pendiente.current) { void guardarAhora.current(); e.preventDefault() } }
+    window.addEventListener('beforeunload', aviso)
+    return () => window.removeEventListener('beforeunload', aviso)
+  }, [])
+
+  const setPlan = (p: Plan) => { tocado.current.plan = true; setPlanLocal(p); programar() }
+  const setDiseno = (d: Diseno) => { tocado.current.diseno = true; setDisenoLocal(d); programar() }
+  const setAjustes = (a: Proyecto['imagenes']) => { tocado.current.ajustes = true; setAjustesLocal(a); programar() }
+  const setInfo = (i: Info) => { tocado.current.info = true; setInfoLocal(i); programar() }
+
+  /* ------------------------------------------------------------------------------------------------ lo que pintan las plantillas */
+  const fotos = useMemo(() => datos?.proyecto.fotos ?? [], [datos])
+  const planVisible = useMemo(() => (plan && fotos.length ? normalizarPlan(plan, fotos) : null), [plan, fotos])
+  const recursos = useRecursos(datos, enlaces, planVisible, diseno)
+  const d = diseno ?? (plan ? completarDiseno(null, plan) : null)
+
+  /* ------------------------------------------------------------------------------------------------ acciones */
+  const subir = async (archivos: File[]) => {
+    setSubiendo({ hecho: 0, total: archivos.length })
+    let hechos = 0
+    const cola = [...archivos]
+    await Promise.all([0, 1].map(async () => {
+      for (let f = cola.shift(); f; f = cola.shift()) {
+        try {
+          const p = await prepararFoto(f)
+          const fd = new FormData()
+          fd.append('original', p.original, 'original.jpg')
+          fd.append('recorte', p.recorte, p.recorte.type === 'image/webp' ? 'recorte.webp' : 'recorte.png')
+          fd.append('datos', JSON.stringify(p.datos))
+          await api(`/api/imagenes-listing/${id}/fotos`, { method: 'POST', body: fd })
+        } catch (e) {
+          toast.error((e as Error).message)
+        }
+        hechos++
+        setSubiendo({ hecho: hechos, total: archivos.length })
+      }
+    }))
+    setSubiendo(null)
+    await cargar()
+  }
+
+  const quitarFoto = async (fid: string) => {
+    try {
+      await api(`/api/imagenes-listing/${id}/fotos?foto=${fid}`, { method: 'DELETE' })
+      await cargar()
+    } catch (e) { toast.error((e as Error).message) }
+  }
+
+  const generar = async (que: 'todo' | 'textos' | 'escenas') => {
+    try {
+      await guardarAhora.current()
+      await api(`/api/imagenes-listing/${id}`, { method: 'POST', body: JSON.stringify({ accion: 'generar', que }) })
+      toast.success(que === 'escenas' ? 'Haciendo las escenas: unos minutos' : 'La IA está trabajando: unos minutos. Puedes cerrar esta pantalla.')
+      await cargar()
+    } catch (e) { toast.error((e as Error).message) }
+  }
+
+  const rehacerEscena = async (clave: string, instruccion: string) => {
+    try {
+      await api(`/api/imagenes-listing/${id}`, { method: 'POST', body: JSON.stringify({ accion: 'escena', clave, instruccion }) })
+      await cargar()
+    } catch (e) { toast.error((e as Error).message) }
+  }
+
+  const elegir = async (clave: string, cambios: { ruta?: string; aprobado?: boolean }) => {
+    setDatos((x) => {
+      if (!x) return x
+      const e = x.escenas[clave]
+      if (!e) return x
+      const i = cambios.ruta ? e.intentos.find((k) => k.ruta === cambios.ruta) : undefined
+      return { ...x, escenas: { ...x.escenas, [clave]: { ...e, ...(i ? { elegida: i.ruta, ancho: i.ancho, alto: i.alto } : {}), ...(cambios.aprobado !== undefined ? { aprobado: cambios.aprobado } : {}) } } }
+    })
+    try {
+      await api(`/api/imagenes-listing/${id}`, { method: 'POST', body: JSON.stringify({ accion: 'elegir', clave, ruta: cambios.ruta ?? null, aprobado: cambios.aprobado }) })
+    } catch (e) {
+      toast.error((e as Error).message)
+      await cargar()
+    }
+  }
+
+  const reescribir = async (instruccion: string) => {
+    try {
+      await guardarAhora.current()
+      const j = await api<{ plan: Plan }>(`/api/imagenes-listing/${id}`, { method: 'POST', body: JSON.stringify({ accion: 'textos', imagen: sel, instruccion }) })
+      setPlanLocal(j.plan)
+      toast.success('Textos nuevos en esta imagen')
+      void cargar()
+    } catch (e) { toast.error((e as Error).message) }
+  }
+
+  const borrarProyecto = async () => {
+    await api(`/api/imagenes-listing/${id}`, { method: 'DELETE' })
+    pendiente.current = false
+    toast.success('Producto borrado')
+    onVolver()
+  }
+
+  /* ------------------------------------------------------------------------------------------------ descargar (con el optimizador) */
+  const descargar = async (ids: IdImagen[]) => {
+    if (!d || !ids.length) return
+    const perf = PERFILES.find((p) => p.id === perfil) ?? PERFILES[1]
+    setExportando({ hecho: 0, total: ids.length })
+    setResultado([])
+    try {
+      const par = parejaDe(d.pareja)
+      await esperarFuentes([par.titulo.familia, par.texto.familia])
+      const css = await cssDeFuentes(d.pareja).catch(() => '')
+      const archivos: Array<{ nombre: string; blob: Blob }> = []
+      const filas: Array<{ nombre: string; peso: number; calidad: number }> = []
+      for (const [n, idImg] of ids.entries()) {
+        const v = vistas.current[idImg]
+        v?.ajustar()
+        const nodo = v?.nodo()
+        if (!nodo) continue
+        const [W, H] = TAMANOS[idImg]
+        const [sw, sh] = IMAGENES.find((x) => x.id === idImg)?.grupo === 'aplus'
+          ? (tamAplus === '970' ? [970, 600] : [1940, 1200])
+          : [Number(ladoListing), Number(ladoListing)]
+        const lienzo = await pintar(nodo, W, H, sw, sh, css)
+        const { blob, calidad } = await jpegOptimo(lienzo, perf)
+        archivos.push({ nombre: archivoDeImagen(idImg), blob })
+        filas.push({ nombre: archivoDeImagen(idImg), peso: blob.size, calidad })
+        setExportando({ hecho: n + 1, total: ids.length })
+      }
+      if (archivos.length === 1) descargarBlob(archivos[0].blob, `${nombreDeArchivo(info.nombre)}-${archivos[0].nombre}`)
+      else if (archivos.length > 1) descargarBlob(await zip(archivos), `${nombreDeArchivo(info.nombre)}-listing.zip`)
+      setResultado(filas)
+      const total = filas.reduce((t, f) => t + f.peso, 0)
+      toast.success(`${filas.length === 1 ? 'Imagen descargada' : `${filas.length} imágenes en ZIP`} · ${formatoPeso(total)}`)
+    } catch (e) {
+      toast.error(`No se ha podido descargar: ${(e as Error).message}`)
+    } finally {
+      setExportando(null)
+    }
+  }
+  const visibles = IMAGENES.filter((i) => !ajustes[i.id]?.oculta).map((i) => i.id)
+
+  /* ------------------------------------------------------------------------------------------------ pintar */
+  const fuentes = useMemo(() => enlaceDeFuentes(PAREJAS.map((p) => p.id)), [])
+  const idx = IMAGENES.findIndex((i) => i.id === sel)
+  const mover = (k: number) => setSel(IMAGENES[(idx + k + IMAGENES.length) % IMAGENES.length].id)
+
+  if (error && !datos) {
+    return <EstadoVacio titulo="No se ha podido abrir el producto" descripcion={error} accion={{ texto: 'Volver', onClick: onVolver }} />
+  }
+  if (!datos) {
+    return (
+      <div className="mx-auto w-full max-w-[1500px] space-y-4">
+        <Esqueleto className="h-16 w-full rounded-[14px]" />
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_420px]"><Esqueleto className="aspect-square w-full rounded-[14px]" /><Esqueleto className="h-[600px] w-full rounded-[14px]" /></div>
+      </div>
+    )
+  }
+
+  const listo = planVisible && d && recursos ? { p: planVisible, d, r: recursos } : null
+  const escenaSel = ESCENA_DE_IMAGEN[sel]
+  const generandoSel = escenaSel && datos.escenas[escenaSel.clave]?.estado === 'generando'
+  const textoGuardado = { ok: 'Guardado', pendiente: 'Sin guardar…', guardando: 'Guardando…', error: 'No se ha guardado' }[guardado]
+
+  const panelProducto = (
+    <PanelProducto datos={datos} enlaces={enlaces} plan={plan} info={info} onInfo={setInfo} onSubir={(a) => void subir(a)} subiendo={subiendo}
+      onQuitarFoto={(f) => void quitarFoto(f)} onGenerar={generar} generando={generando} onBorrar={() => setBorrar(true)} />
+  )
+
+  return (
+    <div className="mx-auto w-full max-w-[1560px]">
+      <link rel="stylesheet" href={fuentes} />
+      <CabeceraDeModulo icono={ImagePlus} acento="marca" titulo={info.nombre || 'Producto'}
+        subtitulo={<span className="flex flex-wrap items-center gap-2">{info.marca && <span>{info.marca}</span>}<span className="text-[var(--ls-t4)]">· {dolares(datos.coste)} de IA · {textoGuardado}</span></span>}
+        junto={generando ? <Insignia tono="ambar" vivo variante="suave">La IA está trabajando</Insignia> : undefined}
+        acciones={
+          <div className="flex items-center gap-2">
+            <Boton variante="fantasma" icono={ArrowLeft} onClick={() => { void guardarAhora.current(); onVolver() }}>Productos</Boton>
+            {listo && <Boton variante="primario" icono={Download} onClick={() => setPanelDescarga(true)}>Descargar</Boton>}
+          </div>
+        } />
+
+      {!listo ? (
+        <div className="mx-auto mt-4 max-w-[760px] overflow-hidden rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] shadow-[var(--ls-sombra-1)]">
+          {datos.proyecto.plan.estado === 'listo' && !recursos && fotos.length > 0
+            ? <div className="flex items-center gap-2 p-6 text-[13px] text-[var(--ls-t3)]"><Loader2 size={16} className="animate-spin" /> Preparando las imágenes…</div>
+            : panelProducto}
+        </div>
+      ) : (
+        <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_430px]">
+          {/* LAS IMÁGENES */}
+          <div className="min-w-0 space-y-3 lg:sticky lg:top-4">
+            <div className="overflow-hidden rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] shadow-[var(--ls-sombra-1)]">
+              <div className="flex items-center gap-2 border-b border-[var(--ls-linea)] px-3 py-2">
+                <Boton tamano="sm" variante="fantasma" soloIcono icono={ChevronLeft} aria-label="Anterior" onClick={() => mover(-1)} />
+                <span className="text-[13.5px] font-semibold text-[var(--ls-t1)]">{nombreDeImagen(sel)}</span>
+                <span className="text-[12px] text-[var(--ls-t4)]">{idx + 1} de {IMAGENES.length} · {TAMANOS[sel].join(' × ')}</span>
+                {ajustes[sel]?.oculta && <Insignia tono="gris" variante="suave" icono={EyeOff}>Fuera de la descarga</Insignia>}
+                {generandoSel && <Insignia tono="ambar" vivo variante="suave">Rehaciendo la escena</Insignia>}
+                <span className="ml-auto" />
+                <Boton tamano="sm" variante="fantasma" soloIcono icono={ChevronRight} aria-label="Siguiente" onClick={() => mover(1)} />
+              </div>
+              <div ref={refGrande} className="flex justify-center bg-[repeating-conic-gradient(var(--ls-sup2)_0%_25%,var(--ls-sup)_0%_50%)] bg-[length:22px_22px] p-3">
+                {anchoGrande > 0 && (
+                  <Vista key={`g-${sel}`} id={sel} plan={listo.p} d={listo.d} r={listo.r}
+                    ancho={Math.min(anchoGrande - 24, TAMANOS[sel][0] === 2000 ? 760 : 900)} className="rounded-[6px] shadow-[var(--ls-sombra-2)]" />
+                )}
+              </div>
+            </div>
+            <div className="rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-3 shadow-[var(--ls-sombra-1)]">
+              {(['listing', 'aplus'] as const).map((g) => (
+                <div key={g} className="mb-2 last:mb-0">
+                  <p className="mb-1.5 text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[var(--ls-t4)]">{g === 'listing' ? 'Listing · 7 fotos' : 'A+ · 4 módulos'}</p>
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {IMAGENES.filter((i) => i.grupo === g).map((i) => {
+                      const esc = ESCENA_DE_IMAGEN[i.id]
+                      const gen = esc && datos.escenas[esc.clave]?.estado === 'generando'
+                      return (
+                        <button key={i.id} type="button" onClick={() => { setSel(i.id); setPestana('imagen') }} title={i.nombre}
+                          className={`relative flex-none overflow-hidden rounded-[8px] border-2 transition ${sel === i.id ? 'border-[var(--ls-acc-graf)]' : 'border-transparent hover:border-[var(--ls-linea2)]'} ${ajustes[i.id]?.oculta ? 'opacity-40' : ''}`}>
+                          <Vista ref={(v) => { vistas.current[i.id] = v }} id={i.id} plan={listo.p} d={listo.d} r={listo.r} ancho={g === 'listing' ? 112 : 172} diferir />
+                          <span className="absolute inset-x-0 bottom-0 truncate bg-black/60 px-1 text-[9.5px] font-medium text-white">{i.nombre}</span>
+                          {gen && <span className="absolute right-1 top-1 rounded-full bg-black/70 p-0.5"><Loader2 size={11} className="animate-spin text-white" /></span>}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* LOS PANELES */}
+          <div className="min-w-0 overflow-hidden rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] shadow-[var(--ls-sombra-1)]">
+            <div className="border-b border-[var(--ls-linea)] px-3 pt-2">
+              <Pestanas etiqueta="Paneles" acento="marca" valor={pestana} onCambio={setPestana}
+                opciones={[{ id: 'imagen', texto: 'Esta imagen', icono: PenLine }, { id: 'diseno', texto: 'Diseño', icono: Palette }, { id: 'producto', texto: 'Producto', icono: Package }]} />
+            </div>
+            <div className="max-h-[calc(100vh-170px)] overflow-y-auto">
+              {pestana === 'imagen' && plan && (
+                <PanelImagen imagen={sel} nombre={nombreDeImagen(sel)} plan={plan} planIa={datos.planIa} fotos={fotos} enlaces={enlaces} escenas={datos.escenas} ajustes={ajustes[sel] ?? {}}
+                  onPlan={setPlan} onAjustes={(a: AjustesDeImagen) => setAjustes({ ...ajustes, [sel]: a })} onReescribir={reescribir} onEscena={rehacerEscena}
+                  onElegir={(c, ruta) => void elegir(c, { ruta })} onAprobar={(c, v) => void elegir(c, { aprobado: v })} onDescargar={() => void descargar([sel])} />
+              )}
+              {pestana === 'diseno' && plan && d && <PanelDiseno d={d} plan={plan} onCambio={setDiseno} onMarca={(m) => setPlan({ ...plan, producto: { ...plan.producto, marca: m } })} />}
+              {pestana === 'producto' && panelProducto}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <PanelLateral abierto={panelDescarga} onCambio={setPanelDescarga} titulo="Descargar las imágenes" descripcion="Optimizadas: JPEG con la calidad justa para que pesen poco sin perder nada a la vista." icono={Download} acento="marca"
+        pie={
+          <Boton variante="primario" icono={Download} cargando={!!exportando} disabled={!visibles.length} onClick={() => void descargar(visibles)} className="w-full justify-center">
+            {exportando ? `Preparando ${exportando.hecho} de ${exportando.total}…` : `Descargar ${visibles.length} en ZIP`}
+          </Boton>
+        }>
+        <div className="-mx-4">
+          <Seccion titulo="Peso"><Chips etiqueta="Peso" opciones={PERFILES.map((p) => ({ id: p.id, nombre: p.nombre, detalle: p.detalle }))} valor={perfil} onCambio={setPerfil} />
+            <p className="mt-2 text-[11.5px] text-[var(--ls-t4)]">{PERFILES.find((p) => p.id === perfil)?.detalle}. Amazon admite hasta 10 MB; las A+, 2 MB.</p>
+          </Seccion>
+          <Seccion titulo="Tamaño del listing"><Chips etiqueta="Tamaño del listing" opciones={[{ id: '2000', nombre: '2000 × 2000 (zoom)' }, { id: '1600', nombre: '1600 × 1600' }]} valor={ladoListing} onCambio={setLadoListing} /></Seccion>
+          <Seccion titulo="Tamaño de las A+"><Chips etiqueta="Tamaño A+" opciones={[{ id: '970', nombre: '970 × 600 (el de Amazon)' }, { id: '1940', nombre: '1940 × 1200 (doble)' }]} valor={tamAplus} onCambio={setTamAplus} /></Seccion>
+          <Seccion titulo={`Van ${visibles.length} de ${IMAGENES.length}`} ayuda="Quita una desde su panel («En la descarga»).">
+            <ul className="space-y-1">
+              {IMAGENES.map((i) => {
+                const r = resultado.find((x) => x.nombre === archivoDeImagen(i.id))
+                return (
+                  <li key={i.id} className={`flex items-center justify-between text-[12.5px] ${ajustes[i.id]?.oculta ? 'text-[var(--ls-t4)] line-through' : 'text-[var(--ls-t2)]'}`}>
+                    <span>{archivoDeImagen(i.id)}</span>
+                    {r && <span className="tabular-nums text-[var(--ls-t3)]">{formatoPeso(r.peso)} · calidad {Math.round(r.calidad * 100)}</span>}
+                  </li>
+                )
+              })}
+            </ul>
+            {resultado.length > 0 && <p className="mt-2 text-[12px] font-medium text-[var(--ls-t1)]">Total: {formatoPeso(resultado.reduce((t, r) => t + r.peso, 0))}</p>}
+          </Seccion>
+        </div>
+      </PanelLateral>
+
+      <Confirmacion abierto={borrar} onCambio={setBorrar} titulo="¿Borrar este producto?" descripcion="Se borran sus fotos, sus textos y todas las escenas de la IA. No se puede deshacer." palabra="BORRAR" textoConfirmar="Borrar" onConfirmar={borrarProyecto} />
+    </div>
+  )
+}

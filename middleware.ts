@@ -554,6 +554,8 @@ export async function middleware(request: NextRequest) {
           '/dashboard/seo-test': 'seo-test',
           '/dashboard/cumplimiento': 'cumplimiento',
           '/dashboard/buybox': 'buybox',
+          // Imágenes de listing (Herramientas Agencia): con la casilla; el id va letra por letra como en lib/config/apps.ts
+          '/dashboard/imagenes-listing': 'imagenes-listing',
         }
 
         const appId = routeToAppId[pathname]
