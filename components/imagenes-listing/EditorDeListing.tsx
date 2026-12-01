@@ -9,7 +9,8 @@
  * Todo se guarda solo (un segundo después del último cambio). Descargar pasa por el optimizador (exportar.ts): JPEG con la calidad justa, sueltas o en ZIP.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, Download, EyeOff, ImagePlus, Loader2, Palette, Package, PenLine } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, EyeOff, ImagePlus, Loader2, Maximize2, Palette, Package, PenLine, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { Boton, CabeceraDeModulo, Confirmacion, EstadoVacio, Esqueleto, Insignia, PanelLateral, Pestanas } from '@/components/ui-ls'
 import { completarDiseno, enlaceDeFuentes, PAREJAS, parejaDe } from '@/lib/imagenes-listing/estilos'
@@ -19,7 +20,7 @@ import { PanelDiseno } from './PanelDiseno'
 import { ESCENA_DE_IMAGEN, PanelImagen } from './PanelImagen'
 import { PanelProducto } from './PanelProducto'
 import { Chips, dolares, Seccion } from './piezas'
-import { TAMANOS } from './Plantillas'
+import { TAMANOS, type Recursos } from './Plantillas'
 import { prepararFoto } from './procesado'
 import { normalizarPlan, useRecursos } from './useRecursos'
 import { Vista, type VistaRef } from './Vista'
@@ -56,6 +57,43 @@ function useAncho<T extends HTMLElement>(): [(el: T | null) => void, number] {
   return [ref, ancho]
 }
 
+/** El visor a pantalla completa: la imagen lo más grande que quepa, con flechas (y ← →) para pasar y Esc para cerrar */
+function Visor({ sel, onSel, onCerrar, plan, d, r }: { sel: IdImagen; onSel: (id: IdImagen) => void; onCerrar: () => void; plan: Plan; d: Diseno; r: Recursos }) {
+  const [tam, setTam] = useState({ w: 0, h: 0 })
+  const idx = IMAGENES.findIndex((i) => i.id === sel)
+  const mover = useCallback((k: number) => onSel(IMAGENES[(idx + k + IMAGENES.length) % IMAGENES.length].id), [idx, onSel])
+  useEffect(() => {
+    const medir = () => setTam({ w: window.innerWidth, h: window.innerHeight })
+    medir()
+    window.addEventListener('resize', medir)
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCerrar()
+      if (e.key === 'ArrowRight') mover(1)
+      if (e.key === 'ArrowLeft') mover(-1)
+    }
+    window.addEventListener('keydown', tecla)
+    return () => { window.removeEventListener('resize', medir); window.removeEventListener('keydown', tecla) }
+  }, [mover, onCerrar])
+  if (!tam.w) return null
+  const [W, H] = TAMANOS[sel]
+  const ancho = Math.max(200, Math.floor(Math.min(tam.w - 180, ((tam.h - 110) * W) / H)))
+  const boton = 'flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20'
+  return createPortal(
+    <div role="dialog" aria-modal aria-label="Imagen a pantalla completa" className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-black/90 backdrop-blur-sm" onClick={onCerrar}>
+      <div className="absolute left-0 right-0 top-0 flex items-center justify-between px-5 py-3 text-white" onClick={(e) => e.stopPropagation()}>
+        <span className="text-[14px] font-semibold">{nombreDeImagen(sel)} <span className="font-normal text-white/60">· {idx + 1} de {IMAGENES.length} · {W} × {H}</span></span>
+        <button type="button" aria-label="Cerrar" className={boton} onClick={onCerrar}><X size={20} /></button>
+      </div>
+      <div className="flex items-center gap-5" onClick={(e) => e.stopPropagation()}>
+        <button type="button" aria-label="Anterior" className={boton} onClick={() => mover(-1)}><ChevronLeft size={24} /></button>
+        <Vista key={`v-${sel}`} id={sel} plan={plan} d={d} r={r} ancho={ancho} className="rounded-[4px] shadow-2xl" />
+        <button type="button" aria-label="Siguiente" className={boton} onClick={() => mover(1)}><ChevronRight size={24} /></button>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
 export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => void }) {
   const [datos, setDatos] = useState<ProyectoCompleto | null>(null)
   const [enlaces, setEnlaces] = useState<Record<string, string>>({})
@@ -71,6 +109,7 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
   const [subiendo, setSubiendo] = useState<{ hecho: number; total: number } | null>(null)
   const [borrar, setBorrar] = useState(false)
   const [panelDescarga, setPanelDescarga] = useState(false)
+  const [visor, setVisor] = useState(false)
   const [perfil, setPerfil] = useState<PerfilDePeso['id']>('equilibrado')
   const [ladoListing, setLadoListing] = useState<'2000' | '1600'>('2000')
   const [tamAplus, setTamAplus] = useState<'970' | '1940'>('970')
@@ -344,12 +383,15 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
                 {ajustes[sel]?.oculta && <Insignia tono="gris" variante="suave" icono={EyeOff}>Fuera de la descarga</Insignia>}
                 {generandoSel && <Insignia tono="ambar" vivo variante="suave">Rehaciendo la escena</Insignia>}
                 <span className="ml-auto" />
+                <Boton tamano="sm" variante="fantasma" icono={Maximize2} onClick={() => setVisor(true)}>Pantalla completa</Boton>
                 <Boton tamano="sm" variante="fantasma" soloIcono icono={ChevronRight} aria-label="Siguiente" onClick={() => mover(1)} />
               </div>
               <div ref={refGrande} className="flex justify-center bg-[repeating-conic-gradient(var(--ls-sup2)_0%_25%,var(--ls-sup)_0%_50%)] bg-[length:22px_22px] p-3">
                 {anchoGrande > 0 && (
-                  <Vista key={`g-${sel}`} id={sel} plan={listo.p} d={listo.d} r={listo.r}
-                    ancho={Math.min(anchoGrande - 24, TAMANOS[sel][0] === 2000 ? 760 : 900)} className="rounded-[6px] shadow-[var(--ls-sombra-2)]" />
+                  <button type="button" title="Ver a pantalla completa" onClick={() => setVisor(true)} className="cursor-zoom-in">
+                    <Vista key={`g-${sel}`} id={sel} plan={listo.p} d={listo.d} r={listo.r}
+                      ancho={Math.min(anchoGrande, TAMANOS[sel][0] === 2000 ? 760 : 900)} className="rounded-[6px] shadow-[var(--ls-sombra-2)]" />
+                  </button>
                 )}
               </div>
             </div>
@@ -423,6 +465,8 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
           </Seccion>
         </div>
       </PanelLateral>
+
+      {visor && listo && <Visor sel={sel} onSel={setSel} onCerrar={() => setVisor(false)} plan={listo.p} d={listo.d} r={listo.r} />}
 
       <Confirmacion abierto={borrar} onCambio={setBorrar} titulo="¿Borrar este producto?" descripcion="Se borran sus fotos, sus textos y todas las escenas de la IA. No se puede deshacer." palabra="BORRAR" textoConfirmar="Borrar" onConfirmar={borrarProyecto} />
     </div>
