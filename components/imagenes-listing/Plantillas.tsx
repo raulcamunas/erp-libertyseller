@@ -321,7 +321,7 @@ function Producto({ t, img, x, y, w, h, estilo }: { t: Tema; img: ImagenLista | 
     }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={img.url} alt="" style={{
-        position: 'relative', maxWidth: '100%', maxHeight: '100%', objectFit: 'contain',
+        position: 'relative', width: '100%', height: '100%', objectFit: 'contain',
         ...(img.render ? { mixBlendMode: 'multiply' } : { filter: t.d.sombras ? 'drop-shadow(0 34px 34px rgba(0,0,0,.25))' : undefined }), ...estilo,
       }} />
     </div>
@@ -512,12 +512,12 @@ function Comparativa({ plan, d, r }: Props) {
   const generico = r.escenas.generico
   const imgGenerico = (w: number, h: number) => generico
     // eslint-disable-next-line @next/next/no-img-element
-    ? <img src={generico} alt="" style={{ maxWidth: w, maxHeight: h, objectFit: 'contain', filter: 'grayscale(1) opacity(.7)' }} />
+    ? <img src={generico} alt="" style={{ width: w, height: h, objectFit: 'contain', filter: 'grayscale(1) opacity(.7)' }} />
     : <div style={{ width: Math.min(w, h) * 0.7, height: Math.min(w, h) * 0.7, borderRadius: '50%', background: t.oscuro ? 'rgba(255,255,255,.08)' : '#E2E2E2', ...centro }}><IconoListing nombre="caja" tam={Math.min(w, h) * 0.3} color="#A5A5A5" grosor={1.4} /></div>
   const heroeEn = (w: number, h: number) => r.heroe && (
     <div style={{ width: w, height: h, position: 'relative', ...centro }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={r.heroe.url} alt="" style={{ maxWidth: w, maxHeight: h, objectFit: 'contain', ...(r.heroe.render ? { mixBlendMode: 'multiply' } : { filter: d.sombras ? 'drop-shadow(0 24px 24px rgba(0,0,0,.22))' : undefined }) }} />
+      <img src={r.heroe.url} alt="" style={{ width: w, height: h, objectFit: 'contain', ...(r.heroe.render ? { mixBlendMode: 'multiply' } : { filter: d.sombras ? 'drop-shadow(0 24px 24px rgba(0,0,0,.22))' : undefined }) }} />
     </div>
   )
   const etiqueta = (texto: string, nuestra: boolean, tam: number, max: number): ReactNode => (
@@ -737,8 +737,8 @@ function Cierre({ plan, d, r }: Props) {
   } else {
     tarjeta = (
       <div style={{ ...abs(x, y, w, h), borderRadius: t.rad(40), overflow: 'hidden', background: fondoTarjeta, border: '6px solid #FFFFFF', boxShadow: t.sombra(`0 24px 60px ${p.oscuro}33`), display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 30, padding: 50 }}>
-        {r.heroe && img(r.heroe, { maxWidth: '100%', maxHeight: Math.round(h * (r.extras.length ? 0.55 : 0.85)) })}
-        {r.extras.length > 0 && <div style={{ display: 'flex', gap: 40, alignItems: 'flex-end' }}>{r.extras.map((e, i) => <div key={i}>{img(e, { maxHeight: Math.round(h * 0.38), maxWidth: Math.round(w * 0.42) })}</div>)}</div>}
+        {r.heroe && img(r.heroe, { width: '100%', height: Math.round(h * (r.extras.length ? 0.55 : 0.85)) })}
+        {r.extras.length > 0 && <div style={{ display: 'flex', gap: 40, alignItems: 'flex-end' }}>{r.extras.map((e, i) => <div key={i}>{img(e, { height: Math.round(h * 0.38), width: Math.round(w * 0.36) })}</div>)}</div>}
       </div>
     )
   }
