@@ -131,7 +131,10 @@ function Titular({ t, texto, x = 0, y = 0, ancho, tam, claro = false, alinear = 
       estiloB = { backgroundImage: `linear-gradient(${p.acento}, ${p.acento})`, backgroundSize: '100% .14em', backgroundPosition: '0 96%', backgroundRepeat: 'no-repeat', padding: '0 .04em .06em' }
       break
     case 'marcador':
-      estiloB = { background: `linear-gradient(transparent 40%, ${claro ? p.acento : mezclar(p.acento, '#FFFFFF', 0.5)} 40% 90%, transparent 90%)`, padding: '0 .14em', color: claro ? p.sobreAcento : t.tinta, textShadow: 'none' }
+      // Sobre foto, el trazo cubre la letra entera (si no, media letra oscura queda sobre fondo oscuro); sobre claro, el subrayado de rotulador
+      estiloB = claro
+        ? { background: p.acento, padding: '0 .16em .06em', color: p.sobreAcento, textShadow: 'none' }
+        : { background: `linear-gradient(transparent 40%, ${mezclar(p.acento, '#FFFFFF', 0.5)} 40% 90%, transparent 90%)`, padding: '0 .14em', color: t.tinta, textShadow: 'none' }
       break
     case 'degradado':
       estiloB = {
@@ -153,7 +156,7 @@ function Titular({ t, texto, x = 0, y = 0, ancho, tam, claro = false, alinear = 
       break
   }
   const linea = (contenido: ReactNode, estilo: CSSProperties, margen = 0) => (
-    <div data-ajustar="1" data-fs={T} style={{ ...t.tit, fontSize: T, maxWidth: ancho, whiteSpace: 'nowrap', color: col, textShadow: sombraTexto, marginTop: margen, textAlign: alinear }}>
+    <div data-ajustar="1" data-fs={T} style={{ ...t.tit, fontSize: T, maxWidth: ancho, whiteSpace: 'nowrap', color: col, textShadow: sombraTexto, marginTop: margen, textAlign: alinear, padding: d.titular === 'caja-inclinada' ? '0 .08em' : undefined }}>
       <span style={{ display: 'inline-block', ...estilo }}>{contenido}</span>
     </div>
   )
@@ -305,9 +308,13 @@ function Franja({ t, items, x = 60, y, ancho = 1880, alto = 260, sobreFoto = fal
 /** El producto: un render se funde con el fondo (multiply: su blanco desaparece y su sombra de estudio se queda); un recorte lleva sombra */
 function Producto({ t, img, x, y, w, h, estilo }: { t: Tema; img: ImagenLista | null; x: number; y: number; w: number; h: number; estilo?: CSSProperties }) {
   if (!img) return null
+  // Sobre fondo oscuro, un render (fondo blanco fundido con multiply) se pondría oscuro: va sobre una tarjeta de estudio clara
+  const estudio = img.render && t.oscuro
   return (
-    <div style={{ ...abs(x, y, w, h), ...centro }}>
-      {img.render && t.oscuro && <div style={{ position: 'absolute', inset: '-6%', background: 'radial-gradient(closest-side, #FFFFFF 0%, #FFFFFF 64%, rgba(255,255,255,0) 100%)' }} />}
+    <div style={{
+      ...abs(x, y, w, h), ...centro,
+      ...(estudio ? { padding: '5%', borderRadius: t.rad(40), background: 'radial-gradient(75% 70% at 50% 42%, #FFFFFF 0%, #F3F1EC 68%, #E4E0D8 100%)', boxShadow: t.sombra('0 24px 60px rgba(0,0,0,.35)') } : {}),
+    }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={img.url} alt="" style={{
         position: 'relative', maxWidth: '100%', maxHeight: '100%', objectFit: 'contain',
@@ -766,7 +773,7 @@ function Aplus1({ plan, d, r }: Props) {
     <Lienzo ancho={1940} alto={1200} t={t}>
       <Titular t={t} texto={a1.titular} x={80} y={90} ancho={1000} tam={104} sub={a1.subtitulo} subTam={38} />
       <MarcaTexto t={t} r={r} y={40} />
-      <Bloque x={80} y={450} w={1000} h={680} max={66}>
+      <Bloque x={80} y={450} w={1000} h={680} max={datos.length <= 3 ? 84 : 66}>
         {rejilla ? <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.6em' }}>{tarjetas}</div> : tarjetas}
       </Bloque>
       <Producto t={t} img={r.heroe} x={1140} y={170} w={760} h={960} />
