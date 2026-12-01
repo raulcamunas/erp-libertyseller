@@ -9,7 +9,7 @@
  * Todo se guarda solo (un segundo después del último cambio). Descargar pasa por el optimizador (exportar.ts): JPEG con la calidad justa, sueltas o en ZIP.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, Download, EyeOff, ImagePlus, Loader2, Maximize2, Palette, Package, PenLine, X } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, EyeOff, ImagePlus, Loader2, Maximize2, Palette, Package, PenLine, Presentation, X } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { Boton, CabeceraDeModulo, Confirmacion, EstadoVacio, Esqueleto, Insignia, PanelLateral, Pestanas } from '@/components/ui-ls'
@@ -17,7 +17,7 @@ import { completarDiseno, enlaceDeFuentes, PAREJAS, parejaDe } from '@/lib/image
 import { IMAGENES, type AjustesDeImagen, type Diseno, type IdImagen, type Plan, type Proyecto, type ProyectoCompleto } from '@/lib/imagenes-listing/tipos'
 import { cssDeFuentes, descargarBlob, esperarFuentes, formatoPeso, jpegOptimo, nombreDeArchivo, PERFILES, pintar, zip, type PerfilDePeso } from './exportar'
 import { PanelDiseno } from './PanelDiseno'
-import { ESCENA_DE_IMAGEN, PanelImagen } from './PanelImagen'
+import { CLAVE_DE_TEXTOS, ESCENA_DE_IMAGEN, PanelImagen } from './PanelImagen'
 import { PanelProducto } from './PanelProducto'
 import { Chips, dolares, Seccion } from './piezas'
 import { TAMANOS, type Recursos } from './Plantillas'
@@ -307,32 +307,36 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
   }
 
   /* ------------------------------------------------------------------------------------------------ descargar (con el optimizador) */
+  /** Pinta y optimiza las imágenes pedidas (la base de la descarga y de la presentación) */
+  const generarJpegs = async (ids: IdImagen[], perf: PerfilDePeso, lado: number, aplusAncho: number, alAvanzar: (n: number) => void) => {
+    if (!d) return []
+    const par = parejaDe(d.pareja)
+    await esperarFuentes([par.titulo.familia, par.texto.familia])
+    const css = await cssDeFuentes(d.pareja).catch(() => '')
+    const salida: Array<{ id: IdImagen; nombre: string; blob: Blob; calidad: number; ancho: number; alto: number }> = []
+    for (const [n, idImg] of ids.entries()) {
+      const v = vistas.current[idImg]
+      v?.ajustar()
+      const nodo = v?.nodo()
+      if (!nodo) continue
+      const [W, H] = TAMANOS[idImg]
+      const [sw, sh] = IMAGENES.find((x) => x.id === idImg)?.grupo === 'aplus' ? [aplusAncho, Math.round((aplusAncho * 1200) / 1940)] : [lado, lado]
+      const lienzo = await pintar(nodo, W, H, sw, sh, css)
+      const { blob, calidad } = await jpegOptimo(lienzo, perf)
+      salida.push({ id: idImg, nombre: archivoDeImagen(idImg), blob, calidad, ancho: sw, alto: sh })
+      alAvanzar(n + 1)
+    }
+    return salida
+  }
+
   const descargar = async (ids: IdImagen[]) => {
     if (!d || !ids.length) return
     const perf = PERFILES.find((p) => p.id === perfil) ?? PERFILES[1]
     setExportando({ hecho: 0, total: ids.length })
     setResultado([])
     try {
-      const par = parejaDe(d.pareja)
-      await esperarFuentes([par.titulo.familia, par.texto.familia])
-      const css = await cssDeFuentes(d.pareja).catch(() => '')
-      const archivos: Array<{ nombre: string; blob: Blob }> = []
-      const filas: Array<{ nombre: string; peso: number; calidad: number }> = []
-      for (const [n, idImg] of ids.entries()) {
-        const v = vistas.current[idImg]
-        v?.ajustar()
-        const nodo = v?.nodo()
-        if (!nodo) continue
-        const [W, H] = TAMANOS[idImg]
-        const [sw, sh] = IMAGENES.find((x) => x.id === idImg)?.grupo === 'aplus'
-          ? (tamAplus === '970' ? [970, 600] : [1940, 1200])
-          : [Number(ladoListing), Number(ladoListing)]
-        const lienzo = await pintar(nodo, W, H, sw, sh, css)
-        const { blob, calidad } = await jpegOptimo(lienzo, perf)
-        archivos.push({ nombre: archivoDeImagen(idImg), blob })
-        filas.push({ nombre: archivoDeImagen(idImg), peso: blob.size, calidad })
-        setExportando({ hecho: n + 1, total: ids.length })
-      }
+      const archivos = await generarJpegs(ids, perf, Number(ladoListing), tamAplus === '970' ? 970 : 1940, (n) => setExportando({ hecho: n, total: ids.length }))
+      const filas = archivos.map((a) => ({ nombre: a.nombre, peso: a.blob.size, calidad: a.calidad }))
       if (archivos.length === 1) descargarBlob(archivos[0].blob, `${nombreDeArchivo(info.nombre)}-${archivos[0].nombre}`)
       else if (archivos.length > 1) descargarBlob(await zip(archivos), `${nombreDeArchivo(info.nombre)}-listing.zip`)
       setResultado(filas)
@@ -345,6 +349,34 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
     }
   }
   const visibles = IMAGENES.filter((i) => !ajustes[i.id]?.oculta).map((i) => i.id)
+
+  /** La presentación en PDF para el cliente: las imágenes a 1600 px (y las A+ al doble de Amazon), equilibradas, para que el PDF pese poco */
+  const [presentando, setPresentando] = useState<{ hecho: number; total: number } | null>(null)
+  const presentacion = async () => {
+    if (!d || !plan || !visibles.length) return
+    const total = visibles.length * 2 + 2
+    setPresentando({ hecho: 0, total })
+    try {
+      const imgs = await generarJpegs(visibles, PERFILES[1], 1600, 1940, (n) => setPresentando({ hecho: n, total }))
+      const { crearPresentacion } = await import('./presentacion')
+      const blob = await crearPresentacion({
+        producto: info.nombre, marca: plan.producto.marca || info.marca,
+        paginas: imgs.map((x, i) => {
+          const img = IMAGENES.find((y) => y.id === x.id)!
+          const k = CLAVE_DE_TEXTOS[x.id]
+          const mensaje = k ? (plan[k] as { titular?: string }).titular : undefined
+          return { id: x.id, numero: i + 1, nombre: img.nombre.replace(/^A\+ \d · /, ''), grupo: img.grupo, mensaje, jpeg: x.blob, ancho: x.ancho, alto: x.alto }
+        }),
+        alAvanzar: (h) => setPresentando({ hecho: visibles.length + h, total }),
+      })
+      descargarBlob(blob, `${nombreDeArchivo(info.nombre)}-presentacion.pdf`)
+      toast.success(`Presentación en PDF · ${formatoPeso(blob.size)}`)
+    } catch (e) {
+      toast.error(`No se ha podido hacer la presentación: ${(e as Error).message}`)
+    } finally {
+      setPresentando(null)
+    }
+  }
 
   /* ------------------------------------------------------------------------------------------------ pintar */
   const fuentes = useMemo(() => enlaceDeFuentes(PAREJAS.map((p) => p.id)), [])
@@ -464,9 +496,14 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
 
       <PanelLateral abierto={panelDescarga} onCambio={setPanelDescarga} titulo="Descargar las imágenes" descripcion="Optimizadas: JPEG con la calidad justa para que pesen poco sin perder nada a la vista." icono={Download} acento="marca"
         pie={
-          <Boton variante="primario" icono={Download} cargando={!!exportando} disabled={!visibles.length} onClick={() => void descargar(visibles)} className="w-full justify-center">
-            {exportando ? `Preparando ${exportando.hecho} de ${exportando.total}…` : `Descargar ${visibles.length} en ZIP`}
-          </Boton>
+          <div className="flex w-full flex-col gap-2">
+            <Boton variante="primario" icono={Download} cargando={!!exportando} disabled={!visibles.length || !!presentando} onClick={() => void descargar(visibles)} className="w-full justify-center">
+              {exportando ? `Preparando ${exportando.hecho} de ${exportando.total}…` : `Descargar ${visibles.length} en ZIP`}
+            </Boton>
+            <Boton variante="secundario" icono={Presentation} cargando={!!presentando} disabled={!visibles.length || !!exportando} onClick={() => void presentacion()} className="w-full justify-center">
+              {presentando ? `Montando la presentación ${presentando.hecho} de ${presentando.total}…` : 'Presentación en PDF para el cliente'}
+            </Boton>
+          </div>
         }>
         <div className="-mx-4">
           <Seccion titulo="Peso"><Chips etiqueta="Peso" opciones={PERFILES.map((p) => ({ id: p.id, nombre: p.nombre, detalle: p.detalle }))} valor={perfil} onCambio={setPerfil} />
