@@ -27,6 +27,7 @@ import { apilarRuta, CLAVE_HISTORIAL, hayAtras } from '@/lib/movil/historial'
 import { elegirPestanas, PESTANAS } from '@/lib/movil/pestanas'
 import { EVENTO_USO_CAMBIA, fijadas as leerFijadas, leerIdsDe, leerUso, registrarApertura, soloFijadas as leerSoloFijadas, type Uso } from '@/lib/movil/uso'
 import { useTeclado } from '@/lib/movil/useTeclado'
+import { rutaConCuenta, useCuentaActual } from '@/lib/ventas/cuenta-actual'
 
 /**
  * LA BARRA LATERAL: el menú de aplicaciones, tu cuenta, los avisos y el tema.
@@ -98,6 +99,8 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
   // Cuántas conversaciones de correo tienen algo sin leer: lo publica el lector de correo nuevo (components/avisos), esté donde esté la persona
   const correoSinLeer = useSyncExternalStore(suscribirContadores, leerCorreoSinLeer, () => 0)
   const pathname = usePathname()
+  // Sellerboard: sus pestañas llevan el cliente con el que se está trabajando (lib/ventas/cuenta-actual.ts)
+  const cuentaVentas = useCuentaActual()
   const router = useRouter()
   // Hay pantallas que se abren «como otra aplicación» (lib/layout/inmersivo.ts): la barra no se esconde, se queda como un carril fino (en pantallas estrechas sigue siendo un cajón)
   const inmersivo = esRutaInmersiva(pathname)
@@ -737,7 +740,7 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
                 return (
                   <Link
                     key={app.id}
-                    href={app.route}
+                    href={rutaConCuenta(app.route, pathname, cuentaVentas)}
                     className={dentro ? 'lat-item lat-item-hijo' : 'lat-item'}
                     data-activa={activa ? 'true' : undefined}
                     aria-current={activa ? 'page' : undefined}

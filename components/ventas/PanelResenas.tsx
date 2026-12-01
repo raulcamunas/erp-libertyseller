@@ -15,6 +15,7 @@ import { ACENTOS, Marco, TARJETA } from './TableroVentas'
 import { Emoji } from './ResumenDeCuentas'
 import { SelectorDeCuenta } from './SelectorDeCuenta'
 import { bandera, entero, euros, pais } from './piezas'
+import { useRecordarCuenta } from '@/lib/ventas/cuenta-actual'
 
 /**
  * RESEÑAS (Sellerboard propio). Sin cuenta: todas las cuentas con las reseñas pedidas hoy, en 7 y en 30 días y lo que hay en cola. Con cuenta: sus
@@ -202,6 +203,7 @@ function DeUnaCuenta({ cuentas, cuentaId, error: errorCuentas }: { cuentas: Cuen
   const [filtro, setFiltro] = useState<Filtro>('todos')
   const [ver, setVer] = useState(80)
   const [editando, setEditando] = useState<Partial<Campana> | null>(null)
+  useRecordarCuenta(cuentaId)
   const cuenta = cuentas?.find((c) => c.id === cuentaId) ?? null
 
   const cargar = useCallback(() => {

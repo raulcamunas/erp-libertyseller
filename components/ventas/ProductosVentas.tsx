@@ -10,6 +10,7 @@ import type { CuentaDelPanel, ProductoDelCatalogo } from '@/lib/ventas/panel-ser
 import { leerCostesCsv } from '@/lib/ventas/costes-csv'
 import { SelectorDeCuenta } from './SelectorDeCuenta'
 import { bandera, Buscador, euros, pais, ROJO, VERDE } from './piezas'
+import { cuentaDeArranque, leerCuentaActual, useRecordarCuenta } from '@/lib/ventas/cuenta-actual'
 
 /**
  * VENTAS · PRODUCTOS (como la página «Productos» de Sellerboard). Cada SKU del catálogo de la cuenta con su foto, su canal (#FBA / #FBM), su COGS EDITABLE,
@@ -54,9 +55,11 @@ export function ProductosVentas() {
   useEffect(() => {
     pedir<{ cuentas: CuentaDelPanel[] }>('/api/ventas?que=cuentas').then((r) => {
       setCuentas(r.cuentas)
-      setCuentaId(r.cuentas[0]?.id ?? null)
+      // El cliente de la dirección o el de trabajo (el que se miraba en otra pestaña del módulo), si no el primero
+      setCuentaId(cuentaDeArranque(r.cuentas.map((c) => c.id), new URLSearchParams(window.location.search).get('cuenta'), leerCuentaActual()))
     })
   }, [])
+  useRecordarCuenta(cuentaId)
   const cuenta = cuentas?.find((c) => c.id === cuentaId) ?? null
   useEffect(() => setIva(cuenta ? String(cuenta.iva).replace('.', ',') : ''), [cuenta])
   useEffect(() => {

@@ -10,6 +10,7 @@ import { REGLAS_CON_TABLA, TABLA_INICIAL, type ReglaEnvio, type TablaEnvio } fro
 import { Marco, TARJETA } from './TableroVentas'
 import { SelectorDeCuenta } from './SelectorDeCuenta'
 import { entero, fechaCorta } from './piezas'
+import { cuentaDeArranque, leerCuentaActual, useRecordarCuenta } from '@/lib/ventas/cuenta-actual'
 
 /**
  * VENTAS · COSTO DE ENVÍO (como la página de Sellerboard). Lo que cuesta mandar los pedidos FBM (los que envía el vendedor), por perfiles: a qué
@@ -58,12 +59,14 @@ export function CostoDeEnvio() {
   const [subiendo, setSubiendo] = useState(false)
   const fichero = useRef<HTMLInputElement>(null)
 
+  useRecordarCuenta(cuentaId)
   useEffect(() => {
     pedir<{ cuentas: CuentaDelPanel[] }>('/api/ventas?que=cuentas')
       .then((r) => {
         setCuentas(r.cuentas)
         const enUrl = new URLSearchParams(window.location.search).get('cuenta')
-        setCuentaId(r.cuentas.find((c) => c.id === enUrl)?.id ?? r.cuentas[0]?.id ?? null)
+        // El de la dirección o el de trabajo (el que se miraba en otra pestaña del módulo), si no el primero
+        setCuentaId(cuentaDeArranque(r.cuentas.map((c) => c.id), enUrl, leerCuentaActual()))
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
   }, [])

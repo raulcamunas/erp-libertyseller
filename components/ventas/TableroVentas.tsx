@@ -18,6 +18,7 @@ import { VistaGrafico } from './VistaGrafico'
 import { VistaPyG } from './VistaPyG'
 import { AltoEstable, SERIES_GRAFICA, type SerieGrafica, Buscador, Chip, CuentaDeResultados, Desglose, MotivosDeReembolso, entero, euros, ponerMonedaDelPanel, fechaCorta, GraficaVentas, pais, bandera, pct, RepartoDelDinero, RepartoPorCanal, ROJO, TablaPedidos, TablaProductos, VERDE } from './piezas'
 import { ponerApiDeVentas, rutaVentas } from './api'
+import { useRecordarCuenta } from '@/lib/ventas/cuenta-actual'
 
 /**
  * VENTAS · EL TABLERO (el «Sellerboard» propio, 26 nov 2026). Una cuenta arriba; cinco baldosas con su periodo (Hoy, Ayer, Este mes, Pronóstico, Mes
@@ -107,6 +108,8 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
     [tanda, rango, hoy, fraccion, ajustes],
   )
   const comparados = useMemo(() => periodos.map((p) => ajustes[`${tanda}:${p.id}`]?.comp ?? rangoAComparar(p, comparar)), [periodos, comparar, ajustes, tanda])
+  // El cliente de trabajo del módulo (lo cogen Productos, Flujo de caja…); no en el tablero que ve un cliente desde su enlace
+  useRecordarCuenta(cliente ? null : cuentaId)
   const cuenta = cuentas?.find((c) => c.id === cuentaId) ?? null
   const periodoElegido = periodos.find((p) => p.id === elegido) ?? periodos[0]
 

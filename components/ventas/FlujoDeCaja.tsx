@@ -8,6 +8,7 @@ import { construirFlujo, leerApuntesCsv, NOMBRE_TIPO, SIGNO_TIPO, TIPOS_FLUJO, t
 import { Marco, TARJETA } from './TableroVentas'
 import { SelectorDeCuenta } from './SelectorDeCuenta'
 import { euros, fechaCorta } from './piezas'
+import { cuentaDeArranque, leerCuentaActual, useRecordarCuenta } from '@/lib/ventas/cuenta-actual'
 
 /**
  * VENTAS · FLUJO DE CAJA (como la página de Sellerboard). Por cada liquidación de Amazon (~14 días): el pago que llega al banco y los apuntes a
@@ -93,12 +94,14 @@ export function FlujoDeCaja() {
     }
   }
 
+  useRecordarCuenta(cuentaId)
   useEffect(() => {
     pedir<{ cuentas: CuentaDelPanel[] }>('/api/ventas?que=cuentas')
       .then((r) => {
         setCuentas(r.cuentas)
         const enUrl = new URLSearchParams(window.location.search).get('cuenta')
-        setCuentaId(r.cuentas.find((c) => c.id === enUrl)?.id ?? r.cuentas[0]?.id ?? null)
+        // El de la dirección o el de trabajo (el que se miraba en otra pestaña del módulo), si no el primero
+        setCuentaId(cuentaDeArranque(r.cuentas.map((c) => c.id), enUrl, leerCuentaActual()))
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
   }, [])
