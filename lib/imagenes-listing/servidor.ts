@@ -274,7 +274,8 @@ async function pedirJson<T>(modelo: string, sistema: string, contenido: Contenid
       const texto = ((r.choices as Array<{ message?: { content?: string } }>)?.[0]?.message?.content) ?? ''
       return { datos: JSON.parse(texto) as T, coste }
     } catch {
-      // vacío o a medias: otra vez
+      // vacío o a medias (se acabaron los tokens razonando): otra vez, y queda apuntado
+      console.warn(`[imagenes-listing] ${modelo}: respuesta vacía o rota (${(r.choices as Array<{ finish_reason?: string }>)?.[0]?.finish_reason ?? '?'}), reintento ${i + 1}`)
     }
   }
   throw new Error('La IA no ha devuelto una respuesta válida')
@@ -331,7 +332,8 @@ async function corregirTextos(p: Proyecto, plan: Plan): Promise<{ plan: Plan; co
     const fallos = controlarTextos(plan)
     if (!fallos.length) break
     const { datos, coste: c } = await pedirJson<Plan>(MODELO_PLAN, INSTRUCCIONES_CORRECCION,
-      `LO QUE SABEMOS:\n${loQueSabemos(p).slice(-6000)}\n\nFALLOS:\n${fallos.map((f) => `- ${f.ruta}: ${f.problema}`).join('\n')}\n\nEL PLAN:\n${JSON.stringify(plan)}`, ESQUEMA_PLAN)
+      `LO QUE SABEMOS:\n${loQueSabemos(p).slice(-6000)}\n\nFALLOS:\n${fallos.map((f) => `- ${f.ruta}: ${f.problema}`).join('\n')}\n\nEL PLAN:\n${JSON.stringify(plan)}`, ESQUEMA_PLAN, 'low')
+    console.log(`[imagenes-listing] ${p.id} corrección de textos ${vuelta + 1}: ${fallos.length} fallos, ${c.toFixed(3)} $`)
     coste += c
     plan = conservar(plan, datos)
   }
@@ -350,6 +352,7 @@ async function generarPlan(id: string) {
       contenido.push({ type: 'image_url', image_url: { url: await comoDataUrl(await descargar(s, f.ruta)) } })
     }
     const { datos: borrador, coste: c1 } = await pedirJson<Plan>(MODELO_PLAN, INSTRUCCIONES_PLAN, contenido, ESQUEMA_PLAN)
+    console.log(`[imagenes-listing] ${id} plan: ${c1.toFixed(3)} $`)
     const { plan, coste: c2 } = await corregirTextos(p, borrador)
     await escribirJson(s, `${carpeta(id)}/plan-ia.json`, plan)
     await escribirJson(s, `${carpeta(id)}/plan.json`, plan)
@@ -482,19 +485,23 @@ async function generarEscena(id: string, claveEscena: ClaveDeEscena, instruccion
     let erroresRevision = pr.errores_de_uso_en
     let hechosRevision = hechos
     let comprobarTexto: Buffer | null = null
+    // Un render es SOLO lo de la foto principal. Si los hechos dicen que el paquete trae manual o protector, el revisor pedía añadirlos y el
+    // siguiente intento se los inventaba (chaira, 1 dic 2026): se le dice que no los pida y al generador que no los añada aunque se lo pidan
+    const soloLaFoto = 'Show ONLY what is in the main reference photo: never add manuals, booklets, cards, protectors, sheaths, boxes, accessories or any other item, even if mentioned below.'
+    const noPidasExtras = 'NOTE: this is a studio shot of ONLY the item exactly as in the main reference photo. Items that come in the package (manuals, protectors, boxes, accessories) must NOT appear and you must NOT ask to add them.'
     if (claveEscena === 'render') {
       refsEscena = refsRevision = refsProducto
       usoRevision = 'Not used: a studio product shot with no people.'
-      hechosRevision = hechosBase
+      hechosRevision = `${noPidasExtras} | ${hechosBase}`
       if (envasado) {
         comprobarTexto = refsProducto[0]
         erroresRevision = 'Any difference in printed text, spelling, numbers, logos, labels, colors, shape or proportions of the package; props; added text.'
         encargo = { tam: '2048x2048', intentos: 2, calidadBase: 'high', notaMinima: 8, forma: 'render', prompt:
-          `Ultra high-end e-commerce STUDIO PRODUCT PHOTOGRAPH of EXACTLY the packaged product in the main reference photo, same view, angle, shape and proportions. Reproduce EVERY printed word, letter, number, logo, label and illustration EXACTLY as in the reference, letter by letter; the product visible through any transparent part looks the same. Perfectly clean, new and smooth: no dirt, wrinkles, creases or glare. Professional studio lighting, crisp detail. Seamless PURE WHITE background (#FFFFFF) with only a soft contact shadow. The package fills about 85% of the frame height, centered. No props, no other objects, no added text.${extra}` }
+          `Ultra high-end e-commerce STUDIO PRODUCT PHOTOGRAPH of EXACTLY the packaged product in the main reference photo, same view, angle, shape and proportions. Reproduce EVERY printed word, letter, number, logo, label and illustration EXACTLY as in the reference, letter by letter; the product visible through any transparent part looks the same. Perfectly clean, new and smooth: no dirt, wrinkles, creases or glare. Professional studio lighting, crisp detail. Seamless PURE WHITE background (#FFFFFF) with only a soft contact shadow. The package fills about 85% of the frame height, centered. No props, no other objects, no added text. ${soloLaFoto}${extra}` }
       } else {
         erroresRevision = 'Any change to the product: different shape, proportions, details, color, cord or number of pieces; props; packaging; text.'
         encargo = { tam: '2048x2048', intentos: 2, calidadBase: 'high', notaMinima: 8, forma: 'render', prompt:
-          `Ultra high-end e-commerce STUDIO PRODUCT PHOTOGRAPH, like a professional 3D render: EXACTLY the product in the reference photos (the same item, same arrangement as the main reference photo, same number of pieces), ${pr.producto_en} Professional studio lighting with soft key light and subtle rim light, crisp micro-detail of the real materials and textures, accurate true colors, perfectly clean surfaces. Seamless PURE WHITE background (#FFFFFF) with only a soft natural contact shadow. The product fills about 85% of the frame, centered. No props, no packaging, no hands, no added text or logos (only what is physically printed on the real product).${extra}` }
+          `Ultra high-end e-commerce STUDIO PRODUCT PHOTOGRAPH, like a professional 3D render: EXACTLY the product in the reference photos (the same item, same arrangement as the main reference photo, same number of pieces), ${pr.producto_en} Professional studio lighting with soft key light and subtle rim light, crisp micro-detail of the real materials and textures, accurate true colors, perfectly clean surfaces. Seamless PURE WHITE background (#FFFFFF) with only a soft natural contact shadow. The product fills about 85% of the frame, centered. No props, no packaging, no hands, no added text or logos (only what is physically printed on the real product). ${soloLaFoto}${extra}` }
       }
     } else if (claveEscena.startsWith('render-')) {
       const f = porId.get(claveEscena.slice(7))
@@ -504,9 +511,9 @@ async function generarEscena(id: string, claveEscena: ClaveDeEscena, instruccion
       comprobarTexto = tipoDe(f) === 'envase' ? ref : null
       usoRevision = 'Not used: a studio shot of the item alone.'
       erroresRevision = 'Any difference in printed text, spelling, logos, illustrations, colors or shape.'
-      hechosRevision = hechosBase
+      hechosRevision = `${noPidasExtras} | ${hechosBase}`
       encargo = { tam: '1024x1536', intentos: 2, calidadBase: 'high', notaMinima: 8, forma: 'render', prompt:
-        `Ultra high-end e-commerce STUDIO PRODUCT PHOTOGRAPH of EXACTLY the item in the reference photo (a ${tipoDe(f) === 'envase' ? 'package / box' : 'product accessory'}), same view and angle. Reproduce EVERY printed word, letter, logo, illustration and color EXACTLY as in the reference, letter by letter. Perfectly clean, new and straight. Professional studio lighting, crisp detail. Seamless PURE WHITE background (#FFFFFF) with only a soft contact shadow; the item fills about 85% of the frame. No props, no other objects, no added text.${extra}` }
+        `Ultra high-end e-commerce STUDIO PRODUCT PHOTOGRAPH of EXACTLY the item in the reference photo (a ${tipoDe(f) === 'envase' ? 'package / box' : 'product accessory'}), same view and angle. Reproduce EVERY printed word, letter, logo, illustration and color EXACTLY as in the reference, letter by letter. Perfectly clean, new and straight. Professional studio lighting, crisp detail. Seamless PURE WHITE background (#FFFFFF) with only a soft contact shadow; the item fills about 85% of the frame. No props, no other objects, no added text. ${soloLaFoto}${extra}` }
     } else if (claveEscena === 'foto2' || claveEscena === 'foto4') {
       const f = plan[claveEscena]
       encargo = { tam: '1024x1024', intentos: 3, calidadBase: 'medium', notaMinima: 7, forma: 'jpg', prompt: `${f.escena_en} ${franja(f.texto_arriba)} ${uso} ${igual} ${estilo} ${SIN_TEXTO}${extra}`, bodegon: bodegon(f.escena_en, franja(f.texto_arriba)) }
@@ -575,19 +582,37 @@ async function generarEscena(id: string, claveEscena: ClaveDeEscena, instruccion
       await escribirJson(s, ruta, e)
       return intento
     }
+    // Un intento que el filtro de OpenAI bloquea (un cuchillo en la mano y una corrección con «hacia el cuerpo» = «violencia», chaira 1 dic 2026) o que
+    // falla por la red no tira la escena: el siguiente va sin la corrección, y si ya hay uno bueno se queda ese
+    let bloqueos = 0
+    const intentar = async (prompt: string, calidad: 'low' | 'medium' | 'high', tipo: IntentoDeEscena['tipo']): Promise<IntentoDeEscena | null> => {
+      try {
+        return await probar(prompt, calidad, tipo)
+      } catch (err) {
+        if (/moderation_blocked|safety system/i.test((err as Error).message)) {
+          bloqueos++
+          console.warn(`[imagenes-listing] ${id} ${claveEscena}: el filtro de OpenAI bloqueó un intento`)
+          return null
+        }
+        if (mejor || e.intentos.length > n0) return null
+        throw err
+      }
+    }
     for (let k = 0; k < encargo.intentos; k++) {
       const calidad = k === encargo.intentos - 1 && k > 0 ? 'high' : encargo.calidadBase
       const fix = corregir.length ? ` FIX FROM THE PREVIOUS ATTEMPT: ${corregir.join(' ')}` : ''
-      const i = await probar(encargo.prompt + fix, calidad, 'intento')
+      const i = await intentar(encargo.prompt + fix, calidad, 'intento')
+      if (!i) { corregir = []; continue }
       if (!mejor || (i.nota ?? 0) > (mejor.nota ?? 0)) mejor = i
       if (i.ok) break
       corregir = i.problemas
     }
     const ultimos = e.intentos.slice(n0)
     if (encargo.bodegon && !ultimos.some((i) => i.ok)) {
-      const b = await probar(encargo.bodegon, 'medium', 'bodegon')
-      if (b.ok || (b.nota ?? 0) >= (mejor?.nota ?? 0)) mejor = b
+      const b = await intentar(encargo.bodegon, 'medium', 'bodegon')
+      if (b && (b.ok || (b.nota ?? 0) >= (mejor?.nota ?? 0))) mejor = b
     }
+    if (!mejor) throw new Error(bloqueos ? 'El filtro de OpenAI bloqueó la escena (pasa con cuchillos, armas o fuego en la mano). Prueba con una indicación más suave o pide que salga sin personas.' : 'No ha salido ninguna imagen')
     const aprobada = !!mejor?.ok
     e.elegida = mejor?.ruta ?? null
     e.ancho = mejor?.ancho
