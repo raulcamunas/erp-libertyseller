@@ -206,6 +206,7 @@ export async function proyectoCompleto(id: string): Promise<ProyectoCompleto | n
   proyecto.plan = planVigente(proyecto)
   const [plan, planIa, escenas] = await Promise.all([leerJson<Plan>(s, `${carpeta(id)}/plan.json`), leerJson<Plan>(s, `${carpeta(id)}/plan-ia.json`), leerEscenas(s, id)])
   const rutas: string[] = []
+  if (proyecto.logo?.ruta) rutas.push(proyecto.logo.ruta)
   for (const f of proyecto.fotos) rutas.push(f.ruta, f.rutaRecorte)
   for (const e of Object.values(escenas)) for (const i of e?.intentos ?? []) rutas.push(i.ruta, ...(i.partes ?? []))
   return { proyecto, plan, planIa, escenas, enlaces: await firmar(s, rutas), coste: await costeDe(s, proyecto, escenas) }
@@ -237,6 +238,29 @@ export async function quitarFoto(id: string, fid: string) {
   if (!p || !f) return
   await db().storage.from(BUCKET).remove([f.ruta, f.rutaRecorte])
   await cambiarProyecto(id, (q) => { q.fotos = q.fotos.filter((x) => x.id !== fid) })
+}
+
+/* ======================================================================================================================= EL LOGO */
+/** El logo ya preparado en el navegador (sin fondo y vectorizado): el PNG va a Storage con un nombre nuevo cada vez (sin caché vieja) */
+export async function guardarLogo(id: string, png: Buffer, datos: { ancho: number; alto: number; vector: { d: string; ancho: number; alto: number } | null }) {
+  const ruta = `${carpeta(id)}/logo-${Date.now().toString(36)}.png`
+  await subir(ruta, png, 'image/png')
+  let vieja: string | undefined
+  const p = await cambiarProyecto(id, (q) => {
+    vieja = q.logo?.ruta
+    q.logo = { ruta, ancho: datos.ancho, alto: datos.alto, vector: datos.vector, subido: ahora() }
+  })
+  if (vieja && vieja !== ruta) await db().storage.from(BUCKET).remove([vieja])
+  return p?.logo ?? null
+}
+
+export async function quitarLogo(id: string) {
+  let vieja: string | undefined
+  await cambiarProyecto(id, (q) => {
+    vieja = q.logo?.ruta
+    q.logo = null
+  })
+  if (vieja) await db().storage.from(BUCKET).remove([vieja])
 }
 
 /* ======================================================================================================================= OPENAI */

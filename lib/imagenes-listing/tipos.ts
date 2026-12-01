@@ -149,6 +149,12 @@ export interface Diseno {
   radio: number
   /** Inclinar en diagonal los productos muy alargados */
   inclinarAlargados: boolean
+  /** La marca de arriba: el nombre en texto o el logo subido (si no hay logo, texto) */
+  marcaModo?: 'texto' | 'logo'
+  /** Color del logo: 'auto' (blanco sobre foto, oscuro sobre claro), 'original' (sus colores), 'oscuro', 'acento', 'blanco' o un #hex */
+  logoColor?: string
+  /** Tamaño del logo (0,6–1,6) */
+  logoTam?: number
 }
 
 /** Las 11 imágenes */
@@ -174,6 +180,14 @@ export interface AjustesDeImagen {
   escena?: string | null
 }
 
+export interface LogoDelProyecto {
+  ruta: string
+  ancho: number
+  alto: number
+  vector: { d: string; ancho: number; alto: number } | null
+  subido: string
+}
+
 export interface Proyecto {
   id: string
   nombre: string
@@ -188,6 +202,8 @@ export interface Proyecto {
   plan: { estado: 'sin' | 'generando' | 'listo' | 'error'; inicio?: string; fin?: string; error?: string; coste?: number }
   /** Lo gastado en reescrituras de textos con IA */
   costeTextos: number
+  /** El logo subido: sin fondo (sus colores) y vectorizado (un color, para pintarlo del que se quiera) */
+  logo?: LogoDelProyecto | null
   creado: string
   creadoPor: string | null
   actualizado: string

@@ -37,6 +37,8 @@ export interface Recursos {
   minis: Record<string, string>
   escenas: { foto2?: string; foto4?: string; pasos?: Array<string | undefined>; aplus3?: string; generico?: string }
   marca: string
+  /** El logo subido: sus colores (PNG sin fondo) y su vector de un color */
+  logo: { url: string; ancho: number; alto: number; vector: { d: string; ancho: number; alto: number } | null } | null
 }
 
 export const claveMini = (foto: string, caja: number[]) => `${foto}|${(caja ?? []).map((n) => Number(n).toFixed(3)).join(',')}`
@@ -186,8 +188,44 @@ function Titular({ t, texto, x = 0, y = 0, ancho, tam, claro = false, alinear = 
   )
 }
 
+/** El color del logo según el ajuste: null = sus colores originales */
+function colorDeLogo(t: Tema, claro: boolean): string | null {
+  const c = t.d.logoColor ?? 'auto'
+  const sobreOscuro = claro || t.oscuro
+  if (c === 'original') return null
+  if (c === 'oscuro') return t.p.oscuro
+  if (c === 'blanco') return '#FFFFFF'
+  if (c === 'acento') return sobreOscuro ? mezclar(t.p.acento, '#FFFFFF', 0.25) : t.p.acento
+  if (/^#[0-9a-f]{6}$/i.test(c)) return c
+  return sobreOscuro ? '#FFFFFF' : t.p.oscuro
+}
+
+/** El logo, del color elegido (su vector) o con sus colores (el PNG sin fondo), dentro de una caja máxima */
+function Logo({ t, logo, maxAncho, maxAlto, claro }: { t: Tema; logo: NonNullable<Recursos['logo']>; maxAncho: number; maxAlto: number; claro: boolean }) {
+  const color = colorDeLogo(t, claro)
+  const v = color ? logo.vector : null
+  const base = v ?? { ancho: logo.ancho, alto: logo.alto }
+  const esc = Math.min(maxAncho / Math.max(1, base.ancho), maxAlto / Math.max(1, base.alto))
+  const w = Math.round(base.ancho * esc), h = Math.round(base.alto * esc)
+  const sombra = claro ? 'drop-shadow(0 2px 12px rgba(0,0,0,.35))' : undefined
+  if (v && color) {
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${v.ancho} ${v.alto}`} style={{ display: 'block', filter: sombra }}>
+        <path d={v.d} fill={color} fillRule="evenodd" />
+      </svg>
+    )
+  }
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={logo.url} alt="" width={w} height={h} style={{ display: 'block', width: w, height: h, filter: sombra }} />
+}
+
 function MarcaTexto({ t, r, y = 60, claro = false }: { t: Tema; r: Recursos; y?: number; claro?: boolean }) {
-  if (!t.d.marcaVisible || !r.marca) return null
+  if (!t.d.marcaVisible) return null
+  if (t.d.marcaModo === 'logo' && r.logo) {
+    const k = t.d.logoTam ?? 1
+    return <div style={{ position: 'absolute', right: 70, top: y - 6 }}><Logo t={t} logo={r.logo} maxAncho={480 * k} maxAlto={110 * k} claro={claro} /></div>
+  }
+  if (!r.marca) return null
   return (
     <div data-ajustar="1" data-fs={54} style={{ ...t.tit, position: 'absolute', right: 70, top: y, maxWidth: 480, whiteSpace: 'nowrap', textAlign: 'right', fontSize: 54, letterSpacing: '.18em', textTransform: 'uppercase', color: claro ? '#FFFFFF' : t.tinta, opacity: 0.92, textShadow: claro ? '0 2px 14px rgba(0,0,0,.45)' : undefined }}>
       {r.marca}
@@ -903,6 +941,7 @@ function Aplus4({ plan, d, r }: Props) {
       </div>
       <Producto t={t} img={r.heroe} x={1300} y={120} w={560} h={560} />
       <div style={{ ...abs(1330, 760, 500), borderRadius: t.rad(40), padding: 34, background: `linear-gradient(140deg, ${p.oscuro}, ${mezclar(p.oscuro, p.acento, 0.35)})`, textAlign: 'center', boxShadow: t.sombra(`0 20px 50px ${p.oscuro}40`), border: t.oscuro ? '2px solid rgba(255,255,255,.16)' : undefined }}>
+        {d.marcaVisible && d.marcaModo === 'logo' && r.logo && <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}><Logo t={t} logo={r.logo} maxAncho={400} maxAlto={86} claro /></div>}
         <div data-ajustar="1" data-fs={40} style={{ ...t.tit, fontSize: 40, color: mezclar(p.acento, '#FFFFFF', 0.2), whiteSpace: 'nowrap', maxWidth: 432, margin: '0 auto' }}>{sello?.linea1}</div>
         <div data-ajustar="1" data-fs={64} style={{ ...t.tit, fontSize: 64, color: '#FFFFFF', whiteSpace: 'nowrap', maxWidth: 432, margin: '0 auto' }}>{sello?.linea2}</div>
         <div data-ajustar="1" data-fs={48} style={{ ...t.tit, fontSize: 48, color: mezclar(p.acento, '#FFFFFF', 0.2), whiteSpace: 'nowrap', maxWidth: 432, margin: '0 auto' }}>{sello?.linea3}</div>

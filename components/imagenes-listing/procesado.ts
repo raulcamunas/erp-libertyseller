@@ -198,3 +198,57 @@ export function puntoSobreElProducto(puntos: Float32Array | null | undefined, x:
   }
   return buscar(true) ?? buscar(false) ?? [x, y]
 }
+
+/* ======================================================================================================================= EL LOGO */
+export interface LogoPreparado {
+  png: Blob
+  ancho: number
+  alto: number
+  vector: { d: string; ancho: number; alto: number } | null
+}
+
+/** Una imagen cualquiera (también SVG, que createImageBitmap no abre) dibujable en un canvas */
+async function abrirLogo(file: File): Promise<{ fuente: CanvasImageSource; ancho: number; alto: number; cerrar: () => void }> {
+  if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) {
+    const url = URL.createObjectURL(file)
+    const img = await new Promise<HTMLImageElement>((ok, mal) => {
+      const i = new Image()
+      i.onload = () => ok(i)
+      i.onerror = () => mal(new Error('No se ha podido leer el SVG'))
+      i.src = url
+    })
+    // Un SVG sin tamaño propio se dibuja a 1200 de ancho
+    const ancho = img.naturalWidth || 1200, alto = img.naturalHeight || Math.round(1200 * 0.4)
+    return { fuente: img, ancho, alto, cerrar: () => URL.revokeObjectURL(url) }
+  }
+  const bmp = await leerArchivo(file)
+  return { fuente: bmp, ancho: bmp.width, alto: bmp.height, cerrar: () => bmp.close() }
+}
+
+/**
+ * El logo listo para guardar: a ~1200 px (se amplía si es pequeño, así el vector sale suave), sin fondo (lo que se parece al color del borde,
+ * también por dentro), recortado a lo que ocupa y vectorizado en un color.
+ */
+export async function prepararLogo(file: File): Promise<LogoPreparado> {
+  const { quitarFondoDeLogo, vectorizar } = await import('@/lib/imagenes-listing/vector')
+  const o = await abrirLogo(file)
+  const esc = 1200 / Math.max(o.ancho, o.alto)
+  const W = Math.max(1, Math.round(o.ancho * esc)), H = Math.max(1, Math.round(o.alto * esc))
+  const a = lienzo(W, H)
+  a.ctx.imageSmoothingQuality = 'high'
+  a.ctx.drawImage(o.fuente, 0, 0, W, H)
+  o.cerrar()
+  const img = a.ctx.getImageData(0, 0, W, H)
+  const { alfa } = quitarFondoDeLogo(img.data, W, H)
+  for (let p = 0; p < alfa.length; p++) img.data[p * 4 + 3] = alfa[p]
+  a.ctx.putImageData(img, 0, 0)
+  const caja = cajaOpaca(alfa, W, H, Math.round(0.02 * Math.max(W, H)))
+  if (!caja || caja.ancho * caja.alto < 0.002 * W * H) throw new Error('No se distingue el logo del fondo: prueba con un PNG transparente o con otra imagen')
+  const t = lienzo(caja.ancho, caja.alto)
+  t.ctx.drawImage(a.c, caja.x, caja.y, caja.ancho, caja.alto, 0, 0, caja.ancho, caja.alto)
+  const png = await aBlob(t.c, 'image/png')
+  const recorte = new Uint8Array(caja.ancho * caja.alto)
+  for (let y = 0; y < caja.alto; y++) for (let x = 0; x < caja.ancho; x++) recorte[y * caja.ancho + x] = alfa[(y + caja.y) * W + x + caja.x]
+  const v = vectorizar(recorte, caja.ancho, caja.alto)
+  return { png, ancho: caja.ancho, alto: caja.alto, vector: v.d && v.d.length <= 600_000 ? { d: v.d, ancho: v.ancho, alto: v.alto } : null }
+}

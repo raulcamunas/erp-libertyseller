@@ -21,7 +21,7 @@ import { ESCENA_DE_IMAGEN, PanelImagen } from './PanelImagen'
 import { PanelProducto } from './PanelProducto'
 import { Chips, dolares, Seccion } from './piezas'
 import { TAMANOS, type Recursos } from './Plantillas'
-import { prepararFoto } from './procesado'
+import { prepararFoto, prepararLogo } from './procesado'
 import { normalizarPlan, useRecursos } from './useRecursos'
 import { Vista, type VistaRef } from './Vista'
 
@@ -278,6 +278,27 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
     } catch (e) { toast.error((e as Error).message) }
   }
 
+  const subirLogo = async (f: File) => {
+    try {
+      const l = await prepararLogo(f)
+      const fd = new FormData()
+      fd.append('png', l.png, 'logo.png')
+      fd.append('datos', JSON.stringify({ ancho: l.ancho, alto: l.alto, vector: l.vector }))
+      await api(`/api/imagenes-listing/${id}/logo`, { method: 'POST', body: fd })
+      await cargar()
+      if (d) setDiseno({ ...d, marcaVisible: true, marcaModo: 'logo' })
+      toast.success(l.vector ? 'Logo sin fondo y vectorizado' : 'Logo sin fondo (demasiado complejo para vectorizar: va con sus colores)')
+    } catch (e) { toast.error((e as Error).message) }
+  }
+
+  const quitarLogo = async () => {
+    try {
+      await api(`/api/imagenes-listing/${id}/logo`, { method: 'DELETE' })
+      await cargar()
+      if (d) setDiseno({ ...d, marcaModo: 'texto' })
+    } catch (e) { toast.error((e as Error).message) }
+  }
+
   const borrarProyecto = async () => {
     await api(`/api/imagenes-listing/${id}`, { method: 'DELETE' })
     pendiente.current = false
@@ -430,7 +451,11 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
                   onPlan={setPlan} onAjustes={(a: AjustesDeImagen) => setAjustes({ ...ajustes, [sel]: a })} onReescribir={reescribir} onEscena={rehacerEscena}
                   onElegir={(c, ruta) => void elegir(c, { ruta })} onAprobar={(c, v) => void elegir(c, { aprobado: v })} onDescargar={() => void descargar([sel])} />
               )}
-              {pestana === 'diseno' && plan && d && <PanelDiseno d={d} plan={plan} onCambio={setDiseno} onMarca={(m) => setPlan({ ...plan, producto: { ...plan.producto, marca: m } })} />}
+              {pestana === 'diseno' && plan && d && (
+                <PanelDiseno d={d} plan={plan} onCambio={setDiseno} onMarca={(m) => setPlan({ ...plan, producto: { ...plan.producto, marca: m } })}
+                  logo={datos.proyecto.logo && enlaces[datos.proyecto.logo.ruta] ? { url: enlaces[datos.proyecto.logo.ruta], vector: datos.proyecto.logo.vector } : null}
+                  onSubirLogo={subirLogo} onQuitarLogo={quitarLogo} />
+              )}
               {pestana === 'producto' && panelProducto}
             </div>
           </div>

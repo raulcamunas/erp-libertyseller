@@ -29,7 +29,7 @@ export function useRecursos(datos: ProyectoCompleto | null, enlaces: Record<stri
   const firma = JSON.stringify({
     f: fotos.map((f) => f.id), p: plan?.foto1, et: (plan?.foto3.etiquetas ?? []).map((q) => [q.foto, q.caja]), tipos: plan?.fotos.map((x) => [x.archivo, x.tipo]),
     e: Object.values(escenas).map((e) => e && [e.clave, e.elegida, e.aprobado, e.estado]), inc: diseno?.inclinarAlargados, marca: plan?.producto.marca ?? datos?.proyecto.marca,
-    l: Object.keys(enlaces).length,
+    l: Object.keys(enlaces).length, logo: datos?.proyecto.logo?.ruta,
   })
   const [recursos, setRecursos] = useState<Recursos | null>(null)
   const entrada = useMemo(() => ({ datos, enlaces, plan, diseno }), [firma]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -86,6 +86,7 @@ export function useRecursos(datos: ProyectoCompleto | null, enlaces: Record<stri
         minis,
         escenas: { foto2: url('foto2'), foto4: url('foto4'), pasos, aplus3: url('aplus3'), generico: url('generico') },
         marca: pl.producto.marca || d.proyecto.marca,
+        logo: d.proyecto.logo && L[d.proyecto.logo.ruta] ? { url: L[d.proyecto.logo.ruta], ancho: d.proyecto.logo.ancho, alto: d.proyecto.logo.alto, vector: d.proyecto.logo.vector } : null,
       })
     })().catch(() => undefined)
     return () => { vivo = false }

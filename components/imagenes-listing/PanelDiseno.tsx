@@ -2,13 +2,108 @@
 /**
  * IMÁGENES DE LISTING · EL PANEL DE DISEÑO: todo lo que cambia las 11 imágenes a la vez SIN GASTAR IA (tipografía, colores, estilos de cada pieza).
  */
-import { RotateCcw } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { ImageUp, Loader2, RotateCcw, Trash2 } from 'lucide-react'
 import { Boton } from '@/components/ui-ls'
 import {
   COMPARATIVAS, DETALLES, ESCENAS_ESTILO, FONDOS, FRANJAS, ICONOS_ESTILO, LOOKS, PALETAS, PAREJAS, PASOS, TARJETAS, TITULARES, disenoInicial, paletaLegible,
 } from '@/lib/imagenes-listing/estilos'
 import type { Diseno, EstiloTitular, Plan } from '@/lib/imagenes-listing/tipos'
 import { Chips, CLASE_CAMPO, Deslizador, Interruptor, Seccion } from './piezas'
+
+export interface LogoEnPanel {
+  url: string
+  vector: { d: string; ancho: number; alto: number } | null
+}
+
+const COLORES_LOGO = [
+  { id: 'auto', nombre: 'Automático', detalle: 'Blanco sobre las fotos y oscuro sobre fondo claro' },
+  { id: 'original', nombre: 'Sus colores' },
+  { id: 'oscuro', nombre: 'Oscuro' },
+  { id: 'acento', nombre: 'Acento' },
+  { id: 'blanco', nombre: 'Blanco' },
+]
+
+/** El logo en pequeño sobre claro y sobre oscuro, del color elegido */
+function MuestraLogo({ logo, color, fondo }: { logo: LogoEnPanel; color: string | null; fondo: string }) {
+  return (
+    <div className="flex h-16 flex-1 items-center justify-center rounded-[10px] p-2.5" style={{ background: fondo }}>
+      {color && logo.vector ? (
+        <svg viewBox={`0 0 ${logo.vector.ancho} ${logo.vector.alto}`} className="h-full max-w-full"><path d={logo.vector.d} fill={color} fillRule="evenodd" /></svg>
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={logo.url} alt="Logo" className="max-h-full max-w-full object-contain" />
+      )}
+    </div>
+  )
+}
+
+function SeccionMarca({ d, plan, pon, onMarca, logo, onSubirLogo, onQuitarLogo }: {
+  d: Diseno; plan: Plan; pon: (c: Partial<Diseno>) => void; onMarca: (m: string) => void
+  logo: LogoEnPanel | null; onSubirLogo: (f: File) => Promise<void>; onQuitarLogo: () => Promise<void>
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  const [subiendo, setSubiendo] = useState(false)
+  const modo = d.marcaModo ?? 'texto'
+  const color = d.logoColor ?? 'auto'
+  const p = paletaLegible(d.colores)
+  const colorPara = (oscuro: boolean): string | null => {
+    if (color === 'original') return null
+    if (color === 'oscuro') return p.oscuro
+    if (color === 'blanco') return '#FFFFFF'
+    if (color === 'acento') return p.acento
+    if (/^#[0-9a-f]{6}$/i.test(color)) return color
+    return oscuro ? '#FFFFFF' : p.oscuro
+  }
+  const subir = async (f: File | undefined) => {
+    if (!f) return
+    setSubiendo(true)
+    try { await onSubirLogo(f) } finally { setSubiendo(false) }
+  }
+  return (
+    <Seccion titulo="Marca y logo" ayuda="Arriba a la derecha en las fotos con escena y en el A+ 1, y en el sello del A+ 4.">
+      <Interruptor activo={d.marcaVisible} onCambio={(v) => pon({ marcaVisible: v })} texto="Mostrar la marca" />
+      {d.marcaVisible && (
+        <div className="mt-2 space-y-3">
+          <Chips etiqueta="Marca" opciones={[{ id: 'texto', nombre: 'Texto' }, { id: 'logo', nombre: 'Logo' }]} valor={modo} onCambio={(v) => pon({ marcaModo: v })} />
+          {modo === 'texto' && <input className={CLASE_CAMPO} value={plan.producto.marca} onChange={(e) => onMarca(e.target.value)} placeholder="Marca" maxLength={40} />}
+          {modo === 'logo' && (logo ? (
+            <>
+              <div className="flex gap-2">
+                <MuestraLogo logo={logo} color={colorPara(false)} fondo={p.claro} />
+                <MuestraLogo logo={logo} color={colorPara(true)} fondo={p.oscuro} />
+              </div>
+              <div>
+                <span className="mb-1.5 block text-[12px] font-medium text-[var(--ls-t3)]">Color</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Chips etiqueta="Color del logo" opciones={COLORES_LOGO} valor={(COLORES_LOGO.some((c) => c.id === color) ? color : '') as string} onCambio={(v) => pon({ logoColor: v })} />
+                  <label title="Otro color" className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2 py-1 text-[12.5px] ${/^#/.test(color) ? 'border-[var(--ls-acc-borde)] bg-[var(--ls-sel)] text-[var(--ls-t1)]' : 'border-[var(--ls-linea2)] bg-[var(--ls-sup2)] text-[var(--ls-t2)]'}`}>
+                    <input type="color" value={/^#/.test(color) ? color : p.acento} onChange={(e) => pon({ logoColor: e.target.value.toUpperCase() })} className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent p-0" />
+                    Otro
+                  </label>
+                </div>
+                {!logo.vector && color !== 'original' && <p className="mt-1.5 text-[11.5px] text-[var(--ls-e-ambar)]">Este logo es demasiado complejo para vectorizarlo: se usa con sus colores.</p>}
+              </div>
+              <Deslizador texto="Tamaño" valor={Math.round((d.logoTam ?? 1) * 100)} min={60} max={160} paso={5} formato={(v) => `${v} %`} onCambio={(v) => pon({ logoTam: v / 100 })} />
+              <div className="flex gap-2">
+                <Boton tamano="sm" variante="secundario" icono={ImageUp} cargando={subiendo} onClick={() => input.current?.click()}>Cambiar logo</Boton>
+                <Boton tamano="sm" variante="fantasma" icono={Trash2} onClick={() => void onQuitarLogo()}>Quitar</Boton>
+              </div>
+            </>
+          ) : (
+            <button type="button" onClick={() => input.current?.click()} disabled={subiendo}
+              className="flex w-full flex-col items-center gap-1 rounded-[12px] border-2 border-dashed border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-3 py-5 text-center hover:bg-[var(--ls-sup3)]">
+              {subiendo ? <Loader2 size={20} className="animate-spin text-[var(--ls-acc-graf)]" /> : <ImageUp size={20} className="text-[var(--ls-t3)]" />}
+              <span className="text-[13px] font-medium text-[var(--ls-t1)]">{subiendo ? 'Quitando el fondo y vectorizando…' : 'Sube el logo'}</span>
+              <span className="text-[11.5px] text-[var(--ls-t4)]">PNG, JPG o SVG · se le quita el fondo y se vectoriza solo, para cambiarle el color</span>
+            </button>
+          ))}
+          <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" className="hidden" onChange={(e) => { void subir(e.target.files?.[0]); e.target.value = '' }} />
+        </div>
+      )}
+    </Seccion>
+  )
+}
 
 function MuestraTitular({ estilo, d }: { estilo: EstiloTitular; d: Diseno }) {
   const p = paletaLegible(d.colores)
@@ -32,7 +127,10 @@ function MuestraTitular({ estilo, d }: { estilo: EstiloTitular; d: Diseno }) {
   )
 }
 
-export function PanelDiseno({ d, plan, onCambio, onMarca }: { d: Diseno; plan: Plan; onCambio: (d: Diseno) => void; onMarca: (marca: string) => void }) {
+export function PanelDiseno({ d, plan, onCambio, onMarca, logo, onSubirLogo, onQuitarLogo }: {
+  d: Diseno; plan: Plan; onCambio: (d: Diseno) => void; onMarca: (marca: string) => void
+  logo: LogoEnPanel | null; onSubirLogo: (f: File) => Promise<void>; onQuitarLogo: () => Promise<void>
+}) {
   const pon = (c: Partial<Diseno>) => onCambio({ ...d, ...c })
   const ia = plan.marca.colores
   const paletas = [{ nombre: 'La de la IA', ...ia }, ...PALETAS]
@@ -121,9 +219,9 @@ export function PanelDiseno({ d, plan, onCambio, onMarca }: { d: Diseno; plan: P
         <Deslizador texto="Esquinas" valor={d.radio} min={0} max={60} paso={2} formato={(v) => (v === 0 ? 'Rectas' : `${v}`)} onCambio={(v) => pon({ radio: v })} />
         <Interruptor activo={d.sombras} onCambio={(v) => pon({ sombras: v })} texto="Sombras" />
         <Interruptor activo={d.inclinarAlargados} onCambio={(v) => pon({ inclinarAlargados: v })} texto="Inclinar los productos muy alargados" detalle="Un fuet o una botella alta se ponen en diagonal para que ocupen la foto." />
-        <Interruptor activo={d.marcaVisible} onCambio={(v) => pon({ marcaVisible: v })} texto="Marca arriba a la derecha" />
-        {d.marcaVisible && <input className={`${CLASE_CAMPO} mt-1.5`} value={plan.producto.marca} onChange={(e) => onMarca(e.target.value)} placeholder="Marca" maxLength={40} />}
       </Seccion>
+
+      <SeccionMarca d={d} plan={plan} pon={pon} onMarca={onMarca} logo={logo} onSubirLogo={onSubirLogo} onQuitarLogo={onQuitarLogo} />
 
       <div className="px-4 py-4">
         <Boton variante="fantasma" icono={RotateCcw} onClick={() => onCambio(disenoInicial(plan))}>Volver al diseño que propuso la IA</Boton>

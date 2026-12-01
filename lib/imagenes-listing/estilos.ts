@@ -261,6 +261,9 @@ export function disenoInicial(plan: Plan | null): Diseno {
     sombras: true,
     radio: 40,
     inclinarAlargados: true,
+    marcaModo: 'texto',
+    logoColor: 'auto',
+    logoTam: 1,
   }
 }
 
