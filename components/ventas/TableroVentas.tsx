@@ -566,7 +566,7 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
           )}
           {reparto === 'euro' && (
           <div className="mt-auto grid grid-cols-3 gap-3 border-t border-[var(--ls-linea)] pt-4">
-            <Mini texto="Ventas" valor={euros(tElegido?.ventas ?? 0, 0)} />
+            <Mini texto="Ventas sin IVA" valor={euros((tElegido?.ventas ?? 0) - (tElegido?.iva ?? 0), 0)} />
             <Mini texto="TACOS" valor={pct(tElegido?.tacos ?? null)} />
             <Mini texto="ROI" valor={tElegido?.roi == null ? '—' : pct(tElegido.roi, 0)} nota={tElegido?.unidadesSinCoste ? 'faltan costes' : undefined} />
           </div>

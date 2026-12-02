@@ -281,17 +281,23 @@ export function GraficaVentas({ filas, dias, ivaPct, costes, resaltado, series =
 /* A dónde va cada euro (anillo)                                       */
 /* ------------------------------------------------------------------ */
 
+/**
+ * El dinero de las ventas SIN IVA (el IVA no es de la empresa: Raúl, 2 dic 2026, «la peña puede preguntar» por qué el IVA salía al 15 %), y
+ * el centro, la parte que queda de ganancia (no el «margen» de las tablas, que va sobre las ventas con IVA). El envío y la preparación de los
+ * FBM tienen su porción: no salían.
+ */
 export function RepartoDelDinero({ t }: { t: Totales }) {
   const partes = [
     { texto: 'Ganancia', valor: Math.max(0, t.neto), color: VERDE },
     { texto: 'Tarifas', valor: -t.tarifas, color: NARANJA },
-    { texto: 'IVA', valor: t.iva, color: '#8B8580' },
-    { texto: 'Publicidad', valor: t.publicidad, color: '#a78bfa' },
     { texto: 'Productos', valor: t.cogs + t.perdidasEntrada, color: '#60A5FA' },
+    { texto: 'Envío', valor: (t.envio ?? 0) + (t.pickpack ?? 0), color: '#2DD4BF' },
+    { texto: 'Publicidad', valor: t.publicidad, color: '#a78bfa' },
     { texto: 'Reembolsos', valor: -t.costeReembolso, color: ROJO },
     { texto: 'Promos', valor: t.promo, color: COLOR_ESTADO.ambar },
   ].filter((p) => p.valor > 0.005)
   const total = partes.reduce((s2, p) => s2 + p.valor, 0)
+  const ganancia = total > 0 ? t.neto / total : null
   return (
     <div className="flex items-center gap-4">
       <div className="relative h-[140px] w-[140px] shrink-0">
@@ -306,9 +312,9 @@ export function RepartoDelDinero({ t }: { t: Totales }) {
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
           <span className="text-[22px] font-semibold tracking-[-0.02em] tabular-nums" style={{ color: t.neto >= 0 ? 'var(--ls-t1)' : ROJO }}>
-            {t.margen == null ? '—' : pct(t.margen, 0)}
+            {ganancia == null ? '—' : pct(ganancia, 0)}
           </span>
-          <span className="text-[10.5px] uppercase tracking-[0.1em] text-[var(--ls-t4)]">margen</span>
+          <span className="text-[10.5px] uppercase tracking-[0.1em] text-[var(--ls-t4)]">ganancia</span>
         </div>
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-[7px]">
