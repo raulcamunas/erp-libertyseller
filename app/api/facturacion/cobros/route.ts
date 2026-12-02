@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { exigirAdmin } from '@/lib/facturacion/acceso'
+import { esCuentaPuente } from '@/lib/facturacion/extracto'
 import { diasLaborablesDeRetraso, estadoParaElReflejo, periodoDeFactura, tocaRecordar } from '@/lib/facturacion/logica'
 import { festivosNacionales } from '@/lib/festivos/festivos'
 import { recordatoriosDe } from '@/lib/facturacion/recordatorios'
@@ -59,7 +60,7 @@ export async function GET() {
     })
 
     const cuentas: CuentaBancaria[] = bancos
-      .filter((b) => b.account_type === 'bank' && b.is_active !== false)
+      .filter((b) => b.account_type === 'bank' && b.is_active !== false && !esCuentaPuente(b.account_name))
       .map((b) => ({
         id: b.account_id,
         nombre: b.account_name,

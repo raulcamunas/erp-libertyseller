@@ -15,6 +15,13 @@
  * Al importar un extracto, Zoho entiende «credit» como dinero que ENTRA y «debit» como dinero que SALE (como lo dice el banco). Al LISTAR las líneas,
  * en cambio, enseña lo contrario: «debit» = entra. Con el signo al revés los cobros se apuntan como salidas.
  *
+ * ============ CAMBIOS ENTRE DOS MONEDAS QUE NO SON LA BASE (EUR → USD) ============
+ *
+ * Zoho no deja transferir entre dos cuentas en moneda extranjera («La moneda de la cuenta debe ser la moneda…», 1 dic 2026): con la base en AED, de
+ * Payset EUR a Payset USD no se puede. El cambio pasa por una cuenta puente en AED, «Divisas en tránsito», que se crea sola la primera vez: la salida
+ * en euros va a la puente y la entrada en dólares viene de la puente, con los tipos calculados para que lo que entra y sale de la puente en AED sea
+ * lo mismo (se queda a cero). La puente no es un banco: no sale en los paneles ni se repasa.
+ *
  * ============ EL LÍMITE DE TOKENS ============
  *
  * Zoho deja renovar el token unas pocas veces cada pocos minutos, y con la misma clave que usa todo el ERP. `zoho()` lo reutiliza; aquí no se pide nunca
@@ -22,7 +29,7 @@
  */
 
 import { tipoDeCambio, zoho, zohoTodo } from '@/lib/zoho/books'
-import { decidir, descripcionParaZoho, nombreNormalizado, type Accion, type Aprendido, type CuentaDeBanco, type FacturaAbierta, type FilaPayset, type Linea, type PataPendiente } from './extracto'
+import { decidir, descripcionParaZoho, esCuentaPuente, nombreNormalizado, type Accion, type Aprendido, type CuentaDeBanco, type FacturaAbierta, type FilaPayset, type Linea, type PataPendiente } from './extracto'
 
 interface BancoZoho {
   account_id: string
@@ -71,7 +78,7 @@ export async function bancos(): Promise<{ crudos: BancoZoho[]; cuentas: CuentaDe
   const crudos = (await zohoTodo<BancoZoho>('bankaccounts', 'bankaccounts')).filter((b) => b.account_type === 'bank' && b.is_active !== false)
   return {
     crudos,
-    cuentas: crudos.map((b) => ({
+    cuentas: crudos.filter((b) => !esCuentaPuente(b.account_name)).map((b) => ({
       id: b.account_id,
       nombre: b.account_name,
       moneda: b.currency_code,
@@ -114,6 +121,21 @@ export function cuentasQueFaltan(filas: readonly FilaPayset[], cuentas: readonly
     if (!cuentas.some((c) => c.esPayset && c.ultimas4 === u4)) faltan.push({ cuenta, ultimas4: u4, filas: fs.length, ejemplo: `${fs[0].contraparte} · ${fs[0].importe.toFixed(2)}` })
   }
   return faltan
+}
+
+/** La cuenta puente en la moneda base (ver arriba): la que hay, o se crea */
+async function cuentaPuente(crudos: readonly BancoZoho[], base: string): Promise<string> {
+  const hay = crudos.find((b) => esCuentaPuente(b.account_name) && b.currency_code === base)
+  if (hay) return hay.account_id
+  const monedas = await zoho<{ currencies?: { currency_id: string; currency_code: string }[] }>('settings/currencies')
+  const m = monedas.currencies?.find((c) => c.currency_code === base)
+  if (!m) throw new Error(`Zoho no tiene la moneda ${base}.`)
+  const r = await zoho<{ bankaccount?: { account_id: string } }>('bankaccounts', {
+    metodo: 'POST',
+    cuerpo: { account_name: 'Divisas en tránsito', account_type: 'bank', currency_id: m.currency_id, bank_name: 'Cuenta puente del ERP (cambios EUR USD)', description: 'Puente de los cambios entre dos monedas extranjeras (EUR a USD). Siempre a cero.' },
+  })
+  if (!r.bankaccount?.account_id) throw new Error('Zoho no ha devuelto la cuenta puente creada.')
+  return r.bankaccount.account_id
 }
 
 /** Da de alta en Zoho la cuenta de Payset de esa moneda (con el IBAN, del que Zoho guarda las 4 últimas cifras) */
@@ -290,6 +312,26 @@ export async function repasar(soloVer = false): Promise<{ hechos: Hecho[]; pendi
           metodo: 'POST',
           cuerpo: { account_id: a.cuentaGasto, paid_through_account_id: a.linea.cuentaId, date: a.linea.fecha, amount: a.linea.importe, exchange_rate: await tipo(a.linea.moneda, a.linea.fecha), description: limpio(a.linea.concepto || a.linea.payee) },
         })
+      } else if (a.tipo === 'cambio' && a.sale.moneda !== base && a.entra.moneda !== base) {
+        // Dos monedas extranjeras (EUR → USD): por la cuenta puente en AED. Lo que entra en la puente (la salida en euros) se calcula con el tipo
+        // que deja en AED lo mismo que vale la entrada en dólares, y lo que sale de ella (la entrada en dólares) con el tipo del dólar: la puente
+        // se queda a cero
+        const puente = await cuentaPuente(crudos, base)
+        const tipoEntra = await tipo(a.entra.moneda, a.entra.fecha)
+        const entraEnBase = a.entra.importe * tipoEntra
+        const etiqueta = limpio(`Cambio ${a.sale.moneda} a ${a.entra.moneda}`)
+        await zoho(`banktransactions/uncategorized/${a.sale.id}/categorize`, {
+          metodo: 'POST',
+          cuerpo: { transaction_type: 'transfer_fund', from_account_id: a.sale.cuentaId, to_account_id: puente, amount: a.sale.importe, exchange_rate: Math.round((entraEnBase / a.sale.importe) * 1e6) / 1e6, date: a.sale.fecha, description: `${etiqueta} (1 de 2)` },
+        })
+        try {
+          await zoho(`banktransactions/uncategorized/${a.entra.id}/categorize`, {
+            metodo: 'POST',
+            cuerpo: { transaction_type: 'transfer_fund', from_account_id: puente, to_account_id: a.entra.cuentaId, amount: a.entra.importe, exchange_rate: tipoEntra, date: a.entra.fecha, description: `${etiqueta} (2 de 2)` },
+          })
+        } catch (e) {
+          throw new Error(`La salida de ${a.sale.importe.toFixed(2)} ${a.sale.moneda} ya está en «Divisas en tránsito», pero la entrada de ${a.entra.importe.toFixed(2)} ${a.entra.moneda} no se ha podido apuntar: hazlo a mano como transferencia desde «Divisas en tránsito» (${e instanceof Error ? e.message : String(e)})`)
+        }
       } else if (a.tipo === 'cambio') {
         // El tipo de la transferencia es el de la moneda de SALIDA respecto a la base, deducido de lo que entró: así la otra pata sale con su importe real
         const entraEnBase = a.entra.importe * (await tipo(a.entra.moneda, a.entra.fecha))

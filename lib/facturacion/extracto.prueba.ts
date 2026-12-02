@@ -75,6 +75,12 @@ const lineas = [
   L('l', 'pAED', -4000, 'LIBERTY SELLER MARKETING MANAGEMENT - FZCO', 'Traspaso a Wio'),
   L('m', 'wAED', 4000, '', 'From LIBERTY SELLER MARKETING', '2026-11-19'),
   L('n', 'wAED', -12.11, '', 'Foreign exchange transaction fee'),
+  L('o', 'wAED', -7.77, '', 'International payment fee', '2026-12-01'),
+  // Dos cambios de EUR a USD el mismo día (23 nov 2026), en el orden en que llegan: no se pueden cruzar
+  L('p', 'pEUR', -161.04, 'LIBERTY SELLER MARKETING MANAGEMENT - FZCO', 'Conversion of 161.04 EUR to 175.00055759999998 USD at rate of 1.08669', '2026-11-23'),
+  L('q', 'pUSD', 100, 'LIBERTY SELLER MARKETING MANAGEMENT - FZCO', 'Conversion of 92.62 EUR to 99.9962568 USD at rate of 1.07964', '2026-11-23'),
+  L('r', 'pEUR', -92.62, 'LIBERTY SELLER MARKETING MANAGEMENT - FZCO', 'Conversion of 92.62 EUR to 99.9962568 USD at rate of 1.07964', '2026-11-23'),
+  L('s', 'pUSD', 175, 'LIBERTY SELLER MARKETING MANAGEMENT - FZCO', 'Conversion of 161.04 EUR to 175.00055759999998 USD at rate of 1.08669', '2026-11-23'),
 ]
 const acc = decidir(lineas, ctx)
 const de = (id: string) => acc.find((a) => ('linea' in a ? a.linea.id === id : a.sale.id === id || a.entra.id === id))
@@ -94,6 +100,11 @@ ok('parking nuevo: a revisar', t('k') === 'revisar')
 ok('Payset AED a Liberty Seller: envío a Wio AED', t('l') === 'envio' && (de('l') as { destino: { id: string } }).destino.id === 'wAED')
 ok('la llegada a Wio se casa con la pata ya apuntada', t('m') === 'casar')
 ok('comisión de Wio por tarjeta', t('n') === 'gasto')
+ok('«International payment fee» de la tarjeta de Wio en AED: comisión', t('o') === 'gasto' && (de('o') as { cuentaGasto: string }).cuentaGasto === 'COM')
+const c1 = de('p') as { tipo: string; entra: { id: string } }, c2 = de('r') as { tipo: string; entra: { id: string } }
+ok('161,04 € → 175 $: con la entrada de 175', c1?.tipo === 'cambio' && c1.entra.id === 's', JSON.stringify(c1))
+ok('92,62 € → 100 $: con la entrada de 100', c2?.tipo === 'cambio' && c2.entra.id === 'q', JSON.stringify(c2))
+ok('un cambio a Liberty Seller no se toma por un envío a Wio', t('p') === 'cambio' && t('r') === 'cambio')
 ok('cada línea tiene una sola decisión', new Set(acc.flatMap((a) => ('linea' in a ? [a.linea.id] : [a.sale.id, a.entra.id]))).size === lineas.length)
 ok('Solter (1.900) no se ha tocado', !acc.some((a) => a.tipo === 'cobro' && a.factura.id === 'f5'))
 

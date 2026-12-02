@@ -11,8 +11,10 @@
  *
  * ============ LAS REGLAS, EN ORDEN ============
  *
- *   Comisión         sale dinero hacia «Pay Set Limited», «(fee)», «Foreign exchange transaction fee», «Subscription fee»  → gasto en Cargos y tasas bancarias
+ *   Comisión         sale dinero hacia «Pay Set Limited», «(fee)», «Foreign exchange transaction fee», «Subscription fee», «International payment
+ *                    fee» (la de la tarjeta de Wio en AED al pagar suscripciones en dólares o euros)  → gasto en Cargos y tasas bancarias
  *   Cambio de moneda sale en una moneda y entra en otra el mismo día (±1), con pista en el texto («EUR to AED», «exchange»…)  → UNA transferencia entre las dos cuentas, con los dos importes
+ *                    (EUR a USD, dos monedas que no son la base de Zoho: Zoho no deja transferir entre ellas y pasa por la cuenta puente en AED, ver extracto-servidor)
  *   Otra pata        entra dinero y ya hay en esa cuenta una transferencia apuntada a mano por el mismo importe (la otra pata)  → se casan
  *   Envío propio     sale de Payset hacia «Liberty Seller…» y hay una sola cuenta que no es de Payset en esa moneda (Wio)  → transferencia a Wio
  *   Cobro            entra dinero de un cliente conocido (por cobros anteriores o por el nombre) y tiene una factura abierta de ese importe  → cobro de esa factura
@@ -180,6 +182,9 @@ export interface FacturaAbierta {
   fecha: string
 }
 
+/** La cuenta puente de los cambios entre dos monedas que no son la base («Divisas en tránsito», en AED): no es un banco, no se enseña ni se repasa */
+export const esCuentaPuente = (nombre: string) => /divisas en tr[aá]nsito/i.test(nombre)
+
 export interface Aprendido {
   /** nombreNormalizado del pagador o del concepto */
   clave: string
@@ -212,8 +217,10 @@ export interface Contexto {
   cuentaComisiones: string
 }
 
-const COMISION = /^fee transfer|\(fee\)\s*$|foreign exchange transaction fee|subscription fee|^fee\b|bank charge|commission/i
+const COMISION = /^fee transfer|\(fee\)\s*$|foreign exchange transaction fee|international payment fee|subscription fee|^fee\b|bank charge|commission/i
 const PISTA_DE_CAMBIO = /\b([A-Z]{3})\s+to\s+([A-Z]{3})\b|exchange|conversion|convert|\bfx\b|cambio de divisa/i
+/** «Conversion of 161.04 EUR to 175.00055759999998 USD at rate of 1.08669» (Payset): lo que sale y lo que entra, con sus monedas */
+const CONVERSION = /(\d+(?:\.\d+)?)\s*([A-Z]{3})\s+to\s+(\d+(?:\.\d+)?)\s*([A-Z]{3})\b/
 const centimos = (n: number) => Math.round(n * 100)
 const dias = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000)
 const texto = (l: Linea) => `${l.payee} ${l.concepto}`.trim()
@@ -264,8 +271,11 @@ export function decidir(lineas: readonly Linea[], ctx: Contexto): Accion[] {
         const ce = cuenta.get(e.cuentaId)
         return !!cs && !!ce && ce.moneda !== cs.moneda && ce.esPayset === cs.esPayset && PISTA_DE_CAMBIO.test(texto(e))
       })
-      // Si el texto dice «EUR to AED», la entrada tiene que ser en AED
+      // Si el texto dice «EUR to AED», la entrada tiene que ser en AED; si dice cuánto entra («… to 175.0005 USD»), ese importe: dos cambios a
+      // dólares el mismo día (161,04 € → 175 $ y 92,62 € → 100 $, el 23 nov 2026) no se pueden cruzar
       .filter((e) => {
+        const conv = texto(s).match(CONVERSION)
+        if (conv) return cuenta.get(e.cuentaId)?.moneda === conv[4] && Math.abs(centimos(e.importe) - centimos(Number(conv[3]))) <= 1
         const m = texto(s).match(/\b([A-Z]{3})\s+to\s+([A-Z]{3})\b/)
         return !m || cuenta.get(e.cuentaId)?.moneda === m[2]
       })
