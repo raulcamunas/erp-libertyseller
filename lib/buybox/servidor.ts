@@ -223,6 +223,7 @@ interface FilaEstado {
   marketplace_id: string; sku: string; asin: string | null; moneda: string | null
   buybox: string | null; precio_nuestro: number | null; precio_buybox: number | null; vendedor_buybox: string | null; ofertas: Oferta[] | null
   foep: number | null; foep_at: string | null; fee_ref_pct: number | null; fee_fba: number | null; fee_fba_si_fba: number | null; fee_otras: number | null; fees_at: string | null
+  canal_nuestro?: string | null
   cambiado_at: string | null; subido_at: string | null; buybox_desde: string | null
   dia: string | null; dia_lecturas: number; dia_ganadas: number; dia_precio_min: number | null; dia_precio_max: number | null; dia_buybox_min: number | null; dia_buybox_max: number | null
   buybox_max_30: number | null
@@ -373,7 +374,9 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
       // ---------- comisiones (cada 3 días; lo que falla se reintenta al día siguiente, no en cada pasada) ----------
       const tarifaDe = new Map<string, { refPct: number | null; fba: number | null; otras: number | null; fbaSiFba?: number | null }>()
       const tarifaFallida = new Set<string>()
-      const sinTarifa = lote.filter((est) => !est.fees_at || ahora - Date.parse(est.fees_at) > 3 * 86_400_000)
+      // Una oferta FBA sin tarifa FBA (se pidió como FBM porque el listing decía «DEFAULT») se vuelve a pedir a la hora, no a los 3 días: sin esa tarifa el margen
+      // y el suelo salen ~5 € más altos de lo real (2 dic 2026: 120 de 277 ofertas FBA de ShoesF)
+      const sinTarifa = lote.filter((est) => !est.fees_at || ahora - Date.parse(est.fees_at) > 3 * 86_400_000 || (est.canal_nuestro === 'FBA' && !(Number(est.fee_fba) > 0) && ahora - Date.parse(est.fees_at) > 3_600_000))
       if (sinTarifa.length > 0 && Date.now() - (ultimaTarifa.get(connectionId) ?? 0) > 2_500 && Date.now() - arranque < opciones.presupuestoMs * 0.8) {
         ultimaTarifa.set(connectionId, Date.now())
         const peticiones: PeticionTarifa[] = []
@@ -381,7 +384,9 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
           const l = listingDe.get(`${mkt}|${est.sku}`)
           const lo = lectura.porSku.get(est.sku)
           const precio = lo?.precioPropio ?? num(l?.price) ?? lo?.precioBuybox ?? null
-          if (precio && precio > 0) peticiones.push({ sku: est.sku, precio, moneda, esFba: canalDe(l?.fulfillment_channel_code) === 'FBA' })
+          // El canal de la oferta que ve Amazon manda sobre el del listing (que se queda en «DEFAULT» en ofertas que son FBA)
+          const canalOferta = lo?.canalPropio && lo.canalPropio !== 'desconocido' ? lo.canalPropio : est.canal_nuestro ?? canalDe(l?.fulfillment_channel_code)
+          if (precio && precio > 0) peticiones.push({ sku: est.sku, precio, moneda, esFba: canalOferta === 'FBA' })
         }
         if (peticiones.length > 0) {
           try {
@@ -428,6 +433,8 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
           otras: t ? t.otras : num(est.fee_otras),
         }
         const canal: Canal = lo.canalPropio !== 'desconocido' ? (lo.canalPropio as Canal) : canalDe(l?.fulfillment_channel_code)
+        // Una oferta FBA sin su tarifa FBA (leída como FBM): mientras se vuelve a pedir, la «si fuera FBA» que sí se leyó
+        if (canal === 'FBA' && !(Number(com.fba) > 0) && Number(com.fbaSiFba) > 0) com.fba = com.fbaSiFba
         const foep = foepDe.has(est.sku) ? foepDe.get(est.sku)! : num(est.foep)
         const costeManualEur = num(p?.coste)
         const cEur = costeManualEur ?? costeEur.get(est.sku) ?? null
