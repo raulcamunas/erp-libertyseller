@@ -129,6 +129,8 @@ export interface Lectura {
   envioBuybox: number | null
   canalBuybox: Canal | null
   vendedorBuybox: string | null
+  /** La destacada se la turnan varios al mismo precio, nosotros entre ellos (lib/plataforma/buybox/lectura.ts) */
+  compartida?: boolean
   ofertas: readonly Oferta[]
   /** FOEP de Amazon (precio de listing). Con la Buy Box es hasta dónde subir; sin ella, a cuánto bajar */
   foep: number | null
@@ -248,6 +250,7 @@ export function rivales(l: Lectura, reglas: Pick<Reglas, 'vendedoresIgnorados'>)
 
 export function precioParaGanar(l: Lectura, reglas: Reglas): PrecioGanar {
   if (l.buybox === 'nuestra' && l.precioNuestro != null) {
+    if (l.compartida) return { precio: l.precioNuestro, como: 'la_tenemos', texto: 'La tenemos a ratos: Amazon la turna con otros vendedores al mismo precio' }
     return { precio: l.precioNuestro, como: 'la_tenemos', texto: l.foep != null && l.foep > l.precioNuestro ? `La tenemos; se podría subir hasta ${l.foep.toFixed(2)} sin perderla` : 'La tenemos' }
   }
   if (l.foep != null && l.foep > 0) return { precio: abajoCent(l.foep), como: 'foep', texto: `Amazon dice que se gana a ${l.foep.toFixed(2)} o menos` }
@@ -311,6 +314,8 @@ export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas
   /* ---------- con la Buy Box: subir con cuidado ---------- */
   if (l.buybox === 'nuestra') {
     if (p.estrategia === 'igualar') return mantener('Tenemos la Buy Box (estrategia «Igualar»: no sube)')
+    // Compartida al mismo precio: subir un céntimo la deja entera al otro, y bajar para quedársela empieza una guerra de precios
+    if (l.compartida) return mantener('Tenemos la Buy Box a ratos, empatados en precio con otro vendedor: subir la perdería y bajar empezaría una guerra de precios')
     if (desdeSubida < reglas.esperaSubidaMin * 60_000) return mantener(`Tenemos la Buy Box; la próxima subida en ${reglas.esperaSubidaMin - minutos(desdeSubida)} min`)
     // El siguiente rival por encima, puesto en casa: no pasarse de él
     const envioNuestro = l.envioNuestro ?? 0

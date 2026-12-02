@@ -59,6 +59,8 @@ export interface FilaBB {
   envioBuybox: number | null
   canalBuybox: Canal | null
   vendedorBuybox: string | null
+  /** La destacada se la turnan varios al mismo precio (las ofertas guardadas traen más de una marcada) */
+  compartida?: boolean
   competidores: number | null
   competidoresPrime: number | null
   precioMinRival: number | null

@@ -389,7 +389,8 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         }
         res.leidos++
         const ofertas: Oferta[] = (lectura.ofertasPorSku.get(est.sku) ?? []).map((o) => ({ v: o.v, p: o.p, e: o.e, c: o.c as Canal, g: o.g, n: o.n }))
-        const vendedorBuybox = ofertas.find((o) => o.g)?.v ?? null
+        // El vendedor de la destacada principal (lib/plataforma/buybox/lectura.ts); las lecturas de antes, la primera marcada
+        const vendedorBuybox = lo.vendedorGanador !== undefined ? lo.vendedorGanador : (ofertas.find((o) => o.g)?.v ?? null)
         const t = tarifaDe.get(est.sku)
         const com: Comisiones = {
           refPct: t?.refPct ?? num(est.fee_ref_pct),
@@ -420,7 +421,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         const lect: Lectura = {
           precioNuestro, envioNuestro: lo.envioPropio, canalNuestro: canal, hayOferta,
           buybox: lo.buybox as EstadoBuyBox, precioBuybox: lo.precioBuybox, envioBuybox: lo.envioBuybox, canalBuybox: (lo.canalGanador as Canal) ?? null,
-          vendedorBuybox, ofertas, foep, amazonVende: lo.amazon, buyboxMax30: num(est.buybox_max_30), stock, precioOrigen,
+          vendedorBuybox, compartida: lo.compartida ?? ofertas.filter((o) => o.g).length > 1, ofertas, foep, amazonVende: lo.amazon, buyboxMax30: num(est.buybox_max_30), stock, precioOrigen,
         }
 
         // ---------- el día (se cierra la fila del día anterior al cambiar de fecha) ----------

@@ -374,6 +374,17 @@ export function leerLoteOfertas(
  *
  * · LOS PRECIOS DE LA COMPETENCIA SE GUARDAN POR SEPARADO, listing y landed. El
  *   mínimo de listing es el único comparable con el FOEP.
+ *
+ * · AMAZON PUEDE MARCAR VARIAS GANADORAS Y REPETIR VENDEDORES (2 dic 2026,
+ *   B01MU834SI en España): cada vendedor venía dos veces (una sin marcar y otra
+ *   marcada) y había tres «ganadoras»: ALED y Shoplamp a 17,95 € FBM, que se
+ *   turnan la «Compra única», y Deals_Republic a 18,99 € FBA, la de «Recíbelo
+ *   más rápido». Se quedaba la última (18,99 FBA) con el nombre de la primera
+ *   (ALED), y salían «3 rivales», «ya vamos más baratos» y «los rivales van con
+ *   Prime». Ahora las repetidas se juntan (ganadora si lo es en alguna) y la
+ *   destacada PRINCIPAL es la más barata puesta en casa de las marcadas; si
+ *   empatan varias y una es la nuestra, es nuestra (compartida). Solo esas
+ *   quedan marcadas en las ofertas guardadas.
  */
 function aplanarOfertas(
   payload: PayloadOfertas,
@@ -381,10 +392,48 @@ function aplanarOfertas(
   amazonIds: Set<string>
 ): { lectura: LecturaOfertas; guardadas: OfertaGuardada[] } {
   const ofertas = arrayDe(payload.Offers) as OfertaCruda[]
+  let moneda: string | null = null
+
+  // Las repetidas (mismo vendedor, canal, precio y envío) son UNA oferta: ganadora si lo es en alguna de sus copias
+  type Unica = { sellerId: string | null; nuestra: boolean; listing: number | null; envio: number | null; canal: CanalOferta; ganadora: boolean }
+  const unicas: Unica[] = []
+  const porClave = new Map<string, Unica>()
+  for (const oferta of ofertas) {
+    // Las ofertas B2B viven en el mismo array y NO son las que ve un comprador
+    // normal. Se filtran igual que hace normalizeListingItem() en lib/amazon/sp-api.ts.
+    const tipo = texto(oferta.offerType)
+    if (tipo && tipo !== 'B2C') continue
+    const sellerId = texto(oferta.SellerId)
+    const u: Unica = {
+      sellerId,
+      nuestra: oferta.MyOffer === true || (sellerId !== null && sellerId === nuestroSellerId),
+      listing: importe(oferta.ListingPrice),
+      envio: importe(oferta.Shipping),
+      canal: canalDeOferta(oferta),
+      ganadora: oferta.IsBuyBoxWinner === true,
+    }
+    if (moneda === null) moneda = divisa(oferta.ListingPrice)
+    const clave = sellerId === null ? null : `${sellerId}|${u.canal}|${u.listing}|${u.envio}`
+    const previa = clave ? porClave.get(clave) : undefined
+    if (previa) {
+      previa.ganadora = previa.ganadora || u.ganadora
+      previa.nuestra = previa.nuestra || u.nuestra
+      continue
+    }
+    if (clave) porClave.set(clave, u)
+    unicas.push(u)
+  }
+
+  // La destacada principal: la más barata puesta en casa de las marcadas; empatadas, la nuestra si está
+  const casa = (u: Unica) => (u.listing === null ? Number.POSITIVE_INFINITY : u.listing + (u.envio ?? 0))
+  const marcadas = unicas.filter((u) => u.ganadora)
+  const minimo = marcadas.length ? Math.min(...marcadas.map(casa)) : Number.POSITIVE_INFINITY
+  const principales = marcadas.filter((u) => Math.abs(casa(u) - minimo) < 0.005)
+  const principal = principales.find((u) => u.nuestra) ?? principales[0] ?? null
+  const destacadas = new Set(principales)
 
   let precioPropio: number | null = null
   let envioPropio: number | null = null
-  let moneda: string | null = null
   let canalPropio: CanalOferta = 'desconocido'
   let hayOfertaPropia = false
 
@@ -401,19 +450,9 @@ function aplanarOfertas(
 
   const guardadas: OfertaGuardada[] = []
 
-  for (const oferta of ofertas) {
-    // Las ofertas B2B viven en el mismo array y NO son las que ve un comprador
-    // normal. Se filtran igual que hace normalizeListingItem() en lib/amazon/sp-api.ts.
-    const tipo = texto(oferta.offerType)
-    if (tipo && tipo !== 'B2C') continue
-
-    const sellerId = texto(oferta.SellerId)
-    const nuestra = oferta.MyOffer === true || (sellerId !== null && sellerId === nuestroSellerId)
-    const listing = importe(oferta.ListingPrice)
-    const envio = importe(oferta.Shipping)
-    const canal = canalDeOferta(oferta)
-    const ganadora = oferta.IsBuyBoxWinner === true
-    if (moneda === null) moneda = divisa(oferta.ListingPrice)
+  for (const u of unicas) {
+    const { sellerId, nuestra, listing, envio, canal } = u
+    const ganadora = destacadas.has(u)
 
     if (nuestra) {
       hayOfertaPropia = true
@@ -433,7 +472,7 @@ function aplanarOfertas(
       }
     }
 
-    if (ganadora) {
+    if (u === principal) {
       buybox = nuestra ? 'nuestra' : 'de_otro'
       precioBuybox = listing
       envioBuybox = envio
@@ -490,6 +529,8 @@ function aplanarOfertas(
       precioBuybox,
       envioBuybox,
       canalGanador,
+      vendedorGanador: principal?.sellerId ?? null,
+      compartida: principales.length > 1,
       competidores,
       competidoresPrime,
       precioCompetidorMin,

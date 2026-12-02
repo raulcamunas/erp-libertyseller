@@ -182,6 +182,10 @@ export interface LecturaOfertas {
   precioBuybox: number | null
   envioBuybox: number | null
   canalGanador: CanalOferta | null
+  /** El vendedor de la oferta destacada principal (opcional: las lecturas guardadas de antes no lo traen) */
+  vendedorGanador?: string | null
+  /** La oferta destacada se la turnan varios al mismo precio (nosotros entre ellos si `buybox` es 'nuestra') */
+  compartida?: boolean
   /** Ofertas ajenas. No cuenta la nuestra */
   competidores: number | null
   /** De esos, cuántos entregan con Prime (FBA o SFP) */

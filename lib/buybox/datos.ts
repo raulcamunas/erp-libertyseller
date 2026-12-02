@@ -142,13 +142,14 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
     const lect: Lectura = {
       precioNuestro: num(e.precio_nuestro), envioNuestro: num(e.envio_nuestro), canalNuestro: canal, hayOferta: e.hay_oferta !== false,
       buybox: (e.buybox as Lectura['buybox']) ?? 'desconocido', precioBuybox: num(e.precio_buybox), envioBuybox: num(e.envio_buybox), canalBuybox: (e.canal_buybox as Canal | null) ?? null,
-      vendedorBuybox: (e.vendedor_buybox as string | null) ?? null, ofertas, foep: num(e.foep), amazonVende: ((e.amazon_vende as Lectura['amazonVende']) ?? 'indeterminado'), buyboxMax30: num(e.buybox_max_30),
+      vendedorBuybox: (e.vendedor_buybox as string | null) ?? null, compartida: ofertas.filter((o) => o.g).length > 1, ofertas, foep: num(e.foep), amazonVende: ((e.amazon_vende as Lectura['amazonVende']) ?? 'indeterminado'), buyboxMax30: num(e.buybox_max_30),
     }
     const cmp = e.leido_at ? compararCanales(lect, precioParaGanar(lect, reglas), producto, com, reglas) : null
     return {
       connectionId: cid, mkt, sku, asin: (e.asin as string | null) ?? null, titulo: (l?.title as string | null) ?? null, marca: (l?.marca as string | null) ?? null,
       canal, stock: Number(l?.fba_fulfillable_quantity ?? 0) + Number(l?.quantity ?? 0), moneda,
       precio: lect.precioNuestro, buybox: e.leido_at ? lect.buybox : null, precioBuybox: lect.precioBuybox, envioBuybox: lect.envioBuybox, canalBuybox: lect.canalBuybox, vendedorBuybox: lect.vendedorBuybox,
+      compartida: lect.compartida,
       competidores: num(e.competidores), competidoresPrime: num(e.competidores_prime), precioMinRival: num(e.precio_min_rival), amazonVende: (e.amazon_vende as string | null) ?? null,
       foep: lect.foep, precioGanar: num(e.precio_ganar), suelo: num(e.suelo_calc) ?? producto.suelo, techo: num(e.techo_calc) ?? producto.techo, sueloAuto: producto.sueloAuto, techoAuto: producto.techoAuto,
       margenActual: num(e.margen_actual), margenActualPct: num(e.margen_actual_pct), margenGanar: num(e.margen_ganar), margenGanarPct: num(e.margen_ganar_pct),

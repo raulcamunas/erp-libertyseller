@@ -51,8 +51,10 @@ export function Pastilla({ tono, children, title, className }: { tono: TonoEstad
 }
 
 /** Quién tiene la Buy Box, en una pastilla */
-export function EstadoBuyBox({ f }: { f: Pick<FilaBB, 'buybox' | 'vendedorBuybox' | 'canalBuybox'> }) {
+export function EstadoBuyBox({ f }: { f: Pick<FilaBB, 'buybox' | 'vendedorBuybox' | 'canalBuybox' | 'compartida'> }) {
   if (f.buybox == null) return <Pastilla tono="gris">Sin leer</Pastilla>
+  if (f.buybox === 'nuestra' && f.compartida)
+    return <Pastilla tono="verde" title="Amazon la turna entre varios vendedores al mismo precio: unas veces sale la nuestra y otras la de otro"><Crown className="h-3 w-3" aria-hidden />Nuestra · compartida</Pastilla>
   if (f.buybox === 'nuestra') return <Pastilla tono="verde"><Crown className="h-3 w-3" aria-hidden />Nuestra</Pastilla>
   if (f.buybox === 'de_otro') return <Pastilla tono="rojo" title={f.vendedorBuybox ? `La tiene ${f.vendedorBuybox}` : undefined}><UserRound className="h-3 w-3" aria-hidden />De otro{f.canalBuybox ? ` · ${f.canalBuybox}` : ''}</Pastilla>
   if (f.buybox === 'nadie') return <Pastilla tono="ambar"><Minus className="h-3 w-3" aria-hidden />Nadie</Pastilla>

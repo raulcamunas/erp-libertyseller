@@ -140,5 +140,16 @@ console.log('\nFrecuencia de lectura')
   ok('sin stock: 6 h', proximaLectura(true, { buybox: 'de_otro', hayOferta: true }, false, f, 0) === 360 * 60_000)
 }
 
+console.log('\nBuy Box compartida (2 dic 2026, B01MU834SI: empatados a 17,95 con ALED)')
+{
+  const l = L({ precioNuestro: 17.95, canalNuestro: 'FBM', buybox: 'nuestra', compartida: true, precioBuybox: 17.95, canalBuybox: 'FBM', vendedorBuybox: 'YO',
+    ofertas: [{ v: 'ALED', p: 17.95, e: 0, c: 'FBM', g: true, n: false }, { v: 'YO', p: 17.95, e: 0, c: 'FBM', g: true, n: true }, { v: 'DEALS', p: 18.99, e: 0, c: 'FBA', g: false, n: false }] })
+  const d = decidir(P({ suelo: 10, techo: 30, sueloAuto: false, techoAuto: false }), l, COM, R, T)
+  ok('no sube (perdería el empate) ni baja', d.accion === 'mantener' && /a ratos/.test(d.motivo), d)
+  ok('el precio para ganar lo dice', /a ratos/.test(precioParaGanar(l, R).texto))
+  const sola = decidir(P({ suelo: 10, techo: 30, sueloAuto: false, techoAuto: false }), { ...l, compartida: false }, COM, R, T)
+  ok('sin compartir, sí sube un paso', sola.accion === 'subir', sola)
+}
+
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTodo bien')
 if (fallos) process.exit(1)
