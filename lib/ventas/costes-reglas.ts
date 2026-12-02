@@ -62,17 +62,17 @@ export function redondear(x: number, decimales = 2): number {
 }
 
 /**
- * El código de artículo de la tienda que lleva un SKU de Amazon: «779490-39» → «779490», «FBA023997-39» → «023997», «FBA-787141-41» → «787141». Con ceros
+ * El código de artículo de la tienda que lleva un SKU de Amazon: «779490-39» → «779490», «FBA023997-39» → «023997», «FBA-787141-41» y «FBA_787141-41» → «787141». Con ceros
  * delante hasta 6 cifras, que es como lo escribe la tienda. null si el SKU no empieza por un código.
  */
 export function codigoDeSku(sku: string): string | null {
-  const m = /^(?:[A-Za-z]+-?)?(\d{1,6})(?=$|[-_ .])/.exec(sku.trim())
+  const m = /^(?:[A-Za-z]+[-_]?)?(\d{1,6})(?=$|[-_ .])/.exec(sku.trim())
   return m ? m[1].padStart(6, '0') : null
 }
 
 /** La referencia de talla de la tienda que corresponde a un SKU: «FBA023997-39» → «023997-39». null si no lleva talla */
 export function referenciaDeSku(sku: string): string | null {
-  const m = /^(?:[A-Za-z]+-?)?(\d{1,6})-([^\s]+)$/.exec(sku.trim())
+  const m = /^(?:[A-Za-z]+[-_]?)?(\d{1,6})-([^\s]+)$/.exec(sku.trim())
   return m ? `${m[1].padStart(6, '0')}-${m[2]}` : null
 }
 

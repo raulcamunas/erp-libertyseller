@@ -81,8 +81,8 @@ ok('redondear', [redondear(28.755), redondear(1.005), redondear(2.675), redondea
 ok('normMarca', [normMarca('J´hayber'), normMarca("J'HAYBER"), normMarca('Munich  Niño'), normMarca(' laura azaña ')], ['J HAYBER', 'J HAYBER', 'MUNICH NINO', 'LAURA AZANA'])
 
 console.log('SKU → código de la tienda')
-ok('códigos', ['779490-39', 'FBA023997-39', 'FBA-787141-41', '779490', '257-40', 'B0ABC123', ''].map(codigoDeSku), ['779490', '023997', '787141', '779490', '000257', null, null])
-ok('referencias de talla', ['779490-39', 'FBA023997-39', '257-40', '779490', 'FBA-787141-41'].map(referenciaDeSku), ['779490-39', '023997-39', '000257-40', null, '787141-41'])
+ok('códigos', ['779490-39', 'FBA023997-39', 'FBA-787141-41', 'FBA_195757-40', '779490', '257-40', 'B0ABC123', ''].map(codigoDeSku), ['779490', '023997', '787141', '195757', '779490', '000257', null, null])
+ok('referencias de talla', ['779490-39', 'FBA023997-39', '257-40', '779490', 'FBA-787141-41', 'FBA_195757-40'].map(referenciaDeSku), ['779490-39', '023997-39', '000257-40', null, '787141-41', '195757-40'])
 
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTodo bien')
 if (fallos) process.exit(1)

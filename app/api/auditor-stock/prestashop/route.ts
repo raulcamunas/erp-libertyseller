@@ -99,8 +99,8 @@ export async function POST(request: NextRequest) {
             faltan.push(`${recurso}: ${e instanceof Error ? e.message : 'no se ha podido leer'}`)
             return [] as Record<string, unknown>[]
           })
-        const productos = await leer('products', ['id', 'reference', 'ean13', 'price', 'id_manufacturer', 'id_tax_rules_group', 'active'])
-        const combinaciones = await leer('combinations', ['id', 'id_product', 'reference', 'ean13', 'price'])
+        const productos = await leer('products', ['id', 'reference', 'ean13', 'price', 'id_manufacturer', 'id_tax_rules_group', 'active', 'name', 'supplier_reference', 'mpn'])
+        const combinaciones = await leer('combinations', ['id', 'id_product', 'reference', 'ean13', 'price', 'supplier_reference', 'mpn'])
         const fabricantes = await leer('manufacturers', ['id', 'name'])
         const rebajas = await leer('specific_prices', ['id', 'id_product', 'id_product_attribute', 'reduction', 'reduction_type', 'reduction_tax', 'price', 'from', 'to', 'id_customer', 'id_group', 'id_country', 'from_quantity'])
         const impuestos = await leer('tax_rules', ['id', 'id_tax_rules_group', 'id_country', 'id_tax'])

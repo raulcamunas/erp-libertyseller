@@ -51,8 +51,8 @@ const num = (v: unknown) => {
  */
 export async function leerTiendaParaCostes(c: ConexionPS): Promise<{ porReferencia: Map<string, ProductoTienda>; porCodigo: Map<string, ProductoTienda>; productos: number; tallas: number }> {
   const [productos, tallas, fabricantes, reglasIva, tasas] = await Promise.all([
-    leerTodo(c, 'products', ['id', 'reference', 'price', 'id_manufacturer', 'id_tax_rules_group', 'name', 'supplier_reference']),
-    leerTodo(c, 'combinations', ['id', 'id_product', 'reference', 'price', 'supplier_reference']),
+    leerTodo(c, 'products', ['id', 'reference', 'price', 'id_manufacturer', 'id_tax_rules_group', 'name', 'supplier_reference', 'mpn']),
+    leerTodo(c, 'combinations', ['id', 'id_product', 'reference', 'price', 'supplier_reference', 'mpn']),
     leerTodo(c, 'manufacturers', ['id', 'name']),
     leerTodo(c, 'tax_rules', ['id_tax_rules_group', 'id_country', 'id_tax']),
     leerTodo(c, 'taxes', ['id', 'rate']),
@@ -68,7 +68,7 @@ export async function leerTiendaParaCostes(c: ConexionPS): Promise<{ porReferenc
     const iva = ivaDeGrupo.get(String(p.id_tax_rules_group)) ?? IVA_POR_DEFECTO
     const ref = String(p.reference ?? '').trim()
     const codigo = /^\d{1,6}$/.test(ref) ? ref.padStart(6, '0') : null
-    const info = { base: num(p.price), iva, marca: marca.get(String(p.id_manufacturer)) ?? '', modelo: [textoPS(p.name), textoPS(p.supplier_reference)].join(' '), codigo }
+    const info = { base: num(p.price), iva, marca: marca.get(String(p.id_manufacturer)) ?? '', modelo: [textoPS(p.name), textoPS(p.supplier_reference), textoPS(p.mpn)].join(' '), codigo }
     porProducto.set(String(p.id), info)
     if (codigo && info.base > 0) porCodigo.set(codigo, { pvp: redondear(info.base * (1 + iva / 100)), marca: info.marca, modelo: info.modelo })
   }
@@ -79,11 +79,12 @@ export async function leerTiendaParaCostes(c: ConexionPS): Promise<{ porReferenc
     if (!p || !ref) continue
     const pvp = redondear((p.base + num(t.price)) * (1 + p.iva / 100))
     if (!(pvp > 0)) continue
-    const prod = { pvp, marca: p.marca, modelo: `${p.modelo} ${textoPS(t.supplier_reference)}` }
+    const prod = { pvp, marca: p.marca, modelo: `${p.modelo} ${textoPS(t.supplier_reference)} ${textoPS(t.mpn)}` }
     porReferencia.set(ref, prod)
     // Un producto sin referencia propia toma el código de sus tallas («001959-40» → «001959»), con el precio base
     const codigo = ref.split('-')[0]
-    if (!porCodigo.has(codigo) && p.base > 0) porCodigo.set(codigo, { pvp: redondear(p.base * (1 + p.iva / 100)), marca: p.marca, modelo: p.modelo })
+    // (con precio base 0 —todo el precio en la talla, como 426046—, el de la primera talla)
+    if (!porCodigo.has(codigo)) porCodigo.set(codigo, p.base > 0 ? { pvp: redondear(p.base * (1 + p.iva / 100)), marca: p.marca, modelo: p.modelo } : prod)
   }
   return { porReferencia, porCodigo, productos: productos.length, tallas: tallas.length }
 }
