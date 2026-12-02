@@ -14,6 +14,7 @@ interface Respuesta {
   hechos: Hecho[]
   pendientes: number
   cuentas: Cuenta[]
+  puente?: { saldo: number; moneda: string } | null
 }
 
 const ETIQUETA: Record<Hecho['tipo'], string> = {
@@ -37,6 +38,7 @@ const DIAS_AVISO = 8
  */
 export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => void; onIrACobros: () => void }) {
   const [cuentas, setCuentas] = useState<Cuenta[] | null>(null)
+  const [puente, setPuente] = useState<{ saldo: number; moneda: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState<'subir' | 'repasar' | null>(null)
   const [encima, setEncima] = useState(false)
@@ -48,8 +50,9 @@ export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => vo
 
   const cargar = useCallback(async () => {
     try {
-      const r = await pedir<{ cuentas: Cuenta[] }>('/api/facturacion/extracto')
+      const r = await pedir<{ cuentas: Cuenta[]; puente?: { saldo: number; moneda: string } | null }>('/api/facturacion/extracto')
       setCuentas(r.cuentas)
+      setPuente(r.puente ?? null)
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se han podido leer las cuentas de Zoho')
@@ -73,6 +76,7 @@ export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => vo
       setResultado(r)
       // Conserva la fecha del último extracto, que el POST no trae
       setCuentas((antes) => r.cuentas.map((c) => ({ ...c, ultimoExtracto: antes?.find((a) => a.id === c.id)?.ultimoExtracto ?? null })))
+      setPuente(r.puente ?? null)
       if (cual === 'subir') void cargar()
       onCambio()
     } catch (e) {
@@ -99,6 +103,11 @@ export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => vo
       {error && (
         <Aviso tono="rojo" icono={AlertTriangle}>
           {error}
+        </Aviso>
+      )}
+      {puente && Math.abs(puente.saldo) >= 0.5 && (
+        <Aviso tono="ambar" icono={AlertTriangle}>
+          La cuenta puente «Divisas en tránsito» tiene {dinero(puente.saldo, puente.moneda)} y tendría que estar a cero: un cambio de euros a dólares se ha quedado a medias. Pulsa «Repasar sin casar»; si sigue, mira en «Cobros y banco» la entrada en dólares que falta.
         </Aviso>
       )}
       {cuentas && atrasado && (

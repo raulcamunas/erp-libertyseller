@@ -12,6 +12,7 @@ import { errorComoRespuesta } from '@/lib/zoho/books'
  *   POST {accion:'subir', csv, crear?}           importa el extracto (lo que no esté ya) y repasa. Si trae una cuenta de Payset que Zoho no tiene, devuelve
  *                                                `faltan` sin tocar nada; se repite con `crear: {cuenta: 'AED'}` para darla de alta
  *   POST {accion:'repasar'}                      solo el repaso: casa lo que ya está en Zoho sin casar (lo de Wio llega solo)
+ *   (todas devuelven también `puente`: el saldo de «Divisas en tránsito», que tiene que estar a cero)
  */
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -23,9 +24,9 @@ export async function GET() {
   const permiso = await exigirAdmin()
   if (!permiso.ok) return NextResponse.json({ error: permiso.mensaje }, { status: permiso.estado })
   try {
-    const { cuentas } = await bancos()
+    const { cuentas, puente } = await bancos()
     const conFecha = await Promise.all(cuentas.map(async (c) => ({ ...c, ultimoExtracto: c.esPayset ? await ultimoExtracto(c.id) : null })))
-    return NextResponse.json({ cuentas: conFecha })
+    return NextResponse.json({ cuentas: conFecha, puente })
   } catch (error) {
     const { mensaje, estado } = errorComoRespuesta(error)
     return NextResponse.json({ error: mensaje }, { status: estado })
@@ -61,8 +62,8 @@ export async function POST(request: NextRequest) {
     for (const h of hechos.filter((x) => x.ok && (x.tipo === 'cobro' || x.tipo === 'gasto'))) {
       await registrar(permiso, { tipo: h.tipo === 'cobro' ? 'cobro' : 'gasto', importe: h.importe, moneda: h.moneda, cliente: h.tipo === 'cobro' ? h.texto.slice(0, 120) : null, detalle: { origen: 'extracto', cuenta: h.cuenta, fecha: h.fecha, tipo: h.porque, referencia: h.texto.slice(0, 120) } })
     }
-    const { cuentas } = await bancos()
-    return NextResponse.json({ importadas, hechos, pendientes, cuentas })
+    const { cuentas, puente } = await bancos()
+    return NextResponse.json({ importadas, hechos, pendientes, cuentas, puente })
   } catch (error) {
     const { mensaje, estado } = errorComoRespuesta(error)
     return NextResponse.json({ error: mensaje }, { status: estado })

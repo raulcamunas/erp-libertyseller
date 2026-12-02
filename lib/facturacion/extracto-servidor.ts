@@ -74,10 +74,13 @@ const ESTADOS = ['uncategorized', 'categorized', 'matched', 'manually_added', 'e
 const ultimas4 = (s: string | undefined | null) => (s ?? '').replace(/\D/g, '').slice(-4) || null
 const esPaysetZoho = (b: BancoZoho) => /payset|openpayd/i.test(`${b.account_name} ${b.bank_name ?? ''}`)
 
-export async function bancos(): Promise<{ crudos: BancoZoho[]; cuentas: CuentaDelPanel[] }> {
+export async function bancos(): Promise<{ crudos: BancoZoho[]; cuentas: CuentaDelPanel[]; puente: { saldo: number; moneda: string } | null }> {
   const crudos = (await zohoTodo<BancoZoho>('bankaccounts', 'bankaccounts')).filter((b) => b.account_type === 'bank' && b.is_active !== false)
+  const p = crudos.find((b) => esCuentaPuente(b.account_name))
   return {
     crudos,
+    // La puente tiene que estar a cero: si no, un cambio EUR → USD se quedó a medias (la pantalla avisa)
+    puente: p ? { saldo: Number(p.balance ?? 0), moneda: p.currency_code } : null,
     cuentas: crudos.filter((b) => !esCuentaPuente(b.account_name)).map((b) => ({
       id: b.account_id,
       nombre: b.account_name,
@@ -127,6 +130,10 @@ export function cuentasQueFaltan(filas: readonly FilaPayset[], cuentas: readonly
 async function cuentaPuente(crudos: readonly BancoZoho[], base: string): Promise<string> {
   const hay = crudos.find((b) => esCuentaPuente(b.account_name) && b.currency_code === base)
   if (hay) return hay.account_id
+  // Puede existir aunque no esté en la lista que se leyó al empezar (creada en otro repaso, o desactivada): se busca en todas antes de crearla
+  const todas = await zohoTodo<BancoZoho>('bankaccounts', 'bankaccounts', { filter_by: 'Status.All' }).catch(() => [] as BancoZoho[])
+  const ya = todas.find((b) => esCuentaPuente(b.account_name))
+  if (ya) return ya.account_id
   const monedas = await zoho<{ currencies?: { currency_id: string; currency_code: string }[] }>('settings/currencies')
   const m = monedas.currencies?.find((c) => c.currency_code === base)
   if (!m) throw new Error(`Zoho no tiene la moneda ${base}.`)
@@ -289,6 +296,9 @@ export async function repasar(soloVer = false): Promise<{ hechos: Hecho[]; pendi
     return tipos.get(k)!
   }
   const nombre = (id: string) => deCuenta.get(id)?.account_name ?? id
+  // La puente, una vez por repaso: con dos cambios EUR → USD el segundo la intentaba crear otra vez («ya existe», 2 dic 2026)
+  let puenteId: string | null = null
+  const puenteDe = async () => (puenteId ??= await cuentaPuente(crudos, base))
   const casar = (linea: Linea, transaccion: string) =>
     zoho(`banktransactions/uncategorized/${linea.id}/match`, { metodo: 'POST', query: { account_id: linea.cuentaId }, cuerpo: { transactions_to_be_matched: [{ transaction_id: transaccion, transaction_type: 'transfer_fund' }] } })
 
@@ -316,7 +326,7 @@ export async function repasar(soloVer = false): Promise<{ hechos: Hecho[]; pendi
         // Dos monedas extranjeras (EUR → USD): por la cuenta puente en AED. Lo que entra en la puente (la salida en euros) se calcula con el tipo
         // que deja en AED lo mismo que vale la entrada en dólares, y lo que sale de ella (la entrada en dólares) con el tipo del dólar: la puente
         // se queda a cero
-        const puente = await cuentaPuente(crudos, base)
+        const puente = await puenteDe()
         const tipoEntra = await tipo(a.entra.moneda, a.entra.fecha)
         const entraEnBase = a.entra.importe * tipoEntra
         const etiqueta = limpio(`Cambio ${a.sale.moneda} a ${a.entra.moneda}`)
