@@ -93,7 +93,7 @@ export interface FilaBB {
   /** Las ofertas del producto: NO van en la lista (pesan mucho); la ficha las pide a /api/buybox/ofertas */
   ofertas?: Oferta[]
   /** Para el simulador de la ficha: con esto el navegador calcula el margen de cualquier precio */
-  calc: { ivaPct: number; comisionesConIva: boolean; envioFbm: number | null; otras: number | null; costeLocal: number | null }
+  calc: { ivaPct: number; comisionesConIva: boolean; envioFbm: number | null; tasaDigital?: number; otras: number | null; costeLocal: number | null }
   /** 0 = dinámico sin la Buy Box … 3 = sin stock (el orden en que el motor los lee) */
   prioridad: number | null
   /** 'listing' = nuestra oferta no venía entre las 20 de Amazon y el precio sale del catálogo */

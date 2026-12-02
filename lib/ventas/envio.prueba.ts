@@ -1,4 +1,4 @@
-import { aKg, costeDeFila, importeDeTabla, type TablaEnvio } from './envio'
+import { aKg, costeDeFila, envioDeUnPedido, importeDeTabla, perfilDeLaFila, type PerfilEnvio, type TablaEnvio } from './envio'
 
 let fallos = 0
 const ok = (n: string, v: unknown, e: unknown) => {
@@ -30,6 +30,25 @@ ok('fijo por pedido', costeDeFila({ regla: 'pedido', importe: 4.95 }, x), 19.8)
 ok('en dólares (1,10 por euro)', Math.round(costeDeFila({ regla: 'pedido', importe: 11, porEuro: 1.1 }, x) * 100) / 100, 40)
 ok('gramos', aKg(850, 'grams'), 0.85)
 ok('libras', Math.round((aKg(2, 'pounds') ?? 0) * 1000) / 1000, 0.907)
+
+console.log('\n=== un pedido para Buy Box (Shoplamp, 2 dic 2026: el «Default» de Sellerboard) ===')
+{
+  const shoplamp: PerfilEnvio = {
+    id: 'a', nombre: 'Como Sellerboard', prioridad: 1, desde: null, hasta: null, productos_modo: 'todos', skus: [], regla: 'unidades', importe: 0, moneda: 'EUR',
+    tabla: { topes: [null], filas: [{ zona: 'ES', importes: [3.6] }, { zona: 'FR', importes: [13.14] }, { zona: 'IT', importes: [13.14] }, { zona: 'DE', importes: [10.04] }, { zona: 'resto', importes: [0] }] },
+  }
+  ok('España', envioDeUnPedido([shoplamp], '2026-12-02', 'E7', 'ES', 17.95, null), 3.6)
+  ok('Francia', envioDeUnPedido([shoplamp], '2026-12-02', 'E7', 'FR', 24.95, null), 13.14)
+  ok('Reino Unido (resto)', envioDeUnPedido([shoplamp], '2026-12-02', 'E7', 'UK', 20, null), 0)
+  ok('sin perfiles, no se sabe', envioDeUnPedido([], '2026-12-02', 'E7', 'ES', 17.95, null), null)
+  ok('«lo cobrado», no se sabe', envioDeUnPedido([{ ...shoplamp, regla: 'cobrado' }], '2026-12-02', 'E7', 'ES', 17.95, null), null)
+  ok('por pedido', envioDeUnPedido([{ ...shoplamp, regla: 'pedido', importe: 4.2 }], '2026-12-02', 'E7', 'ES', 17.95, null), 4.2)
+  ok('en dólares, a euros', envioDeUnPedido([{ ...shoplamp, regla: 'pedido', importe: 5, moneda: 'USD' }], '2026-12-02', 'E7', 'ES', 17.95, null, 1.25), 4)
+  ok('por peso sin peso, no se sabe', envioDeUnPedido([{ ...shoplamp, regla: 'peso' }], '2026-12-02', 'E7', 'ES', 17.95, null), null)
+  const solo: PerfilEnvio = { ...shoplamp, id: 'b', productos_modo: 'solo', skus: ['OTRO'], regla: 'pedido', importe: 9 }
+  ok('el perfil de otros SKU no cuenta', perfilDeLaFila([solo, shoplamp], '2026-12-02', 'E7')?.id, 'a')
+  ok('fuera de su periodo tampoco', envioDeUnPedido([{ ...shoplamp, hasta: '2026-11-30' }], '2026-12-02', 'E7', 'ES', 17.95, null), null)
+}
 
 console.log(fallos === 0 ? '\nTODO BIEN' : `\n${fallos} FALLOS`)
 if (fallos) process.exit(1)

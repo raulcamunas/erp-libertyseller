@@ -67,6 +67,68 @@ export function costeDeFila(
   }
 }
 
+/** Un perfil de «Costo de envío» (migración 349; tabla y moneda, 351) */
+export interface PerfilEnvio {
+  id: string
+  nombre: string
+  prioridad: number
+  desde: string | null
+  hasta: string | null
+  productos_modo: 'todos' | 'solo' | 'excepto'
+  skus: string[]
+  regla: ReglaEnvio
+  importe: number
+  /** Las reglas por tabla (precio, unidades, peso): país × tope. Migración 351 */
+  tabla?: TablaEnvio | null
+  moneda?: 'EUR' | 'USD'
+}
+
+/** PURA. El perfil que se lleva una fila (día y SKU): el primero por prioridad que la acepta. Ninguno = lo cobrado al comprador */
+export function perfilDeLaFila(perfiles: readonly PerfilEnvio[], dia: string, sku: string): PerfilEnvio | null {
+  for (const p of perfiles) {
+    if (p.desde && dia < p.desde) continue
+    if (p.hasta && dia > p.hasta) continue
+    if (p.productos_modo === 'solo' && !p.skus.includes(sku)) continue
+    if (p.productos_modo === 'excepto' && p.skus.includes(sku)) continue
+    return p
+  }
+  return null
+}
+
+/**
+ * PURA. Lo que cuesta mandar UN pedido FBM de una unidad de un SKU a un país (para el margen de Buy Box), en euros, con los mismos perfiles de
+ * «Costo de envío» que el tablero. null = ningún perfil lo dice (no hay, o el que toca es «lo que paga el comprador»): Buy Box usa entonces el
+ * suyo de Ajustes, o 0.
+ */
+export function envioDeUnPedido(
+  perfiles: readonly PerfilEnvio[],
+  dia: string,
+  sku: string,
+  pais: string,
+  precioUnidad: number | null,
+  pesoUnidadKg: number | null,
+  porEuroUsd = 1
+): number | null {
+  const p = perfilDeLaFila(perfiles, dia, sku)
+  if (!p) return null
+  const aEuros = (v: number) => (p.moneda === 'USD' && porEuroUsd > 0 ? v / porEuroUsd : v)
+  switch (p.regla) {
+    case 'ninguno':
+      return 0
+    case 'cobrado':
+      return null
+    case 'pedido':
+    case 'unidad':
+      return aEuros(p.importe)
+    default: {
+      const valor = p.regla === 'precio' ? precioUnidad : p.regla === 'unidades' ? 1 : pesoUnidadKg
+      if (valor == null || !Number.isFinite(valor)) return null
+      const imp = importeDeTabla(p.tabla, pais, valor)
+      return imp == null ? null : aEuros(imp)
+    }
+  }
+}
+
 /** PURA. El peso en kg de un valor del catálogo de Amazon con su unidad (kilograms, grams, pounds, ounces) */
 export function aKg(peso: number | null | undefined, unidad: string | null | undefined): number | null {
   if (peso == null || !Number.isFinite(Number(peso))) return null

@@ -3,7 +3,9 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { marketplaceById } from '@/lib/types/amazon'
 import { compararCanales, precioParaGanar, type Canal, type Comisiones, type Estrategia, type Lectura, type Oferta, type Producto } from './motor'
-import { configDeFila, configPorDefecto, reglasDe, type ConfigBB } from './servidor'
+import { configDeFila, configPorDefecto, reglasConEnvio, reglasDe, type ConfigBB } from './servidor'
+import { perfilesDeEnvioDeCuenta } from '@/lib/ventas/panel-servidor'
+import type { PerfilEnvio } from '@/lib/ventas/envio'
 import { perfilDeRival, type CompetidorBB, type ConfigUI, type CuentaBB, type EventoBB, type FilaBB, type PuntoEvolucion, type RespuestaBB, type VendedorInfo } from './tipos-ui'
 
 /**
@@ -118,6 +120,10 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
   const ivaDeCuenta = new Map(((cuentasVentas.data ?? []) as Array<{ connection_id: string; iva_pct: number }>).map((c) => [c.connection_id, num(c.iva_pct)]))
 
   const hoyMadrid = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
+  // «Costo de envío» del tablero de ventas de cada cuenta que no tenga envío propio en Ajustes (lo mismo que usa la pasada)
+  const perfilesEnvio = new Map<string, PerfilEnvio[]>(
+    await Promise.all(ids.filter((id) => (cfgDe.get(id) ?? configPorDefecto(id)).envioFbm == null).map(async (id) => [id, await perfilesDeEnvioDeCuenta(id).catch(() => [] as PerfilEnvio[])] as const)),
+  )
   const filas: FilaBB[] = estados.map((e) => {
     const cid = String(e.connection_id)
     const mkt = String(e.marketplace_id)
@@ -130,7 +136,7 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
     const coste = costeManual ?? costeSb
     const fx = tipos.porEuro[moneda] ?? 1
     const cfg = cfgDe.get(cid) ?? configPorDefecto(cid)
-    const reglas = reglasDe(cfg, mkt, ivaDeCuenta.get(cid) ?? null, tipos.porEuro, moneda)
+    const reglas = reglasConEnvio(reglasDe(cfg, mkt, ivaDeCuenta.get(cid) ?? null, tipos.porEuro, moneda), cfg, perfilesEnvio.get(cid) ?? [], hoyMadrid, sku, mkt, num(e.precio_nuestro), tipos.porEuro, moneda)
     const ofertas = ((e.ofertas as Oferta[] | null) ?? [])
     const canal = ((e.canal_nuestro as Canal | null) ?? (/AMAZON/i.test(String(l?.fulfillment_channel_code ?? '')) ? 'FBA' : 'FBM')) as Canal
     const com: Comisiones = { refPct: num(e.fee_ref_pct), fba: num(e.fee_fba), fbaSiFba: num(e.fee_fba_si_fba), otras: num(e.fee_otras) }
@@ -158,7 +164,7 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
       dinamico: producto.dinamico, estrategia: producto.estrategia, margenMinPct: producto.margenMinPct,
       coste, costeOrigen: costeManual != null ? 'manual' : costeSb != null ? 'sellerboard' : null,
       feeRefPct: com.refPct, feeFba: com.fba, feeFbaSiFba: com.fbaSiFba,
-      calc: { ivaPct: reglas.ivaPct, comisionesConIva: reglas.comisionesConIva, envioFbm: reglas.envioFbm, otras: num(e.fee_otras), costeLocal: producto.coste },
+      calc: { ivaPct: reglas.ivaPct, comisionesConIva: reglas.comisionesConIva, envioFbm: reglas.envioFbm, tasaDigital: reglas.tasaDigital ?? 0, otras: num(e.fee_otras), costeLocal: producto.coste },
       prioridad: num(e.prioridad), precioOrigen: (e.precio_origen as string | null) ?? null, bajadasHoy: e.dia === hoyMadrid ? Number(e.dia_bajadas ?? 0) : 0, precioEnviado: num(e.precio_enviado),
       diaLecturas: Number(e.dia_lecturas ?? 0), diaGanadas: Number(e.dia_ganadas ?? 0),
       margenFba: cmp?.fba?.importe ?? null, margenFbm: cmp?.fbm?.importe ?? null, mejorCanal: cmp?.mejor ?? null, fbmPuedeGanar: cmp?.fbmPuedeGanar ?? false, canalTexto: cmp?.texto ?? null,

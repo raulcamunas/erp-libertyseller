@@ -10,7 +10,8 @@ import { marketplaceById } from '@/lib/types/amazon'
 import { costePickPack, normalizarAjustes, type AjustesCuenta } from './ajustes'
 import { costesFifo, moverTarifasMensuales, rangoDeMensuales } from './ajustes-filas'
 import { todasLasPaginas as paginar } from './paginas'
-import { aKg, costeDeFila, REGLAS_CON_TABLA, type ReglaEnvio, type TablaEnvio } from './envio'
+import { aKg, costeDeFila, perfilDeLaFila, REGLAS_CON_TABLA, type PerfilEnvio, type ReglaEnvio, type TablaEnvio } from './envio'
+export { perfilDeLaFila, type PerfilEnvio } from './envio'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import type { FilaPanel } from './panel'
 import { emojisDeClientes } from './emoji-servidor'
@@ -423,21 +424,6 @@ export async function borrarLote(connectionId: string, id: string): Promise<void
 /* Costo de envío (migración 349)                                      */
 /* ------------------------------------------------------------------ */
 
-export interface PerfilEnvio {
-  id: string
-  nombre: string
-  prioridad: number
-  desde: string | null
-  hasta: string | null
-  productos_modo: 'todos' | 'solo' | 'excepto'
-  skus: string[]
-  regla: ReglaEnvio
-  importe: number
-  /** Las reglas por tabla (precio, unidades, peso): país × tope. Migración 351 */
-  tabla?: TablaEnvio | null
-  moneda?: 'EUR' | 'USD'
-}
-
 const COLUMNAS_PERFIL_349 = 'id, nombre, prioridad, desde, hasta, productos_modo, skus, regla, importe'
 const COLUMNAS_PERFIL = `${COLUMNAS_PERFIL_349}, tabla, moneda`
 
@@ -453,17 +439,8 @@ const perfilesDeEnvio = (connectionId: string) =>
     return ((data ?? []) as unknown as Array<Record<string, unknown>>).map((p) => ({ ...(p as unknown as PerfilEnvio), importe: n(p.importe), skus: (p.skus as string[]) ?? [] }))
   })
 
-/** El perfil que se lleva una fila (día y SKU): el primero por prioridad que la acepta. Ninguno = lo cobrado al comprador */
-export function perfilDeLaFila(perfiles: readonly PerfilEnvio[], dia: string, sku: string): PerfilEnvio | null {
-  for (const p of perfiles) {
-    if (p.desde && dia < p.desde) continue
-    if (p.hasta && dia > p.hasta) continue
-    if (p.productos_modo === 'solo' && !p.skus.includes(sku)) continue
-    if (p.productos_modo === 'excepto' && p.skus.includes(sku)) continue
-    return p
-  }
-  return null
-}
+/** Los perfiles de «Costo de envío» de una cuenta (1 min en memoria): los usa también Buy Box para el margen de los FBM */
+export const perfilesDeEnvioDeCuenta = (connectionId: string): Promise<PerfilEnvio[]> => perfilesDeEnvio(connectionId)
 
 /** El peso de una unidad de cada SKU (kg), del catálogo de Amazon. 5 min */
 const pesosDelCatalogo = (connectionId: string) =>

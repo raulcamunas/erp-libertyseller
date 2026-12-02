@@ -151,5 +151,17 @@ console.log('\nBuy Box compartida (2 dic 2026, B01MU834SI: empatados a 17,95 con
   ok('sin compartir, sí sube un paso', sola.accion === 'subir', sola)
 }
 
+console.log('\nTasa digital y envío propio (Shoplamp, B01MU834SI a 17,95 en España)')
+{
+  // Coste 3,66; comisión 8 % sin IVA (Amazon la devuelve así y Shoplamp recupera el IVA de las tarifas)
+  const com: Comisiones = { refPct: 0.08022, fba: null, fbaSiFba: 3.29, otras: 0 }
+  const base = { ...R, ivaPct: 21, comisionesConIva: false }
+  const sin = margenA(17.95, 3.66, com, { ...base, envioFbm: null }, 'FBM')!
+  ok('lo de antes: 9,73 €', sin.importe === 9.73, sin)
+  const con = margenA(17.95, 3.66, com, { ...base, envioFbm: 3.6, tasaDigital: 0.03 }, 'FBM')!
+  // 14,83 − 3,66 − 1,44 × 1,03 − 3,60 = 6,09
+  ok('con la tasa digital y 3,60 de envío: 6,09 €', con.importe === 6.09, con)
+}
+
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTodo bien')
 if (fallos) process.exit(1)

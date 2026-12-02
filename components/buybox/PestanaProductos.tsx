@@ -385,10 +385,12 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
     const factor = f.calc.comisionesConIva ? 1 / (1 + iva / 100) : 1
     const comision = f.feeRefPct * precio * factor
     const fba = f.canal === 'FBA' ? (f.feeFba ?? 0) * factor : 0
+    // La tasa digital que Amazon suma a la comisión y a la logística (como el motor: lib/buybox/motor.ts)
+    const tasa = (comision + fba) * (f.calc.tasaDigital ?? 0)
     const otras = (f.calc.otras ?? 0) * factor
     const envio = f.canal !== 'FBA' ? (f.calc.envioFbm ?? 0) : 0
-    const margen = base - c - comision - fba - otras - envio
-    return { precio, iva: precio - base, coste: c, comision, fba, otras, envio, margen, pct: base > 0 ? (margen / base) * 100 : 0 }
+    const margen = base - c - comision - fba - tasa - otras - envio
+    return { precio, iva: precio - base, coste: c, comision, fba, tasa, otras, envio, margen, pct: base > 0 ? (margen / base) * 100 : 0 }
   }
   const dHoy = desglose(f.precio)
   const dGanar = f.buybox !== 'nuestra' ? desglose(f.precioGanar) : null
@@ -454,7 +456,7 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
             <table className="w-full text-[12.5px] tabular-nums">
               <thead><tr className="text-[11px] text-[var(--ls-t4)]"><th className="px-3 py-1 text-left font-normal" />{dHoy && <th className="px-3 py-1 text-right font-normal">Hoy</th>}{dGanar && <th className="px-3 py-1 text-right font-normal">Si gana</th>}</tr></thead>
               <tbody>
-                {([['Precio', 'precio', 1], [`IVA (${iva} %)`, 'iva', -1], ['Coste', 'coste', -1], [`Comisión (${pct((f.feeRefPct ?? 0) * 100, 1)})`, 'comision', -1], ['Tarifa FBA', 'fba', -1], ['Otras tarifas', 'otras', -1], ['Envío propio', 'envio', -1]] as Array<[string, keyof NonNullable<typeof dHoy>, number]>).map(([t, k, signo]) => (
+                {([['Precio', 'precio', 1], [`IVA (${iva} %)`, 'iva', -1], ['Coste', 'coste', -1], [`Comisión (${pct((f.feeRefPct ?? 0) * 100, 1)})`, 'comision', -1], ['Tarifa FBA', 'fba', -1], ...(f.calc.tasaDigital ? [[`Tasa digital (${pct(f.calc.tasaDigital * 100, 0)})`, 'tasa', -1]] : []), ['Otras tarifas', 'otras', -1], [f.calc.envioFbm != null ? 'Envío propio' : 'Envío propio (sin poner)', 'envio', -1]] as Array<[string, keyof NonNullable<typeof dHoy>, number]>).map(([t, k, signo]) => (
                   <tr key={k} className="border-t border-[var(--ls-linea)]">
                     <td className="px-3 py-1.5 text-[var(--ls-t3)]">{t}</td>
                     {dHoy && <td className="px-3 py-1.5 text-right text-[var(--ls-t2)]">{signo < 0 && dHoy[k] ? '−' : ''}{dinero(dHoy[k], f.moneda)}</td>}

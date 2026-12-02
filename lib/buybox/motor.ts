@@ -78,6 +78,8 @@ export interface Reglas {
   comisionesConIva: boolean
   /** Lo que cuesta mandar un pedido propio (FBM), en la moneda del país. null = no se ha puesto */
   envioFbm: number | null
+  /** Tasa digital que Amazon suma a sus tarifas en el país (0,03 en España, Francia e Italia; 0,02 en Reino Unido). Sin ella, 0 */
+  tasaDigital?: number
   /** IVA del país, en % (0 si el precio no lo lleva) */
   ivaPct: number
   /** BLINDAJE · Cuántas bajadas como mucho al día por producto (freno a las guerras de precio) */
@@ -182,10 +184,11 @@ export interface Margen { importe: number; pct: number }
 export type Escenario = 'actual' | 'fba' | 'fbm'
 
 /** El margen a un precio. null si falta el coste o la comisión: sin dato no hay número */
-export function margenA(precio: number | null, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm'>, canal: Canal, escenario: Escenario = 'actual'): Margen | null {
+export function margenA(precio: number | null, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm' | 'tasaDigital'>, canal: Canal, escenario: Escenario = 'actual'): Margen | null {
   if (precio == null || !(precio > 0) || coste == null || com.refPct == null) return null
   const k = 1 / (1 + reglas.ivaPct / 100)
-  const f = reglas.comisionesConIva ? k : 1
+  // La tasa digital va encima de las tarifas de Amazon (comisión y logística): la cobra en cada pedido
+  const f = (reglas.comisionesConIva ? k : 1) * (1 + (reglas.tasaDigital ?? 0))
   const base = precio * k
   const fba = escenario === 'fba' ? com.fbaSiFba : escenario === 'fbm' ? 0 : canal === 'FBA' ? com.fba : 0
   if (fba == null) return null
@@ -195,10 +198,10 @@ export function margenA(precio: number | null, coste: number | null, com: Comisi
 }
 
 /** El precio al que el margen es exactamente `margenPct`. null si no se puede (falta un dato o las comisiones se lo comen todo) */
-export function precioParaMargen(margenPct: number, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm'>, canal: Canal): number | null {
+export function precioParaMargen(margenPct: number, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm' | 'tasaDigital'>, canal: Canal): number | null {
   if (coste == null || com.refPct == null) return null
   const k = 1 / (1 + reglas.ivaPct / 100)
-  const f = reglas.comisionesConIva ? k : 1
+  const f = (reglas.comisionesConIva ? k : 1) * (1 + (reglas.tasaDigital ?? 0))
   const fba = canal === 'FBA' ? com.fba : 0
   if (fba == null) return null
   const envio = canal === 'FBM' || canal === 'SFP' ? (reglas.envioFbm ?? 0) : 0

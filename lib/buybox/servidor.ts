@@ -8,6 +8,8 @@ import { fijarLimitesPrecio } from '@/lib/amazon/sp-api'
 import { IVA_DE_PAIS } from '@/lib/ventas/panel'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { marketplaceById } from '@/lib/types/amazon'
+import { envioDeUnPedido, type PerfilEnvio } from '@/lib/ventas/envio'
+import { perfilesDeEnvioDeCuenta } from '@/lib/ventas/panel-servidor'
 import {
   compararCanales, decidir, margenA, proximaLectura, REGLAS_POR_DEFECTO,
   type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas,
@@ -116,6 +118,23 @@ export function ivaDe(mkt: string, cfg: Pick<ConfigBB, 'ivaPorPais'>, ivaCuenta:
   return IVA_DE_PAIS[mkt] === 0 ? 0 : (ivaCuenta ?? IVA_DE_PAIS[mkt] ?? 21)
 }
 
+/** La tasa digital que Amazon suma a sus tarifas en cada país (sale en los pedidos como DigitalServicesFee) */
+const TASA_DIGITAL: Record<string, number> = { A1RKKUPIHCS9HS: 0.03, A13V1IB3VIYZZH: 0.03, APJ6JRA9NG5V4: 0.03, A1F83G8C2ARO7P: 0.02 }
+
+/**
+ * El envío de un FBM con «Costo de envío» del tablero de ventas, si Ajustes de Buy Box no tiene uno propio (2 dic 2026: Shoplamp salía con
+ * 0 € de envío y 9,73 € de margen en un producto que le cuesta 3,60 € mandar). En la moneda del país.
+ */
+export function reglasConEnvio(reglas: Reglas, cfg: ConfigBB, perfiles: readonly PerfilEnvio[], dia: string, sku: string, mkt: string, precio: number | null, porEuro: Record<string, number>, moneda: string): Reglas {
+  if (cfg.envioFbm != null || !perfiles.length) return reglas
+  const pais = marketplaceById(mkt)?.countryCode ?? ''
+  const fx = porEuro[moneda] ?? 1
+  // El país como lo mira el tablero (el del mercado del pedido: lib/ventas/panel-servidor.ts)
+  const eur = envioDeUnPedido(perfiles, dia, sku, pais, precio != null ? precio / fx : null, null, porEuro.USD ?? 1)
+  if (eur == null) return reglas
+  return { ...reglas, envioFbm: Math.round(eur * fx * 100) / 100 }
+}
+
 export function reglasDe(cfg: ConfigBB, mkt: string, ivaCuenta: number | null, porEuro: Record<string, number>, moneda: string): Reglas {
   const fx = porEuro[moneda] ?? 1
   return {
@@ -123,6 +142,7 @@ export function reglasDe(cfg: ConfigBB, mkt: string, ivaCuenta: number | null, p
     esperaCambioMin: cfg.esperaCambioMin, esperaSubidaMin: cfg.esperaSubidaMin, siNoAlcanza: cfg.siNoAlcanza, ventajaPrimePct: cfg.ventajaPrimePct,
     noCompetirAmazon: cfg.noCompetirAmazon, vendedoresIgnorados: cfg.vendedoresIgnorados, comisionesConIva: cfg.comisionesConIva,
     envioFbm: cfg.envioFbm != null ? Math.round(cfg.envioFbm * fx * 100) / 100 : null,
+    tasaDigital: TASA_DIGITAL[mkt] ?? 0,
     ivaPct: ivaDe(mkt, cfg, ivaCuenta),
     maxBajadasDia: cfg.maxBajadasDia, bajadaMaxDiaPct: cfg.bajadaMaxDiaPct, stockMinimo: cfg.stockMinimo,
   }
@@ -299,9 +319,12 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
   let escritos = 0
   const CONOCIDOS = new Set(['nuestra', 'de_otro', 'nadie'])
 
+  // «Costo de envío» del tablero de ventas: el envío de los FBM si Ajustes no tiene uno propio
+  const perfilesEnvio = cfg.envioFbm == null ? await perfilesDeEnvioDeCuenta(connectionId).catch(() => [] as PerfilEnvio[]) : []
+
   for (const [mkt, grupoSinOrden] of porMercado) {
     const moneda = marketplaceById(mkt)?.currency ?? grupoSinOrden[0]?.moneda ?? 'EUR'
-    const reglas = reglasDe(cfg, mkt, ivaCuenta, tipos.porEuro, moneda)
+    const reglasMercado = reglasDe(cfg, mkt, ivaCuenta, tipos.porEuro, moneda)
     const fx = tipos.porEuro[moneda] ?? 1
     // Los dinámicos van en los primeros lotes de su país: si el presupuesto se acaba, que se quede fuera lo que no se juega dinero
     const grupo = [...grupoSinOrden].sort((a, b) => Number(Boolean(prodDe.get(`${mkt}|${b.sku}`)?.dinamico)) - Number(Boolean(prodDe.get(`${mkt}|${a.sku}`)?.dinamico)))
@@ -423,6 +446,8 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
           buybox: lo.buybox as EstadoBuyBox, precioBuybox: lo.precioBuybox, envioBuybox: lo.envioBuybox, canalBuybox: (lo.canalGanador as Canal) ?? null,
           vendedorBuybox, compartida: lo.compartida ?? ofertas.filter((o) => o.g).length > 1, ofertas, foep, amazonVende: lo.amazon, buyboxMax30: num(est.buybox_max_30), stock, precioOrigen,
         }
+        // Las del país con el envío de este SKU (el de «Costo de envío» si Ajustes no tiene uno)
+        const reglas = reglasConEnvio(reglasMercado, cfg, perfilesEnvio, hoy, est.sku, mkt, lect.precioNuestro, tipos.porEuro, moneda)
 
         // ---------- el día (se cierra la fila del día anterior al cambiar de fecha) ----------
         const nuevoDia = est.dia !== hoy
