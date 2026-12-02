@@ -662,7 +662,7 @@ function DesglosePedido({ cuenta, pedido, ivaPct, costes, titulos, onCerrar }: {
   const primera = datos?.lineas[0]
   const estimadas = datos?.lineas.some((l) => !l.reales)
   const descripcion = primera
-    ? [`${bandera(primera.mkt)} ${dominio(primera.mkt)}`, primera.fecha ? new Date(primera.fecha).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null, primera.estado, primera.fbm ? 'FBM' : 'FBA', primera.paisEnvio && primera.paisEnvio !== marketplaceById(primera.mkt)?.countryCode ? `enviado a ${primera.paisEnvio}` : null].filter(Boolean).join(' · ')
+    ? [`${bandera(primera.mkt)} ${dominio(primera.mkt)}`, primera.fecha ? new Date(primera.fecha).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null, primera.estado ? (ESTADO[primera.estado.toLowerCase()]?.texto ?? primera.estado) : null, primera.fbm ? 'FBM' : 'FBA', primera.paisEnvio && primera.paisEnvio !== marketplaceById(primera.mkt)?.countryCode ? `enviado a ${primera.paisEnvio}` : null].filter(Boolean).join(' · ')
     : 'Leyendo el pedido…'
   return (
     <PanelLateral abierto onCambio={(a) => !a && onCerrar()} titulo={`Pedido ${pedido}`} descripcion={descripcion} acento="marca" ancho={460}>
