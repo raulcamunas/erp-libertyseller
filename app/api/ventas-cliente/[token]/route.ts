@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { accesoConSesion, type AccesoVentas } from '@/lib/ventas/accesos-servidor'
-import { canalesDeVentas, cuentasDelPanel, filasDelPanel, guardarCoste, guardarCostes, lineasDelPanel, motivosDeReembolso, productosDelPanel, sesionesDelPanel } from '@/lib/ventas/panel-servidor'
+import { canalesDeVentas, cuentasDelPanel, filasDelPanel, guardarCoste, guardarCostes, lineasDelPanel, motivosDeReembolso, pedidoDelPanel, productosDelPanel, sesionesDelPanel } from '@/lib/ventas/panel-servidor'
 
 /**
  * EL TABLERO DE VENTAS DE UN CLIENTE, CON SU ENLACE Y SU CLAVE (migración 366). Lo mismo que /api/ventas para el tablero, pero:
@@ -45,6 +45,13 @@ export async function GET(request: NextRequest, { params }: { params: { token: s
     const cuenta = q.get('cuenta')
     if (!suya(cuenta)) return no(404, 'Esa cuenta no está en este enlace.')
     if (q.get('que') === 'productos') return NextResponse.json({ productos: await productosDelPanel(cuenta) }, { headers: sinCache })
+    // El desglose de uno de sus pedidos (solo lectura)
+    if (q.get('que') === 'pedido') {
+      const pedido = (q.get('pedido') ?? '').trim()
+      if (!/^[A-Za-z0-9-]{5,40}$/.test(pedido)) return no(400, 'Pedido no válido.')
+      const p = await pedidoDelPanel(cuenta, pedido)
+      return p ? NextResponse.json(p, { headers: sinCache }) : no(404, 'Ese pedido no está en los últimos 62 días.')
+    }
     if (q.get('que')) {
       if (q.get('que') !== 'motivos' && q.get('que') !== 'canal') return no(404, 'No disponible.')
     }

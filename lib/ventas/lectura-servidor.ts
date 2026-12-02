@@ -695,7 +695,7 @@ async function devolucionesDelResumen(service: Servicio, connectionId: string, d
  * real en la ventana: sin esto se estimaban al 15 % aunque su categoría pague un 7 % (Entrais, 2 dic 2026: un QNAP «perdía» 9 € y ganaba 26).
  * Por `mercado|sku`, la última de cada uno (la tabla es de solo inserción). Si falla, sin estimaciones: el 15 % de siempre.
  */
-async function tarifasDeAmazon(service: Servicio, connectionId: string, lineas: ReadonlyArray<Pick<LineaGuardada, 'marketplace_id' | 'sku' | 'ventas' | 'tarifas_reales'>>): Promise<Map<string, TarifaDeAmazon>> {
+export async function tarifasDeAmazon(service: Servicio, connectionId: string, lineas: ReadonlyArray<Pick<LineaGuardada, 'marketplace_id' | 'sku' | 'ventas' | 'tarifas_reales'>>): Promise<Map<string, TarifaDeAmazon>> {
   const conReales = new Set(lineas.filter((l) => l.tarifas_reales && l.ventas != null && l.ventas > 0).map((l) => `${l.marketplace_id}|${l.sku}`))
   const skus = [...new Set(lineas.filter((l) => !l.tarifas_reales && !conReales.has(`${l.marketplace_id}|${l.sku}`)).map((l) => l.sku))]
   const salida = new Map<string, TarifaDeAmazon>()

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { buzonesParaInforme } from '@/lib/ventas/informe-diario-servidor'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { errorResponse, fail, requireAmazonAdmin, UUID } from '@/lib/amazon/api'
-import { canalesDeVentas, borrarPerfilEnvio, costoDeEnvio, guardarPerfilEnvio, importarEnvioPedidos, anadirCuenta, cambiarIva, cambiarIvaPorPais, guardarAjustes, lotesDeCoste, guardarLotes, borrarLote, cuentasDelPanel, cuentasParaAnadir, filasDelPanel, guardarCoste, guardarCostes, lineasDelPanel, motivosDeReembolso, productosDelPanel, resumenDeCuentas, sesionesDelPanel } from '@/lib/ventas/panel-servidor'
+import { canalesDeVentas, borrarPerfilEnvio, costoDeEnvio, guardarPerfilEnvio, importarEnvioPedidos, anadirCuenta, cambiarIva, cambiarIvaPorPais, guardarAjustes, lotesDeCoste, guardarLotes, borrarLote, cuentasDelPanel, cuentasParaAnadir, filasDelPanel, guardarCoste, guardarCostes, lineasDelPanel, motivosDeReembolso, pedidoDelPanel, productosDelPanel, resumenDeCuentas, sesionesDelPanel } from '@/lib/ventas/panel-servidor'
 
 /**
  * VENTAS (EL «SELLERBOARD» PROPIO) · LO QUE USA EL PANEL. Solo administradores (como Amazon API: son las cifras de negocio de los clientes).
@@ -47,6 +47,16 @@ export async function GET(request: NextRequest) {
       const c = q.get('cuenta') ?? ''
       if (!UUID.test(c)) return fail(400, 'Falta la cuenta.')
       return NextResponse.json({ productos: await productosDelPanel(c) })
+    }
+    // El desglose de un pedido (como el de Sellerboard): sus filas con las mismas cuentas que el tablero
+    if (q.get('que') === 'pedido') {
+      const c = q.get('cuenta') ?? ''
+      const pedido = (q.get('pedido') ?? '').trim()
+      if (!UUID.test(c)) return fail(400, 'Falta la cuenta.')
+      if (!/^[A-Za-z0-9-]{5,40}$/.test(pedido)) return fail(400, 'Pedido no válido.')
+      const p = await pedidoDelPanel(c, pedido)
+      if (!p) return fail(404, 'Ese pedido no está en los últimos 62 días de esta cuenta.')
+      return NextResponse.json(p)
     }
     // Costo de envío: los perfiles de la cuenta y cuántos pedidos tienen el coste importado
     if (q.get('que') === 'envio') {

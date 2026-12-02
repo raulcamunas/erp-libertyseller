@@ -621,7 +621,7 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
               <Loader2 className="h-[14px] w-[14px] animate-spin" /> Cargando los pedidos…
             </p>
           ) : (
-            <TablaPedidos lineas={lineas.filter((l) => (!mercados || mercados.has(l.mkt)) && (!seleccion || seleccion.has(l.sku)))} titulos={titulos} ivaPct={iva} costes={costes} buscar={buscar} />
+            <TablaPedidos lineas={lineas.filter((l) => (!mercados || mercados.has(l.mkt)) && (!seleccion || seleccion.has(l.sku)))} titulos={titulos} ivaPct={iva} costes={costes} buscar={buscar} cuenta={cuentaId} />
           ))}
         {pestana === 'resultados' && <CuentaDeResultados periodos={periodos} totales={totales} />}
         </AltoEstable>

@@ -11,6 +11,8 @@ import { costePickPack, normalizarAjustes, type AjustesCuenta } from './ajustes'
 import { costesFifo, moverTarifasMensuales, rangoDeMensuales } from './ajustes-filas'
 import { todasLasPaginas as paginar } from './paginas'
 import { aKg, costeDeFila, perfilDeLaFila, REGLAS_CON_TABLA, type PerfilEnvio, type ReglaEnvio, type TablaEnvio } from './envio'
+import { aprenderTarifas, estimarTarifas, paisDeMercado, sinDiferidosLiberados, type LineaGuardada } from './lectura'
+import { tarifasDeAmazon } from './lectura-servidor'
 export { perfilDeLaFila, type PerfilEnvio } from './envio'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import type { FilaPanel } from './panel'
@@ -135,6 +137,10 @@ export interface LineaDelPanel {
   pais?: string | null
   /** El IVA que Amazon retuvo como facilitador en este pedido (migración 362): su IVA es este */
   ivaRetenido?: number | null
+  /** Sin las tarifas reales: la estimación del tablero (lo cobrado antes a ese SKU, lo que dice Amazon o un 15 %), en negativo y con IVA */
+  tarifasEstimadas?: number | null
+  /** FBM: lo que cuesta mandarlo según «Costo de envío» (en la línea que lleva el pedido; las demás, 0) */
+  envioCoste?: number | null
 }
 
 const n = (v: unknown) => (v == null ? 0 : Number(v))
@@ -672,14 +678,137 @@ export async function sesionesDelPanel(connectionId: string, desde: string, hast
   return filas.length ? salida : null
 }
 
+/** Lo que se sabe de un pedido para su desglose: una fila del tablero por cada línea (SKU) y lo de cada línea para la cabecera */
+export interface PedidoDelPanel {
+  pedido: string
+  filas: FilaPanel[]
+  lineas: Array<{ sku: string; asin: string | null; mkt: string; fecha: string | null; estado: string | null; unidades: number; ventas: number | null; reales: boolean; fbm: boolean; paisEnvio: string | null }>
+  /** Reembolsos de este pedido (los de la ventana de 62 días) */
+  reembolsos: Array<{ dia: string; sku: string; unidades: number; importe: number }>
+}
+
+/**
+ * EL DESGLOSE DE UN PEDIDO (2 dic 2026, «cuando busque un pedido, ver el cálculo de todo», como el de Sellerboard): las mismas cuentas que el
+ * resumen del tablero, pero solo con ese pedido. Tarifas reales o, si Amazon aún no las ha cobrado, la misma estimación (lo cobrado antes a
+ * ese SKU, lo que dice Amazon o un 15 %); sus reembolsos; en FBM, el envío de su perfil de «Costo de envío» y la preparación; y el COGS por lotes
+ * si los hay (sin ellos, el de la ficha lo pone `totalizar`). El IVA lo calcula `totalizar` con la Configuración de la cuenta, como siempre.
+ */
+export async function pedidoDelPanel(connectionId: string, pedido: string): Promise<PedidoDelPanel | null> {
+  const s = createServiceClient()
+  const { data, error } = await s.from('ventas_lineas').select('*').eq('connection_id', connectionId).eq('pedido', pedido).order('sku')
+  if (error) throw error
+  const lineas = (data ?? []) as Array<Record<string, unknown>>
+  if (!lineas.length) return null
+  const guardadas: Array<LineaGuardada & { canal: string | null; fecha: string | null; estado: string | null }> = lineas.map((l) => ({
+    pedido: String(l.pedido), sku: String(l.sku), marketplace_id: String(l.marketplace_id), dia: String(l.dia), asin: (l.asin as string | null) ?? null,
+    unidades: n(l.unidades), ventas: l.ventas == null ? null : n(l.ventas), promo: n(l.promo),
+    tarifa_referral: l.tarifa_referral == null ? null : n(l.tarifa_referral), tarifa_fba: l.tarifa_fba == null ? null : n(l.tarifa_fba), otras_tarifas: l.otras_tarifas == null ? null : n(l.otras_tarifas),
+    tarifas_reales: Boolean(l.tarifas_reales), fbm: l.canal === 'fbm', envio: l.envio == null ? null : n(l.envio),
+    iva_amazon: l.iva_amazon == null ? null : n(l.iva_amazon), pais_envio: (l.pais_envio as string | null) ?? null, iva_retenido: l.iva_retenido == null ? null : n(l.iva_retenido),
+    canal: (l.canal as string | null) ?? null, fecha: (l.fecha as string | null) ?? null, estado: (l.estado as string | null) ?? null,
+  }))
+  const skus = [...new Set(guardadas.map((l) => l.sku))]
+  const sinReales = guardadas.some((l) => !l.tarifas_reales)
+  const [reales, movs, aj] = await Promise.all([
+    // Lo que Amazon ya cobró a estos SKU (para estimar las que faltan)
+    sinReales
+      ? s.from('ventas_lineas').select('marketplace_id, sku, unidades, ventas, tarifa_referral, tarifa_fba, otras_tarifas, tarifas_reales').eq('connection_id', connectionId).in('sku', skus).eq('tarifas_reales', true).limit(3000)
+      : Promise.resolve({ data: [] as unknown[] }),
+    // Sus reembolsos: `r|pedido|…` (los de la v0) y `d|r|pedido|…` (los diferidos que aún no ha liberado)
+    s.from('ventas_movimientos').select('*').eq('connection_id', connectionId).eq('tipo', 'reembolso').or(`clave.like.r|${pedido}|*,clave.like.d|r|${pedido}|*`),
+    ajustesDeCuenta(connectionId),
+  ])
+  const realesDeSkus = ((reales.data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    marketplace_id: String(r.marketplace_id), sku: String(r.sku), unidades: n(r.unidades), ventas: r.ventas == null ? null : n(r.ventas),
+    tarifa_referral: r.tarifa_referral == null ? null : n(r.tarifa_referral), tarifa_fba: r.tarifa_fba == null ? null : n(r.tarifa_fba), otras_tarifas: r.otras_tarifas == null ? null : n(r.otras_tarifas), tarifas_reales: true,
+  }))
+  const aprendido = aprenderTarifas(realesDeSkus)
+  const amazon = sinReales ? await tarifasDeAmazon(s, connectionId, [...guardadas, ...realesDeSkus]).catch(() => new Map()) : new Map()
+
+  // El pedido cuenta UNA vez: en su línea con más unidades (como el resumen)
+  const dueno = guardadas.reduce((a, b) => (b.unidades > a.unidades ? b : a), guardadas[0])
+  const filas: FilaPanel[] = guardadas.map((l) => {
+    const ventas = l.ventas ?? 0
+    const t = l.tarifas_reales
+      ? { referral: l.tarifa_referral ?? 0, fba: l.tarifa_fba ?? 0, otras: l.otras_tarifas ?? 0 }
+      : estimarTarifas(l, ventas, aprendido.get(`${l.marketplace_id}|${l.sku}`), amazon.get(`${l.marketplace_id}|${l.sku}`))
+    const f: FilaPanel = {
+      dia: l.dia, mkt: l.marketplace_id, sku: l.sku, asin: l.asin, unidades: l.unidades, pedidos: l === dueno ? 1 : 0, ventas, promo: l.promo,
+      referral: t.referral, fba: t.fba, otras: t.otras, estimadas: l.tarifas_reales ? 0 : t.referral + t.fba + t.otras,
+      reembolsos: 0, reembolsado: 0, comisionReembolso: 0, ajustes: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0,
+    }
+    if (l.iva_amazon != null) f.ivaAmazon = l.iva_amazon
+    // Enviado a otro país que el del mercado (Amazon.es → Portugal): sin IVA con «IVA solo en el país de la cuenta»
+    const paisMercado = paisDeMercado(l.marketplace_id)
+    if (l.iva_retenido) {
+      f.baseRetenida = ventas - l.promo
+      f.ivaRetenido = l.iva_retenido
+    } else if (l.pais_envio && paisMercado && l.pais_envio !== paisMercado) {
+      f.ventasFuera = ventas
+      f.promoFuera = l.promo
+    }
+    return f
+  })
+
+  // Los reembolsos, a la línea de su SKU (sin contar dos veces un diferido que Amazon ya ha liberado)
+  const reembolsos: PedidoDelPanel['reembolsos'] = []
+  for (const m of sinDiferidosLiberados((movs.data ?? []) as Array<{ clave: string; dia: string; sku: string; unidades: number; importe: number; extra: number; iva?: number | null; iva_retenido?: number | null }>)) {
+    const f = filas.find((x) => x.sku === m.sku) ?? filas[0]
+    f.reembolsos += n(m.unidades)
+    f.reembolsado += n(m.importe)
+    f.comisionReembolso += n(m.extra)
+    if (m.iva != null && f.ivaAmazon != null) f.ivaAmazon -= n(m.iva)
+    if (m.iva_retenido) {
+      f.baseRetenida = (f.baseRetenida ?? 0) - n(m.importe)
+      f.ivaRetenido = (f.ivaRetenido ?? 0) - n(m.iva_retenido)
+    }
+    reembolsos.push({ dia: String(m.dia), sku: m.sku, unidades: n(m.unidades), importe: n(m.importe) })
+  }
+
+  // FBM: el envío de su perfil (sin perfil, lo que pagó el comprador) y la preparación, como el tablero
+  const { ajustes } = aj
+  const fbm = guardadas.filter((l) => l.canal === 'fbm')
+  if (fbm.length) {
+    const [perfiles, tipos] = await Promise.all([perfilesDeEnvio(connectionId), tiposDeCambio()])
+    const pesos = perfiles.some((p) => p.regla === 'peso') ? await pesosDelCatalogo(connectionId) : new Map<string, number>()
+    for (const l of fbm) {
+      const f = filas[guardadas.indexOf(l)]
+      // «Coste de envío FBM para pedidos con varios productos»: «suma» = uno por producto; «uno» = uno por pedido (en la línea que lo lleva)
+      const cuenta = ajustes.envioVarios === 'suma' || l === dueno || (!fbm.includes(dueno) && l === fbm[0])
+      if (!cuenta) continue
+      const p = perfilDeLaFila(perfiles, l.dia, l.sku)
+      const ventas = l.ventas ?? 0
+      f.envio = Math.round((!p ? (l.envio ?? 0) : costeDeFila(
+        { regla: p.regla, importe: p.importe, tabla: p.tabla ?? null, porEuro: p.moneda === 'USD' ? (tipos.porEuro.USD ?? 1) : 1 },
+        { pedidos: 1, unidades: l.unidades, cobrado: l.envio ?? 0, precioUnidad: l.unidades > 0 ? ventas / l.unidades : 0, pais: marketplaceById(l.marketplace_id)?.countryCode ?? '', pesoUnidadKg: pesos.get(l.sku) ?? null },
+      )) * 100) / 100
+      if (ajustes.pickPaquete > 0 || ajustes.pickArticulo > 0 || (ajustes.pickPrimeros && ajustes.pickPrecioPrimeros)) f.pickpack = costePickPack(ajustes, 1, l.unidades)
+    }
+  }
+
+  // COGS por lotes (FIFO), si la cuenta los tiene: el coste de ese día
+  const fifo = await cogsFifo(connectionId, dueno.dia, ajustes.fifoSobrevendidas).catch(() => null)
+  if (fifo?.size) for (const f of filas) {
+    const c = fifo.get(`${f.sku}|${f.dia}`)
+    if (c != null) f.cogs = Math.round(c * f.unidades * 100) / 100
+  }
+
+  return {
+    pedido,
+    filas,
+    lineas: guardadas.map((l) => ({ sku: l.sku, asin: l.asin, mkt: l.marketplace_id, fecha: l.fecha, estado: l.estado, unidades: l.unidades, ventas: l.ventas, reales: l.tarifas_reales, fbm: l.canal === 'fbm', paisEnvio: l.pais_envio ?? null })),
+    reembolsos,
+  }
+}
+
 export async function lineasDelPanel(connectionId: string, desde: string, hasta: string): Promise<LineaDelPanel[]> {
-  const [m361, m362] = await Promise.all([con361(), con362()])
+  const [m361, m362, envio] = await Promise.all([con361(), con362(), conEnvio()])
   // Todas (hasta 10.000): con `.limit(1500)` Supabase daba 1.000 y Creative Toys enseñaba 1.000 de sus 1.876 líneas de 30 días
   const data = await todasLasPaginas<Record<string, unknown>>(
     (d) =>
       createServiceClient()
         .from('ventas_lineas')
-        .select(`pedido, sku, marketplace_id, fecha, estado, unidades, ventas, promo, tarifa_referral, tarifa_fba, otras_tarifas, tarifas_reales, asin${m361 ? ', pais_envio' : ''}${m362 ? ', iva_retenido' : ''}`)
+        .select(`pedido, sku, marketplace_id, dia, fecha, estado, unidades, ventas, promo, tarifa_referral, tarifa_fba, otras_tarifas, tarifas_reales, asin, canal${envio ? ', envio' : ''}${m361 ? ', pais_envio' : ''}${m362 ? ', iva_retenido' : ''}`)
         .eq('connection_id', connectionId)
         .gte('dia', desde)
         .lte('dia', hasta)
@@ -689,21 +818,52 @@ export async function lineasDelPanel(connectionId: string, desde: string, hasta:
         .range(d, d + 999),
     10,
   )
-  return data.map((l) => ({
-    pedido: String(l.pedido),
-    sku: String(l.sku),
-    mkt: String(l.marketplace_id),
-    fecha: String(l.fecha),
-    estado: (l.estado as string) ?? null,
-    unidades: n(l.unidades),
-    ventas: l.ventas == null ? null : n(l.ventas),
-    promo: n(l.promo),
-    tarifas: l.tarifas_reales ? n(l.tarifa_referral) + n(l.tarifa_fba) + n(l.otras_tarifas) : null,
-    reales: Boolean(l.tarifas_reales),
-    asin: (l.asin as string) ?? null,
-    pais: (l.pais_envio as string | null) ?? null,
-    ivaRetenido: l.iva_retenido == null ? null : n(l.iva_retenido),
+  // Las mismas cuentas que el resumen y el desglose de un pedido (pedidoDelPanel): tarifas estimadas y envío de los FBM
+  const guardadas = data.map((l) => ({
+    marketplace_id: String(l.marketplace_id), sku: String(l.sku), unidades: n(l.unidades), ventas: l.ventas == null ? null : n(l.ventas), tarifas_reales: Boolean(l.tarifas_reales),
+    tarifa_referral: l.tarifa_referral == null ? null : n(l.tarifa_referral), tarifa_fba: l.tarifa_fba == null ? null : n(l.tarifa_fba), otras_tarifas: l.otras_tarifas == null ? null : n(l.otras_tarifas),
   }))
+  const hayEstimadas = guardadas.some((g) => !g.tarifas_reales)
+  const aprendido = aprenderTarifas(guardadas)
+  const amazon = hayEstimadas ? await tarifasDeAmazon(createServiceClient(), connectionId, guardadas).catch(() => new Map()) : new Map()
+  const conFbm = data.some((l) => l.canal === 'fbm')
+  const [perfiles, aj, tipos] = conFbm ? await Promise.all([perfilesDeEnvio(connectionId), ajustesDeCuenta(connectionId), tiposDeCambio()]) : [[] as PerfilEnvio[], null, null]
+  // El envío va UNA vez por pedido (en su línea con más unidades), salvo «uno por producto»
+  const dueno = new Map<string, Record<string, unknown>>()
+  for (const l of data) {
+    const d = dueno.get(String(l.pedido))
+    if (!d || n(l.unidades) > n(d.unidades)) dueno.set(String(l.pedido), l)
+  }
+  return data.map((l, i) => {
+    const g = guardadas[i]
+    const ventas = g.ventas ?? 0
+    const est = g.tarifas_reales ? null : estimarTarifas({ ...g, fbm: l.canal === 'fbm' }, ventas, aprendido.get(`${g.marketplace_id}|${g.sku}`), amazon.get(`${g.marketplace_id}|${g.sku}`))
+    let envioCoste: number | null = null
+    if (l.canal === 'fbm' && aj && (aj.ajustes.envioVarios === 'suma' || dueno.get(String(l.pedido)) === l)) {
+      const p = perfilDeLaFila(perfiles, String(l.dia), g.sku)
+      envioCoste = Math.round(((!p ? n(l.envio) : costeDeFila(
+        { regla: p.regla, importe: p.importe, tabla: p.tabla ?? null, porEuro: p.moneda === 'USD' ? (tipos?.porEuro.USD ?? 1) : 1 },
+        { pedidos: 1, unidades: g.unidades, cobrado: n(l.envio), precioUnidad: g.unidades > 0 ? ventas / g.unidades : 0, pais: marketplaceById(g.marketplace_id)?.countryCode ?? '', pesoUnidadKg: null },
+      )) + (aj.ajustes.pickPaquete > 0 || aj.ajustes.pickArticulo > 0 || (aj.ajustes.pickPrimeros && aj.ajustes.pickPrecioPrimeros) ? costePickPack(aj.ajustes, 1, g.unidades) : 0)) * 100) / 100
+    }
+    return {
+      pedido: String(l.pedido),
+      sku: g.sku,
+      mkt: g.marketplace_id,
+      fecha: String(l.fecha),
+      estado: (l.estado as string) ?? null,
+      unidades: g.unidades,
+      ventas: g.ventas,
+      promo: n(l.promo),
+      tarifas: g.tarifas_reales ? n(l.tarifa_referral) + n(l.tarifa_fba) + n(l.otras_tarifas) : null,
+      reales: g.tarifas_reales,
+      asin: (l.asin as string) ?? null,
+      pais: (l.pais_envio as string | null) ?? null,
+      ivaRetenido: l.iva_retenido == null ? null : n(l.iva_retenido),
+      tarifasEstimadas: est ? Math.round((est.referral + est.fba + est.otras) * 100) / 100 : null,
+      envioCoste,
+    }
+  })
 }
 
 /** Muchos costes de golpe (importar un CSV) */

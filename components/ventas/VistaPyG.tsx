@@ -378,7 +378,7 @@ export function VistaPyG({ cuenta, hoy, skus }: { cuenta: CuentaDelPanel; hoy: s
             <Loader2 className="h-[14px] w-[14px] animate-spin" /> Cargando los pedidos…
           </p>
         ) : (
-          <TablaPedidos lineas={lineas.filter((l) => (!mercados || mercados.has(l.mkt)) && (!skus || skus.has(l.sku)))} titulos={titulos} ivaPct={iva} costes={costes} buscar={buscar} />
+          <TablaPedidos lineas={lineas.filter((l) => (!mercados || mercados.has(l.mkt)) && (!skus || skus.has(l.sku)))} titulos={titulos} ivaPct={iva} costes={costes} buscar={buscar} cuenta={cuenta.id} />
         )}
         </AltoEstable>
       </section>

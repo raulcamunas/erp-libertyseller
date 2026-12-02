@@ -9,7 +9,8 @@ import { urlProducto } from '@/lib/cumplimiento/enlaces'
 import { marketplaceById } from '@/lib/types/amazon'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { ivaDeLaCuenta, ivaDeVentas, ivaSinPais, totalizar, variacion, type FilaPanel, type Iva, type Periodo, type Totales } from '@/lib/ventas/panel'
-import type { BsrDelProducto, InventarioDelProducto, LineaDelPanel } from '@/lib/ventas/panel-servidor'
+import type { BsrDelProducto, InventarioDelProducto, LineaDelPanel, PedidoDelPanel } from '@/lib/ventas/panel-servidor'
+import { PanelLateral } from '@/components/ui-ls'
 import { rutaVentas } from './api'
 
 /** Lo que acompaña a cada producto como en Sellerboard: inventario FBA, BSR y sesiones del periodo (por «país|ASIN») */
@@ -634,12 +635,95 @@ const ESTADO: Record<string, { texto: string; color: string }> = {
   partiallyshipped: { texto: 'Enviado en parte', color: COLOR_ESTADO.azul },
 }
 
-export function TablaPedidos({ lineas, titulos, ivaPct, costes, buscar }: { lineas: readonly LineaDelPanel[]; titulos: Record<string, { titulo: string | null; asin: string | null }>; ivaPct: Iva; costes: Record<string, number>; buscar: string }) {
+/**
+ * EL DESGLOSE DE UN PEDIDO, como el de Sellerboard (2 dic 2026): las mismas cuentas que el tablero (lib/ventas/panel-servidor.ts · pedidoDelPanel)
+ * con el desglose de siempre (ventas, tarifas con su detalle, COGS, IVA, envío, reembolsos, ganancia, pago, margen, ROI).
+ */
+function DesglosePedido({ cuenta, pedido, ivaPct, costes, titulos, onCerrar }: { cuenta: string; pedido: string; ivaPct: Iva; costes: Record<string, number>; titulos: Record<string, { titulo: string | null; asin: string | null }>; onCerrar: () => void }) {
+  const [datos, setDatos] = useState<PedidoDelPanel | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let vivo = true
+    setDatos(null)
+    setError(null)
+    fetch(rutaVentas(`?que=pedido&cuenta=${encodeURIComponent(cuenta)}&pedido=${encodeURIComponent(pedido)}`), { cache: 'no-store' })
+      .then(async (r) => {
+        const j = (await r.json().catch(() => ({}))) as PedidoDelPanel & { error?: string }
+        if (!r.ok) throw new Error(j.error ?? 'No se ha podido leer el pedido')
+        return j
+      })
+      .then((j) => vivo && setDatos(j))
+      .catch((e: Error) => vivo && setError(e.message))
+    return () => {
+      vivo = false
+    }
+  }, [cuenta, pedido])
+  const t = useMemo(() => (datos ? totalizar(datos.filas, ivaPct, costes) : null), [datos, ivaPct, costes])
+  const primera = datos?.lineas[0]
+  const estimadas = datos?.lineas.some((l) => !l.reales)
+  const descripcion = primera
+    ? [`${bandera(primera.mkt)} ${dominio(primera.mkt)}`, primera.fecha ? new Date(primera.fecha).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null, primera.estado, primera.fbm ? 'FBM' : 'FBA', primera.paisEnvio && primera.paisEnvio !== marketplaceById(primera.mkt)?.countryCode ? `enviado a ${primera.paisEnvio}` : null].filter(Boolean).join(' · ')
+    : 'Leyendo el pedido…'
+  return (
+    <PanelLateral abierto onCambio={(a) => !a && onCerrar()} titulo={`Pedido ${pedido}`} descripcion={descripcion} acento="marca" ancho={460}>
+      <div className="flex flex-col gap-4">
+        {error && <p className="rounded-[10px] border border-[var(--ls-linea)] px-3 py-3 text-[12.5px] text-[var(--ls-t3)]">{error}</p>}
+        {!datos && !error && <div className="ventas-brillo h-[320px] rounded-[14px]" role="status" aria-label="Leyendo el pedido" />}
+        {datos && (
+          <div className="flex flex-col gap-2">
+            {datos.lineas.map((l) => {
+              const ti = titulos[l.sku]
+              return (
+                <div key={l.sku} className="flex items-center gap-3">
+                  <EnlaceAmazon asin={l.asin ?? ti?.asin ?? null} mkt={l.mkt} className="shrink-0 rounded-[8px]">
+                    <ImagenDeProducto asin={l.asin ?? ti?.asin ?? null} mkt={l.mkt} lado={40} redondeo={6} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
+                  </EnlaceAmazon>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[11px] text-[var(--ls-t4)]">
+                      <EnlaceAmazon asin={l.asin ?? ti?.asin ?? null} mkt={l.mkt}>{l.asin ?? ti?.asin ?? '—'}</EnlaceAmazon> · SKU {l.sku}
+                    </div>
+                    <div className="line-clamp-2 text-[12.5px] leading-[1.3] text-[var(--ls-t1)]">{ti?.titulo ?? l.sku}</div>
+                  </div>
+                  <span className="shrink-0 text-[12px] tabular-nums text-[var(--ls-t3)]">{l.unidades} ud</span>
+                </div>
+              )
+            })}
+          </div>
+        )}
+        {t && (
+          <div className="-mx-1 overflow-hidden rounded-[14px] border border-[var(--ls-linea)]">
+            <Desglose t={t} compacto />
+          </div>
+        )}
+        {datos && (estimadas || datos.reembolsos.length > 0) && (
+          <div className="flex flex-col gap-1 text-[11.5px] leading-[1.4] text-[var(--ls-t4)]">
+            {estimadas && <p>Amazon aún no ha cobrado las tarifas de este pedido: van estimadas con lo que le ha cobrado antes a ese producto (o, si nunca, con su estimación de tarifas).</p>}
+            {datos.reembolsos.map((r, i) => (
+              <p key={i}>Reembolso del {fechaCorta(r.dia)}: {euros(r.importe)}{r.unidades ? ` · ${r.unidades} ud devueltas` : ''}</p>
+            ))}
+          </div>
+        )}
+      </div>
+    </PanelLateral>
+  )
+}
+
+/** Un número de pedido de Amazon entero (para abrir su desglose al buscarlo) */
+const PEDIDO_ENTERO = /^\d{3}-\d{7}-\d{7}$/
+
+export function TablaPedidos({ lineas, titulos, ivaPct, costes, buscar, cuenta = null }: { lineas: readonly LineaDelPanel[]; titulos: Record<string, { titulo: string | null; asin: string | null }>; ivaPct: Iva; costes: Record<string, number>; buscar: string; /** Con la cuenta, cada pedido abre su desglose */ cuenta?: string | null }) {
   const q = buscar.trim().toLowerCase()
   const lista = lineas.filter((l) => !q || l.pedido.toLowerCase().includes(q) || l.sku.toLowerCase().includes(q) || (titulos[l.sku]?.titulo ?? '').toLowerCase().includes(q))
+  const [abierto, setAbierto] = useState<string | null>(null)
+  // Si se busca un pedido entero y sale, se abre su desglose
+  const unico = PEDIDO_ENTERO.test(buscar.trim()) && lista.length > 0 && lista.every((l) => l.pedido === lista[0].pedido) ? lista[0].pedido : null
+  useEffect(() => {
+    if (cuenta && unico) setAbierto(unico)
+  }, [cuenta, unico])
   if (lista.length === 0) return <p className="px-4 py-8 text-center text-[13px] text-[var(--ls-t4)]">No hay pedidos en este periodo (el detalle de pedidos se guarda de los últimos 62 días).</p>
   return (
     <div className="overflow-x-auto">
+      {cuenta && abierto && <DesglosePedido cuenta={cuenta} pedido={abierto} ivaPct={ivaPct} costes={costes} titulos={titulos} onCerrar={() => setAbierto(null)} />}
       <table className="w-full min-w-[980px] text-[12.5px]">
         <thead className="border-b border-[var(--ls-linea)] text-[11px] uppercase tracking-wide text-[var(--ls-t4)]">
           <tr>
@@ -656,16 +740,23 @@ export function TablaPedidos({ lineas, titulos, ivaPct, costes, buscar }: { line
           {lista.map((l, i) => {
             const ventas = l.ventas ?? 0
             // Las tarifas de Amazon vienen con su IVA dentro y se enseñan sin él (lib/ventas/panel.ts)
-            const tarifas = (l.tarifas ?? -0.15 * 1.21 * ventas) / (1 + ivaDeLaCuenta(ivaPct) / 100)
+            // Sin las reales, la estimación del tablero (lib/ventas/panel-servidor.ts · lineasDelPanel); sin ella (respuesta vieja), un 15 %
+            const tarifas = (l.tarifas ?? l.tarifasEstimadas ?? -0.15 * 1.21 * ventas) / (1 + ivaDeLaCuenta(ivaPct) / 100)
             const rIva = ivaSinPais(ivaPct, l) ? 0 : ivaDeVentas(ivaPct, l.mkt)
             // Si Amazon retuvo el IVA (facilitador), el IVA del pedido es lo retenido
             const iva = l.ivaRetenido ? l.ivaRetenido : Math.max(0, ventas - l.promo) * (rIva / (100 + rIva))
             const cogs = (costes[l.sku] ?? 0) * l.unidades
-            const neto = ventas - l.promo + tarifas - iva - cogs
+            const neto = ventas - l.promo + tarifas - iva - cogs - (l.envioCoste ?? 0)
             const est = ESTADO[(l.estado ?? '').toLowerCase()] ?? { texto: l.estado ?? '—', color: 'var(--ls-t3)' }
             const t = titulos[l.sku]
             return (
-              <tr key={`${l.pedido}|${l.sku}`} className="border-b border-[var(--ls-linea)] hover:bg-[color-mix(in_srgb,var(--ls-sup2)_70%,transparent)]" style={{ animation: `ventas-entra 420ms ${Math.min(i, 20) * 25}ms both cubic-bezier(.2,.8,.2,1)` }}>
+              <tr
+                key={`${l.pedido}|${l.sku}`}
+                onClick={cuenta ? () => setAbierto(l.pedido) : undefined}
+                title={cuenta ? 'Ver el desglose de este pedido' : undefined}
+                className={`border-b border-[var(--ls-linea)] hover:bg-[color-mix(in_srgb,var(--ls-sup2)_70%,transparent)] ${cuenta ? 'cursor-pointer' : ''}`}
+                style={{ animation: `ventas-entra 420ms ${Math.min(i, 20) * 25}ms both cubic-bezier(.2,.8,.2,1)` }}
+              >
                 <td className="px-3 py-[9px] align-top">
                   <div className="font-medium tabular-nums text-[var(--ls-t1)]">{l.pedido}</div>
                   <div className="mt-[2px] flex items-center gap-2 text-[11px] text-[var(--ls-t4)]">
@@ -694,7 +785,7 @@ export function TablaPedidos({ lineas, titulos, ivaPct, costes, buscar }: { line
                   {!l.reales && <span className="ml-1 text-[10px] text-[var(--ls-t4)]">est.</span>}
                 </td>
                 <td className="px-2 text-right tabular-nums text-[var(--ls-t3)]">{euros(-iva)}</td>
-                <td className="px-3 text-right font-semibold tabular-nums" style={{ color: neto >= 0 ? VERDE : ROJO }}>{euros(neto)}</td>
+                <td className="px-3 text-right font-semibold tabular-nums" style={{ color: neto >= 0 ? VERDE : ROJO }} title={l.envioCoste ? `Con ${euros(l.envioCoste)} de envío (FBM)` : undefined}>{euros(neto)}</td>
               </tr>
             )
           })}

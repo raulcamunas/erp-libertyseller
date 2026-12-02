@@ -812,6 +812,46 @@ export function unidadesPerdidasDeAjuste(clave: string, unidades: number): numbe
   return 0
 }
 
+/** Lo que Amazon ha cobrado de verdad a un SKU en un país (sus líneas con tarifas reales): de ahí sale la estimación de las que aún no las tienen */
+export interface TarifasAprendidas { ventas: number; referral: number; fba: number; otras: number; unidades: number }
+
+/** PURA. Lo aprendido por `mercado|sku` de las líneas con tarifas reales */
+export function aprenderTarifas(lineas: readonly Pick<LineaGuardada, 'marketplace_id' | 'sku' | 'ventas' | 'unidades' | 'tarifas_reales' | 'tarifa_referral' | 'tarifa_fba' | 'otras_tarifas'>[]): Map<string, TarifasAprendidas> {
+  const aprendido = new Map<string, TarifasAprendidas>()
+  for (const l of lineas) {
+    if (!l.tarifas_reales || l.ventas == null || !(l.ventas > 0)) continue
+    const k = `${l.marketplace_id}|${l.sku}`
+    const a = aprendido.get(k) ?? { ventas: 0, referral: 0, fba: 0, otras: 0, unidades: 0 }
+    a.ventas += l.ventas
+    a.referral += l.tarifa_referral ?? 0
+    a.fba += l.tarifa_fba ?? 0
+    a.otras += l.otras_tarifas ?? 0
+    a.unidades += l.unidades
+    aprendido.set(k, a)
+  }
+  return aprendido
+}
+
+/**
+ * PURA. Las tarifas de una línea que aún no tiene las reales (en negativo, con IVA como las reales): con lo que Amazon le ha cobrado antes a
+ * ese SKU; si nunca, con lo que Amazon dice que le cobrará (tarifasConEstimacion); y si tampoco, un 15 %. La misma regla en el resumen del día
+ * y en el desglose de un pedido.
+ */
+export function estimarTarifas(
+  l: Pick<LineaGuardada, 'unidades' | 'marketplace_id'> & { fbm?: boolean },
+  ventas: number,
+  a: TarifasAprendidas | undefined,
+  amazon: TarifaDeAmazon | undefined,
+): { referral: number; fba: number; otras: number } {
+  const estimada = a ? null : tarifasConEstimacion(amazon, ventas, l.unidades, l.marketplace_id, Boolean(l.fbm))
+  return {
+    referral: a && a.ventas > 0 ? (a.referral / a.ventas) * ventas : estimada ? estimada.referral : -REFERRAL_POR_DEFECTO * ventas,
+    fba: a && a.unidades > 0 ? (a.fba / a.unidades) * l.unidades : estimada ? estimada.fba : 0,
+    // Las demás por unidad (en FBM, el envío que Amazon retiene: ShippingHB)
+    otras: a && a.unidades > 0 ? (a.otras / a.unidades) * l.unidades : 0,
+  }
+}
+
 /**
  * Junta las líneas de pedido y los movimientos en una fila por país × SKU × día. Las líneas sin precio toman el precio medio de ese SKU; las que aún no
  * tienen sus tarifas reales las estiman con lo que Amazon ha cobrado a ese SKU (proporción de comisión y tarifa FBA por unidad); si nunca, con lo que
@@ -820,7 +860,7 @@ export function unidadesPerdidasDeAjuste(clave: string, unidades: number): numbe
 /** `devoluciones`: las de FBA (para el coste de lo devuelto: vendibles e inservibles por día y SKU), en el mercado principal de la cuenta */
 export function resumirDias(lineas: readonly LineaGuardada[], movimientos: readonly Movimiento[], devoluciones: ReadonlyArray<{ dia: string; sku: string; unidades: number; vendible: boolean; mercado: string }> = [], tarifasAmazon?: ReadonlyMap<string, TarifaDeAmazon>): FilaDia[] {
   // Lo aprendido de cada SKU con tarifas reales
-  const aprendido = new Map<string, { ventas: number; referral: number; fba: number; otras: number; unidades: number }>()
+  const aprendido = aprenderTarifas(lineas)
   const precio = new Map<string, { ventas: number; unidades: number }>()
   for (const l of lineas) {
     const k = `${l.marketplace_id}|${l.sku}`
@@ -829,15 +869,6 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
       p.ventas += l.ventas
       p.unidades += l.unidades
       precio.set(k, p)
-    }
-    if (l.tarifas_reales && l.ventas != null && l.ventas > 0) {
-      const a = aprendido.get(k) ?? { ventas: 0, referral: 0, fba: 0, otras: 0, unidades: 0 }
-      a.ventas += l.ventas
-      a.referral += l.tarifa_referral ?? 0
-      a.fba += l.tarifa_fba ?? 0
-      a.otras += l.otras_tarifas ?? 0
-      a.unidades += l.unidades
-      aprendido.set(k, a)
     }
   }
 
@@ -893,13 +924,8 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
       f.tarifa_fba += l.tarifa_fba ?? 0
       f.otras_tarifas += l.otras_tarifas ?? 0
     } else {
-      const a = aprendido.get(k)
       // Sin nada real de ese SKU: lo que Amazon dice que le cobrará (un 7 % de categoría no es el 15 % de por defecto; Entrais, 2 dic 2026)
-      const amazon = a ? null : tarifasConEstimacion(tarifasAmazon?.get(k), ventas, l.unidades, l.marketplace_id, Boolean(l.fbm))
-      const referral = a && a.ventas > 0 ? (a.referral / a.ventas) * ventas : amazon ? amazon.referral : -REFERRAL_POR_DEFECTO * ventas
-      const fba = a && a.unidades > 0 ? (a.fba / a.unidades) * l.unidades : amazon ? amazon.fba : 0
-      // Las demás por unidad (en FBM, el envío que Amazon retiene: ShippingHB)
-      const otras = a && a.unidades > 0 ? (a.otras / a.unidades) * l.unidades : 0
+      const { referral, fba, otras } = estimarTarifas(l, ventas, aprendido.get(k), tarifasAmazon?.get(k))
       f.tarifa_referral += referral
       f.tarifa_fba += fba
       f.otras_tarifas += otras
