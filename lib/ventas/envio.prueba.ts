@@ -44,7 +44,12 @@ console.log('\n=== un pedido para Buy Box (Shoplamp, 2 dic 2026: el «Default» 
   ok('«lo cobrado», no se sabe', envioDeUnPedido([{ ...shoplamp, regla: 'cobrado' }], '2026-12-02', 'E7', 'ES', 17.95, null), null)
   ok('por pedido', envioDeUnPedido([{ ...shoplamp, regla: 'pedido', importe: 4.2 }], '2026-12-02', 'E7', 'ES', 17.95, null), 4.2)
   ok('en dólares, a euros', envioDeUnPedido([{ ...shoplamp, regla: 'pedido', importe: 5, moneda: 'USD' }], '2026-12-02', 'E7', 'ES', 17.95, null, 1.25), 4)
-  ok('por peso sin peso, no se sabe', envioDeUnPedido([{ ...shoplamp, regla: 'peso' }], '2026-12-02', 'E7', 'ES', 17.95, null), null)
+  ok('por peso sin peso, con un solo tramo: el del país (el peso da igual)', envioDeUnPedido([{ ...shoplamp, regla: 'peso' }], '2026-12-02', 'E7', 'ES', 17.95, null), 3.6)
+  ok('por peso sin peso, con varios tramos: no se sabe', envioDeUnPedido([{ ...shoplamp, regla: 'peso', tabla: { topes: [1, null], filas: [{ zona: 'ES', importes: [3, 5] }] } }], '2026-12-02', 'E7', 'ES', 17.95, null), null)
+  // ShoesF (2 dic 2026): «Default» por precio del pedido con un solo tramo; sin oferta nuestra no hay precio y daba «sin poner»
+  const shoesf: PerfilEnvio = { ...shoplamp, regla: 'precio', tabla: { topes: [null], filas: [{ zona: 'ES', importes: [3.6] }, { zona: 'FR', importes: [8] }, { zona: 'resto', importes: [0] }] } }
+  ok('por precio y sin precio, con un solo tramo: el del país', envioDeUnPedido([shoesf], '2026-12-02', '779490-39', 'ES', null, null), 3.6)
+  ok('por precio y sin precio, con varios tramos: no se sabe', envioDeUnPedido([{ ...shoesf, tabla: { topes: [50, null], filas: [{ zona: 'ES', importes: [3, 5] }] } }], '2026-12-02', 'X', 'ES', null, null), null)
   const solo: PerfilEnvio = { ...shoplamp, id: 'b', productos_modo: 'solo', skus: ['OTRO'], regla: 'pedido', importe: 9 }
   ok('el perfil de otros SKU no cuenta', perfilDeLaFila([solo, shoplamp], '2026-12-02', 'E7')?.id, 'a')
   ok('fuera de su periodo tampoco', envioDeUnPedido([{ ...shoplamp, hasta: '2026-11-30' }], '2026-12-02', 'E7', 'ES', 17.95, null), null)

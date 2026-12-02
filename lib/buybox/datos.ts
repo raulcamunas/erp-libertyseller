@@ -136,7 +136,7 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
     const coste = costeManual ?? costeSb
     const fx = tipos.porEuro[moneda] ?? 1
     const cfg = cfgDe.get(cid) ?? configPorDefecto(cid)
-    const reglas = reglasConEnvio(reglasDe(cfg, mkt, ivaDeCuenta.get(cid) ?? null, tipos.porEuro, moneda), cfg, perfilesEnvio.get(cid) ?? [], hoyMadrid, sku, mkt, num(e.precio_nuestro), tipos.porEuro, moneda)
+    const reglas = reglasConEnvio(reglasDe(cfg, mkt, ivaDeCuenta.get(cid) ?? null, tipos.porEuro, moneda), cfg, perfilesEnvio.get(cid) ?? [], hoyMadrid, sku, mkt, num(e.precio_nuestro) ?? num(e.precio_ganar) ?? num(e.precio_buybox), tipos.porEuro, moneda)
     const ofertas = ((e.ofertas as Oferta[] | null) ?? [])
     const canal = ((e.canal_nuestro as Canal | null) ?? (/AMAZON/i.test(String(l?.fulfillment_channel_code ?? '')) ? 'FBA' : 'FBM')) as Canal
     const com: Comisiones = { refPct: num(e.fee_ref_pct), fba: num(e.fee_fba), fbaSiFba: num(e.fee_fba_si_fba), otras: num(e.fee_otras) }

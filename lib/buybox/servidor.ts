@@ -447,7 +447,8 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
           vendedorBuybox, compartida: lo.compartida ?? ofertas.filter((o) => o.g).length > 1, ofertas, foep, amazonVende: lo.amazon, buyboxMax30: num(est.buybox_max_30), stock, precioOrigen,
         }
         // Las del país con el envío de este SKU (el de «Costo de envío» si Ajustes no tiene uno)
-        const reglas = reglasConEnvio(reglasMercado, cfg, perfilesEnvio, hoy, est.sku, mkt, lect.precioNuestro, tipos.porEuro, moneda)
+        // Sin oferta nuestra, el precio de la Buy Box (para los perfiles por precio del pedido)
+        const reglas = reglasConEnvio(reglasMercado, cfg, perfilesEnvio, hoy, est.sku, mkt, lect.precioNuestro ?? lect.precioBuybox, tipos.porEuro, moneda)
 
         // ---------- el día (se cierra la fila del día anterior al cambiar de fecha) ----------
         const nuevoDia = est.dia !== hoy

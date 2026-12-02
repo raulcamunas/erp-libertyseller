@@ -121,7 +121,9 @@ export function envioDeUnPedido(
     case 'unidad':
       return aEuros(p.importe)
     default: {
-      const valor = p.regla === 'precio' ? precioUnidad : p.regla === 'unidades' ? 1 : pesoUnidadKg
+      let valor = p.regla === 'precio' ? precioUnidad : p.regla === 'unidades' ? 1 : pesoUnidadKg
+      // Sin el dato pero con un solo tramo (como el «Default» de ShoesF: un importe por país), el dato da igual
+      if ((valor == null || !Number.isFinite(valor)) && p.tabla?.topes.length === 1) valor = 0
       if (valor == null || !Number.isFinite(valor)) return null
       const imp = importeDeTabla(p.tabla, pais, valor)
       return imp == null ? null : aEuros(imp)
