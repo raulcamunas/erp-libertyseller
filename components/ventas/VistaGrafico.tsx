@@ -9,7 +9,7 @@ import { PanelLateral, Segmentado } from '@/components/ui-ls'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { sumarDias, totalizar, type FilaPanel, type Totales } from '@/lib/ventas/panel'
 import type { BsrDelProducto, CuentaDelPanel, LineaDelPanel } from '@/lib/ventas/panel-servidor'
-import { AltoEstable, bandera, Buscador, Desglose, entero, euros, fechaCorta, pais, pct, TablaPedidos, TablaProductos, type Agrupar } from './piezas'
+import { AltoEstable, bandera, Buscador, Desglose, EnlaceAmazon, entero, euros, fechaCorta, pais, pct, TablaPedidos, TablaProductos, type Agrupar } from './piezas'
 import { rutaVentas } from './api'
 
 /**
@@ -422,9 +422,9 @@ export function VistaGrafico({ cuenta, hoy, skus }: { cuenta: CuentaDelPanel; ho
         {producto && (
           <div className="flex flex-col gap-4">
             <div className="flex items-center gap-3">
-              <span className="rounded-[12px] bg-white p-[3px] ring-1 ring-[var(--ls-linea)]">
+              <EnlaceAmazon asin={producto.asin} mkt={producto.mkt} className="rounded-[12px] bg-white p-[3px] ring-1 ring-[var(--ls-linea)]">
                 <ImagenDeProducto asin={producto.asin} mkt={producto.mkt} lado={72} redondeo={9} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
-              </span>
+              </EnlaceAmazon>
               <div className="text-[12px] text-[var(--ls-t3)]">
                 {bandera(producto.mkt)} {pais(producto.mkt)}
                 <div className="text-[var(--ls-t4)]">{fechaCorta(rangoDetalle.desde)} – {fechaCorta(rangoDetalle.hasta)}</div>

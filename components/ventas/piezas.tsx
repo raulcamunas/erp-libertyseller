@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { AlertTriangle, ArrowDown, ArrowDownRight, ArrowUp, ArrowUpRight, ChevronDown, ChevronRight, Search, TrendingDown, TrendingUp, X } from 'lucide-react'
 import { Area, Cell, ComposedChart, Line, Pie, PieChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
+import { urlProducto } from '@/lib/cumplimiento/enlaces'
 import { marketplaceById } from '@/lib/types/amazon'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { ivaDeLaCuenta, ivaDeVentas, ivaSinPais, totalizar, variacion, type FilaPanel, type Iva, type Periodo, type Totales } from '@/lib/ventas/panel'
@@ -59,6 +60,18 @@ export const dominio = (mkt: string) => {
   const cc = marketplaceById(mkt)?.countryCode ?? ''
   const d: Record<string, string> = { ES: 'es', FR: 'fr', IT: 'it', DE: 'de', UK: 'co.uk', GB: 'co.uk', NL: 'nl', SE: 'se', PL: 'pl', BE: 'com.be', IE: 'ie', US: 'com', MX: 'com.mx', CA: 'ca', TR: 'com.tr' }
   return `Amazon.${d[cc] ?? cc.toLowerCase()}`
+}
+
+/** La foto o el ASIN de un producto, enlazados a su ficha en el Amazon de su país (amazon.es/dp/ASIN…) en una pestaña nueva. Sin ASIN válido, tal cual.
+ *  No abre el detalle de la fila: el clic se queda en el enlace */
+export function EnlaceAmazon({ asin, mkt, children, className }: { asin: string | null | undefined; mkt: string; children: ReactNode; className?: string }) {
+  const url = urlProducto(mkt, asin ?? null)
+  if (!url) return <span className={className}>{children}</span>
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} title={`Abrir en ${dominio(mkt)}`} className={`${className ?? ''} hover:underline`}>
+      {children}
+    </a>
+  )
 }
 
 /** La variación: flecha y porcentaje, sin caja. Verde si mejora, rojo si empeora (para gastos y reembolsos, al revés). Nada si no hay con qué comparar */
@@ -431,9 +444,9 @@ export function TablaProductos({ filas, ivaPct, costes, titulos, buscar, agrupar
                     {agrupar === 'mercado' ? (
                       <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] bg-[var(--ls-sup2)] text-[20px]">{bandera(p.mkt)}</span>
                     ) : (
-                      <span className="shrink-0 rounded-[8px] transition-transform group-hover:scale-[1.06]">
+                      <EnlaceAmazon asin={p.asin} mkt={p.mkt} className="shrink-0 rounded-[8px] transition-transform group-hover:scale-[1.06]">
                         <ImagenDeProducto asin={p.asin} mkt={p.mkt} lado={34} redondeo={6} titulo={p.titulo ?? p.sku} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
-                      </span>
+                      </EnlaceAmazon>
                     )}
                     <div className="min-w-0 max-w-[132px] overflow-hidden leading-[1.3] sm:max-w-[460px]">
                       <div className="flex items-center gap-[6px] text-[10.5px] text-[var(--ls-t4)]">
@@ -445,7 +458,7 @@ export function TablaProductos({ filas, ivaPct, costes, titulos, buscar, agrupar
                               {bandera(p.mkt)}
                               {p.paises.length > 1 && <span className="ml-[2px] text-[10.5px] text-[var(--ls-t4)]">+{p.paises.length - 1}</span>}
                             </span>
-                            <span className="tabular-nums">{p.asin ?? '—'}</span>
+                            <EnlaceAmazon asin={p.asin} mkt={p.mkt} className="tabular-nums">{p.asin ?? '—'}</EnlaceAmazon>
                             <span>·</span>
                             <span className="truncate">SKU {p.sku}{agrupar === 'asin' && p.skus > 1 ? ` y ${p.skus - 1} más` : ''}</span>
                           </>
@@ -574,12 +587,21 @@ function PanelMas({ p, boton, agrupar, onCerrar }: { p: { k: string; mkt: string
           {agrupar === 'mercado' ? (
             <span className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[10px] bg-[var(--ls-sup2)] text-[22px]">{bandera(p.mkt)}</span>
           ) : (
-            <span className="shrink-0 rounded-[8px]">
+            <EnlaceAmazon asin={p.asin} mkt={p.mkt} className="shrink-0 rounded-[8px]">
               <ImagenDeProducto asin={p.asin} mkt={p.mkt} lado={40} redondeo={6} titulo={p.titulo ?? p.sku} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
-            </span>
+            </EnlaceAmazon>
           )}
           <div className="min-w-0 flex-1">
-            <div className="text-[11px] tabular-nums text-[var(--ls-t4)]">{agrupar === 'mercado' ? `${pais(p.mkt)} · ${p.skus} productos` : `${p.asin ?? '—'} · ${p.sku}${agrupar === 'asin' && p.skus > 1 ? ` y ${p.skus - 1} más` : ''}`}</div>
+            <div className="text-[11px] tabular-nums text-[var(--ls-t4)]">
+              {agrupar === 'mercado' ? (
+                `${pais(p.mkt)} · ${p.skus} productos`
+              ) : (
+                <>
+                  <EnlaceAmazon asin={p.asin} mkt={p.mkt}>{p.asin ?? '—'}</EnlaceAmazon>
+                  {` · ${p.sku}${agrupar === 'asin' && p.skus > 1 ? ` y ${p.skus - 1} más` : ''}`}
+                </>
+              )}
+            </div>
             <div className="line-clamp-2 text-[12.5px] font-medium leading-[1.3] text-[var(--ls-t1)]">{p.titulo ?? p.sku}</div>
             {p.stock != null && <div className="mt-[2px] text-[11px] text-[var(--ls-t3)]">Inventario FBA: {entero(p.stock)}</div>}
           </div>
@@ -650,9 +672,9 @@ export function TablaPedidos({ lineas, titulos, ivaPct, costes, buscar }: { line
                 </td>
                 <td className="px-2 py-[9px]">
                   <div className="flex items-center gap-3">
-                    <span className="shrink-0 rounded-[8px]">
+                    <EnlaceAmazon asin={l.asin ?? t?.asin ?? null} mkt={l.mkt} className="shrink-0 rounded-[8px]">
                       <ImagenDeProducto asin={l.asin ?? t?.asin ?? null} mkt={l.mkt} lado={38} redondeo={6} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
-                    </span>
+                    </EnlaceAmazon>
                     <div className="min-w-0 max-w-[380px]">
                       <div className="truncate text-[11px] text-[var(--ls-t4)]">SKU {l.sku}</div>
                       <div className="truncate text-[12.5px] text-[var(--ls-t1)]">{t?.titulo ?? l.sku}</div>

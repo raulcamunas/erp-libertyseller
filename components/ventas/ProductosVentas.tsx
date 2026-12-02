@@ -9,7 +9,7 @@ import { hoyEnMadrid, ivaDeVentas, sumarDias, totalizar, type FilaPanel } from '
 import type { CuentaDelPanel, ProductoDelCatalogo } from '@/lib/ventas/panel-servidor'
 import { leerCostesCsv } from '@/lib/ventas/costes-csv'
 import { SelectorDeCuenta } from './SelectorDeCuenta'
-import { bandera, Buscador, euros, pais, ROJO, VERDE } from './piezas'
+import { bandera, Buscador, EnlaceAmazon, euros, pais, ROJO, VERDE } from './piezas'
 import { cuentaDeArranque, leerCuentaActual, useRecordarCuenta } from '@/lib/ventas/cuenta-actual'
 
 /**
@@ -340,13 +340,13 @@ const FilaProducto = memo(function FilaProducto({ p, i, valor, sucio, malo, b, m
     <tr className={`border-b border-[var(--ls-linea)] transition-colors hover:bg-[color-mix(in_srgb,var(--ls-sup2)_70%,transparent)] ${p.activo ? '' : 'opacity-55'}`} style={i < 25 ? { animation: `ventas-entra 380ms ${i * 18}ms both cubic-bezier(.2,.8,.2,1)` } : undefined}>
       <td className="px-3 py-[8px]">
         <div className="flex items-center gap-3">
-          <span className="shrink-0 rounded-[9px]">
+          <EnlaceAmazon asin={p.asin} mkt={p.mkt} className="shrink-0 rounded-[9px]">
             <ImagenDeProducto asin={p.asin} mkt={p.mkt} lado={42} redondeo={7} titulo={p.titulo ?? p.sku} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
-          </span>
+          </EnlaceAmazon>
           <div className="min-w-0 max-w-[620px]">
             <div className="flex items-center gap-2 text-[11px] text-[var(--ls-t4)]">
               <span title={pais(p.mkt)}>{bandera(p.mkt)}</span>
-              <span className="tabular-nums">{p.asin ?? '—'}</span>·<span className="truncate">SKU {p.sku}</span>
+              <EnlaceAmazon asin={p.asin} mkt={p.mkt} className="tabular-nums">{p.asin ?? '—'}</EnlaceAmazon>·<span className="truncate">SKU {p.sku}</span>
             </div>
             <div className="truncate text-[var(--ls-t1)]" title={p.titulo ?? p.sku}>
               {p.titulo ?? p.sku}
