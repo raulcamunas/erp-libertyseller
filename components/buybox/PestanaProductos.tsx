@@ -361,7 +361,9 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
   const legible = useTextoMotor()
   const [suelo, setSuelo] = useState(f.sueloAuto ? '' : String(f.suelo ?? ''))
   const [techo, setTecho] = useState(f.techoAuto ? '' : String(f.techo ?? ''))
-  const [margen, setMargen] = useState(f.margenMinPct != null ? String(f.margenMinPct) : '')
+  // El suelo de ganancia de este producto: como la cuenta, un % del precio o unos euros por unidad
+  const [tipoMin, setTipoMin] = useState<'cuenta' | 'pct' | 'eur'>(f.margenMinEur != null ? 'eur' : f.margenMinPct != null ? 'pct' : 'cuenta')
+  const [margen, setMargen] = useState(f.margenMinEur != null ? String(f.margenMinEur) : f.margenMinPct != null ? String(f.margenMinPct) : '')
   const [coste, setCoste] = useState(f.costeOrigen === 'manual' ? String(f.coste ?? '') : '')
   const [eventos, setEventos] = useState<EventoBB[] | null>(null)
   const cfg = cuentas.find((c) => c.connectionId === f.connectionId)?.config
@@ -502,16 +504,38 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
             <span className="mt-1 block text-[11.5px] leading-[1.4] text-[var(--ls-t4)]">{ESTRATEGIAS[f.estrategia].explicacion}</span>
           </label>
           <div className="grid grid-cols-2 gap-3">
-            <Campo t={`Suelo (${f.moneda})`} valor={suelo} onCambio={setSuelo} placeholder={f.sueloAuto && f.suelo != null ? `auto: ${f.suelo.toFixed(2)}` : 'automático'} ayuda="Vacío = automático (el precio al que el margen es el mínimo)" />
+            <Campo t={`Suelo (${f.moneda})`} valor={suelo} onCambio={setSuelo} placeholder={f.sueloAuto && f.suelo != null ? `auto: ${f.suelo.toFixed(2)}` : 'automático'} ayuda={`Vacío = automático: el precio que deja ${f.gananciaMinima.tipo === 'eur' ? `${f.gananciaMinima.valor} ${f.moneda === 'EUR' ? '€' : f.moneda} por unidad` : `un ${f.gananciaMinima.valor} % de margen`}`} />
             <Campo t={`Techo (${f.moneda})`} valor={techo} onCambio={setTecho} placeholder={f.techoAuto && f.techo != null ? `auto: ${f.techo.toFixed(2)}` : 'automático'} ayuda="Vacío = automático" />
-            <Campo t="Margen mínimo (%)" valor={margen} onCambio={setMargen} placeholder={`de la cuenta: ${cfg?.margenMinPct ?? 10}`} ayuda="Vacío = el de la cuenta" />
+            <label className="block min-w-0">
+              <span className="text-[11.5px] text-[var(--ls-t4)]">Ganancia mínima (suelo)</span>
+              <span className="mt-1 flex gap-1.5">
+                <select value={tipoMin} onChange={(e) => setTipoMin(e.target.value as 'cuenta' | 'pct' | 'eur')} className="h-9 shrink-0 rounded-[9px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-1.5 text-[12.5px] text-[var(--ls-t1)]" aria-label="Tipo de ganancia mínima">
+                  <option value="cuenta">Cuenta</option>
+                  <option value="pct">%</option>
+                  <option value="eur">{f.moneda === 'EUR' ? '€' : f.moneda}</option>
+                </select>
+                {tipoMin !== 'cuenta' && (
+                  <input value={margen} onChange={(e) => setMargen(e.target.value)} inputMode="decimal" placeholder={tipoMin === 'eur' ? 'p. ej. 7' : 'p. ej. 10'} className="h-9 w-full min-w-0 rounded-[9px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-2 text-[13px] tabular-nums text-[var(--ls-t1)] placeholder:text-[var(--ls-t4)]" />
+                )}
+              </span>
+              <span className="mt-1 block text-[11px] leading-[1.35] text-[var(--ls-t4)]">
+                {tipoMin === 'cuenta'
+                  ? `La de la cuenta: ${cfg?.margenMinEur != null ? `${cfg.margenMinEur} € por unidad` : `${cfg?.margenMinPct ?? 10} % del precio`}`
+                  : tipoMin === 'eur'
+                    ? 'Lo que deja cada unidad después de coste, comisiones, envío e IVA, sea cual sea el precio'
+                    : 'Sobre el precio sin IVA'}
+              </span>
+            </label>
             <Campo t="Coste por unidad (€)" valor={coste} onCambio={setCoste} placeholder={f.costeOrigen === 'sellerboard' ? `Sellerboard: ${f.coste?.toFixed(2)}` : 'sin coste'} ayuda={f.costeOrigen === 'sellerboard' ? 'Vacío = el de Productos (Sellerboard)' : 'Ponlo aquí o en Productos de Sellerboard'} />
           </div>
           <div className="flex justify-end">
             <Boton variante="primario" onClick={() => void onGuardar({
               sueloAuto: suelo.trim() === '', suelo: suelo.trim() === '' ? null : Number(suelo.replace(',', '.')),
               techoAuto: techo.trim() === '', techo: techo.trim() === '' ? null : Number(techo.replace(',', '.')),
-              margenMinPct: margen.trim() === '' ? null : Number(margen.replace(',', '.')),
+              ...(() => {
+                const v = tipoMin === 'cuenta' || margen.trim() === '' ? null : Number(margen.replace(',', '.'))
+                return { margenMinPct: tipoMin === 'pct' ? v : null, margenMinEur: tipoMin === 'eur' ? v : null }
+              })(),
               coste: coste.trim() === '' ? null : Number(coste.replace(',', '.')),
             })}>Guardar reglas</Boton>
           </div>

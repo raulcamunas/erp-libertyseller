@@ -40,7 +40,7 @@ function AjustesCuenta({ cliente, cuenta, alGuardar, unica }: { cliente: string;
     }
   }
 
-  const n = (k: keyof ConfigUI) => (v: string) => pon(k, (v === '' ? (k === 'envioFbm' ? null : 0) : Number(v.replace(',', '.'))) as never)
+  const n = (k: keyof ConfigUI) => (v: string) => pon(k, (v === '' ? (k === 'envioFbm' || k === 'margenMinEur' ? null : 0) : Number(v.replace(',', '.'))) as never)
 
   return (
     <div className="min-w-0 space-y-4">
@@ -85,7 +85,8 @@ function AjustesCuenta({ cliente, cuenta, alGuardar, unica }: { cliente: string;
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
         <Seccion titulo={<span className="inline-flex items-center gap-2"><ShieldCheck className="h-4 w-4" />Margen, suelo y techo</span>} subtitulo="El suelo automático es el precio al que el margen es exactamente el mínimo. Nunca se vende por debajo.">
           <div className="grid gap-4 p-4 sm:grid-cols-2">
-            <Num t="Margen mínimo (%)" v={c.margenMinPct} on={n('margenMinPct')} ayuda="Sobre el precio sin IVA. Cada producto puede tener el suyo." />
+            <Num t="Margen mínimo (%)" v={c.margenMinPct} on={n('margenMinPct')} ayuda={c.margenMinEur != null ? 'No cuenta mientras haya ganancia mínima en euros.' : 'Sobre el precio sin IVA. Cada producto puede tener el suyo.'} />
+            <Num t="O ganancia mínima por unidad (€)" v={c.margenMinEur} on={n('margenMinEur')} ayuda="Lo que tiene que dejar cada unidad después de coste, comisiones, envío e IVA, sea cual sea el precio (p. ej. 7 €). Si la pones, manda sobre el %. Vacío = el %." vacio />
             <Num t="Techo automático (+%)" v={c.techoExtraPct} on={n('techoExtraPct')} ayuda="Sobre el mayor de: Buy Box, nuestro precio, máximo de 30 días." />
             <Num t="Envío propio por pedido FBM (€)" v={c.envioFbm} on={n('envioFbm')} ayuda="Para el margen de los FBM y comparar con FBA. Vacío = 0." vacio />
             <Toggle t="Las comisiones llevan IVA" v={c.comisionesConIva} on={(v) => pon('comisionesConIva', v)} ayuda="Si la cuenta recupera el IVA de las comisiones de Amazon." />

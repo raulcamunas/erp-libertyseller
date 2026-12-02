@@ -38,6 +38,8 @@ export interface ConfigBB {
   vigilar: boolean
   modo: 'activo' | 'simulacion'
   margenMinPct: number
+  /** Ganancia mínima por unidad en euros (migración 371). Si está, manda sobre el % */
+  margenMinEur: number | null
   techoExtraPct: number
   pasoBajada: number
   pasoSubidaPct: number
@@ -66,7 +68,7 @@ export interface ConfigBB {
 
 export function configPorDefecto(connectionId: string): ConfigBB {
   return {
-    connectionId, vigilar: false, modo: 'activo', ...REGLAS_POR_DEFECTO, vendedoresIgnorados: [], vendedoresAmazon: [], envioFbm: null, ivaPorPais: true,
+    connectionId, vigilar: false, modo: 'activo', ...REGLAS_POR_DEFECTO, vendedoresIgnorados: [], vendedoresAmazon: [], envioFbm: null, margenMinEur: null, ivaPorPais: true,
     lecturaDisputadosMin: 5, lecturaGanadosMin: 15, lecturaRestoMin: 60, lecturaSinStockMin: 360, mercados: [], maxCambiosPasada: 150, existe: false,
   }
 }
@@ -79,6 +81,8 @@ export function configDeFila(f: Record<string, unknown>): ConfigBB {
     vigilar: Boolean(f.vigilar),
     modo: f.modo === 'simulacion' ? 'simulacion' : 'activo',
     margenMinPct: num(f.margen_min_pct) ?? 10,
+    // Migración 371: sin ella la columna no viene y queda null (solo %)
+    margenMinEur: num(f.margen_min_eur),
     techoExtraPct: num(f.techo_extra_pct) ?? 25,
     pasoBajada: num(f.paso_bajada) ?? 0.01,
     pasoSubidaPct: num(f.paso_subida_pct) ?? 2,
@@ -143,6 +147,8 @@ export function reglasDe(cfg: ConfigBB, mkt: string, ivaCuenta: number | null, p
     noCompetirAmazon: cfg.noCompetirAmazon, vendedoresIgnorados: cfg.vendedoresIgnorados, comisionesConIva: cfg.comisionesConIva,
     envioFbm: cfg.envioFbm != null ? Math.round(cfg.envioFbm * fx * 100) / 100 : null,
     tasaDigital: TASA_DIGITAL[mkt] ?? 0,
+    // La ganancia mínima de la cuenta va en euros: a la moneda del país
+    margenMinEur: cfg.margenMinEur != null ? Math.round(cfg.margenMinEur * fx * 100) / 100 : null,
     ivaPct: ivaDe(mkt, cfg, ivaCuenta),
     maxBajadasDia: cfg.maxBajadasDia, bajadaMaxDiaPct: cfg.bajadaMaxDiaPct, stockMinimo: cfg.stockMinimo,
   }
@@ -428,7 +434,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         const producto: Producto = {
           sku: est.sku, dinamico, estrategia: ((p?.estrategia as Estrategia) ?? 'ganar'),
           suelo: num(p?.suelo), techo: num(p?.techo), sueloAuto: p ? p.suelo_auto !== false : true, techoAuto: p ? p.techo_auto !== false : true,
-          margenMinPct: num(p?.margen_min_pct), coste: cEur != null ? Math.round(cEur * fx * 100) / 100 : null,
+          margenMinPct: num(p?.margen_min_pct), margenMinEur: num(p?.margen_min_eur), coste: cEur != null ? Math.round(cEur * fx * 100) / 100 : null,
         }
         // Nuestro precio: el de Amazon si nuestra oferta viene en la respuesta; si no (Amazon solo devuelve las 20 más baratas), el del listing
         let precioNuestro = lo.precioPropio

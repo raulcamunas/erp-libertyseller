@@ -80,6 +80,8 @@ export interface Reglas {
   envioFbm: number | null
   /** Tasa digital que Amazon suma a sus tarifas en el país (0,03 en España, Francia e Italia; 0,02 en Reino Unido). Sin ella, 0 */
   tasaDigital?: number
+  /** Ganancia mínima por unidad del suelo automático, en la moneda del país (la de la cuenta). Si está, manda sobre `margenMinPct` */
+  margenMinEur?: number | null
   /** IVA del país, en % (0 si el precio no lo lleva) */
   ivaPct: number
   /** BLINDAJE · Cuántas bajadas como mucho al día por producto (freno a las guerras de precio) */
@@ -117,6 +119,8 @@ export interface Producto {
   sueloAuto: boolean
   techoAuto: boolean
   margenMinPct: number | null
+  /** Ganancia mínima por unidad de este producto (moneda del país). Manda sobre su % y sobre lo de la cuenta */
+  margenMinEur?: number | null
   /** Coste por unidad en la moneda del país. null = sin coste */
   coste: number | null
 }
@@ -211,6 +215,30 @@ export function precioParaMargen(margenPct: number, coste: number | null, com: C
   return arribaCent(fijos / den)
 }
 
+/** El precio al que cada unidad deja exactamente `ganancia` (en dinero, no en %). null si falta un dato o las comisiones se lo comen todo */
+export function precioParaGanancia(ganancia: number, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm' | 'tasaDigital'>, canal: Canal): number | null {
+  if (coste == null || com.refPct == null) return null
+  const k = 1 / (1 + reglas.ivaPct / 100)
+  const f = (reglas.comisionesConIva ? k : 1) * (1 + (reglas.tasaDigital ?? 0))
+  const fba = canal === 'FBA' ? com.fba : 0
+  if (fba == null) return null
+  const envio = canal === 'FBM' || canal === 'SFP' ? (reglas.envioFbm ?? 0) : 0
+  const den = k - com.refPct * f
+  if (!(den > 0)) return null
+  return arribaCent((ganancia + coste + fba * f + (com.otras ?? 0) * f + envio) / den)
+}
+
+/**
+ * QUÉ SUELO DE GANANCIA MANDA EN UN PRODUCTO (2 dic 2026, Enrique: «ganar 7 € por producto sin importar el precio»): el del producto en
+ * euros; si no, su %; si no, el de la cuenta en euros; y si no, el % de la cuenta.
+ */
+export function gananciaMinima(p: Pick<Producto, 'margenMinPct' | 'margenMinEur'>, reglas: Pick<Reglas, 'margenMinPct' | 'margenMinEur'>): { tipo: 'eur' | 'pct'; valor: number; de: 'producto' | 'cuenta' } {
+  if (p.margenMinEur != null) return { tipo: 'eur', valor: p.margenMinEur, de: 'producto' }
+  if (p.margenMinPct != null) return { tipo: 'pct', valor: p.margenMinPct, de: 'producto' }
+  if (reglas.margenMinEur != null) return { tipo: 'eur', valor: reglas.margenMinEur, de: 'cuenta' }
+  return { tipo: 'pct', valor: reglas.margenMinPct, de: 'cuenta' }
+}
+
 /* ------------------------------------------------------------------ */
 /* Suelo y techo                                                       */
 /* ------------------------------------------------------------------ */
@@ -220,8 +248,14 @@ export interface Limites { suelo: number | null; techo: number | null; sueloAuto
 export function limites(pIn: Producto, l: Lectura, com: Comisiones, reglas: Reglas): Limites {
   // Un coste a cero o negativo es un dato mal puesto, no un producto gratis: sin él no hay suelo (si no, el suelo serían solo las comisiones)
   const p = pIn.coste != null && !(pIn.coste > 0) ? { ...pIn, coste: null } : pIn
-  const margenMin = (p.margenMinPct ?? reglas.margenMinPct) * (p.estrategia === 'margen' ? 2 : 1)
-  let suelo: number | null = p.sueloAuto ? precioParaMargen(margenMin, p.coste, com, reglas, l.canalNuestro) : p.suelo
+  // La estrategia «margen» pide el doble del mínimo (sea % o euros)
+  const min = gananciaMinima(p, reglas)
+  const doble = p.estrategia === 'margen' ? 2 : 1
+  let suelo: number | null = !p.sueloAuto
+    ? p.suelo
+    : min.tipo === 'eur'
+      ? precioParaGanancia(min.valor * doble, p.coste, com, reglas, l.canalNuestro)
+      : precioParaMargen(min.valor * doble, p.coste, com, reglas, l.canalNuestro)
   let sueloMotivo: string | null = null
   if (p.sueloAuto && suelo == null) sueloMotivo = pIn.coste != null && !(pIn.coste > 0) ? 'el coste está a cero (revísalo en Productos)' : p.coste == null ? 'falta el coste del producto' : com.refPct == null ? 'faltan las comisiones de Amazon' : 'las comisiones no dejan margen a ningún precio'
   // Un suelo a mano nunca puede quedar por debajo de perder dinero si se sabe el coste: se avisa, pero manda la persona

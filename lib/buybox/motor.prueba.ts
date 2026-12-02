@@ -1,4 +1,4 @@
-import { compararCanales, decidir, limites, margenA, precioParaGanar, precioParaMargen, proximaLectura, REGLAS_POR_DEFECTO, type Comisiones, type Lectura, type Producto, type Reglas } from './motor'
+import { compararCanales, decidir, gananciaMinima, limites, margenA, precioParaGanancia, precioParaGanar, precioParaMargen, proximaLectura, REGLAS_POR_DEFECTO, type Comisiones, type Lectura, type Producto, type Reglas } from './motor'
 
 let fallos = 0
 const ok = (n: string, bien: boolean, d: unknown = '') => {
@@ -161,6 +161,24 @@ console.log('\nTasa digital y envío propio (Shoplamp, B01MU834SI a 17,95 en Esp
   const con = margenA(17.95, 3.66, com, { ...base, envioFbm: 3.6, tasaDigital: 0.03 }, 'FBM')!
   // 14,83 − 3,66 − 1,44 × 1,03 − 3,60 = 6,09
   ok('con la tasa digital y 3,60 de envío: 6,09 €', con.importe === 6.09, con)
+}
+
+console.log('\nSuelo como ganancia mínima en euros (2 dic 2026, Enrique: 7 € por producto)')
+{
+  const com: Comisiones = { refPct: 0.15, fba: null, fbaSiFba: 4, otras: 0 }
+  const r = { ...R, ivaPct: 21, comisionesConIva: false, envioFbm: 3.6, tasaDigital: 0.03 }
+  const p7 = precioParaGanancia(7, 46.8, com, r, 'FBM')!
+  const m = margenA(p7, 46.8, com, r, 'FBM')!
+  ok('al precio del suelo, cada unidad deja 7 € (o un céntimo más)', m.importe >= 7 && m.importe < 7.02, { p7, m })
+  ok('sin coste no hay suelo', precioParaGanancia(7, null, com, r, 'FBM') === null)
+  ok('el del producto en € manda', JSON.stringify(gananciaMinima({ margenMinPct: 12, margenMinEur: 5 }, { margenMinPct: 10, margenMinEur: 7 })) === '{"tipo":"eur","valor":5,"de":"producto"}')
+  ok('el % del producto manda sobre los € de la cuenta', gananciaMinima({ margenMinPct: 12, margenMinEur: null }, { margenMinPct: 10, margenMinEur: 7 }).tipo === 'pct')
+  ok('sin nada en el producto, los € de la cuenta', JSON.stringify(gananciaMinima({ margenMinPct: null }, { margenMinPct: 10, margenMinEur: 7 })) === '{"tipo":"eur","valor":7,"de":"cuenta"}')
+  ok('sin € en ningún sitio, el % de la cuenta', gananciaMinima({ margenMinPct: null }, { margenMinPct: 10, margenMinEur: null }).tipo === 'pct')
+  const lim = limites(P({ coste: 46.8 }), L({ canalNuestro: 'FBM' }), com, { ...r, margenMinEur: 7 })
+  ok('el suelo automático sale de los 7 €', lim.suelo === p7, lim)
+  const lim2 = limites(P({ coste: 46.8, estrategia: 'margen' }), L({ canalNuestro: 'FBM' }), com, { ...r, margenMinEur: 7 })
+  ok('con la estrategia «margen», el doble (14 €)', lim2.suelo === precioParaGanancia(14, 46.8, com, r, 'FBM'), lim2)
 }
 
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTodo bien')

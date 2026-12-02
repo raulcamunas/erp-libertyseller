@@ -16,6 +16,8 @@ export interface ConfigUI {
   vigilar: boolean
   modo: 'activo' | 'simulacion'
   margenMinPct: number
+  /** Ganancia mínima por unidad en euros (migración 371). Si está, manda sobre el % */
+  margenMinEur: number | null
   techoExtraPct: number
   pasoBajada: number
   pasoSubidaPct: number
@@ -84,6 +86,10 @@ export interface FilaBB {
   dinamico: boolean
   estrategia: Estrategia
   margenMinPct: number | null
+  /** Ganancia mínima por unidad de este producto (moneda del país). null = su % o lo de la cuenta */
+  margenMinEur: number | null
+  /** El mínimo que manda en este producto (lib/buybox/motor.ts · gananciaMinima) */
+  gananciaMinima: { tipo: 'eur' | 'pct'; valor: number; de: 'producto' | 'cuenta' }
   /** Coste por unidad en EUROS (el de la ficha de Productos de Sellerboard, o el puesto aquí a mano) */
   coste: number | null
   costeOrigen: 'manual' | 'sellerboard' | null

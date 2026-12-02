@@ -2,7 +2,7 @@ import 'server-only'
 import { createServiceClient } from '@/lib/supabase/service'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { marketplaceById } from '@/lib/types/amazon'
-import { compararCanales, precioParaGanar, type Canal, type Comisiones, type Estrategia, type Lectura, type Oferta, type Producto } from './motor'
+import { compararCanales, gananciaMinima, precioParaGanar, type Canal, type Comisiones, type Estrategia, type Lectura, type Oferta, type Producto } from './motor'
 import { configDeFila, configPorDefecto, reglasConEnvio, reglasDe, type ConfigBB } from './servidor'
 import { perfilesDeEnvioDeCuenta } from '@/lib/ventas/panel-servidor'
 import type { PerfilEnvio } from '@/lib/ventas/envio'
@@ -142,7 +142,7 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
     const com: Comisiones = { refPct: num(e.fee_ref_pct), fba: num(e.fee_fba), fbaSiFba: num(e.fee_fba_si_fba), otras: num(e.fee_otras) }
     const producto: Producto = {
       sku, dinamico: Boolean(p?.dinamico), estrategia: ((p?.estrategia as Estrategia) ?? 'ganar'), suelo: num(p?.suelo), techo: num(p?.techo),
-      sueloAuto: p ? p.suelo_auto !== false : true, techoAuto: p ? p.techo_auto !== false : true, margenMinPct: num(p?.margen_min_pct),
+      sueloAuto: p ? p.suelo_auto !== false : true, techoAuto: p ? p.techo_auto !== false : true, margenMinPct: num(p?.margen_min_pct), margenMinEur: num(p?.margen_min_eur),
       coste: coste != null ? Math.round(coste * fx * 100) / 100 : null,
     }
     const lect: Lectura = {
@@ -161,7 +161,7 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
       margenActual: num(e.margen_actual), margenActualPct: num(e.margen_actual_pct), margenGanar: num(e.margen_ganar), margenGanarPct: num(e.margen_ganar_pct),
       decision: (e.decision as string | null) ?? null, objetivo: num(e.precio_objetivo), motivo: (e.motivo as string | null) ?? null,
       leidoAt: (e.leido_at as string | null) ?? null, cambiadoAt: (e.cambiado_at as string | null) ?? null, buyboxDesde: (e.buybox_desde as string | null) ?? null,
-      dinamico: producto.dinamico, estrategia: producto.estrategia, margenMinPct: producto.margenMinPct,
+      dinamico: producto.dinamico, estrategia: producto.estrategia, margenMinPct: producto.margenMinPct, margenMinEur: producto.margenMinEur ?? null, gananciaMinima: gananciaMinima(producto, reglas),
       coste, costeOrigen: costeManual != null ? 'manual' : costeSb != null ? 'sellerboard' : null,
       feeRefPct: com.refPct, feeFba: com.fba, feeFbaSiFba: com.fbaSiFba,
       calc: { ivaPct: reglas.ivaPct, comisionesConIva: reglas.comisionesConIva, envioFbm: reglas.envioFbm, tasaDigital: reglas.tasaDigital ?? 0, otras: num(e.fee_otras), costeLocal: producto.coste },
@@ -257,6 +257,7 @@ export interface CambiosProducto {
   sueloAuto?: boolean
   techoAuto?: boolean
   margenMinPct?: number | null
+  margenMinEur?: number | null
   coste?: number | null
 }
 
@@ -266,7 +267,7 @@ export function validarCambios(c: Record<string, unknown>): CambiosProducto | st
   const out: CambiosProducto = {}
   if ('dinamico' in c) out.dinamico = Boolean(c.dinamico)
   if ('estrategia' in c) { if (!ESTRATEGIAS_OK.has(String(c.estrategia))) return 'Estrategia desconocida'; out.estrategia = c.estrategia as Estrategia }
-  for (const k of ['suelo', 'techo', 'margenMinPct', 'coste'] as const) {
+  for (const k of ['suelo', 'techo', 'margenMinPct', 'margenMinEur', 'coste'] as const) {
     if (k in c) {
       const v = c[k] == null || c[k] === '' ? null : Number(c[k])
       if (v != null && (!Number.isFinite(v) || v < 0 || v > 100_000)) return `Valor no válido en ${k}`
@@ -291,10 +292,17 @@ export async function guardarProductos(connectionId: string, items: Array<{ mkt:
     ...(cambios.sueloAuto !== undefined ? { suelo_auto: cambios.sueloAuto } : {}),
     ...(cambios.techoAuto !== undefined ? { techo_auto: cambios.techoAuto } : {}),
     ...(cambios.margenMinPct !== undefined ? { margen_min_pct: cambios.margenMinPct } : {}),
+    ...(cambios.margenMinEur !== undefined ? { margen_min_eur: cambios.margenMinEur } : {}),
     ...(cambios.coste !== undefined ? { coste: cambios.coste } : {}),
   }))
   for (let i = 0; i < filas.length; i += 500) {
-    const { error } = await s.from('bb_productos').upsert(filas.slice(i, i + 500), { onConflict: 'connection_id,marketplace_id,sku' })
+    let { error } = await s.from('bb_productos').upsert(filas.slice(i, i + 500), { onConflict: 'connection_id,marketplace_id,sku' })
+    // Sin la migración 371: si no se pide un mínimo en euros, se guarda lo demás; si se pide, se dice qué falta
+    if (error && /margen_min_eur/.test(error.message)) {
+      if (cambios.margenMinEur != null) throw new Error('Para la ganancia mínima en euros falta lanzar la migración 371 (371_buybox_ganancia_minima.sql)')
+      const sinEur = filas.slice(i, i + 500).map((f) => Object.fromEntries(Object.entries(f).filter(([k]) => k !== 'margen_min_eur')))
+      ;({ error } = await s.from('bb_productos').upsert(sinEur, { onConflict: 'connection_id,marketplace_id,sku' }))
+    }
     if (error) throw error
   }
   // Que se lean ya (y el motor actúe con lo nuevo)
@@ -319,6 +327,7 @@ const CAMPOS_CONFIG: Record<string, { col: string; tipo: 'bool' | 'num' | 'txt' 
   vigilar: { col: 'vigilar', tipo: 'bool' },
   modo: { col: 'modo', tipo: 'txt', valores: ['activo', 'simulacion'] },
   margenMinPct: { col: 'margen_min_pct', tipo: 'num', min: 0, max: 90 },
+  margenMinEur: { col: 'margen_min_eur', tipo: 'num', min: 0, max: 10_000 },
   techoExtraPct: { col: 'techo_extra_pct', tipo: 'num', min: 0, max: 500 },
   pasoBajada: { col: 'paso_bajada', tipo: 'num', min: 0, max: 50 },
   pasoSubidaPct: { col: 'paso_subida_pct', tipo: 'num', min: 0, max: 50 },
@@ -354,7 +363,7 @@ export async function guardarConfig(connectionId: string, cambios: Record<string
     else if (c.tipo === 'txt') { if (!c.valores!.includes(String(v))) return `Valor no válido en ${k}`; fila[c.col] = String(v) }
     else if (c.tipo === 'arr') fila[c.col] = (Array.isArray(v) ? v : String(v ?? '').split(/[\s,;]+/)).map((x) => String(x).trim()).filter(Boolean).slice(0, 200)
     else {
-      if (v == null || v === '') { if (k === 'envioFbm') { fila[c.col] = null; continue } return `Falta ${k}` }
+      if (v == null || v === '') { if (k === 'envioFbm' || k === 'margenMinEur') { fila[c.col] = null; continue } return `Falta ${k}` }
       const n = Number(v)
       if (!Number.isFinite(n) || n < (c.min ?? -Infinity) || n > (c.max ?? Infinity)) return `${k} fuera de rango (${c.min}–${c.max})`
       fila[c.col] = n
@@ -368,6 +377,7 @@ export async function guardarConfig(connectionId: string, cambios: Record<string
     for (const c of BLINDAJE) delete fila[c]
     ;({ error } = await s.from('bb_config').upsert(fila, { onConflict: 'connection_id' }))
   }
+  if (error && /margen_min_eur/.test(error.message)) return 'Para la ganancia mínima en euros falta lanzar la migración 371 (371_buybox_ganancia_minima.sql)'
   if (error) throw error
   olvidarMemo()
   return null
