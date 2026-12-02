@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { fail, errorResponse, requireAmazonAdmin } from '@/lib/amazon/api'
 import { EntraisError } from '@/lib/entrais/api'
 import { eanValido, erroresDeOferta, limpiarEan, type OfertaParaSubir } from '@/lib/pccomponentes/datos'
-import { MiraklError, buscarProductosPorEan, faltaConfigurarPcc, leerErroresDeImportacion, leerImportacion, leerTodasLasOfertas, subirOfertas } from '@/lib/pccomponentes/mirakl'
+import { MiraklError, buscarProductosPorEan, faltaConfigurarPcc, leerErroresDeImportacion, leerImportacion, leerTodasLasOfertas, OfertasLeyendose, releerOfertas, subirOfertas } from '@/lib/pccomponentes/mirakl'
 import { buscarProductos, productosDelProveedor } from '@/lib/pccomponentes/proveedor'
 
 /**
@@ -39,8 +39,14 @@ export async function GET(request: NextRequest) {
     const accion = q.get('accion')
 
     if (accion === 'ofertas') {
-      const lectura = await leerTodasLasOfertas(5000, { forzar: q.get('fresco') === '1' })
-      return NextResponse.json({ ofertas: lectura.ofertas, total: lectura.total, deCache: lectura.deCache === true, edadSegundos: lectura.edadSegundos ?? 0 })
+      // Nunca lee la lista en directo (PcComponentes corta a las pocas páginas): lo guardado al momento y, si toca, se relee por detrás (lib/pccomponentes/mirakl.ts)
+      try {
+        const lectura = q.get('fresco') === '1' ? releerOfertas() : await leerTodasLasOfertas()
+        return NextResponse.json({ ofertas: lectura.ofertas, total: lectura.total, deCache: lectura.deCache === true, edadSegundos: lectura.edadSegundos ?? 0, releyendo: lectura.releyendo === true })
+      } catch (e) {
+        if (e instanceof OfertasLeyendose) return NextResponse.json({ leyendo: true, mensaje: e.message }, { status: 202 })
+        throw e
+      }
     }
 
     if (accion === 'proveedor') {
@@ -51,8 +57,8 @@ export async function GET(request: NextRequest) {
     if (accion === 'producto') {
       const ean = limpiarEan(q.get('ean'))
       if (!ean) return fail(400, 'Ese EAN no es válido (8, 12, 13 o 14 cifras con su dígito de control)')
-      const [catalogo, ofertas] = await Promise.all([buscarProductosPorEan([ean]), leerTodasLasOfertas()])
-      return NextResponse.json({ ean, enCatalogo: catalogo.get(ean) ?? null, nuestraOferta: ofertas.ofertas.find((o) => o.ean === ean) ?? null })
+      const [catalogo, ofertas] = await Promise.all([buscarProductosPorEan([ean]), leerTodasLasOfertas().catch((e) => (e instanceof OfertasLeyendose ? null : Promise.reject(e)))])
+      return NextResponse.json({ ean, enCatalogo: catalogo.get(ean) ?? null, nuestraOferta: ofertas?.ofertas.find((o) => o.ean === ean) ?? null, ofertasLeyendose: ofertas === null })
     }
 
     if (accion === 'importacion') {

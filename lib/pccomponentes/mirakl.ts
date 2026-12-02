@@ -126,14 +126,22 @@ export async function leerOfertas(desde = 0, max = 100): Promise<{ ofertas: Ofer
  * `GET /api/offers` admite muy pocas llamadas por minuto: contesta 429 con `Retry-After: 20-25` y alcanza con unas recargas seguidas, o con comprobar
  * un par de productos, para quedarse sin ellas. La cuenta (`/api/account`) no tiene ese problema.
  *
- * Así que la lista se guarda un minuto en memoria, se tira cuando se sube una oferta (para ver lo recién subido) y, si PcComponentes corta, se sirve la última
- * que hubiera aunque sea más vieja: es mejor enseñar lo de hace tres minutos, y decirlo, que dejar la pantalla en rojo.
+ * Así que la lista se guarda en memoria y la pantalla siempre recibe la última guardada (diciendo de cuándo es); con más de un minuto, o tras subir una
+ * oferta, se relee por detrás. Es mejor enseñar lo de hace tres minutos, y decirlo, que dejar la pantalla en rojo.
  */
 const FRESCURA_OFERTAS_MS = 60_000
-let cacheDeOfertas: { guardadoEn: number; valor: { ofertas: OfertaPcc[]; total: number } } | null = null
+let cacheDeOfertas: { guardadoEn: number; caducada: boolean; valor: { ofertas: OfertaPcc[]; total: number } } | null = null
+/**
+ * La lectura entera que está en marcha. LA PANTALLA YA NO LEE LA LISTA EN DIRECTO (2 dic 2026): con 1.882 ofertas son 19 páginas, PcComponentes corta a las
+ * pocas y el cron de precios dinámicos lee la misma lista, así que «Ofertas» se quedaba en «espera 25 s» siempre. Ahora la pantalla recibe al momento la
+ * última lista guardada (diciendo de cuándo es) y, si tiene más de un minuto, se relee POR DETRÁS aguantando el límite. Quien llega mientras hay una lectura
+ * en marcha (el cron, otra pantalla) se suma a esa en vez de pedir otra.
+ */
+let lecturaEnCurso: Promise<LecturaDeOfertas> | null = null
 
+/** Tras subir ofertas: lo guardado se sigue enseñando, pero se relee por detrás en la próxima consulta */
 export function olvidarLasOfertas(): void {
-  cacheDeOfertas = null
+  if (cacheDeOfertas) cacheDeOfertas.caducada = true
 }
 
 export interface LecturaDeOfertas {
@@ -143,44 +151,84 @@ export interface LecturaDeOfertas {
   deCache?: boolean
   /** Si sale de la memoria, cuánto hace que se leyó */
   edadSegundos?: number
+  /** Se está releyendo por detrás: la pantalla puede volver a preguntar en unos segundos */
+  releyendo?: boolean
 }
 
-/** TODAS las ofertas, página a página. Con un tope: una tienda con decenas de miles no cabe en una petición */
+/** No hay ninguna lista guardada todavía (el servidor acaba de arrancar) y se está leyendo por detrás: la pantalla vuelve a preguntar */
+export class OfertasLeyendose extends Error {
+  constructor() {
+    super('Leyendo las ofertas de PcComponentes por detrás: su límite deja muy pocas lecturas por minuto y la lista entera tarda 1-3 minutos. Se cargan solas.')
+  }
+}
+
+/** Lee la lista entera aguantando el límite de PcComponentes (espera y sigue). Si ya hay una lectura en marcha, devuelve esa */
+function lecturaCompleta(tope: number): Promise<LecturaDeOfertas> {
+  if (!lecturaEnCurso) {
+    lecturaEnCurso = leerPaginas(tope).finally(() => {
+      lecturaEnCurso = null
+    })
+  }
+  return lecturaEnCurso
+}
+
+/** Lanza la lectura por detrás sin esperarla (un fallo se queda en el registro: la próxima consulta lo vuelve a intentar) */
+function releerPorDetras(tope: number): void {
+  lecturaCompleta(tope).catch((e) => console.error('[pccomponentes] lectura de ofertas por detrás', e instanceof Error ? e.message : e))
+}
+
+function desdeLaMemoria(): LecturaDeOfertas | null {
+  if (!cacheDeOfertas) return null
+  return { ...cacheDeOfertas.valor, deCache: true, edadSegundos: Math.round((Date.now() - cacheDeOfertas.guardadoEn) / 1000), releyendo: lecturaEnCurso !== null }
+}
+
+/**
+ * TODAS las ofertas. Con un tope: una tienda con decenas de miles no cabe.
+ *   · `forzar` (el cron de precios): una lectura de verdad, aguantando el límite; si ya hay una en marcha, espera a esa.
+ *   · sin `forzar` (la pantalla): lo guardado AL MOMENTO, y si tiene más de un minuto se relee por detrás. Sin nada guardado lanza `OfertasLeyendose`.
+ */
 export async function leerTodasLasOfertas(tope = 5000, opciones: { forzar?: boolean } = {}): Promise<LecturaDeOfertas> {
-  if (cacheDeOfertas && !opciones.forzar && Date.now() - cacheDeOfertas.guardadoEn < FRESCURA_OFERTAS_MS) {
-    return { ...cacheDeOfertas.valor, deCache: true, edadSegundos: Math.round((Date.now() - cacheDeOfertas.guardadoEn) / 1000) }
-  }
-  try {
-    const salida: OfertaPcc[] = []
-    let total = 0
-    let esperas = 0
-    for (let desde = 0; salida.length < tope; desde += 100) {
-      let p: { ofertas: OfertaPcc[]; total: number }
-      try {
-        p = await leerOfertas(desde, 100)
-      } catch (e) {
-        // La pasada del cron (forzar) aguanta el límite: espera y sigue con la misma página. La pantalla no (falla enseguida, ver arriba)
-        if (opciones.forzar && e instanceof MiraklError && e.estado === 429 && esperas < 8) {
-          esperas += 1
-          await new Promise((r) => setTimeout(r, 30_000))
-          desde -= 100
-          continue
-        }
-        throw e
+  if (opciones.forzar) return lecturaCompleta(tope)
+  if (cacheDeOfertas && (cacheDeOfertas.caducada || Date.now() - cacheDeOfertas.guardadoEn >= FRESCURA_OFERTAS_MS)) releerPorDetras(tope)
+  const guardada = desdeLaMemoria()
+  if (guardada) return guardada
+  releerPorDetras(tope)
+  throw new OfertasLeyendose()
+}
+
+/** La pantalla pide «Actualizar»: se relee por detrás y se devuelve lo guardado (o `OfertasLeyendose` si no hay nada) */
+export function releerOfertas(tope = 5000): LecturaDeOfertas {
+  releerPorDetras(tope)
+  const guardada = desdeLaMemoria()
+  if (!guardada) throw new OfertasLeyendose()
+  return guardada
+}
+
+async function leerPaginas(tope: number): Promise<LecturaDeOfertas> {
+  const salida: OfertaPcc[] = []
+  let total = 0
+  let esperas = 0
+  for (let desde = 0; salida.length < tope; desde += 100) {
+    let p: { ofertas: OfertaPcc[]; total: number }
+    try {
+      p = await leerOfertas(desde, 100)
+    } catch (e) {
+      // Aguanta el límite: espera y sigue con la misma página (hasta 12 veces: la lista entera puede pedir varias esperas)
+      if (e instanceof MiraklError && e.estado === 429 && esperas < 12) {
+        esperas += 1
+        await new Promise((r) => setTimeout(r, 30_000))
+        desde -= 100
+        continue
       }
-      total = p.total
-      salida.push(...p.ofertas)
-      if (p.ofertas.length < 100 || salida.length >= total) break
+      throw e
     }
-    const valor = { ofertas: salida.slice(0, tope), total }
-    cacheDeOfertas = { guardadoEn: Date.now(), valor }
-    return valor
-  } catch (error) {
-    if (error instanceof MiraklError && error.estado === 429 && cacheDeOfertas) {
-      return { ...cacheDeOfertas.valor, deCache: true, edadSegundos: Math.round((Date.now() - cacheDeOfertas.guardadoEn) / 1000) }
-    }
-    throw error
+    total = p.total
+    salida.push(...p.ofertas)
+    if (p.ofertas.length < 100 || salida.length >= total) break
   }
+  const valor = { ofertas: salida.slice(0, tope), total }
+  cacheDeOfertas = { guardadoEn: Date.now(), caducada: false, valor }
+  return valor
 }
 
 /**

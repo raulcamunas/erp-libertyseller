@@ -71,18 +71,36 @@ export function PanelPccomponentes({ estado }: { estado: EstadoDelPanel }) {
   const [esperaFin, setEsperaFin] = useState<number | null>(null)
   const [ahora, setAhora] = useState(() => Date.now())
 
+  // El servidor ya no lee la lista en directo: da la última guardada y la relee por detrás. Mientras lee, se le vuelve a preguntar sola cada 15-20 s
+  const [leyendo, setLeyendo] = useState<string | null>(null)
+  const sondeo = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cargarRef = useRef<(fresco: boolean) => Promise<void>>(async () => undefined)
+  useEffect(() => () => {
+    if (sondeo.current) clearTimeout(sondeo.current)
+  }, [])
   const cargarOfertas = useCallback(async (fresco: boolean) => {
     ultimoFresco.current = fresco
     setEsperaFin(null)
     setCargandoLista(true)
-    const r = await pedir<{ ofertas: OfertaPcc[]; total: number; deCache: boolean; edadSegundos: number }>(`/api/pccomponentes?accion=ofertas${fresco ? '&fresco=1' : ''}`)
+    if (sondeo.current) clearTimeout(sondeo.current)
+    sondeo.current = null
+    const r = await pedir<{ ofertas?: OfertaPcc[]; total?: number; deCache?: boolean; edadSegundos?: number; releyendo?: boolean; leyendo?: boolean; mensaje?: string }>(`/api/pccomponentes?accion=ofertas${fresco ? '&fresco=1' : ''}`)
     setCargandoLista(false)
-    if (r.ok) {
-      reintentos.current = 0
+    if (r.ok && r.datos.leyendo) {
       setErrorLista(null)
-      setLista({ ofertas: r.datos.ofertas, total: r.datos.total, deCache: r.datos.deCache, leidoAt: new Date(Date.now() - r.datos.edadSegundos * 1000).toISOString() })
+      setLeyendo(r.datos.mensaje ?? 'Leyendo las ofertas de PcComponentes por detrás…')
+      sondeo.current = setTimeout(() => void cargarRef.current(false), 15_000)
       return
     }
+    if (r.ok && r.datos.ofertas) {
+      reintentos.current = 0
+      setErrorLista(null)
+      setLeyendo(null)
+      setLista({ ofertas: r.datos.ofertas, total: r.datos.total ?? r.datos.ofertas.length, deCache: r.datos.deCache === true, leidoAt: new Date(Date.now() - (r.datos.edadSegundos ?? 0) * 1000).toISOString() })
+      if (r.datos.releyendo) sondeo.current = setTimeout(() => void cargarRef.current(false), 20_000)
+      return
+    }
+    if (r.ok) return
     setErrorLista(r.error)
     const espera = /espera (\d+) s/.exec(r.error)
     if (espera) {
@@ -90,6 +108,7 @@ export function PanelPccomponentes({ estado }: { estado: EstadoDelPanel }) {
       setEsperaFin(Date.now() + (Number(espera[1]) + 2) * 1000)
     }
   }, [])
+  cargarRef.current = cargarOfertas
 
   // La lista solo se pide cuando se necesita: al abrir «Ofertas» o «Probar» por primera vez
   const necesitaLista = estado.tipo === 'ok' && (pestana === 'ofertas' || pestana === 'probar')
@@ -192,7 +211,7 @@ export function PanelPccomponentes({ estado }: { estado: EstadoDelPanel }) {
                 {lista ? (
                   <TablaDeOfertas ofertas={lista.ofertas} total={lista.total} />
                 ) : (
-                  !errorLista && <div className="flex items-center gap-2 text-[12px] text-[var(--ls-t3)]"><Loader2 className="h-3 w-3 animate-spin" /> Leyendo las ofertas de la tienda…</div>
+                  !errorLista && <div className="flex items-center gap-2 text-[12px] text-[var(--ls-t3)]"><Loader2 className="h-3 w-3 animate-spin" /> {leyendo ?? 'Leyendo las ofertas de la tienda…'}</div>
                 )}
               </div>
             )}
