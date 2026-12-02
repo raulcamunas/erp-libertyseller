@@ -3,7 +3,7 @@ import { errorResponse, fail, requireAmazonAdmin } from '@/lib/amazon/api'
 import { cuentaAuditada, MERCADO_AUDITADO } from '@/lib/auditor-stock/auditar'
 import { contrastar } from '@/lib/auditor-stock/contraste'
 import { isMissingSchema } from '@/lib/plataforma/eventos'
-import { probarConexion } from '@/lib/prestashop/cliente'
+import { leerTodo, probarConexion } from '@/lib/prestashop/cliente'
 import {
   anotarPrueba,
   claveDe,
@@ -20,6 +20,8 @@ import { claveValida, normalizarUrlTienda } from '@/lib/prestashop/url'
  *   guardar   la dirección y, si viene, la clave (cifrada).
  *   probar    llama a la tienda con lo guardado y dice qué ha encontrado.
  *   contrastar  lee el stock de la tienda y lo cruza con el de Amazon.
+ *   precios   (solo lectura) el precio de cada producto y talla, su marca y sus rebajas: para sacar el PVP tienda del que salen los
+ *             COGS de ShoesF (2 dic 2026). Lo que la clave no deje leer va en `faltan`, sin cortar lo demás.
  *   quitar    borra la conexión.
  *
  * LA CLAVE ENTRA Y NO SALE. Se lee del cuerpo de `guardar`, se cifra y se guarda;
@@ -86,6 +88,24 @@ export async function POST(request: NextRequest) {
         const informe = await contrastar(clientId, cuenta.connectionId, MERCADO_AUDITADO)
         if ('error' in informe) return fail(400, informe.error)
         return NextResponse.json({ ok: true, informe })
+      }
+
+      if (body.accion === 'precios') {
+        const conexion = await claveDe(clientId)
+        if (!conexion) return fail(404, 'Primero hay que guardar la dirección y la clave.')
+        const faltan: string[] = []
+        const leer = (recurso: string, campos: string[]) =>
+          leerTodo(conexion, recurso, campos).catch((e) => {
+            faltan.push(`${recurso}: ${e instanceof Error ? e.message : 'no se ha podido leer'}`)
+            return [] as Record<string, unknown>[]
+          })
+        const productos = await leer('products', ['id', 'reference', 'ean13', 'price', 'id_manufacturer', 'id_tax_rules_group', 'active'])
+        const combinaciones = await leer('combinations', ['id', 'id_product', 'reference', 'ean13', 'price'])
+        const fabricantes = await leer('manufacturers', ['id', 'name'])
+        const rebajas = await leer('specific_prices', ['id', 'id_product', 'id_product_attribute', 'reduction', 'reduction_type', 'reduction_tax', 'price', 'from', 'to', 'id_customer', 'id_group', 'id_country', 'from_quantity'])
+        const impuestos = await leer('tax_rules', ['id', 'id_tax_rules_group', 'id_country', 'id_tax'])
+        const tasas = await leer('taxes', ['id', 'rate'])
+        return NextResponse.json({ ok: true, productos, combinaciones, fabricantes, rebajas, impuestos, tasas, faltan })
       }
 
       if (body.accion === 'quitar') {
