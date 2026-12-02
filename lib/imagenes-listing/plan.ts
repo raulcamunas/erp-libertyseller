@@ -149,3 +149,26 @@ spelling and accents). identico = true only if the render has exactly the same p
 and the same logos and illustrations, and NO text that is not on the real item. List every difference.`
 
 export const ESQUEMA_TEXTO_IMPRESO: Esquema = obj({ texto_real: S, texto_generado: S, identico: B, diferencias: lista(S) })
+
+/* ------------------------------------------------------------------------------------------------ LAS TRADUCCIONES */
+export const ESQUEMA_TRADUCCION: Esquema = obj({ textos: lista(obj({ id: S, texto: S })) })
+
+export const instruccionesDeTraduccion = (lengua: string, mercado: string, notas: string) => `Eres el copywriter nativo en ${lengua} de Liberty Seller, una agencia de
+Amazon. Te paso los textos que van impresos en las imágenes del listing de un producto (titulares, beneficios, partes, comparativa, pasos, lo que
+incluye, preguntas, un sello de marca), en español de España, cada uno con su id. Devuelve cada uno en ${lengua} para ${mercado}, con el mismo id:
+- NO es una traducción literal: es lo que escribiría el mejor vendedor nativo de esa categoría, con el mismo sentido, los mismos datos y el mismo
+  tono, natural y con gancho. Sin inventar nada y sin quitar ningún dato.
+- TIENE QUE CABER en el mismo hueco de la imagen: no más largo que el español. Si el idioma alarga, busca la forma corta y natural. Titulares de
+  3 a 8 palabras.
+- Cifras, medidas y unidades, las mismas, con la puntuación de los números propia de ese idioma.
+- La marca y los nombres de modelo no se traducen. Mayúsculas y minúsculas como en el original, con la ortografía y la tipografía del idioma.
+- Si te paso búsquedas reales de compradores de ese mercado, usa esas palabras cuando encajen de forma natural: son las que escriben al buscar.
+- El id dice qué es cada texto (titular, subtitulo, titulo, texto, detalle, valor = una cifra o dato corto, etiqueta, nosotros / ellos = nuestro
+  producto frente a la alternativa barata, nuestro / suyo, cantidad, pieza, para_que, ideal_para, pregunta, respuesta, sello = tres líneas cortas).
+- ${notas}
+Devuelve TODOS los textos que te paso, cada uno con su id exacto.`
+
+export const instruccionesDeAcortar = (lengua: string) => `Eres el editor nativo en ${lengua} de Liberty Seller. Estos textos de imágenes de Amazon,
+traducidos del español, son más largos que el original y no caben en su hueco. Reescríbelos en ${lengua} sin pasar del máximo de caracteres de cada
+uno: el mismo sentido y los mismos datos, naturales y con gancho, con palabras más cortas y quitando lo accesorio; nunca abreviaturas raras ni
+telegramas. Devuelve TODOS, cada uno con su id exacto.`

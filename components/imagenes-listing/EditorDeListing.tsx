@@ -7,13 +7,16 @@
  *   Diseño   — tipografías, colores y estilos de cada pieza, para las 11 a la vez (gratis)
  *   Producto — el banco de fotos, lo que se sabe del producto y los botones para crear o rehacer con IA
  * Todo se guarda solo (un segundo después del último cambio). Descargar pasa por el optimizador (exportar.ts): JPEG con la calidad justa, sueltas o en ZIP.
+ * Idiomas (idiomas.ts): la barra de encima de la imagen cambia los textos de TODO el editor a francés, italiano, alemán o inglés; lo que no es
+ * texto (fotos, escenas, iconos, diseño) es el mismo en todos. La descarga puede llevar varios idiomas, cada uno en su carpeta del ZIP.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, Download, EyeOff, ImagePlus, Loader2, Maximize2, Palette, Package, PenLine, Presentation, X } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, EyeOff, ImagePlus, Languages, Loader2, Maximize2, Palette, Package, PenLine, Presentation, RefreshCw, X } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { Boton, CabeceraDeModulo, Confirmacion, EstadoVacio, Esqueleto, Insignia, PanelLateral, Pestanas } from '@/components/ui-ls'
 import { completarDiseno, enlaceDeFuentes, PAREJAS, parejaDe } from '@/lib/imagenes-listing/estilos'
+import { aplicarTextos, datosDeIdioma, IDIOMAS, pendientes, separarEdicion, textosVacios, type Idioma, type IdiomaOEs, type TextosDeIdioma } from '@/lib/imagenes-listing/idiomas'
 import { IMAGENES, type AjustesDeImagen, type Diseno, type IdImagen, type KitDeMarca, type Plan, type Proyecto, type ProyectoCompleto } from '@/lib/imagenes-listing/tipos'
 import { cssDeFuentes, descargarBlob, esperarFuentes, formatoPeso, jpegOptimo, nombreDeArchivo, PERFILES, pintar, zip, type PerfilDePeso } from './exportar'
 import { PanelDiseno } from './PanelDiseno'
@@ -58,7 +61,7 @@ function useAncho<T extends HTMLElement>(): [(el: T | null) => void, number] {
 }
 
 /** El visor a pantalla completa: la imagen lo más grande que quepa, con flechas (y ← →) para pasar y Esc para cerrar */
-function Visor({ sel, onSel, onCerrar, plan, d, r, ajustes }: { sel: IdImagen; onSel: (id: IdImagen) => void; onCerrar: () => void; plan: Plan; d: Diseno; r: Recursos; ajustes: Proyecto['imagenes'] }) {
+function Visor({ sel, onSel, onCerrar, plan, d, r, ajustes, idioma }: { sel: IdImagen; onSel: (id: IdImagen) => void; onCerrar: () => void; plan: Plan; d: Diseno; r: Recursos; ajustes: Proyecto['imagenes']; idioma: IdiomaOEs }) {
   const [tam, setTam] = useState({ w: 0, h: 0 })
   const idx = IMAGENES.findIndex((i) => i.id === sel)
   const mover = useCallback((k: number) => onSel(IMAGENES[(idx + k + IMAGENES.length) % IMAGENES.length].id), [idx, onSel])
@@ -81,12 +84,12 @@ function Visor({ sel, onSel, onCerrar, plan, d, r, ajustes }: { sel: IdImagen; o
   return createPortal(
     <div role="dialog" aria-modal aria-label="Imagen a pantalla completa" className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-black/90 backdrop-blur-sm" onClick={onCerrar}>
       <div className="absolute left-0 right-0 top-0 flex items-center justify-between px-5 py-3 text-white" onClick={(e) => e.stopPropagation()}>
-        <span className="text-[14px] font-semibold">{nombreDeImagen(sel)} <span className="font-normal text-white/60">· {idx + 1} de {IMAGENES.length} · {W} × {H}</span></span>
+        <span className="text-[14px] font-semibold">{nombreDeImagen(sel)} <span className="font-normal text-white/60">· {idx + 1} de {IMAGENES.length} · {W} × {H}{idioma !== 'es' ? ` · ${datosDeIdioma(idioma).nombre}` : ''}</span></span>
         <button type="button" aria-label="Cerrar" className={boton} onClick={onCerrar}><X size={20} /></button>
       </div>
       <div className="flex items-center gap-5" onClick={(e) => e.stopPropagation()}>
         <button type="button" aria-label="Anterior" className={boton} onClick={() => mover(-1)}><ChevronLeft size={24} /></button>
-        <Vista key={`v-${sel}`} id={sel} plan={plan} d={d} r={r} ancho={ancho} composicion={ajustes[sel]?.composicion} className="rounded-[4px] shadow-2xl" />
+        <Vista key={`v-${sel}`} id={sel} plan={plan} d={d} r={r} ancho={ancho} composicion={ajustes[sel]?.composicion} idioma={idioma} className="rounded-[4px] shadow-2xl" />
         <button type="button" aria-label="Siguiente" className={boton} onClick={() => mover(1)}><ChevronRight size={24} /></button>
       </div>
     </div>,
@@ -118,6 +121,14 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
   const [exportando, setExportando] = useState<{ hecho: number; total: number } | null>(null)
   const [resultado, setResultado] = useState<Array<{ nombre: string; peso: number; calidad: number }>>([])
   const tocado = useRef({ plan: false, diseno: false, ajustes: false, info: false })
+  /* Los idiomas: el que se ve, sus textos y las rutas retocadas aquí que aún no están guardadas (o van de camino) */
+  const [idioma, setIdioma] = useState<IdiomaOEs>('es')
+  const [traducciones, setTraduccionesLocal] = useState<Partial<Record<Idioma, TextosDeIdioma>>>({})
+  const sinGuardarTrad = useRef<Partial<Record<Idioma, Set<string>>>>({})
+  const enVueloTrad = useRef<Partial<Record<Idioma, Set<string>>>>({})
+  const estadosTrad = useRef<Partial<Record<Idioma, string>>>({})
+  const [idiomasDescarga, setIdiomasDescarga] = useState<IdiomaOEs[]>(['es'])
+  const [rehacer, setRehacer] = useState(false)
   const finPlan = useRef<string | undefined>(undefined)
   const vistas = useRef<Partial<Record<IdImagen, VistaRef | null>>>({})
   const [refGrande, anchoGrande] = useAncho<HTMLDivElement>()
@@ -141,6 +152,31 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
       if (!tocado.current.diseno) setDisenoLocal(j.proyecto.diseno ? completarDiseno(j.proyecto.diseno, j.plan) : j.plan ? completarDiseno(null, j.plan) : null)
       if (!tocado.current.ajustes) setAjustesLocal(j.proyecto.imagenes ?? {})
       if (!tocado.current.info) setInfoLocal({ nombre: j.proyecto.nombre, marca: j.proyecto.marca, notas: j.proyecto.notas, asin: j.proyecto.asin ?? '', busquedas: j.proyecto.busquedas ?? '', sinPersonas: !!j.proyecto.sinPersonas })
+      // Los textos de cada idioma: los del servidor, con lo retocado aquí encima mientras no esté guardado
+      setTraduccionesLocal((local) => {
+        const nuevo: Partial<Record<Idioma, TextosDeIdioma>> = {}
+        for (const [i, t] of Object.entries(j.traducciones ?? {}) as Array<[Idioma, TextosDeIdioma]>) {
+          const propios = [...(sinGuardarTrad.current[i] ?? []), ...(enVueloTrad.current[i] ?? [])]
+          const l = local[i]
+          if (!propios.length || !l) { nuevo[i] = t; continue }
+          const m: TextosDeIdioma = { textos: { ...t.textos }, ia: t.ia, origen: { ...t.origen } }
+          for (const r of propios) {
+            if (l.textos[r] !== undefined) m.textos[r] = l.textos[r]
+            if (l.origen[r] !== undefined) m.origen[r] = l.origen[r]
+          }
+          nuevo[i] = m
+        }
+        for (const [i, t] of Object.entries(local) as Array<[Idioma, TextosDeIdioma]>) if (!nuevo[i] && (sinGuardarTrad.current[i]?.size || enVueloTrad.current[i]?.size)) nuevo[i] = t
+        return JSON.stringify(nuevo) === JSON.stringify(local) ? local : nuevo
+      })
+      // Aviso al terminar una traducción
+      for (const [i, t] of Object.entries(j.proyecto.traducciones ?? {}) as Array<[Idioma, NonNullable<Proyecto['traducciones']>[Idioma]]>) {
+        if (!t) continue
+        const antes = estadosTrad.current[i]
+        if (antes === 'generando' && t.estado === 'lista') toast.success(`Textos en ${datosDeIdioma(i).lengua}, listos${t.error ? ` (${t.error})` : ''}`)
+        if (antes === 'generando' && t.estado === 'error') toast.error(`No se ha podido traducir al ${datosDeIdioma(i).lengua}: ${t.error ?? 'error'}`)
+        estadosTrad.current[i] = t.estado
+      }
       setError(null)
     } catch (e) {
       setError((e as Error).message)
@@ -149,7 +185,8 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
 
   useEffect(() => { void cargar() }, [cargar])
 
-  const generando = !!datos && (datos.proyecto.plan.estado === 'generando' || Object.values(datos.escenas).some((e) => e?.estado === 'generando'))
+  const traduciendo = !!datos && Object.values(datos.proyecto.traducciones ?? {}).some((t) => t?.estado === 'generando')
+  const generando = !!datos && (datos.proyecto.plan.estado === 'generando' || Object.values(datos.escenas).some((e) => e?.estado === 'generando') || traduciendo)
   useEffect(() => {
     if (!generando) return
     const t = setInterval(() => void cargar(), 4000)
@@ -158,8 +195,8 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
 
   /* ------------------------------------------------------------------------------------------------ guardar solo */
   const guardarAhora = useRef<() => Promise<void>>(async () => undefined)
-  const estado = useRef({ plan, diseno, ajustes, info })
-  estado.current = { plan, diseno, ajustes, info }
+  const estado = useRef({ plan, diseno, ajustes, info, traducciones })
+  estado.current = { plan, diseno, ajustes, info, traducciones }
   const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendiente = useRef(false)
   guardarAhora.current = async () => {
@@ -172,11 +209,28 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
     if (tocado.current.diseno && s.diseno) cuerpo.diseno = s.diseno
     if (tocado.current.ajustes) cuerpo.imagenes = s.ajustes
     if (tocado.current.info) Object.assign(cuerpo, s.info)
+    // De cada idioma, solo las rutas retocadas (así no se pisa lo que haya traducido la IA mientras tanto)
+    const enviados: Array<[Idioma, string[]]> = []
+    const trad: Record<string, { textos: Record<string, string>; origen: Record<string, string> }> = {}
+    for (const [i, rutas] of Object.entries(sinGuardarTrad.current) as Array<[Idioma, Set<string>]>) {
+      const t = s.traducciones[i]
+      if (!rutas?.size || !t) continue
+      const lista = [...rutas]
+      trad[i] = { textos: Object.fromEntries(lista.filter((r) => t.textos[r] !== undefined).map((r) => [r, t.textos[r]])), origen: Object.fromEntries(lista.filter((r) => t.origen[r] !== undefined).map((r) => [r, t.origen[r]])) }
+      enviados.push([i, lista])
+      enVueloTrad.current[i] = new Set([...(enVueloTrad.current[i] ?? []), ...lista])
+      rutas.clear()
+    }
+    if (enviados.length) cuerpo.traducciones = trad
+    const soltar = () => { for (const [i, lista] of enviados) for (const r of lista) enVueloTrad.current[i]?.delete(r) }
     setGuardado('guardando')
     try {
       await api(`/api/imagenes-listing/${id}`, { method: 'PATCH', body: JSON.stringify(cuerpo) })
+      soltar()
       setGuardado(pendiente.current ? 'pendiente' : 'ok')
     } catch (e) {
+      soltar()
+      for (const [i, lista] of enviados) sinGuardarTrad.current[i] = new Set([...(sinGuardarTrad.current[i] ?? []), ...lista])
       pendiente.current = true
       setGuardado('error')
       toast.error(`No se ha guardado: ${(e as Error).message}`)
@@ -199,10 +253,26 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
   const setDiseno = (d: Diseno) => { tocado.current.diseno = true; setDisenoLocal(d); programar() }
   const setAjustes = (a: Proyecto['imagenes']) => { tocado.current.ajustes = true; setAjustesLocal(a); programar() }
   const setInfo = (i: Info) => { tocado.current.info = true; setInfoLocal(i); programar() }
+  const setTraduccion = (i: Idioma, t: TextosDeIdioma, cambiadas: string[]) => {
+    if (!cambiadas.length) return
+    const rutas = sinGuardarTrad.current[i] ?? new Set<string>()
+    for (const r of cambiadas) rutas.add(r)
+    sinGuardarTrad.current[i] = rutas
+    setTraduccionesLocal((x) => ({ ...x, [i]: t }))
+    programar()
+  }
 
   /* ------------------------------------------------------------------------------------------------ lo que pintan las plantillas */
   const fotos = useMemo(() => datos?.proyecto.fotos ?? [], [datos])
-  const planVisible = useMemo(() => (plan && fotos.length ? normalizarPlan(plan, fotos) : null), [plan, fotos])
+  /** El plan con los textos de un idioma encima (lo que no está traducido sale en español) */
+  const planDe = useCallback((i: IdiomaOEs): Plan | null => (!plan ? null : i === 'es' ? plan : aplicarTextos(plan, traducciones[i]?.textos ?? {})), [plan, traducciones])
+  const planIdioma = useMemo(() => planDe(idioma), [planDe, idioma])
+  const planVisible = useMemo(() => (planIdioma && fotos.length ? normalizarPlan(planIdioma, fotos) : null), [planIdioma, fotos])
+  const pendientesDe = useMemo(() => {
+    const salida: Partial<Record<Idioma, string[]>> = {}
+    if (plan) for (const i of IDIOMAS) if (traducciones[i.id]) salida[i.id] = pendientes(plan, traducciones[i.id])
+    return salida
+  }, [plan, traducciones])
   const recursos = useRecursos(datos, enlaces, planVisible, diseno)
   const d = diseno ?? (plan ? completarDiseno(null, plan) : null)
 
@@ -330,6 +400,28 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
     } catch (e) { toast.error((e as Error).message) }
   }
 
+  /* ------------------------------------------------------------------------------------------------ idiomas */
+  const traducir = async (idiomas: Idioma[], todo: boolean) => {
+    try {
+      await guardarAhora.current()
+      const j = await api<{ lanzados: Idioma[] }>(`/api/imagenes-listing/${id}`, { method: 'POST', body: JSON.stringify({ accion: 'traducir', idiomas, todo }) })
+      for (const i of j.lanzados) estadosTrad.current[i] = 'generando'
+      toast.success(j.lanzados.length ? `Traduciendo al ${j.lanzados.map((i) => datosDeIdioma(i).lengua).join(', ')}: menos de un minuto` : 'Ya se estaba traduciendo')
+      await cargar()
+    } catch (e) { toast.error((e as Error).message) }
+  }
+
+  useEffect(() => { if (panelDescarga) setIdiomasDescarga([idioma]) }, [panelDescarga]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRehacer(false) }, [idioma])
+
+  /** Los cambios del panel de la imagen: en español, al plan; en otro idioma, los textos a ese idioma y lo demás (fotos, iconos) al español */
+  const cambiarDesdePanel = (p: Plan) => {
+    if (idioma === 'es' || !plan) return setPlan(p)
+    const r = separarEdicion(plan, p, traducciones[idioma] ?? textosVacios())
+    setTraduccion(idioma, r.t, r.cambiados)
+    if (r.cambioEs) setPlan(r.planEs)
+  }
+
   const subirLogo = async (f: File) => {
     try {
       const l = await prepararLogo(f)
@@ -360,14 +452,14 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
 
   /* ------------------------------------------------------------------------------------------------ descargar (con el optimizador) */
   /** Pinta y optimiza las imágenes pedidas (la base de la descarga y de la presentación) */
-  const generarJpegs = async (ids: IdImagen[], perf: PerfilDePeso, lado: number, aplusAncho: number, alAvanzar: (n: number) => void) => {
+  const generarJpegs = async (ids: IdImagen[], perf: PerfilDePeso, lado: number, aplusAncho: number, alAvanzar: (n: number) => void, fuente: Partial<Record<IdImagen, VistaRef | null>> = vistas.current, carpeta = '') => {
     if (!d) return []
     const par = parejaDe(d.pareja)
     await esperarFuentes([par.titulo.familia, par.texto.familia])
     const css = await cssDeFuentes(d.pareja).catch(() => '')
     const salida: Array<{ id: IdImagen; nombre: string; blob: Blob; calidad: number; ancho: number; alto: number }> = []
     for (const [n, idImg] of ids.entries()) {
-      const v = vistas.current[idImg]
+      const v = fuente[idImg]
       v?.ajustar()
       const nodo = v?.nodo()
       if (!nodo) continue
@@ -375,26 +467,69 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
       const [sw, sh] = IMAGENES.find((x) => x.id === idImg)?.grupo === 'aplus' ? [aplusAncho, Math.round((aplusAncho * 1200) / 1940)] : [lado, lado]
       const lienzo = await pintar(nodo, W, H, sw, sh, css)
       const { blob, calidad } = await jpegOptimo(lienzo, perf)
-      salida.push({ id: idImg, nombre: archivoDeImagen(idImg), blob, calidad, ancho: sw, alto: sh })
+      salida.push({ id: idImg, nombre: `${carpeta}${archivoDeImagen(idImg)}`, blob, calidad, ancho: sw, alto: sh })
       alAvanzar(n + 1)
     }
     return salida
   }
 
-  const descargar = async (ids: IdImagen[]) => {
-    if (!d || !ids.length) return
+  /**
+   * Las imágenes de otro idioma se pintan fuera de la pantalla (las miniaturas son las del idioma que se ve): se montan, se espera a que
+   * carguen sus fotos y se devuelven sus vistas, con los textos ya ajustados.
+   */
+  const [oculto, setOculto] = useState<{ n: number; idioma: IdiomaOEs } | null>(null)
+  const vistasOcultas = useRef<Partial<Record<IdImagen, VistaRef | null>>>({})
+  const planOculto = useMemo(() => {
+    const p = oculto ? planDe(oculto.idioma) : null
+    return p && fotos.length ? normalizarPlan(p, fotos) : null
+  }, [oculto, planDe, fotos])
+  const prepararOculto = async (i: IdiomaOEs) => {
+    vistasOcultas.current = {}
+    setOculto((o) => ({ n: (o?.n ?? 0) + 1, idioma: i }))
+    const inicio = Date.now()
+    while (!IMAGENES.every((x) => vistasOcultas.current[x.id]?.nodo())) {
+      if (Date.now() - inicio > 15_000) throw new Error(`no se han podido preparar las imágenes en ${i === 'es' ? 'español' : datosDeIdioma(i).lengua}`)
+      await new Promise((r) => setTimeout(r, 60))
+    }
+    const imgs = IMAGENES.flatMap((x) => [...(vistasOcultas.current[x.id]?.nodo()?.querySelectorAll('img') ?? [])])
+    await Promise.all(imgs.map((im) => (im.complete ? null : new Promise((r) => { im.addEventListener('load', r, { once: true }); im.addEventListener('error', r, { once: true }) }))))
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    return { ...vistasOcultas.current }
+  }
+
+  const nombreIdioma = (i: IdiomaOEs) => (i === 'es' ? 'Español' : datosDeIdioma(i).nombre)
+  const codigoIdioma = (i: IdiomaOEs) => (i === 'es' ? 'ES' : datosDeIdioma(i).codigo)
+
+  /** Descarga en uno o varios idiomas (varios: una carpeta por idioma dentro del ZIP) */
+  const descargar = async (ids: IdImagen[], langs: IdiomaOEs[] = [idioma]) => {
+    if (!d || !ids.length || !langs.length) return
     const perf = PERFILES.find((p) => p.id === perfil) ?? PERFILES[1]
-    setExportando({ hecho: 0, total: ids.length })
+    const total = ids.length * langs.length
+    setExportando({ hecho: 0, total })
     setResultado([])
+    const conAvisos: string[] = []
     try {
-      const archivos = await generarJpegs(ids, perf, Number(ladoListing), tamAplus === '970' ? 970 : 1940, (n) => setExportando({ hecho: n, total: ids.length }))
+      const archivos: Awaited<ReturnType<typeof generarJpegs>> = []
+      for (const [k, lang] of langs.entries()) {
+        const fuente = lang === idioma ? vistas.current : await prepararOculto(lang)
+        if (lang !== idioma) {
+          const deTexto = ids.filter((x) => (fuente[x]?.avisos() ?? []).some((a) => /^(No cabe|Texto muy encogido|Hay demasiado texto)/.test(a)))
+          if (deTexto.length) conAvisos.push(`${nombreIdioma(lang)}: ${deTexto.map(nombreDeImagen).join(', ')}`)
+        }
+        const carpeta = langs.length > 1 ? `${codigoIdioma(lang)}/` : ''
+        archivos.push(...await generarJpegs(ids, perf, Number(ladoListing), tamAplus === '970' ? 970 : 1940, (n) => setExportando({ hecho: k * ids.length + n, total }), fuente, carpeta))
+      }
+      setOculto(null)
       const filas = archivos.map((a) => ({ nombre: a.nombre, peso: a.blob.size, calidad: a.calidad }))
-      if (archivos.length === 1) descargarBlob(archivos[0].blob, `${nombreDeArchivo(info.nombre)}-${archivos[0].nombre}`)
-      else if (archivos.length > 1) descargarBlob(await zip(archivos), `${nombreDeArchivo(info.nombre)}-listing.zip`)
+      const sufijo = langs.length === 1 && langs[0] !== 'es' ? `-${codigoIdioma(langs[0]).toLowerCase()}` : ''
+      if (archivos.length === 1) descargarBlob(archivos[0].blob, `${nombreDeArchivo(info.nombre)}${sufijo}-${archivos[0].nombre}`)
+      else if (archivos.length > 1) descargarBlob(await zip(archivos), `${nombreDeArchivo(info.nombre)}${sufijo}-listing${langs.length > 1 ? '-idiomas' : ''}.zip`)
       setResultado(filas)
-      const total = filas.reduce((t, f) => t + f.peso, 0)
-      toast.success(`${filas.length === 1 ? 'Imagen descargada' : `${filas.length} imágenes en ZIP`} · ${formatoPeso(total)}`)
+      const peso = filas.reduce((t, f) => t + f.peso, 0)
+      toast.success(`${filas.length === 1 ? 'Imagen descargada' : `${filas.length} imágenes en ZIP${langs.length > 1 ? ` (${langs.length} idiomas)` : ''}`} · ${formatoPeso(peso)}`)
+      if (conAvisos.length) toast.warning(`Textos encogidos o que no caben en ${conAvisos.join(' · ')}. Míralos en el editor con ese idioma.`, { duration: 15_000 })
     } catch (e) {
+      setOculto(null)
       toast.error(`No se ha podido descargar: ${(e as Error).message}`)
     } finally {
       setExportando(null)
@@ -405,23 +540,23 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
   /** La presentación en PDF para el cliente: las imágenes a 1600 px (y las A+ al doble de Amazon), equilibradas, para que el PDF pese poco */
   const [presentando, setPresentando] = useState<{ hecho: number; total: number } | null>(null)
   const presentacion = async () => {
-    if (!d || !plan || !visibles.length) return
+    if (!d || !planIdioma || !visibles.length) return
     const total = visibles.length * 2 + 2
     setPresentando({ hecho: 0, total })
     try {
       const imgs = await generarJpegs(visibles, PERFILES[1], 1600, 1940, (n) => setPresentando({ hecho: n, total }))
       const { crearPresentacion } = await import('./presentacion')
       const blob = await crearPresentacion({
-        producto: info.nombre, marca: plan.producto.marca || info.marca,
+        producto: info.nombre, marca: planIdioma.producto.marca || info.marca, version: idioma === 'es' ? undefined : `Versión en ${datosDeIdioma(idioma).lengua}`,
         paginas: imgs.map((x, i) => {
           const img = IMAGENES.find((y) => y.id === x.id)!
           const k = CLAVE_DE_TEXTOS[x.id]
-          const mensaje = k ? (plan[k] as { titular?: string }).titular : undefined
+          const mensaje = k ? (planIdioma[k] as { titular?: string }).titular : undefined
           return { id: x.id, numero: i + 1, nombre: img.nombre.replace(/^A\+ \d · /, ''), grupo: img.grupo, mensaje, jpeg: x.blob, ancho: x.ancho, alto: x.alto }
         }),
         alAvanzar: (h) => setPresentando({ hecho: visibles.length + h, total }),
       })
-      descargarBlob(blob, `${nombreDeArchivo(info.nombre)}-presentacion.pdf`)
+      descargarBlob(blob, `${nombreDeArchivo(info.nombre)}${idioma === 'es' ? '' : `-${codigoIdioma(idioma).toLowerCase()}`}-presentacion.pdf`)
       toast.success(`Presentación en PDF · ${formatoPeso(blob.size)}`)
     } catch (e) {
       toast.error(`No se ha podido hacer la presentación: ${(e as Error).message}`)
@@ -452,6 +587,61 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
   const generandoSel = escenaSel && datos.escenas[escenaSel.clave]?.estado === 'generando'
   const textoGuardado = { ok: 'Guardado', pendiente: 'Sin guardar…', guardando: 'Guardando…', error: 'No se ha guardado' }[guardado]
 
+  /* La barra de idiomas: cuál se ve y qué falta por traducir */
+  const estadoTrad = datos.proyecto.traducciones ?? {}
+  const sinTraducir = IDIOMAS.filter((i) => !traducciones[i.id] && estadoTrad[i.id]?.estado !== 'generando').map((i) => i.id)
+  const conCambios = IDIOMAS.filter((i) => traducciones[i.id] && (pendientesDe[i.id]?.length ?? 0) > 0 && estadoTrad[i.id]?.estado !== 'generando').map((i) => i.id)
+  const totalCambios = conCambios.reduce((t, i) => t + (pendientesDe[i]?.length ?? 0), 0)
+  const estadoSel = idioma === 'es' ? undefined : estadoTrad[idioma]
+  const barraDeIdiomas = plan && (
+    <div className="rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-3 py-2 shadow-[var(--ls-sombra-1)]">
+      <div className="flex flex-wrap items-center gap-2">
+        <Languages size={15} className="text-[var(--ls-t3)]" aria-hidden />
+        <div role="radiogroup" aria-label="Idioma de los textos" className="flex flex-wrap gap-1">
+          {(['es', ...IDIOMAS.map((i) => i.id)] as IdiomaOEs[]).map((i) => {
+            const est = i === 'es' ? undefined : estadoTrad[i]
+            const hay = i === 'es' || !!traducciones[i]
+            const pend = i === 'es' ? 0 : (pendientesDe[i]?.length ?? 0)
+            const activo = idioma === i
+            const titulo = i === 'es' ? 'Español (el original)' : est?.estado === 'generando' ? 'Traduciendo…' : est?.estado === 'error' ? `Error: ${est.error ?? ''}` : !hay ? 'Sin traducir: sale en español' : pend ? `${pend} textos han cambiado en español` : datosDeIdioma(i).nombre
+            return (
+              <button key={i} type="button" role="radio" aria-checked={activo} onClick={() => setIdioma(i)} title={titulo}
+                className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[12px] font-semibold transition ${activo ? 'border-[var(--ls-acc-borde)] bg-[var(--ls-sel)] text-[var(--ls-t1)]' : hay ? 'border-[var(--ls-linea2)] bg-[var(--ls-sup2)] text-[var(--ls-t2)] hover:bg-[var(--ls-sup3)]' : 'border-dashed border-[var(--ls-linea2)] text-[var(--ls-t4)] hover:text-[var(--ls-t2)]'}`}>
+                {i === 'es' ? 'ES' : datosDeIdioma(i).codigo}
+                {est?.estado === 'generando' && <Loader2 size={11} className="animate-spin" />}
+                {est?.estado === 'error' && <span className="h-1.5 w-1.5 rounded-full bg-[var(--ls-e-rojo)]" />}
+                {est?.estado !== 'generando' && hay && pend > 0 && <span className="rounded-full bg-[var(--ls-e-ambar)] px-1 text-[9.5px] font-bold leading-[14px] text-black">{pend}</span>}
+              </button>
+            )
+          })}
+        </div>
+        <span className="ml-auto" />
+        {traduciendo && <Insignia tono="ambar" vivo variante="suave">Traduciendo…</Insignia>}
+        {conCambios.length > 0 && (
+          <Boton tamano="sm" variante="secundario" icono={RefreshCw} onClick={() => void traducir(conCambios, false)}>Traducir lo que ha cambiado ({totalCambios})</Boton>
+        )}
+        {sinTraducir.length > 0 && (
+          <Boton tamano="sm" variante={conCambios.length ? 'secundario' : 'primario'} icono={Languages} onClick={() => void traducir(sinTraducir, true)}>
+            {sinTraducir.length === IDIOMAS.length ? 'Traducir a los 4 idiomas' : `Traducir al ${sinTraducir.map((i) => datosDeIdioma(i).lengua).join(', ')}`} · ≈ {dolares(0.04 * sinTraducir.length)}
+          </Boton>
+        )}
+        {idioma !== 'es' && traducciones[idioma] && estadoSel?.estado !== 'generando' && (rehacer ? (
+          <span className="flex items-center gap-1.5">
+            <span className="text-[11.5px] text-[var(--ls-t3)]">Se pierden los retoques a mano.</span>
+            <Boton tamano="sm" variante="peligro" onClick={() => { setRehacer(false); void traducir([idioma], true) }}>Rehacer</Boton>
+            <Boton tamano="sm" variante="fantasma" onClick={() => setRehacer(false)}>No</Boton>
+          </span>
+        ) : (
+          <Boton tamano="sm" variante="fantasma" onClick={() => setRehacer(true)}>Rehacer la traducción</Boton>
+        ))}
+      </div>
+      {idioma !== 'es' && !traducciones[idioma] && estadoSel?.estado !== 'generando' && (
+        <p className="mt-1.5 text-[11.5px] text-[var(--ls-t3)]">Aún no está traducido al {datosDeIdioma(idioma).lengua}: lo que ves está en español.</p>
+      )}
+      {estadoSel?.error && <p className="mt-1.5 text-[11.5px] text-[var(--ls-e-rojo)]">{estadoSel.error}</p>}
+    </div>
+  )
+
   const panelProducto = (
     <PanelProducto datos={datos} enlaces={enlaces} plan={plan} info={info} onInfo={setInfo} onSubir={(a) => void subir(a)} subiendo={subiendo}
       onQuitarFoto={(f) => void quitarFoto(f)} onGenerar={generar} generando={generando} onBorrar={() => setBorrar(true)} />
@@ -480,6 +670,7 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
         <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_430px]">
           {/* LAS IMÁGENES */}
           <div className="min-w-0 space-y-3 lg:sticky lg:top-4">
+            {barraDeIdiomas}
             <div className="overflow-hidden rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] shadow-[var(--ls-sombra-1)]">
               <div className="flex items-center gap-2 border-b border-[var(--ls-linea)] px-3 py-2">
                 <Boton tamano="sm" variante="fantasma" soloIcono icono={ChevronLeft} aria-label="Anterior" onClick={() => mover(-1)} />
@@ -494,7 +685,7 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
               <div ref={refGrande} className="flex justify-center bg-[repeating-conic-gradient(var(--ls-sup2)_0%_25%,var(--ls-sup)_0%_50%)] bg-[length:22px_22px] p-3">
                 {anchoGrande > 0 && (
                   <button type="button" title="Ver a pantalla completa" onClick={() => setVisor(true)} className="cursor-zoom-in">
-                    <Vista key={`g-${sel}`} id={sel} plan={listo.p} d={listo.d} r={listo.r} composicion={ajustes[sel]?.composicion}
+                    <Vista key={`g-${sel}`} id={sel} plan={listo.p} d={listo.d} r={listo.r} composicion={ajustes[sel]?.composicion} idioma={idioma}
                       ancho={Math.min(anchoGrande, TAMANOS[sel][0] === 2000 ? 760 : 900)} className="rounded-[6px] shadow-[var(--ls-sombra-2)]" />
                   </button>
                 )}
@@ -511,7 +702,7 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
                       return (
                         <button key={i.id} type="button" onClick={() => { setSel(i.id); setPestana('imagen') }} title={i.nombre}
                           className={`relative flex-none overflow-hidden rounded-[8px] border-2 transition ${sel === i.id ? 'border-[var(--ls-acc-graf)]' : 'border-transparent hover:border-[var(--ls-linea2)]'} ${ajustes[i.id]?.oculta ? 'opacity-40' : ''}`}>
-                          <Vista ref={(v) => { vistas.current[i.id] = v }} id={i.id} plan={listo.p} d={listo.d} r={listo.r} ancho={g === 'listing' ? 112 : 172} diferir composicion={ajustes[i.id]?.composicion}
+                          <Vista ref={(v) => { vistas.current[i.id] = v }} id={i.id} plan={listo.p} d={listo.d} r={listo.r} ancho={g === 'listing' ? 112 : 172} diferir composicion={ajustes[i.id]?.composicion} idioma={idioma}
                             onAvisos={(a) => setAvisos((x) => (JSON.stringify(x[i.id] ?? []) === JSON.stringify(a) ? x : { ...x, [i.id]: a }))} />
                           {(avisos[i.id]?.length ?? 0) > 0 && <span title={avisos[i.id]!.join('\n')} className="absolute left-1 top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--ls-e-ambar)] px-1 text-[10px] font-bold text-black">{avisos[i.id]!.length}</span>}
                           <span className="absolute inset-x-0 bottom-0 truncate bg-black/60 px-1 text-[9.5px] font-medium text-white">{i.nombre}</span>
@@ -532,12 +723,15 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
                 opciones={[{ id: 'imagen', texto: 'Esta imagen', icono: PenLine }, { id: 'diseno', texto: 'Diseño', icono: Palette }, { id: 'producto', texto: 'Producto', icono: Package }]} />
             </div>
             <div className="max-h-[calc(100vh-170px)] overflow-y-auto">
-              {pestana === 'imagen' && plan && (
-                <PanelImagen imagen={sel} nombre={nombreDeImagen(sel)} plan={plan} planIa={datos.planIa} fotos={fotos} enlaces={enlaces} escenas={datos.escenas} ajustes={ajustes[sel] ?? {}}
-                  onPlan={setPlan} onAjustes={(a: AjustesDeImagen) => setAjustes({ ...ajustes, [sel]: a })} onReescribir={reescribir} onEscena={rehacerEscena}
+              {pestana === 'imagen' && plan && planIdioma && (
+                <PanelImagen imagen={sel} nombre={nombreDeImagen(sel)} plan={planIdioma} fotos={fotos} enlaces={enlaces} escenas={datos.escenas} ajustes={ajustes[sel] ?? {}}
+                  planIa={idioma === 'es' ? datos.planIa : traducciones[idioma] ? aplicarTextos(planIdioma, traducciones[idioma]!.ia) : null}
+                  idioma={idioma === 'es' ? null : datosDeIdioma(idioma)}
+                  pendientesAqui={idioma === 'es' || !traducciones[idioma] ? 0 : (pendientesDe[idioma] ?? []).filter((r) => r.startsWith(`${CLAVE_DE_TEXTOS[sel] ?? '-'}.`) || (sel === 'aplus4' && r.startsWith('marca.sello.'))).length}
+                  onPlan={cambiarDesdePanel} onAjustes={(a: AjustesDeImagen) => setAjustes({ ...ajustes, [sel]: a })} onReescribir={reescribir} onEscena={rehacerEscena}
                   onElegir={(c, ruta) => void elegir(c, { ruta })} onAprobar={(c, v) => void elegir(c, { aprobado: v })} onDescargar={() => void descargar([sel])}
                   avisos={avisos[sel] ?? []} composiciones={COMPOSICIONES[sel]} composicion={ajustes[sel]?.composicion ?? (listo ? composicionPorDefecto(sel, listo.d) : undefined)}
-                  muestra={(c) => (listo ? <Vista key={`m-${sel}-${c}`} id={sel} plan={listo.p} d={listo.d} r={listo.r} ancho={124} diferir composicion={c} /> : null)}
+                  muestra={(c) => (listo ? <Vista key={`m-${sel}-${c}`} id={sel} plan={listo.p} d={listo.d} r={listo.r} ancho={124} diferir composicion={c} idioma={idioma} /> : null)}
                   sinPersonas={info.sinPersonas} onAmbiente={datos.kit ? fijarAmbiente : undefined} />
               )}
               {pestana === 'diseno' && plan && d && (
@@ -555,15 +749,35 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
       <PanelLateral abierto={panelDescarga} onCambio={setPanelDescarga} titulo="Descargar las imágenes" descripcion="Optimizadas: JPEG con la calidad justa para que pesen poco sin perder nada a la vista." icono={Download} acento="marca"
         pie={
           <div className="flex w-full flex-col gap-2">
-            <Boton variante="primario" icono={Download} cargando={!!exportando} disabled={!visibles.length || !!presentando} onClick={() => void descargar(visibles)} className="w-full justify-center">
-              {exportando ? `Preparando ${exportando.hecho} de ${exportando.total}…` : `Descargar ${visibles.length} en ZIP`}
+            <Boton variante="primario" icono={Download} cargando={!!exportando} disabled={!visibles.length || !idiomasDescarga.length || !!presentando} onClick={() => void descargar(visibles, idiomasDescarga)} className="w-full justify-center">
+              {exportando ? `Preparando ${exportando.hecho} de ${exportando.total}…` : `Descargar ${visibles.length * Math.max(1, idiomasDescarga.length)} en ZIP${idiomasDescarga.length > 1 ? ` · ${idiomasDescarga.length} idiomas` : idiomasDescarga[0] && idiomasDescarga[0] !== 'es' ? ` · ${nombreIdioma(idiomasDescarga[0])}` : ''}`}
             </Boton>
             <Boton variante="secundario" icono={Presentation} cargando={!!presentando} disabled={!visibles.length || !!exportando} onClick={() => void presentacion()} className="w-full justify-center">
-              {presentando ? `Montando la presentación ${presentando.hecho} de ${presentando.total}…` : 'Presentación en PDF para el cliente'}
+              {presentando ? `Montando la presentación ${presentando.hecho} de ${presentando.total}…` : `Presentación en PDF para el cliente${idioma === 'es' ? '' : ` (${datosDeIdioma(idioma).lengua})`}`}
             </Boton>
           </div>
         }>
         <div className="-mx-4">
+          <Seccion titulo="Idiomas" ayuda="Con varios, cada idioma va en su carpeta del ZIP. La presentación en PDF sale en el idioma que estás viendo.">
+            <div className="flex flex-wrap gap-1.5">
+              {(['es', ...IDIOMAS.map((i) => i.id)] as IdiomaOEs[]).map((i) => {
+                const hay = i === 'es' || !!traducciones[i]
+                const activo = idiomasDescarga.includes(i)
+                return (
+                  <button key={i} type="button" role="checkbox" aria-checked={activo} disabled={!hay} title={hay ? undefined : 'Sin traducir'}
+                    onClick={() => setIdiomasDescarga((x) => (activo ? x.filter((y) => y !== i) : [...x, i].sort((a, b) => ['es', 'fr', 'it', 'de', 'en'].indexOf(a) - ['es', 'fr', 'it', 'de', 'en'].indexOf(b))))}
+                    className={`rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${activo ? 'border-[var(--ls-acc-borde)] bg-[var(--ls-sel)] text-[var(--ls-t1)]' : 'border-[var(--ls-linea2)] bg-[var(--ls-sup2)] text-[var(--ls-t2)] hover:bg-[var(--ls-sup3)]'}`}>
+                    {activo ? '✓ ' : ''}{nombreIdioma(i)}
+                  </button>
+                )
+              })}
+            </div>
+            {idiomasDescarga.some((i) => i !== 'es' && (pendientesDe[i]?.length ?? 0) > 0) && (
+              <p className="mt-2 text-[11.5px] text-[var(--ls-e-ambar)]">
+                {idiomasDescarga.filter((i) => i !== 'es' && (pendientesDe[i]?.length ?? 0) > 0).map((i) => `${nombreIdioma(i)}: ${pendientesDe[i as Idioma]!.length} textos sin traducir (salen en español)`).join(' · ')}. Pulsa «Traducir lo que ha cambiado» encima de la imagen.
+              </p>
+            )}
+          </Seccion>
           <Seccion titulo="Peso"><Chips etiqueta="Peso" opciones={PERFILES.map((p) => ({ id: p.id, nombre: p.nombre, detalle: p.detalle }))} valor={perfil} onCambio={setPerfil} />
             <p className="mt-2 text-[11.5px] text-[var(--ls-t4)]">{PERFILES.find((p) => p.id === perfil)?.detalle}. Amazon admite hasta 10 MB; las A+, 2 MB.</p>
           </Seccion>
@@ -577,6 +791,16 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
                     <button type="button" className="font-semibold text-[var(--ls-e-ambar)] hover:underline" onClick={() => { setSel(v); setPestana('imagen'); setPanelDescarga(false) }}>{nombreDeImagen(v)}</button>: {avisos[v]!.join(' ')}
                   </li>
                 ))}
+              </ul>
+            </Seccion>
+          )}
+          {resultado.some((r) => r.nombre.includes('/')) && (
+            <Seccion titulo="Descargado">
+              <ul className="space-y-1">
+                {[...new Set(resultado.map((r) => r.nombre.split('/')[0]))].map((c) => {
+                  const del = resultado.filter((r) => r.nombre.startsWith(`${c}/`))
+                  return <li key={c} className="flex justify-between text-[12.5px] text-[var(--ls-t2)]"><span>{c} · {del.length} imágenes</span><span className="tabular-nums text-[var(--ls-t3)]">{formatoPeso(del.reduce((t, r) => t + r.peso, 0))}</span></li>
+                })}
               </ul>
             </Seccion>
           )}
@@ -597,7 +821,16 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
         </div>
       </PanelLateral>
 
-      {visor && listo && <Visor sel={sel} onSel={setSel} onCerrar={() => setVisor(false)} plan={listo.p} d={listo.d} r={listo.r} ajustes={ajustes} />}
+      {visor && listo && <Visor sel={sel} onSel={setSel} onCerrar={() => setVisor(false)} plan={listo.p} d={listo.d} r={listo.r} ajustes={ajustes} idioma={idioma} />}
+
+      {/* Las imágenes de otro idioma, fuera de la pantalla, mientras se descargan */}
+      {oculto && listo && planOculto && (
+        <div aria-hidden style={{ position: 'fixed', left: -30000, top: 0, pointerEvents: 'none' }}>
+          {IMAGENES.map((i) => (
+            <Vista key={`o${oculto.n}-${i.id}`} ref={(v) => { vistasOcultas.current[i.id] = v }} id={i.id} plan={planOculto} d={listo.d} r={listo.r} ancho={200} composicion={ajustes[i.id]?.composicion} idioma={oculto.idioma} />
+          ))}
+        </div>
+      )}
 
       <Confirmacion abierto={borrar} onCambio={setBorrar} titulo="¿Borrar este producto?" descripcion="Se borran sus fotos, sus textos y todas las escenas de la IA. No se puede deshacer." palabra="BORRAR" textoConfirmar="Borrar" onConfirmar={borrarProyecto} />
     </div>

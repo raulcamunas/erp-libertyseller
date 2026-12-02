@@ -8,6 +8,7 @@
  *   proyectos/<id>/fotos/<f>.jpg          cada foto optimizada, y <f>-recorte.webp|png sin el fondo blanco (lo hace el navegador al subirla)
  *   proyectos/<id>/escenas/<clave>.json   el estado de cada escena (intentos, notas del revisor, la elegida, el coste)
  *   proyectos/<id>/escenas/<clave>/<n>.jpg los intentos (pasos: también <n>-1/2/3.jpg, las tres viñetas)
+ *   proyectos/<id>/textos-<idioma>.json   los textos en francés, italiano, alemán o inglés (por ruta; ver idiomas.ts)
  *
  * Generar un plan o una escena tarda de 30 s a 4 min: la ruta lo lanza en segundo plano (el servidor de Node sigue con él después de contestar) y
  * la pantalla pregunta cada pocos segundos. Si el servidor se reinicia a medias (un despliegue), el estado se queda en «generando» con su hora y a
@@ -21,10 +22,11 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { precioDe } from '@/lib/ia/precios'
 import { MANUAL_DE_IMAGENES } from './manual'
 import { controlarTextos } from './control'
+import { datosDeIdioma, demasiadoLargo, esRutaDeTexto, pendientes, textosTraducibles, textosVacios, type EstadoDeTraduccion, type Idioma, type TextosDeIdioma } from './idiomas'
 import { COMPARATIVAS, DETALLES, ESCENAS_ESTILO, FONDOS, FRANJAS, ICONOS_ESTILO, PAREJAS, PASOS, TARJETAS, TITULARES, completarDiseno, disenoInicial } from './estilos'
 import {
-  ESQUEMA_MANOS, ESQUEMA_PLAN, ESQUEMA_REVISION, ESQUEMA_TEXTO_IMPRESO, INSTRUCCIONES_CORRECCION, INSTRUCCIONES_MANOS, INSTRUCCIONES_PLAN,
-  INSTRUCCIONES_REVISION, INSTRUCCIONES_TEXTO_IMPRESO, INSTRUCCIONES_TEXTOS_DE_IMAGEN, MANOS, SIN_TEXTO,
+  ESQUEMA_MANOS, ESQUEMA_PLAN, ESQUEMA_REVISION, ESQUEMA_TEXTO_IMPRESO, ESQUEMA_TRADUCCION, INSTRUCCIONES_CORRECCION, INSTRUCCIONES_MANOS, INSTRUCCIONES_PLAN,
+  INSTRUCCIONES_REVISION, INSTRUCCIONES_TEXTO_IMPRESO, INSTRUCCIONES_TEXTOS_DE_IMAGEN, MANOS, SIN_TEXTO, instruccionesDeAcortar, instruccionesDeTraduccion,
 } from './plan'
 import { cortesDeTriptico, mascaraDeFondo } from './recorte'
 import type { ClaveDeEscena, Diseno, EstadoDeEscena, FotoDelBanco, IdImagen, IntentoDeEscena, KitDeMarca, Plan, Proyecto, ProyectoCompleto, ResumenDeProyecto } from './tipos'
@@ -205,14 +207,21 @@ export async function proyectoCompleto(id: string): Promise<ProyectoCompleto | n
   const proyecto = await leerProyecto(id)
   if (!proyecto) return null
   proyecto.plan = planVigente(proyecto)
-  const [plan, planIa, escenas, kit] = await Promise.all([leerJson<Plan>(s, `${carpeta(id)}/plan.json`), leerJson<Plan>(s, `${carpeta(id)}/plan-ia.json`), leerEscenas(s, id), proyecto.kitId ? leerKit(proyecto.kitId) : Promise.resolve(null)])
+  proyecto.traducciones = traduccionesVigentes(proyecto)
+  const idiomas = Object.keys(proyecto.traducciones ?? {}) as Idioma[]
+  const [plan, planIa, escenas, kit, textos] = await Promise.all([
+    leerJson<Plan>(s, `${carpeta(id)}/plan.json`), leerJson<Plan>(s, `${carpeta(id)}/plan-ia.json`), leerEscenas(s, id), proyecto.kitId ? leerKit(proyecto.kitId) : Promise.resolve(null),
+    Promise.all(idiomas.map((i) => leerJson<TextosDeIdioma>(s, rutaDeTextos(id, i)))),
+  ])
+  const traducciones: ProyectoCompleto['traducciones'] = {}
+  idiomas.forEach((i, n) => { if (textos[n]) traducciones[i] = textos[n]! })
   const rutas: string[] = []
   if (kit?.logo?.ruta) rutas.push(kit.logo.ruta)
   if (kit?.ambiente?.ruta) rutas.push(kit.ambiente.ruta)
   if (proyecto.logo?.ruta) rutas.push(proyecto.logo.ruta)
   for (const f of proyecto.fotos) rutas.push(f.ruta, f.rutaRecorte)
   for (const e of Object.values(escenas)) for (const i of e?.intentos ?? []) rutas.push(i.ruta, ...(i.partes ?? []))
-  return { proyecto, plan, planIa, escenas, kit, enlaces: await firmar(s, rutas), coste: await costeDe(s, proyecto, escenas) }
+  return { proyecto, plan, planIa, escenas, kit, traducciones, enlaces: await firmar(s, rutas), coste: await costeDe(s, proyecto, escenas) }
 }
 
 export async function guardarPlanEditado(id: string, plan: Plan) {
@@ -479,12 +488,14 @@ async function corregirTextos(p: Proyecto, plan: Plan): Promise<{ plan: Plan; co
  * Las búsquedas con las que los compradores llegan al producto (Brand Analytics, ya leídas por SEO en `seo_consultas`): las de más volumen
  * del último periodo de ese ASIN, en cualquier país. Más las que escriba el equipo a mano. Si no hay nada, cadena vacía.
  */
-async function busquedasReales(p: Proyecto): Promise<string> {
+async function busquedasReales(p: Proyecto, pais?: { marketplaces: string[]; mercado: string }): Promise<string> {
   const lineas: string[] = []
   const asin = (p.asin ?? '').trim().toUpperCase()
   if (/^[A-Z0-9]{10}$/.test(asin)) {
     try {
-      const { data } = await db().from('seo_consultas').select('consulta, periodo, desde, volumen, clics_asin, compras_asin').eq('asin', asin).order('desde', { ascending: false }).limit(1500)
+      let q = db().from('seo_consultas').select('consulta, periodo, desde, volumen, clics_asin, compras_asin').eq('asin', asin)
+      if (pais) q = q.in('marketplace_id', pais.marketplaces)
+      const { data } = await q.order('desde', { ascending: false }).limit(1500)
       const filas = (data ?? []) as Array<{ consulta: string; periodo: string; desde: string; volumen: number | null; clics_asin: number | null; compras_asin: number | null }>
       const ultimo = filas.find((f) => f.periodo === 'MONTH')?.desde ?? filas[0]?.desde
       const vistas = new Set<string>()
@@ -498,8 +509,10 @@ async function busquedasReales(p: Proyecto): Promise<string> {
       console.warn(`[imagenes-listing] búsquedas de ${asin}: ${(e as Error).message}`)
     }
   }
-  const manual = (p.busquedas ?? '').split(/\n|,/).map((x) => x.trim()).filter(Boolean).slice(0, 30)
+  // Las escritas a mano son para el español: al traducir, solo las del país
+  const manual = pais ? [] : (p.busquedas ?? '').split(/\n|,/).map((x) => x.trim()).filter(Boolean).slice(0, 30)
   for (const m of manual) lineas.push(`- «${m}» (prioritaria, la ha puesto el equipo)`)
+  if (pais) return lineas.length ? `\n\nLAS BÚSQUEDAS REALES DE LOS COMPRADORES EN ${pais.mercado.toUpperCase()} (por volumen; úsalas cuando encajen):\n${lineas.join('\n')}` : ''
   return lineas.length
     ? `\n\nLAS BÚSQUEDAS REALES DE LOS COMPRADORES EN AMAZON (por volumen): úsalas de forma natural en titulares, beneficios, comparativa y preguntas, sin forzarlas ni repetirlas; son las palabras con las que el comprador piensa en el producto:\n${lineas.join('\n')}`
     : ''
@@ -915,6 +928,115 @@ export async function reescribirTextos(id: string, imagen: IdImagen, instruccion
   await escribirJson(s, `${carpeta(id)}/plan.json`, nuevo)
   await cambiarProyecto(id, (q) => { q.costeTextos = (q.costeTextos ?? 0) + coste })
   return nuevo
+}
+
+/* ======================================================================================================================= LOS IDIOMAS */
+const rutaDeTextos = (id: string, idioma: Idioma) => `${carpeta(id)}/textos-${idioma}.json`
+
+/** El estado de las traducciones, con los «traduciendo» caducados (un reinicio del servidor a medias) convertidos en error */
+function traduccionesVigentes(p: Proyecto): Proyecto['traducciones'] {
+  const salida: Proyecto['traducciones'] = {}
+  for (const [i, t] of Object.entries(p.traducciones ?? {}) as Array<[Idioma, EstadoDeTraduccion]>) {
+    salida[i] = t.estado === 'generando' && Date.now() - Date.parse(t.inicio) > CADUCIDAD_MS ? { ...t, estado: 'error', error: 'Se interrumpió (el servidor se reinició). Vuelve a lanzarla.' } : t
+  }
+  return salida
+}
+
+/** Una tanda de textos a la IA (traducir o acortar), con una segunda vuelta para los que no vuelvan: id → texto */
+async function pedirTextos(sistema: string, contexto: string, items: Array<{ id: string } & Record<string, string | number>>): Promise<{ textos: Record<string, string>; coste: number }> {
+  const salida: Record<string, string> = {}
+  let coste = 0
+  let faltan = items
+  for (let vuelta = 0; vuelta < 2 && faltan.length; vuelta++) {
+    const { datos, coste: c } = await pedirJson<{ textos: Array<{ id: string; texto: string }> }>(MODELO_PLAN, sistema, `${contexto}\n\nLOS TEXTOS:\n${JSON.stringify(faltan)}`, ESQUEMA_TRADUCCION, 'low', 16000)
+    coste += c
+    const pedidos = new Set(faltan.map((x) => x.id))
+    for (const x of datos.textos ?? []) if (pedidos.has(x.id) && typeof x.texto === 'string' && x.texto.trim()) salida[x.id] = x.texto.trim()
+    faltan = faltan.filter((x) => !salida[x.id])
+  }
+  return { textos: salida, coste }
+}
+
+/**
+ * Traduce los textos de las imágenes a un idioma (gpt-6-sol, ≈ 3 céntimos el set entero): todos, o solo los pendientes (los nuevos y los que han
+ * cambiado en español). Con las búsquedas reales de ese país si el ASIN tiene Brand Analytics allí, y una vuelta para acortar lo que no quepa.
+ */
+async function traducir(id: string, idioma: Idioma, todo: boolean) {
+  const s = db()
+  const d = datosDeIdioma(idioma)
+  let coste = 0
+  try {
+    const p = await leerProyecto(id)
+    const plan = await leerJson<Plan>(s, `${carpeta(id)}/plan.json`)
+    if (!p || !plan) throw new Error('Primero hay que generar los textos en español')
+    const previo = await leerJson<TextosDeIdioma>(s, rutaDeTextos(id, idioma))
+    const todos = textosTraducibles(plan)
+    const faltan = new Set(todo ? todos.map(([r]) => r) : pendientes(plan, previo))
+    const lote = todos.filter(([r]) => faltan.has(r))
+    const nuevos: Record<string, string> = {}
+    if (lote.length) {
+      const yaHechos = !todo && previo ? todos.filter(([r]) => !faltan.has(r) && previo.textos[r]).slice(0, 40).map(([r, es]) => `- «${es}» → «${previo.textos[r]}»`) : []
+      const contexto = `EL PRODUCTO: ${plan.producto.nombre}. ${plan.producto.que_es}\nMarca (no se traduce): ${plan.producto.marca || p.marca}\nLo que sabemos: ${plan.producto.hechos.join(' | ')}` +
+        `${await busquedasReales(p, d)}${yaHechos.length ? `\n\nTEXTOS DE ESTE PRODUCTO YA TRADUCIDOS (mantén el mismo vocabulario):\n${yaHechos.join('\n')}` : ''}`
+      const t1 = await pedirTextos(instruccionesDeTraduccion(d.lengua, d.mercado, d.notas), contexto, lote.map(([r, es]) => ({ id: r, es })))
+      coste += t1.coste
+      Object.assign(nuevos, t1.textos)
+      // Lo que se ha ido de largo no cabe en el hueco del español: una vuelta para acortarlo
+      const largos = lote.filter(([r, es]) => nuevos[r] && demasiadoLargo(es, nuevos[r]))
+      if (largos.length) {
+        const t2 = await pedirTextos(instruccionesDeAcortar(d.lengua), `EL PRODUCTO: ${plan.producto.nombre}`, largos.map(([r, es]) => ({ id: r, texto: nuevos[r], max: Math.max(14, Math.round(es.length * 1.2)) })))
+        coste += t2.coste
+        for (const [r, x] of Object.entries(t2.textos)) if (x.length < nuevos[r].length) nuevos[r] = x
+      }
+      console.log(`[imagenes-listing] ${id} traducción ${idioma}: ${lote.length} textos (${largos.length} acortados), ${coste.toFixed(3)} $`)
+    }
+    const vivas = new Set(todos.map(([r]) => r))
+    await conCandado(`${id}:textos-${idioma}`, async () => {
+      // Se vuelve a leer: el equipo puede haber retocado otros textos mientras se traducía
+      const actual = todo ? textosVacios() : ((await leerJson<TextosDeIdioma>(s, rutaDeTextos(id, idioma))) ?? textosVacios())
+      for (const [r, es] of lote) if (nuevos[r]) { actual.textos[r] = nuevos[r]; actual.ia[r] = nuevos[r]; actual.origen[r] = es }
+      for (const m of [actual.textos, actual.ia, actual.origen]) for (const r of Object.keys(m)) if (!vivas.has(r)) delete m[r]
+      await escribirJson(s, rutaDeTextos(id, idioma), actual)
+    })
+    const sinHacer = lote.filter(([r]) => !nuevos[r]).length
+    await cambiarProyecto(id, (q) => {
+      const previa = q.traducciones?.[idioma]
+      q.traducciones = { ...(q.traducciones ?? {}), [idioma]: { estado: 'lista', inicio: previa?.inicio ?? ahora(), fin: ahora(), coste: (previa?.coste ?? 0) + coste, ...(sinHacer ? { error: `${sinHacer} textos no han vuelto traducidos: vuelve a pulsar «Traducir lo que falta».` } : {}) } }
+      q.costeTextos = (q.costeTextos ?? 0) + coste
+    })
+  } catch (e) {
+    await cambiarProyecto(id, (q) => {
+      const previa = q.traducciones?.[idioma]
+      q.traducciones = { ...(q.traducciones ?? {}), [idioma]: { estado: 'error', inicio: previa?.inicio ?? ahora(), fin: ahora(), coste: (previa?.coste ?? 0) + coste, error: (e as Error).message.slice(0, 400) } }
+      q.costeTextos = (q.costeTextos ?? 0) + coste
+    })
+  }
+}
+
+/** Lanza las traducciones (en paralelo, en segundo plano); devuelve los idiomas lanzados (los que ya estaban traduciéndose, no) */
+export async function lanzarTraducciones(id: string, idiomas: Idioma[], todo: boolean): Promise<Idioma[]> {
+  const libres = [...new Set(idiomas)].filter((i) => !enCurso.has(`${id}:traducir-${i}`))
+  if (!libres.length) return []
+  await cambiarProyecto(id, (q) => {
+    const t = { ...(q.traducciones ?? {}) }
+    for (const i of libres) t[i] = { estado: 'generando', inicio: ahora(), coste: t[i]?.coste ?? 0 }
+    q.traducciones = t
+  })
+  for (const i of libres) lanzar(`${id}:traducir-${i}`, () => traducir(id, i, todo))
+  return libres
+}
+
+/** Los retoques del editor en un idioma: solo las rutas cambiadas (así no pisa lo que haya traducido la IA mientras tanto) */
+export async function guardarTextosDeIdioma(id: string, idioma: Idioma, cambios: Record<string, unknown>, origen: Record<string, unknown>) {
+  const s = db()
+  await conCandado(`${id}:textos-${idioma}`, async () => {
+    const t = (await leerJson<TextosDeIdioma>(s, rutaDeTextos(id, idioma))) ?? textosVacios()
+    for (const [r, x] of Object.entries(cambios).slice(0, 500)) if (esRutaDeTexto(r) && typeof x === 'string') t.textos[r] = x.slice(0, 2000)
+    for (const [r, x] of Object.entries(origen).slice(0, 500)) if (esRutaDeTexto(r) && typeof x === 'string') t.origen[r] = x.slice(0, 2000)
+    await escribirJson(s, rutaDeTextos(id, idioma), t)
+  })
+  const p = await leerProyecto(id)
+  if (p && !p.traducciones?.[idioma]) await cambiarProyecto(id, (q) => { q.traducciones = { ...(q.traducciones ?? {}), [idioma]: { estado: 'lista', inicio: ahora(), fin: ahora(), coste: 0 } } })
 }
 
 /* ======================================================================================================================= COPIAR EL ESTILO DE UNA IMAGEN */

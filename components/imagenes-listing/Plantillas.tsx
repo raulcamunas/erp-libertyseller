@@ -11,6 +11,7 @@
  */
 import type { CSSProperties, ReactNode } from 'react'
 import { mezclar, paletaLegible, parejaDe, partirTitular, type Paleta } from '@/lib/imagenes-listing/estilos'
+import { ROTULOS, type IdiomaOEs } from '@/lib/imagenes-listing/idiomas'
 import type { Diseno, IdImagen, Plan } from '@/lib/imagenes-listing/tipos'
 import { IconoListing } from './iconos'
 import { puntoSobreElProducto } from './procesado'
@@ -389,6 +390,8 @@ interface Props {
   r: Recursos
   /** La composición de esta imagen (COMPOSICIONES); sin ella, la del diseño general */
   composicion?: string
+  /** El idioma de los textos (para los rótulos fijos de las plantillas; los demás vienen ya traducidos en el plan) */
+  idioma?: IdiomaOEs
 }
 
 /** Las composiciones de cada imagen, para elegirlas una a una (las primeras son las del diseño general) */
@@ -901,7 +904,7 @@ function Uso({ plan, d, r, composicion }: Props) {
   )
 }
 
-function Cierre({ plan, d, r, composicion }: Props) {
+function Cierre({ plan, d, r, composicion, idioma = 'es' }: Props) {
   const t = tema(d)
   const { p } = t
   const f7 = plan.foto7
@@ -975,12 +978,12 @@ function Cierre({ plan, d, r, composicion }: Props) {
       <Titular t={t} texto={f7.titular} x={80} y={70} ancho={1840} tam={112} alinear="center" sub={f7.subtitulo} subTam={42} />
       {tarjeta}
       <Bloque x={60} y={460} w={1040} h={1110} max={64}>
-        {rotulo('Lo que recibes')}
+        {rotulo(ROTULOS[idioma].recibes)}
         {incluye.map((it, i) => (
           <Tarjeta key={i} t={t} titulo={it.pieza} texto={it.para_que}
             izq={<div style={{ width: '2.4em', height: '2.4em', borderRadius: '50%', background: '#FFFFFF', border: `.08em solid ${p.acento}`, flex: 'none', ...centro }}><span style={{ ...t.tit, fontSize: '.95em', color: p.oscuro, textTransform: 'none' }}>{it.cantidad}×</span></div>} />
         ))}
-        {esenciales.length > 0 && rotulo('Lo esencial')}
+        {esenciales.length > 0 && rotulo(ROTULOS[idioma].esencial)}
         {esenciales.map((x2, i) => <Tarjeta key={`e${i}`} t={t} izq={<Insignia t={t} em={2.4} icono={x2.icono} />} titulo={x2.valor} texto={x2.etiqueta} />)}
       </Bloque>
       <Franja t={t} items={(f7.ideal_para ?? []).slice(0, 5).map((s) => ({ icono: 'check', texto: s }))} y={1620} alto={300} />

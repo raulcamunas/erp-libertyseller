@@ -113,7 +113,7 @@ const cabecera = (texto: string) => `
     <span style="font-family:'Sora';font-weight:600;font-size:15px;letter-spacing:.22em;color:${GRIS}">${esc(texto)}</span>
   </div>`
 
-export async function crearPresentacion(o: { producto: string; marca: string; paginas: PaginaDeImagen[]; alAvanzar?: (hecho: number, total: number) => void }): Promise<Blob> {
+export async function crearPresentacion(o: { producto: string; marca: string; paginas: PaginaDeImagen[]; alAvanzar?: (hecho: number, total: number) => void; version?: string }): Promise<Blob> {
   const { jsPDF } = await import('jspdf')
   await cargarFuentesEnLaPagina()
   const css = await fuentesIncrustadas().catch(() => '')
@@ -139,6 +139,7 @@ export async function crearPresentacion(o: { producto: string; marca: string; pa
     <div style="position:absolute;left:90px;top:300px;width:880px">
       <div style="font-family:'Sora';font-weight:600;font-size:22px;letter-spacing:.2em;color:${NARANJA}">${esc((o.marca || 'IMÁGENES DE LISTING').toUpperCase())}</div>
       <div style="font-family:'Sora';font-weight:800;font-size:78px;line-height:1.05;margin-top:22px;color:#fff">${esc(o.producto)}</div>
+      ${o.version ? `<div style="display:inline-block;margin-top:26px;padding:8px 18px;border:2px solid ${NARANJA};border-radius:999px;font-family:'Sora';font-weight:600;font-size:20px;letter-spacing:.12em;color:${NARANJA}">${esc(o.version.toUpperCase())}</div>` : ''}
       <div style="width:120px;height:8px;background:${NARANJA};border-radius:4px;margin:44px 0 34px"></div>
       <div style="font-size:28px;color:${CREMA};line-height:1.45">${nListing} imágenes de listing${nAplus ? ` y ${nAplus} módulos de contenido A+` : ''}, listas para subir a Amazon.</div>
       <div style="font-size:20px;color:${GRIS};margin-top:26px">${esc(fecha)}</div>

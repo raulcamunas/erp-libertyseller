@@ -7,6 +7,7 @@
  *
  * El motor se probó fuera del ERP el 1 dic 2026 (castañuelas, bombo, chaira, fuet): ~/Dev/imagenes-ia/generador. Este es el mismo motor, dentro.
  */
+import type { EstadoDeTraduccion, Idioma, TextosDeIdioma } from './idiomas'
 
 export type TipoDeFoto = 'producto' | 'accesorio' | 'envase' | 'texto' | 'otro'
 
@@ -214,6 +215,8 @@ export interface Proyecto {
   asin?: string
   /** Búsquedas o palabras clave importantes, escritas a mano (una por línea) */
   busquedas?: string
+  /** Las traducciones de los textos (francés, italiano, alemán, inglés): su estado; los textos van en textos-<idioma>.json */
+  traducciones?: Partial<Record<Idioma, EstadoDeTraduccion>>
   creado: string
   creadoPor: string | null
   actualizado: string
@@ -241,6 +244,8 @@ export interface ProyectoCompleto {
   escenas: Partial<Record<string, EstadoDeEscena>>
   /** Su kit de marca, si tiene */
   kit: KitDeMarca | null
+  /** Los textos de cada idioma traducido */
+  traducciones: Partial<Record<Idioma, TextosDeIdioma>>
   /** ruta → enlace firmado (12 h) */
   enlaces: Record<string, string>
   coste: number

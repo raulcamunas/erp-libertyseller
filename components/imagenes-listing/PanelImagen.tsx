@@ -5,9 +5,10 @@
  * sustituye a la foto real.
  */
 import { useState } from 'react'
-import { Check, ChevronDown, Download, EyeOff, Loader2, Palmtree, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, TriangleAlert, Wand2 } from 'lucide-react'
+import { Check, ChevronDown, Download, EyeOff, Languages, Loader2, Palmtree, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, TriangleAlert, Wand2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Boton, Insignia } from '@/components/ui-ls'
+import type { DatosDeIdioma } from '@/lib/imagenes-listing/idiomas'
 import { ICONOS_DISPONIBLES } from '@/lib/imagenes-listing/plan'
 import type { AjustesDeImagen, EstadoDeEscena, FotoDelBanco, IdImagen, Plan } from '@/lib/imagenes-listing/tipos'
 import { IconoListing } from './iconos'
@@ -60,8 +61,11 @@ function SelectorDeIcono({ valor, onCambio }: { valor: string; onCambio: (v: str
   )
 }
 
-/** Un editor de textos para cualquier parte del plan: los campos de texto, los iconos y las listas (añadir y quitar) */
-function EditorDeTextos({ valor, onCambio, ruta = '' }: { valor: unknown; onCambio: (v: unknown) => void; ruta?: string }) {
+/**
+ * Un editor de textos para cualquier parte del plan: los campos de texto, los iconos y las listas (añadir y quitar). Con `soloTextos` (editando
+ * otro idioma), solo los textos: las filas y los iconos son los del español.
+ */
+function EditorDeTextos({ valor, onCambio, ruta = '', soloTextos = false }: { valor: unknown; onCambio: (v: unknown) => void; ruta?: string; soloTextos?: boolean }) {
   if (typeof valor === 'string') {
     const clave = ruta.split('.').pop() ?? ''
     const largo = LARGOS.has(clave) || valor.length > 70
@@ -71,7 +75,7 @@ function EditorDeTextos({ valor, onCambio, ruta = '' }: { valor: unknown; onCamb
   }
   if (Array.isArray(valor)) {
     const clave = ruta.split('.').pop() ?? ''
-    const fijo = FIJOS.has(clave)
+    const fijo = FIJOS.has(clave) || soloTextos
     return (
       <div className="space-y-2">
         {valor.map((item, i) => (
@@ -83,7 +87,7 @@ function EditorDeTextos({ valor, onCambio, ruta = '' }: { valor: unknown; onCamb
               </div>
             )}
             <div className={typeof item === 'object' ? '' : 'min-w-0 flex-1'}>
-              <EditorDeTextos valor={item} ruta={`${ruta}.${i}`} onCambio={(v) => onCambio(valor.map((x, k) => (k === i ? v : x)))} />
+              <EditorDeTextos valor={item} ruta={`${ruta}.${i}`} soloTextos={soloTextos} onCambio={(v) => onCambio(valor.map((x, k) => (k === i ? v : x)))} />
             </div>
             {typeof item !== 'object' && !fijo && valor.length > 1 && <button type="button" aria-label="Quitar" onClick={() => onCambio(valor.filter((_, k) => k !== i))} className="rounded p-1 text-[var(--ls-t4)] hover:text-[var(--ls-e-rojo)]"><Trash2 size={14} /></button>}
           </div>
@@ -98,12 +102,12 @@ function EditorDeTextos({ valor, onCambio, ruta = '' }: { valor: unknown; onCamb
     const o = valor as Record<string, unknown>
     return (
       <div className="space-y-2.5">
-        {Object.entries(o).filter(([k]) => !fuera(k)).map(([k, v]) => (
+        {Object.entries(o).filter(([k]) => !fuera(k) && !(soloTextos && k === 'icono')).map(([k, v]) => (
           <div key={k}>
             <span className="mb-1 block text-[12px] font-medium text-[var(--ls-t3)]">{ETIQUETAS[k] ?? k}</span>
             {k === 'icono' && typeof v === 'string'
               ? <SelectorDeIcono valor={v} onCambio={(x) => onCambio({ ...o, icono: x })} />
-              : <EditorDeTextos valor={v} ruta={`${ruta}.${k}`} onCambio={(x) => onCambio({ ...o, [k]: x })} />}
+              : <EditorDeTextos valor={v} ruta={`${ruta}.${k}`} soloTextos={soloTextos} onCambio={(x) => onCambio({ ...o, [k]: x })} />}
           </div>
         ))}
       </div>
@@ -204,7 +208,7 @@ function PanelEscena({ nombre, coste, escena, enlaces, onElegir, onRehacer, rend
 
 const SUGERENCIAS = ['Más corto y directo', 'Más emocional', 'Más técnico, con cifras', 'Enfocado a regalo', 'Habla al comprador de tú', 'Sin repetir palabras del titular']
 
-export function PanelImagen({ imagen, nombre, plan, planIa, fotos, enlaces, escenas, ajustes, onPlan, onAjustes, onReescribir, onEscena, onElegir, onAprobar, onDescargar, avisos, composiciones, composicion, muestra, sinPersonas, onAmbiente }: {
+export function PanelImagen({ imagen, nombre, plan, planIa, fotos, enlaces, escenas, ajustes, onPlan, onAjustes, onReescribir, onEscena, onElegir, onAprobar, onDescargar, avisos, composiciones, composicion, muestra, sinPersonas, onAmbiente, idioma, pendientesAqui = 0 }: {
   imagen: IdImagen
   nombre: string
   plan: Plan
@@ -229,6 +233,10 @@ export function PanelImagen({ imagen, nombre, plan, planIa, fotos, enlaces, esce
   /** El producto va sin personas por defecto */
   sinPersonas: boolean
   onAmbiente?: (ruta: string) => Promise<void>
+  /** Editando otro idioma: sus textos (lo demás es de todos los idiomas) */
+  idioma?: DatosDeIdioma | null
+  /** Cuántos textos de esta imagen han cambiado en español desde que se tradujeron */
+  pendientesAqui?: number
 }) {
   const [pedido, setPedido] = useState('')
   const [reescribiendo, setReescribiendo] = useState(false)
@@ -311,9 +319,17 @@ export function PanelImagen({ imagen, nombre, plan, planIa, fotos, enlaces, esce
         </Seccion>
       )}
 
+      {k && idioma && (
+        <div className="mx-4 mt-3 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-2.5 text-[12px] leading-snug text-[var(--ls-t2)]">
+          <p className="mb-0.5 flex items-center gap-1.5 font-semibold text-[var(--ls-t1)]"><Languages size={14} /> Textos en {idioma.lengua}</p>
+          Retócalos aquí a mano. Fotos, escenas, iconos y diseño son los mismos en todos los idiomas. Para pedirle otros textos a la IA, cámbialos en español y
+          pulsa «Traducir lo que ha cambiado».
+          {pendientesAqui > 0 && <p className="mt-1.5 font-medium text-[var(--ls-e-ambar)]">{pendientesAqui === 1 ? 'Un texto de esta imagen ha cambiado' : `${pendientesAqui} textos de esta imagen han cambiado`} en español desde que se tradujo: sale en español hasta que lo traduzcas.</p>}
+        </div>
+      )}
       {k && (
         <>
-          <Seccion titulo="Pedir otros textos a la IA" ayuda="Solo cambia los textos de esta imagen. ≈ 0,01 $.">
+          {!idioma && <Seccion titulo="Pedir otros textos a la IA" ayuda="Solo cambia los textos de esta imagen. ≈ 0,01 $.">
             <div className="mb-2 flex flex-wrap gap-1.5">
               {SUGERENCIAS.map((s) => (
                 <button key={s} type="button" onClick={() => setPedido(s)} className="rounded-full border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-2.5 py-1 text-[11.5px] text-[var(--ls-t2)] hover:bg-[var(--ls-sup3)]">{s}</button>
@@ -325,15 +341,15 @@ export function PanelImagen({ imagen, nombre, plan, planIa, fotos, enlaces, esce
                 Reescribir con IA
               </Boton>
             </div>
-          </Seccion>
-          <Seccion titulo="Textos" ayuda="Gratis. Se ajustan solos a su hueco." acciones={planIa?.[k] ? (
-            <button type="button" onClick={() => onPlan({ ...plan, [k]: planIa[k] })} className="flex items-center gap-1 text-[11.5px] text-[var(--ls-t3)] hover:text-[var(--ls-t1)]"><RotateCcw size={12} /> Los de la IA</button>
+          </Seccion>}
+          <Seccion titulo={idioma ? `Textos en ${idioma.lengua}` : 'Textos'} ayuda="Gratis. Se ajustan solos a su hueco." acciones={planIa?.[k] ? (
+            <button type="button" onClick={() => onPlan({ ...plan, [k]: planIa[k], ...(idioma && imagen === 'aplus4' ? { marca: { ...plan.marca, sello: planIa.marca.sello } } : {}) } as Plan)} className="flex items-center gap-1 text-[11.5px] text-[var(--ls-t3)] hover:text-[var(--ls-t1)]"><RotateCcw size={12} /> {idioma ? 'Los de la traducción' : 'Los de la IA'}</button>
           ) : undefined}>
-            <EditorDeTextos valor={plan[k]} ruta={k} onCambio={(v) => onPlan({ ...plan, [k]: v } as Plan)} />
+            <EditorDeTextos valor={plan[k]} ruta={k} soloTextos={!!idioma} onCambio={(v) => onPlan({ ...plan, [k]: v } as Plan)} />
             {imagen === 'aplus4' && (
               <div className="mt-3">
                 <span className="mb-1 block text-[12px] font-medium text-[var(--ls-t3)]">Sello</span>
-                <EditorDeTextos valor={plan.marca.sello} ruta="sello" onCambio={(v) => onPlan({ ...plan, marca: { ...plan.marca, sello: v as Plan['marca']['sello'] } })} />
+                <EditorDeTextos valor={plan.marca.sello} ruta="sello" soloTextos={!!idioma} onCambio={(v) => onPlan({ ...plan, marca: { ...plan.marca, sello: v as Plan['marca']['sello'] } })} />
               </div>
             )}
           </Seccion>

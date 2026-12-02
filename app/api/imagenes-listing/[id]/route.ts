@@ -1,16 +1,18 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { fail, requireAppAccess } from '@/lib/auth/api'
 import {
-  aplicarKit, borrarProyecto, cambiarProyecto, elegirEscena, fijarAmbiente, guardarKitDesde, guardarPlanEditado, lanzarEscena, lanzarPlan, lanzarTodasLasEscenas, leerProyecto,
-  proyectoCompleto, reescribirTextos,
+  aplicarKit, borrarProyecto, cambiarProyecto, elegirEscena, fijarAmbiente, guardarKitDesde, guardarPlanEditado, guardarTextosDeIdioma, lanzarEscena, lanzarPlan, lanzarTodasLasEscenas,
+  lanzarTraducciones, leerProyecto, proyectoCompleto, reescribirTextos,
 } from '@/lib/imagenes-listing/servidor'
+import { esIdioma, type Idioma } from '@/lib/imagenes-listing/idiomas'
 import { IMAGENES, type ClaveDeEscena, type Diseno, type IdImagen, type Plan, type Proyecto } from '@/lib/imagenes-listing/tipos'
 
 /**
  * IMÁGENES DE LISTING · UN PROYECTO. Con la casilla 'imagenes-listing'.
  *
  *   GET                                         → el proyecto, su plan, sus escenas y los enlaces firmados (12 h) de todo
- *   PATCH { nombre?, marca?, notas?, diseno?, imagenes?, plan? }   → guarda lo del editor (no gasta IA)
+ *   PATCH { nombre?, marca?, notas?, diseno?, imagenes?, plan?, traducciones? }   → guarda lo del editor (no gasta IA); traducciones = { fr: { textos, origen } }
+ *                                                                               con SOLO las rutas cambiadas
  *   DELETE                                      → borra el proyecto con todas sus fotos y escenas
  *   POST { accion: 'generar', que: 'todo' | 'textos' | 'escenas' }        → lanza la IA en segundo plano (la pantalla pregunta cada pocos segundos)
  *   POST { accion: 'escena', clave, instruccion? }                         → rehace UNA escena (con lo que pida la persona)
@@ -19,6 +21,7 @@ import { IMAGENES, type ClaveDeEscena, type Diseno, type IdImagen, type Plan, ty
  *   POST { accion: 'kit', kitId | null }                                    → aplica un kit de marca (diseño, logo, marca) o lo desvincula
  *   POST { accion: 'guardar-kit', nombre?, kitId? }                         → guarda el diseño y el logo de este producto como kit (nuevo o pisando uno)
  *   POST { accion: 'ambiente', ruta }                                       → una escena de este producto pasa a ser el ambiente de su kit
+ *   POST { accion: 'traducir', idiomas: ['fr', …], todo? }                  → traduce los textos (todos, o solo lo nuevo o cambiado en español; ≈ 3 céntimos)
  */
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -41,7 +44,10 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   const s = await requireAppAccess('imagenes-listing')
   if (s instanceof NextResponse) return s
-  const b = (await request.json().catch(() => ({}))) as { nombre?: string; marca?: string; notas?: string; diseno?: Diseno; imagenes?: Proyecto['imagenes']; plan?: Plan; sinPersonas?: boolean; asin?: string; busquedas?: string }
+  const b = (await request.json().catch(() => ({}))) as {
+    nombre?: string; marca?: string; notas?: string; diseno?: Diseno; imagenes?: Proyecto['imagenes']; plan?: Plan; sinPersonas?: boolean; asin?: string; busquedas?: string
+    traducciones?: Record<string, { textos?: Record<string, unknown>; origen?: Record<string, unknown> }>
+  }
   try {
     const ids = new Set<string>(IMAGENES.map((i) => i.id))
     const p = await cambiarProyecto(params.id, (q) => {
@@ -56,6 +62,11 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     })
     if (!p) return fail(404, 'Ese proyecto no existe')
     if (b.plan && typeof b.plan === 'object' && b.plan.producto && b.plan.foto1) await guardarPlanEditado(params.id, b.plan)
+    if (b.traducciones && typeof b.traducciones === 'object') {
+      for (const [i, t] of Object.entries(b.traducciones)) {
+        if (esIdioma(i) && t && typeof t === 'object') await guardarTextosDeIdioma(params.id, i, t.textos && typeof t.textos === 'object' ? t.textos : {}, t.origen && typeof t.origen === 'object' ? t.origen : {})
+      }
+    }
     return NextResponse.json({ ok: true, actualizado: p.actualizado })
   } catch (e) {
     return fail(500, (e as Error).message)
@@ -77,7 +88,10 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
   const s = await requireAppAccess('imagenes-listing')
   if (s instanceof NextResponse) return s
-  const b = (await request.json().catch(() => ({}))) as { accion?: string; que?: string; clave?: unknown; instruccion?: string; ruta?: string | null; aprobado?: boolean; imagen?: string; sinPersonas?: boolean; kitId?: string | null; nombre?: string }
+  const b = (await request.json().catch(() => ({}))) as {
+    accion?: string; que?: string; clave?: unknown; instruccion?: string; ruta?: string | null; aprobado?: boolean; imagen?: string; sinPersonas?: boolean; kitId?: string | null; nombre?: string
+    idiomas?: unknown; todo?: boolean
+  }
   try {
     const p = await leerProyecto(params.id)
     if (!p) return fail(404, 'Ese proyecto no existe')
@@ -115,6 +129,12 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     if (b.accion === 'guardar-kit') {
       const kit = await guardarKitDesde(params.id, { nombre: typeof b.nombre === 'string' ? b.nombre : undefined, kitId: typeof b.kitId === 'string' && b.kitId ? b.kitId : undefined })
       return NextResponse.json({ kit })
+    }
+    if (b.accion === 'traducir') {
+      if (p.plan.estado !== 'listo') return fail(400, 'Primero hay que generar los textos en español')
+      const idiomas = (Array.isArray(b.idiomas) ? b.idiomas : []).filter(esIdioma) as Idioma[]
+      if (!idiomas.length) return fail(400, 'Elige a qué idiomas traducir')
+      return NextResponse.json({ lanzados: await lanzarTraducciones(params.id, idiomas, b.todo === true) })
     }
     if (b.accion === 'ambiente') {
       if (typeof b.ruta !== 'string') return fail(400, 'Falta la escena')
