@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Calculator, Globe, Info, Loader2, Package, Plus, Receipt, Settings, SlidersHorizontal, Trash2, Upload, Wallet } from 'lucide-react'
+import { Calculator, Download, FlaskConical, Globe, Info, Loader2, Package, Plus, Receipt, Settings, SlidersHorizontal, Trash2, Upload, Wallet } from 'lucide-react'
 import { PanelLateral } from '@/components/ui-ls'
 import { marketplaceById } from '@/lib/types/amazon'
 import { AJUSTES_POR_DEFECTO, normalizarAjustes, type AjustesCuenta } from '@/lib/ventas/ajustes'
@@ -10,6 +10,7 @@ import type { CuentaDelPanel } from '@/lib/ventas/panel-servidor'
 import { Marco, TARJETA } from './TableroVentas'
 import { Inicial } from './SelectorDeCuenta'
 import { euros, fechaCorta } from './piezas'
+import type { EstadoCostesReglas, FilaCalculo, PasadaCostes } from '@/lib/ventas/costes-reglas-servidor'
 
 /**
  * VENTAS · CONFIGURACIÓN (como «General → Cuentas» de Sellerboard, sin las conexiones de eBay, TikTok…): todas las cuentas del panel y, al pulsar
@@ -337,6 +338,7 @@ function AjustesDeCuenta({ cuenta, onCerrar, onGuardado }: { cuenta: CuentaDelPa
             </Fila>
           </Seccion>
           {cuenta && <LotesDeCoste cuenta={cuenta.id} />}
+          {cuenta && <CostesPorReglas cuenta={cuenta.id} />}
         </div>
       )}
 
@@ -557,5 +559,210 @@ function LotesDeCoste({ cuenta }: { cuenta: string }) {
         {lotes && lotes.length === 0 && <p className="text-[12px] text-[var(--ls-t4)]">Sin lotes: el COGS sale del de cada ficha (Productos).</p>}
       </div>
     </Seccion>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* COGS automático por reglas (ShoesF, migración 372)                  */
+/* ------------------------------------------------------------------ */
+
+const ORIGENES: Array<[keyof PasadaCostes['porOrigen'], string]> = [
+  ['exacto', 'PVP exacto en la tabla'],
+  ['cercano', 'escalón cercano'],
+  ['marca', '% de la marca'],
+  ['general', '% general (marca sin tabla)'],
+  ['excepcion', 'excepción'],
+]
+
+/**
+ * El COGS que sale de unas reglas: el PVP de la tienda PrestaShop del cliente + la marca → el coste (lib/ventas/costes-reglas.ts). Se sube el Excel de
+ * reglas, se prueba sin guardar (con CSV de todo), se aplica y se enciende para que se recalcule solo cada 6 horas con los productos nuevos.
+ */
+function CostesPorReglas({ cuenta }: { cuenta: string }) {
+  const [estado, setEstado] = useState<EstadoCostesReglas | null>(null)
+  const [pasada, setPasada] = useState<PasadaCostes | null>(null)
+  const [filas, setFilas] = useState<FilaCalculo[] | null>(null)
+  const [ocupado, setOcupado] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
+  const fichero = useRef<HTMLInputElement>(null)
+  const cargar = useCallback(() => {
+    pedir<EstadoCostesReglas>(`/api/ventas?que=costes-reglas&cuenta=${cuenta}`)
+      .then((e) => {
+        setEstado(e)
+        setPasada((p) => p ?? e.ultimaPasada)
+      })
+      .catch((e) => setAviso(e instanceof Error ? e.message : String(e)))
+  }, [cuenta])
+  useEffect(() => cargar(), [cargar])
+
+  const hacer = async (que: string, fn: () => Promise<void>) => {
+    setOcupado(que)
+    setAviso(null)
+    try {
+      await fn()
+    } catch (e) {
+      setAviso(e instanceof Error ? e.message : String(e))
+    } finally {
+      setOcupado(null)
+    }
+  }
+  const subir = (f: File) =>
+    hacer('subir', async () => {
+      const XLSX = await import('xlsx')
+      const libro = XLSX.read(await f.arrayBuffer())
+      const hojas = Object.fromEntries(libro.SheetNames.map((n) => [n, XLSX.utils.sheet_to_json(libro.Sheets[n], { header: 1, raw: true, blankrows: false })]))
+      if (fichero.current) fichero.current.value = ''
+      const r = await enviar<{ avisos: string[]; estado: EstadoCostesReglas }>({ accion: 'costes-reglas', cuenta, hojas, fichero: f.name })
+      setEstado(r.estado)
+      setPasada(null)
+      setFilas(null)
+      setAviso(['Reglas guardadas. Pruébalas antes de aplicarlas.', ...r.avisos].join(' '))
+    })
+  const probar = () =>
+    hacer('probar', async () => {
+      const r = await enviar<{ pasada: PasadaCostes; filas: FilaCalculo[] }>({ accion: 'costes-reglas-probar', cuenta })
+      setPasada(r.pasada)
+      setFilas(r.filas)
+    })
+  const aplicar = () =>
+    hacer('aplicar', async () => {
+      if (!window.confirm('¿Escribir los costes que cambian? Es el COGS que usan el tablero, Productos, el P&L y la Buy Box.')) return
+      const r = await enviar<{ pasada: PasadaCostes }>({ accion: 'costes-reglas-aplicar', cuenta })
+      setPasada(r.pasada)
+      setFilas(null)
+      cargar()
+    })
+  const encender = (activo: boolean) =>
+    hacer('activo', async () => {
+      if (activo && !window.confirm('Al encenderlo se escriben ya los costes que cambian y después se recalculan solos cada 6 horas. ¿Seguir?')) return
+      const r = await enviar<{ pasada: PasadaCostes | null; estado: EstadoCostesReglas }>({ accion: 'costes-reglas-activo', cuenta, activo })
+      setEstado(r.estado)
+      if (r.pasada) {
+        setPasada(r.pasada)
+        setFilas(null)
+      }
+    })
+  const csv = () => {
+    if (!filas) return
+    const celda = (v: unknown) => (typeof v === 'number' ? String(v).replace('.', ',') : `"${String(v ?? '').replace(/"/g, '""')}"`)
+    const texto = ['sku;marca;pvp;coste actual;coste por reglas;origen;detalle;qué pasa', ...filas.map((f) => f.map(celda).join(';'))].join('\n')
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob(['\uFEFF' + texto], { type: 'text/csv;charset=utf-8' }))
+    a.download = `cogs-por-reglas-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+
+  const r = estado?.reglas
+  const pct = (x: number) => `${(x * 100).toLocaleString('es-ES', { maximumFractionDigits: 2 })} %`
+  const boton = 'inline-flex h-9 items-center gap-2 rounded-[10px] border border-[var(--ls-linea)] px-3 text-[12.5px] text-[var(--ls-t2)] hover:text-[var(--ls-t1)] disabled:opacity-40'
+  return (
+    <Seccion titulo="COGS automático por reglas">
+      <div className="flex flex-col gap-3 p-4">
+        <p className="text-[12px] leading-snug text-[var(--ls-t4)]">
+          El coste de cada SKU sale del PVP de la tienda PrestaShop del cliente (precio con IVA, sin rebajas) y de su marca, con las reglas del Excel: escalones
+          por marca, alias, % por marca, excepciones y parámetros. Los productos que la tienda ya no tiene conservan su coste; un coste cambiado a mano después de
+          subir las reglas se respeta.
+        </p>
+        {estado && !estado.tabla && <Nota>Falta lanzar la migración 372 (COGS por reglas) en Supabase.</Nota>}
+        {estado?.tabla && (
+          <>
+            {r ? (
+              <div className="rounded-[10px] bg-[var(--ls-sup2)] px-3 py-2 text-[12px] leading-relaxed text-[var(--ls-t3)]">
+                <span className="text-[var(--ls-t1)]">{r.fichero ?? 'Reglas'}</span> · subidas el {fechaCorta(r.subidas.slice(0, 10))}
+                <br />
+                {r.marcasConTabla} marcas con tabla · {r.escalones} escalones · {r.alias} alias · {r.porcentajes} % por marca · {r.excepciones} excepciones · general {pct(r.general)} · escalón cercano a ±{String(r.distancia).replace('.', ',')} €
+              </div>
+            ) : (
+              <p className="text-[12px] text-[var(--ls-t3)]">Sin reglas todavía.</p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" disabled={Boolean(ocupado)} onClick={() => fichero.current?.click()} className={boton}>
+                {ocupado === 'subir' ? <Loader2 className="h-[14px] w-[14px] animate-spin" /> : <Upload className="h-[14px] w-[14px]" />} {r ? 'Subir otro Excel' : 'Subir el Excel de reglas'}
+              </button>
+              <input ref={fichero} type="file" accept=".xlsx,.xls" className="hidden" onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
+              {r && (
+                <>
+                  <button type="button" disabled={Boolean(ocupado)} onClick={probar} className={boton}>
+                    {ocupado === 'probar' ? <Loader2 className="h-[14px] w-[14px] animate-spin" /> : <FlaskConical className="h-[14px] w-[14px]" />} Probar sin guardar
+                  </button>
+                  <button type="button" disabled={Boolean(ocupado)} onClick={aplicar} className={boton}>
+                    {ocupado === 'aplicar' && <Loader2 className="h-[14px] w-[14px] animate-spin" />} Aplicar ahora
+                  </button>
+                  {filas && (
+                    <button type="button" onClick={csv} className={boton}>
+                      <Download className="h-[14px] w-[14px]" /> CSV ({filas.length.toLocaleString('es-ES')})
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+            {r && (
+              <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--ls-linea)] px-3 py-2">
+                <div className="text-[12.5px] text-[var(--ls-t1)]">
+                  Recalcular solo cada {estado.cadaHoras} horas
+                  <div className="text-[11.5px] text-[var(--ls-t4)]">Así los productos nuevos que sube el integrador tienen coste sin tocar nada.</div>
+                </div>
+                {ocupado === 'activo' ? <Loader2 className="h-[16px] w-[16px] animate-spin text-[var(--ls-t3)]" /> : <Casilla valor={estado.activo} onCambio={encender} />}
+              </div>
+            )}
+            {pasada && <ResultadoCostes p={pasada} />}
+          </>
+        )}
+        {aviso && <p className="text-[12px] text-[var(--ls-t3)]">{aviso}</p>}
+      </div>
+    </Seccion>
+  )
+}
+
+function ResultadoCostes({ p }: { p: PasadaCostes }) {
+  const n = (x: number) => x.toLocaleString('es-ES')
+  const dato = (valor: number, texto: string, fuerte = false) => (
+    <div className="rounded-[10px] bg-[var(--ls-sup2)] px-3 py-2">
+      <div className={`text-[15px] font-semibold tabular-nums ${fuerte ? 'text-[#F26212]' : 'text-[var(--ls-t1)]'}`}>{n(valor)}</div>
+      <div className="text-[11px] leading-tight text-[var(--ls-t4)]">{texto}</div>
+    </div>
+  )
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="text-[11.5px] text-[var(--ls-t4)]">
+        {p.aplicada ? 'Última pasada aplicada' : 'Prueba sin guardar'} · {new Date(p.at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+      </div>
+      {p.error ? (
+        <p className="rounded-[10px] border border-[#F87171]/40 px-3 py-2 text-[12px] text-[#F87171]">{p.error}</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {dato(p.cambian, p.aplicada ? 'cambiados' : 'cambiarían', true)}
+            {dato(p.nuevos, 'nuevos', true)}
+            {dato(p.iguales, 'ya estaban bien')}
+            {dato(p.aMano, 'puestos a mano')}
+            {dato(p.sinTienda, 'no están en la tienda')}
+            {dato(p.sinCodigo, 'sin código')}
+          </div>
+          <div className="text-[11.5px] leading-relaxed text-[var(--ls-t4)]">
+            {n(p.enTienda)} de {n(p.skus)} SKU calculados:{' '}
+            {ORIGENES.filter(([k]) => p.porOrigen[k])
+              .map(([k, t]) => `${n(p.porOrigen[k] ?? 0)} ${t}`)
+              .join(' · ')}
+            {p.marcasSinTabla.length > 0 && <> · al % general: {p.marcasSinTabla.map(([m, c]) => `${m} (${c})`).join(', ')}</>}
+          </div>
+          {p.ejemplos.length > 0 && (
+            <div className="max-h-[240px] overflow-y-auto rounded-[10px] border border-[var(--ls-linea)]">
+              {p.ejemplos.slice(0, 40).map((e) => (
+                <div key={e.sku} className="flex items-center gap-3 border-b border-[var(--ls-linea)] px-3 py-[7px] text-[12px] last:border-0" title={e.detalle}>
+                  <span className="min-w-0 flex-1 truncate text-[var(--ls-t1)]">
+                    {e.sku} <span className="text-[var(--ls-t4)]">· {e.marca} · PVP {euros(e.pvp)}</span>
+                  </span>
+                  <span className="tabular-nums text-[var(--ls-t4)]">{e.antes == null ? 'sin coste' : euros(e.antes)}</span>
+                  <span className="text-[var(--ls-t4)]">→</span>
+                  <span className="w-[64px] text-right tabular-nums text-[var(--ls-t1)]">{euros(e.ahora)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
   )
 }

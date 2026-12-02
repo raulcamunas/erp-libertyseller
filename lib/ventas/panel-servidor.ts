@@ -37,7 +37,7 @@ const olvidar = (prefijo: string) => {
   for (const k of cache.keys()) if (k.startsWith(prefijo)) cache.delete(k)
 }
 /** Tira todo lo guardado de una cuenta (y el resumen de todas): al cambiar costes, IVA, ajustes, envío o al añadirla */
-const olvidarCuenta = (connectionId: string) => {
+export const olvidarCuenta = (connectionId: string) => {
   for (const p of ['productos:', 'costes:', 'envio:', 'pesos:', 'filas:', 'ajustes:', 'lotes:', 'fifo:']) olvidar(`${p}${connectionId}`)
   olvidar('resumen:')
   olvidar('cuentas')

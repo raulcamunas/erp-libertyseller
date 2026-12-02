@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { buzonesParaInforme } from '@/lib/ventas/informe-diario-servidor'
+import { calcularCostesPorReglas, encenderCostesPorReglas, estadoCostesPorReglas, guardarReglasDeCoste, MIGRACION_COSTES_REGLAS } from '@/lib/ventas/costes-reglas-servidor'
+import { reglasDelExcel } from '@/lib/ventas/costes-reglas'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { errorResponse, fail, requireAmazonAdmin, UUID } from '@/lib/amazon/api'
 import { canalesDeVentas, borrarPerfilEnvio, costoDeEnvio, guardarPerfilEnvio, importarEnvioPedidos, anadirCuenta, cambiarIva, cambiarIvaPorPais, guardarAjustes, lotesDeCoste, guardarLotes, borrarLote, cuentasDelPanel, cuentasParaAnadir, filasDelPanel, guardarCoste, guardarCostes, lineasDelPanel, motivosDeReembolso, pedidoDelPanel, productosDelPanel, resumenDeCuentas, sesionesDelPanel } from '@/lib/ventas/panel-servidor'
@@ -16,10 +18,17 @@ import { canalesDeVentas, borrarPerfilEnvio, costoDeEnvio, guardarPerfilEnvio, i
  *   POST { accion: 'iva', cuenta, iva }               el IVA que se descuenta en esa cuenta
  *   POST { accion: 'iva-pais', cuenta, porPais }      «IVA de cada país» (OSS): a cada venta el IVA de su mercado (migración 346)
  *   POST { accion: 'ajustes', cuenta, ajustes }       los ajustes de la cuenta de la página «Configuración» (migración 353)
- * Solo lee de la base, nunca de Amazon (eso lo hace el cron).
+ *   GET ?que=costes-reglas&cuenta=                     el COGS por reglas de la cuenta: sus reglas, si está encendido y la última pasada (migración 372)
+ *   POST { accion: 'costes-reglas', cuenta, hojas, fichero }  sube las reglas (las hojas del Excel, leídas en el navegador)
+ *   POST { accion: 'costes-reglas-probar', cuenta }    calcula sin escribir y devuelve todas las filas (para el CSV)
+ *   POST { accion: 'costes-reglas-aplicar', cuenta }   calcula y escribe los costes que cambian
+ *   POST { accion: 'costes-reglas-activo', cuenta, activo }  enciende (y aplica en el acto) o apaga el cálculo cada 6 horas
+ * Solo lee de la base, nunca de Amazon (eso lo hace el cron). El COGS por reglas lee además la tienda PrestaShop del cliente (solo lectura).
  */
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
+/** El COGS por reglas lee la tienda entera (unos segundos) */
+export const maxDuration = 120
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
 
@@ -36,6 +45,12 @@ export async function GET(request: NextRequest) {
     if (q.get('que') === 'cambios') return NextResponse.json({ porEuro: (await tiposDeCambio()).porEuro })
     // Los buzones del ERP desde los que puede salir el informe diario (Configuración)
     if (q.get('que') === 'buzones') return NextResponse.json({ buzones: await buzonesParaInforme() })
+    // El COGS por reglas (ShoesF, migración 372)
+    if (q.get('que') === 'costes-reglas') {
+      const c = q.get('cuenta') ?? ''
+      if (!UUID.test(c)) return fail(400, 'Falta la cuenta.')
+      return NextResponse.json(await estadoCostesPorReglas(c))
+    }
     // Los lotes de COGS (FIFO) de una cuenta
     if (q.get('que') === 'lotes') {
       const c = q.get('cuenta') ?? ''
@@ -157,6 +172,39 @@ export async function POST(request: NextRequest) {
       if (!Number.isFinite(iva) || iva < 0 || iva > 30) return fail(400, 'El IVA no es válido.')
       await cambiarIva(b.cuenta, iva)
       return NextResponse.json({ ok: true })
+    }
+    // El COGS por reglas (ShoesF, migración 372): subir las reglas, probarlas, aplicarlas y encender el cálculo cada 6 horas
+    if (typeof b.accion === 'string' && b.accion.startsWith('costes-reglas')) {
+      try {
+        if (b.accion === 'costes-reglas') {
+          const hojas = (b as { hojas?: unknown }).hojas
+          if (!hojas || typeof hojas !== 'object' || Array.isArray(hojas)) return fail(400, 'Falta el Excel de las reglas.')
+          const limpias = Object.fromEntries(
+            Object.entries(hojas as Record<string, unknown>)
+              .filter(([, v]) => Array.isArray(v))
+              .slice(0, 20)
+              .map(([k, v]) => [k.slice(0, 60), (v as unknown[]).slice(0, 5000).map((f) => (Array.isArray(f) ? f.slice(0, 12) : []))])
+          )
+          const lectura = reglasDelExcel(limpias)
+          if (!lectura.ok) return fail(400, lectura.error)
+          const fichero = typeof (b as { fichero?: unknown }).fichero === 'string' ? String((b as { fichero: string }).fichero).slice(0, 200) : null
+          await guardarReglasDeCoste(b.cuenta, lectura.reglas, fichero, sesion.userId)
+          return NextResponse.json({ ok: true, avisos: lectura.avisos, estado: await estadoCostesPorReglas(b.cuenta) })
+        }
+        if (b.accion === 'costes-reglas-probar') return NextResponse.json({ ok: true, ...(await calcularCostesPorReglas(b.cuenta, { aplicar: false, filas: true })) })
+        if (b.accion === 'costes-reglas-aplicar') return NextResponse.json({ ok: true, ...(await calcularCostesPorReglas(b.cuenta, { aplicar: true })) })
+        if (b.accion === 'costes-reglas-activo') {
+          const activo = (b as { activo?: unknown }).activo === true
+          await encenderCostesPorReglas(b.cuenta, activo)
+          const pasada = activo ? (await calcularCostesPorReglas(b.cuenta, { aplicar: true })).pasada : null
+          return NextResponse.json({ ok: true, pasada, estado: await estadoCostesPorReglas(b.cuenta) })
+        }
+      } catch (e) {
+        const m = e instanceof Error ? e.message : String(e)
+        if (m === MIGRACION_COSTES_REGLAS || /^Esta cuenta no tiene reglas|^Este cliente no tiene su tienda|^La tienda no ha devuelto/.test(m)) return fail(409, m)
+        if (/^(products|combinations|manufacturers|tax_rules|taxes):/.test(m)) return fail(502, `La tienda no deja leer los precios: ${m}`)
+        throw e
+      }
     }
     // Lotes de COGS (FIFO, migración 354): añadir uno o importar muchos, y borrar
     if (b.accion === 'lotes') {

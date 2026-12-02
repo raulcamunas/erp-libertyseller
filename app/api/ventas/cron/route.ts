@@ -3,6 +3,7 @@ import { hasTokenKey } from '@/lib/amazon/crypto'
 import { isAmazonConfigured } from '@/lib/amazon/lwa'
 import { pasadaVentas } from '@/lib/ventas/lectura-servidor'
 import { enviarInformesDiarios } from '@/lib/ventas/informe-diario-servidor'
+import { pasadaCostesPorReglas } from '@/lib/ventas/costes-reglas-servidor'
 import { conRegistro, lanzadoPorDe, tocaAhora } from '@/lib/sistema/cron'
 
 /**
@@ -24,11 +25,14 @@ export async function POST(request: NextRequest) {
   }
   if (!isAmazonConfigured() || !hasTokenKey()) return NextResponse.json({ ok: true, saltado: 'Amazon no configurado' })
   const salida = await conRegistro('ventas', lanzadoPorDe(request.headers), async () => {
+    const inicio = Date.now()
     const r = await pasadaVentas(PRESUPUESTO_MS)
     if (r.sinTabla) return { ...r, resumen: 'falta la migración 344' }
     // El informe diario por correo (Configuración), una vez al día por cuenta desde las 8: no para la lectura si falla
     const informes = await enviarInformesDiarios().catch((e) => [`informes: ${e instanceof Error ? e.message : String(e)}`])
-    const hechos = [...r.hechos, ...informes]
+    // El COGS por reglas (ShoesF, migración 372), cada 6 horas por cuenta: lee la tienda unos segundos, así que solo si la pasada ha dejado tiempo
+    const costes = Date.now() - inicio < PRESUPUESTO_MS - 20_000 ? await pasadaCostesPorReglas().catch((e) => [`costes por reglas: ${e instanceof Error ? e.message : String(e)}`]) : []
+    const hechos = [...r.hechos, ...informes, ...costes]
     return { ...r, hechos, resumen: `${r.cuentas} cuentas: ${hechos.length ? hechos.join(' | ').slice(0, 400) : 'nada que hacer'}` }
   })
   return NextResponse.json({ ok: true, ...salida })
