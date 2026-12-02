@@ -560,9 +560,13 @@ function Contenido({
     [datos.skus, plan, planAgencia]
   )
   const conPlan = filas.filter((f) => f.origen === 'plan').length
-  // La mediana de la cobertura de las que venden, con lo MISMO que la tabla (solo Amazon y lo enviado), no la del plan (que cuenta lo sin salir)
+  // La mediana de la cobertura de las que venden Y tienen stock, con lo MISMO que la tabla (solo Amazon y lo enviado), no la del plan (que
+  // cuenta lo sin salir). Las agotadas van aparte («N agotadas»): con ellas a 0, en ShoesF la mediana salía «0 días»
   const coberturaMediana = useMemo(() => {
-    const xs = filas.filter((f) => f.origen === 'plan' && (f.ritmo ?? 0) > 0 && f.cobertura !== null).map((f) => f.cobertura as number).sort((a, b) => a - b)
+    const xs = filas
+      .filter((f) => f.origen === 'plan' && (f.ritmo ?? 0) > 0 && f.sku.vendibles > 0 && f.cobertura !== null && !['parado', 'sin_ventas', 'sin_datos'].includes(f.estado))
+      .map((f) => f.cobertura as number)
+      .sort((a, b) => a - b)
     if (!xs.length) return null
     const m = Math.floor(xs.length / 2)
     return xs.length % 2 ? xs[m] : (xs[m - 1] + xs[m]) / 2
@@ -768,7 +772,7 @@ function Contenido({
               valor={sinLibro ? '—' : coberturaMediana != null ? `${n0(coberturaMediana)} días` : r.coberturaMedia === null ? '—' : `${n0(r.coberturaMedia)} días`}
               tono={cuentas.agotadas + cuentas.urgentes > 0 ? 'ambar' : undefined}
               sub={sinLibro ? 'sin libro mayor' : `${n0(cuentas.agotadas)} agotadas · ${n0(cuentas.urgentes)} rompen pronto`}
-              ayuda={coberturaMediana != null ? 'Mediana de los días que dura cada referencia que vende, con lo que hay en Amazon y lo que ya va de camino (plan)' : 'Días que duraría todo el stock vendible al ritmo actual (inventario)'}
+              ayuda={coberturaMediana != null ? 'Mediana de los días que dura cada referencia que vende y tiene stock, con lo que hay en Amazon y lo que ya va de camino (plan). Las agotadas, aparte' : 'Días que duraría todo el stock vendible al ritmo actual (inventario)'}
             />
             <Kpi
               indice={4}
