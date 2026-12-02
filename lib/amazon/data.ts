@@ -1253,6 +1253,8 @@ export interface SyncResult {
   /** Listings que Amazon ya no devuelve y se han quitado del espejo */
   removed: number
   error: string | null
+  /** Amazon no deja leer este país (403 de permisos): se salta sin tumbar la conexión */
+  sinPermiso?: boolean
 }
 
 /** Cuántas filas se escriben de una vez. Ni una a una (400 viajes) ni todas
@@ -1405,6 +1407,7 @@ export async function syncConnectionCatalog(
         confirmed: 0,
         removed: 0,
         error: humanMessageOf(error),
+        sinPermiso: error instanceof AmazonApiError && error.kind === 'permisos',
       })
 
       // Un token que ya no vale no es un fallo pasajero: la conexión se marca y
@@ -1429,22 +1432,41 @@ export async function syncConnectionCatalog(
             errorMarca
           )
         }
-      } else if (error instanceof AmazonApiError && error.kind === 'permisos') {
-        const { error: errorMarca } = await service
-          .from('amazon_connections')
-          .update({ status: 'error', status_detail: error.humanMessage })
-          .eq('id', connectionId)
-        if (errorMarca) {
-          console.error(
-            `[amazon] no se pudo marcar con error de permisos la conexión ${connectionId}; el cron va a seguir reintentándola cada 15 minutos:`,
-            errorMarca
-          )
-        }
       }
+      // UN PAÍS SIN PERMISO NO ES LA CONEXIÓN ENTERA. Antes un 403 de permisos
+      // en cualquier país marcaba la conexión como 'error', y eso la mataba
+      // entera: el cron deja de refrescarla (también los países que iban bien) y
+      // desaparece de SEO, Cumplimiento y demás paneles, que solo cuentan las
+      // activas. Pasó con Creative Toys el 1 dic 2026: el refresco diario de
+      // países le rellenó diez mercados, uno contestó 403 y la cuenta de España,
+      // que funcionaba, dejó de leerse. Ahora ese país se salta y se dice cuál
+      // (abajo); la conexión solo se marca si NINGÚN país se deja leer.
     }
   }
 
-  const fallo = results.find((r) => r.error)
+  const sinPermiso = results.filter((r) => r.sinPermiso)
+  const algunoBien = results.some((r) => !r.error)
+  if (sinPermiso.length > 0 && !algunoBien) {
+    const { error: errorMarca } = await service
+      .from('amazon_connections')
+      .update({ status: 'error', status_detail: sinPermiso[0].error })
+      .eq('id', connectionId)
+    if (errorMarca) {
+      console.error(
+        `[amazon] no se pudo marcar con error de permisos la conexión ${connectionId}; el cron va a seguir reintentándola cada 15 minutos:`,
+        errorMarca
+      )
+    }
+  }
+  const paisesSinPermiso = sinPermiso.map((r) => marketplaceById(r.marketplaceId)?.label ?? r.marketplaceId)
+  const avisoSinPermiso = paisesSinPermiso.length
+    ? `Refrescado, salvo ${paisesSinPermiso.join(', ')}: Amazon no deja leer el catálogo de este cliente ${paisesSinPermiso.length === 1 ? 'en ese país' : 'en esos países'} (falta el permiso). Si no vende allí, desmárcalo en Amazon API · Cuentas.`
+    : null
+
+  // Los países sin permiso no cuentan como fallo del refresco si otros han ido
+  // bien: si contaran, `last_sync_at` no se escribiría nunca («refrescado
+  // nunca» para siempre, el mismo síntoma de los mercados de sandbox).
+  const fallo = results.find((r) => r.error && !(r.sinPermiso && algunoBien))
   const total = results.reduce((sum, r) => sum + r.items, 0)
   // Si CUALQUIERA de los países se quedó corto, el catálogo de esta conexión no
   // está entero. Se guarda en la conexión y no solo en el resultado: quien
@@ -1467,7 +1489,7 @@ export async function syncConnectionCatalog(
         : {
             last_sync_at: new Date().toISOString(),
             last_sync_items: total,
-            last_sync_error: null,
+            last_sync_error: avisoSinPermiso,
             last_sync_truncated: truncado,
             last_sync_declared: declarado,
           }
@@ -2466,20 +2488,21 @@ export async function sendChanges(input: SendChangesInput): Promise<SendChangesR
         // contra una autorización revocada son ~395 canjes de token fallidos
         // seguidos contra api.amazon.com, 395 filas de error idénticas y —lo
         // peor— la conexión sigue en verde en la pantalla hasta que pase el
-        // cron de quince minutos. Se corta aquí, se marca la conexión igual que
-        // hace syncConnectionCatalog, y se dice por qué.
+        // cron de quince minutos. Se corta aquí y se dice por qué. Solo un token
+        // que ya no vale marca la conexión (como en syncConnectionCatalog): un
+        // 403 de permisos es de ESTE país y este lote, no de toda la cuenta, y
+        // marcarla la sacaba del refresco y de los paneles (1 dic 2026).
         if (
           error instanceof AmazonApiError &&
           (error.kind === 'auth' || error.kind === 'permisos')
         ) {
           abortReason = error.humanMessage
-          await service
-            .from('amazon_connections')
-            .update({
-              status: error.kind === 'auth' ? 'revocada' : 'error',
-              status_detail: error.humanMessage,
-            })
-            .eq('id', input.connectionId)
+          if (error.kind === 'auth') {
+            await service
+              .from('amazon_connections')
+              .update({ status: 'revocada', status_detail: error.humanMessage })
+              .eq('id', input.connectionId)
+          }
         }
       }
     }
