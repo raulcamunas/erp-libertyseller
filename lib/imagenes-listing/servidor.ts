@@ -28,7 +28,7 @@ import {
   ESQUEMA_MANOS, ESQUEMA_PLAN, ESQUEMA_REVISION, ESQUEMA_TEXTO_IMPRESO, ESQUEMA_TRADUCCION, INSTRUCCIONES_CORRECCION, INSTRUCCIONES_MANOS, INSTRUCCIONES_PLAN,
   INSTRUCCIONES_REVISION, INSTRUCCIONES_TEXTO_IMPRESO, INSTRUCCIONES_TEXTOS_DE_IMAGEN, MANOS, SIN_TEXTO, instruccionesDeAcortar, instruccionesDeTraduccion,
 } from './plan'
-import { cortesDeTriptico, mascaraDeFondo } from './recorte'
+import { cortesDeTriptico, mascaraDeFondo, recortarFoto } from './recorte'
 import type { ClaveDeEscena, Diseno, EstadoDeEscena, FotoDelBanco, IdImagen, IntentoDeEscena, KitDeMarca, Plan, Proyecto, ProyectoCompleto, ResumenDeProyecto } from './tipos'
 
 export const BUCKET = 'imagenes-listing'
@@ -242,6 +242,43 @@ export async function anadirFoto(id: string, original: Buffer, recorte: Buffer, 
   await subir(foto.rutaRecorte, recorte, tipoRecorte)
   await cambiarProyecto(id, (p) => p.fotos.push(foto))
   return foto
+}
+
+/**
+ * VOLVER A QUITAR EL FONDO de una foto ya subida, con el recorte de ahora (2 dic 2026: el de antes se comía los productos blancos sobre
+ * blanco). Sale de la original guardada, con la misma receta que el navegador al subirla (a 1.600 px como mucho), y va a un nombre nuevo
+ * (los enlaces firmados del viejo no lo enseñarían). La foto conserva su id: el plan y las imágenes la siguen usando.
+ */
+export async function recortarDeNuevo(id: string, fid: string): Promise<FotoDelBanco | null> {
+  const p = await leerProyecto(id)
+  const f = p?.fotos.find((x) => x.id === fid)
+  if (!p || !f) return null
+  const original = await descargar(db(), f.ruta)
+  const meta = await sharp(original).metadata()
+  const esc = Math.min(1, 1600 / Math.max(meta.width ?? 1, meta.height ?? 1))
+  const w = Math.max(1, Math.round((meta.width ?? 1) * esc)), h = Math.max(1, Math.round((meta.height ?? 1) * esc))
+  const { data } = await sharp(original).resize(w, h).flatten({ background: '#ffffff' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const { alfa, caja } = recortarFoto(data, w, h)
+  if (alfa) for (let i = 0; i < alfa.length; i++) data[i * 4 + 3] = alfa[i]
+  const recorte = await sharp(data, { raw: { width: w, height: h, channels: 4 } })
+    .extract({ left: caja.x, top: caja.y, width: caja.ancho, height: caja.alto })
+    .webp({ quality: 90, alphaQuality: 95 })
+    .toBuffer()
+  const rutaRecorte = `${carpeta(id)}/fotos/${fid}-recorte-${Date.now().toString(36)}.webp`
+  await subir(rutaRecorte, recorte, 'image/webp')
+  let vieja: string | undefined
+  const q = await cambiarProyecto(id, (x) => {
+    const g = x.fotos.find((y) => y.id === fid)
+    if (!g) return
+    vieja = g.rutaRecorte
+    g.rutaRecorte = rutaRecorte
+    g.anchoRecorte = caja.ancho
+    g.altoRecorte = caja.alto
+    g.recortada = alfa !== null
+    g.cajaRecorte = [caja.x / w, caja.y / h, (caja.x + caja.ancho) / w, (caja.y + caja.alto) / h]
+  })
+  if (vieja && vieja !== rutaRecorte) await db().storage.from(BUCKET).remove([vieja])
+  return q?.fotos.find((x) => x.id === fid) ?? null
 }
 
 export async function quitarFoto(id: string, fid: string) {

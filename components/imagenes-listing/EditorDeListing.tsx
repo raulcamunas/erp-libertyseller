@@ -308,6 +308,16 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
     } catch (e) { toast.error((e as Error).message) }
   }
 
+  const [recortando, setRecortando] = useState<string | null>(null)
+  const recortarFoto = async (fid: string) => {
+    setRecortando(fid)
+    try {
+      await api(`/api/imagenes-listing/${id}/fotos?foto=${fid}`, { method: 'PATCH' })
+      await cargar()
+      toast.success('Fondo quitado de nuevo')
+    } catch (e) { toast.error((e as Error).message) } finally { setRecortando(null) }
+  }
+
   const generar = async (que: 'todo' | 'textos' | 'escenas') => {
     try {
       await guardarAhora.current()
@@ -644,7 +654,7 @@ export function EditorDeListing({ id, onVolver }: { id: string; onVolver: () => 
 
   const panelProducto = (
     <PanelProducto datos={datos} enlaces={enlaces} plan={plan} info={info} onInfo={setInfo} onSubir={(a) => void subir(a)} subiendo={subiendo}
-      onQuitarFoto={(f) => void quitarFoto(f)} onGenerar={generar} generando={generando} onBorrar={() => setBorrar(true)} />
+      onQuitarFoto={(f) => void quitarFoto(f)} onRecortarFoto={(f) => void recortarFoto(f)} recortando={recortando} onGenerar={generar} generando={generando} onBorrar={() => setBorrar(true)} />
   )
 
   return (

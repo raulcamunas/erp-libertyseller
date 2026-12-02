@@ -1,12 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { fail, requireAppAccess } from '@/lib/auth/api'
-import { anadirFoto, leerProyecto, quitarFoto } from '@/lib/imagenes-listing/servidor'
+import { anadirFoto, leerProyecto, quitarFoto, recortarDeNuevo } from '@/lib/imagenes-listing/servidor'
 
 /**
  * IMÁGENES DE LISTING · EL BANCO DE FOTOS DE UN PROYECTO. Con la casilla 'imagenes-listing'.
  *
  * El navegador ya manda cada foto reducida (lado largo ≤ 2400 px) y su recorte sin el fondo blanco (lo hace con un canvas al soltarla).
  *   POST multipart { original, recorte, datos: JSON { nombre, ancho, alto, anchoRecorte, altoRecorte, recortada } }   → la foto añadida
+ *   PATCH ?foto=<id>                                                                                                   → le vuelve a quitar el fondo
+ *                                                                                                                        (con el recorte de ahora)
  *   DELETE ?foto=<id>                                                                                                  → la quita del banco
  */
 export const dynamic = 'force-dynamic'
@@ -49,6 +51,20 @@ export async function DELETE(request: NextRequest, { params }: { params: { id: s
   try {
     await quitarFoto(params.id, fid)
     return NextResponse.json({ ok: true })
+  } catch (e) {
+    return fail(500, (e as Error).message)
+  }
+}
+
+export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+  const s = await requireAppAccess('imagenes-listing')
+  if (s instanceof NextResponse) return s
+  const fid = request.nextUrl.searchParams.get('foto') ?? ''
+  if (!/^f[0-9a-z]{3,16}$/.test(fid)) return fail(400, 'Foto desconocida')
+  try {
+    const foto = await recortarDeNuevo(params.id, fid)
+    if (!foto) return fail(404, 'Esa foto no está en el producto')
+    return NextResponse.json({ foto })
   } catch (e) {
     return fail(500, (e as Error).message)
   }

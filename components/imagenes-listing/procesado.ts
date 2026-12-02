@@ -4,7 +4,7 @@
  *   - al soltar una foto: reducirla (lado largo ≤ 2400 px) y quitarle el fondo blanco (recorte con transparencia, ajustado al producto)
  *   - al componer: miniaturas de una pieza, el producto inclinado si es muy alargado y los puntos opacos (para que las líneas acaben en el producto)
  */
-import { cajaOpaca, mascaraDeFondo, suavizarBorde, tieneFondoBlanco } from '@/lib/imagenes-listing/recorte'
+import { cajaOpaca, recortarFoto } from '@/lib/imagenes-listing/recorte'
 
 export interface FotoPreparada {
   original: Blob
@@ -51,18 +51,12 @@ export async function prepararFoto(file: File): Promise<FotoPreparada> {
   const r = lienzo(w, h)
   r.ctx.drawImage(o.c, 0, 0, w, h)
   const img = r.ctx.getImageData(0, 0, w, h)
-  let recortada = false
-  let caja = { x: 0, y: 0, ancho: w, alto: h }
-  if (tieneFondoBlanco(img.data, w, h)) {
-    const alfa = suavizarBorde(mascaraDeFondo(img.data, w, h), w, h)
-    const c = cajaOpaca(alfa, w, h, Math.round(0.012 * Math.max(w, h)))
-    // Si casi todo es «fondo» (un producto blanco sobre blanco), no se recorta: mejor la foto entera que un trozo
-    if (c && c.ancho * c.alto > 0.03 * w * h) {
-      for (let i = 0; i < alfa.length; i++) img.data[i * 4 + 3] = alfa[i]
-      r.ctx.putImageData(img, 0, 0)
-      caja = c
-      recortada = true
-    }
+  // La misma receta que «Volver a quitar el fondo» en el servidor (lib/imagenes-listing/recorte.ts)
+  const { alfa, caja } = recortarFoto(img.data, w, h)
+  const recortada = alfa !== null
+  if (alfa) {
+    for (let i = 0; i < alfa.length; i++) img.data[i * 4 + 3] = alfa[i]
+    r.ctx.putImageData(img, 0, 0)
   }
   const t = lienzo(caja.ancho, caja.alto)
   t.ctx.drawImage(r.c, caja.x, caja.y, caja.ancho, caja.alto, 0, 0, caja.ancho, caja.alto)

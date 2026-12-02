@@ -4,7 +4,7 @@
  * manual…: se pega o se sueltan .txt) y los botones de la IA, con lo que cuestan.
  */
 import { useRef, useState, type DragEvent } from 'react'
-import { CheckCircle2, CircleDashed, FileText, ImagePlus, Loader2, Sparkles, Trash2, TriangleAlert, Wand2 } from 'lucide-react'
+import { CheckCircle2, CircleDashed, FileText, ImagePlus, Loader2, Scissors, Sparkles, Trash2, TriangleAlert, Wand2 } from 'lucide-react'
 import { Boton } from '@/components/ui-ls'
 import type { EstadoDeEscena, Plan, ProyectoCompleto } from '@/lib/imagenes-listing/tipos'
 import { Campo, CLASE_CAMPO, Interruptor, Seccion, dolares } from './piezas'
@@ -58,7 +58,7 @@ export interface InfoDelProducto {
   sinPersonas: boolean
 }
 
-export function PanelProducto({ datos, enlaces, plan, info, onInfo, onSubir, subiendo, onQuitarFoto, onGenerar, generando, onBorrar }: {
+export function PanelProducto({ datos, enlaces, plan, info, onInfo, onSubir, subiendo, onQuitarFoto, onRecortarFoto, recortando, onGenerar, generando, onBorrar }: {
   datos: ProyectoCompleto
   enlaces: Record<string, string>
   plan: Plan | null
@@ -67,6 +67,9 @@ export function PanelProducto({ datos, enlaces, plan, info, onInfo, onSubir, sub
   onSubir: (archivos: File[]) => void
   subiendo: { hecho: number; total: number } | null
   onQuitarFoto: (id: string) => void
+  /** Volver a quitarle el fondo con el recorte de ahora (las fotos subidas antes del 2 dic 2026) */
+  onRecortarFoto: (id: string) => void
+  recortando: string | null
   onGenerar: (que: 'todo' | 'textos' | 'escenas') => Promise<void>
   generando: boolean
   onBorrar: () => void
@@ -126,6 +129,20 @@ export function PanelProducto({ datos, enlaces, plan, info, onInfo, onSubir, sub
                   {info2 && <span className="absolute bottom-1 left-1 rounded-full bg-black/65 px-1.5 text-[9.5px] font-semibold text-white">{TIPOS[info2.tipo] ?? info2.tipo}</span>}
                   {!f.recortada && <span className="absolute left-1 top-1 rounded-full bg-black/55 px-1.5 text-[9.5px] text-white" title="No tenía fondo blanco: se usa entera">entera</span>}
                   <button type="button" aria-label={`Quitar ${f.nombre}`} onClick={() => onQuitarFoto(f.id)} className="absolute right-1 top-1 hidden rounded-full bg-black/70 p-1 text-white group-hover:block"><Trash2 size={12} /></button>
+                  {recortando === f.id ? (
+                    <span className="absolute right-1 top-8 rounded-full bg-black/70 p-1 text-white"><Loader2 size={12} className="animate-spin" /></span>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`Volver a quitar el fondo de ${f.nombre}`}
+                      title="Volver a quitar el fondo (si se ha comido parte del producto)"
+                      disabled={recortando !== null}
+                      onClick={() => onRecortarFoto(f.id)}
+                      className="absolute right-1 top-8 hidden rounded-full bg-black/70 p-1 text-white group-hover:block disabled:opacity-50"
+                    >
+                      <Scissors size={12} />
+                    </button>
+                  )}
                 </div>
               )
             })}
