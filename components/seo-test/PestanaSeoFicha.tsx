@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CircleAlert, CircleCheck, FileText, Info, TriangleAlert } from 'lucide-react'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { haceCuanto } from '@/components/marketing-test/formato'
@@ -21,6 +21,19 @@ import type { DatosDeHelium } from '@/lib/seo/helium-servidor'
 import { claveDeMarca, marcaEnBusqueda } from '@/lib/seo/marcas'
 import { esAjena, nombresAjenos } from '@/lib/seo/analisis-ia'
 import { useAnalisisIa } from './useAnalisisIa'
+import type { CampoFicha, TextosFicha } from '@/lib/seo/edicion'
+import type { FichaGuardada } from '@/lib/seo/datos'
+
+/** De lo que se ha mandado a Amazon, los campos de la ficha guardada que cambian (para puntuarla ya en la lista y las tarjetas) */
+function textosAplicados(t: TextosFicha, campos: readonly CampoFicha[]): Partial<FichaGuardada> {
+  const p: Partial<FichaGuardada> = {}
+  if (campos.includes('titulo')) p.titulo = t.titulo
+  if (campos.includes('highlights')) p.highlights = t.highlights ?? null
+  if (campos.includes('bullets')) p.bullets = t.bullets.filter((b) => b.trim())
+  if (campos.includes('descripcion')) p.descripcion = t.descripcion ?? null
+  if (campos.includes('backend')) p.backend = t.backend ?? null
+  return p
+}
 
 /**
  * LA FICHA DE UN PRODUCTO, EN UN SOLO PANEL (Raúl, 25 nov 2026: «que se vea casi todo en una misma página y se pueda editar en tiempo real»):
@@ -30,7 +43,12 @@ import { useAnalisisIa } from './useAnalisisIa'
  *   · «Crear con IA» en la cabecera del editor: la IA escribe la ficha y se carga en el editor como borrador para revisarla (30 nov 2026: sustituye al bloque «Propuesta con IA»);
  *   · debajo, el resultado de los cambios ya aplicados.
  */
-export function PestanaSeoFicha({ cuentaId, datos, asin, setAsin, irAProductos, recargar }: { cuentaId: string; datos: DatosSeo; asin: string | null; setAsin: (a: string) => void; irAProductos: () => void; recargar?: () => void | Promise<unknown> }) {
+export function PestanaSeoFicha({ cuentaId, datos, asin, setAsin, irAProductos, recargar, fichaAplicada, ajenasDelAnalisis }: {
+  cuentaId: string; datos: DatosSeo; asin: string | null; setAsin: (a: string) => void; irAProductos: () => void; recargar?: () => void | Promise<unknown>
+  /** Para que la nota de la lista y las tarjetas no se quede vieja (useCuentaSeo) */
+  fichaAplicada?: (asin: string, textos: Partial<FichaGuardada>) => void
+  ajenasDelAnalisis?: (asin: string, ajenas: string[]) => void
+}) {
   const helium = useDelProducto<DatosDeHelium>(asin ? `/api/seo/helium?cuenta=${encodeURIComponent(cuentaId)}&asin=${asin}` : null)
   const publicidad = useDelProducto<DatosDePublicidad>(asin ? `/api/seo/publicidad?cuenta=${encodeURIComponent(cuentaId)}&asin=${asin}` : null)
   const ficha = asin ? fichaDe(datos, asin) : null
@@ -38,6 +56,12 @@ export function PestanaSeoFicha({ cuentaId, datos, asin, setAsin, irAProductos, 
   const ia = useAnalisisIa(cuentaId, asin, !!ficha?.titulo)
   const ajenasIa = useMemo(() => (ia.analisis?.busquedas ?? []).filter((b) => esAjena(b.tipo)).map((b) => b.q), [ia.analisis])
   const diagnostico = useMemo(() => (asin ? diagnosticoDe(datos, asin, undefined, { ajenas: ajenasIa }) : null), [datos, asin, ajenasIa])
+  // El análisis que acaba de hacer (o rehacer) el editor, a los datos de la pantalla: así el selector y las tarjetas quitan las mismas búsquedas ajenas
+  useEffect(() => {
+    if (!asin || !ia.analisis || !ajenasDelAnalisis) return
+    const guardadas = datos.ajenasIa?.[asin] ?? []
+    if (JSON.stringify([...guardadas].sort()) !== JSON.stringify([...ajenasIa].sort())) ajenasDelAnalisis(asin, ajenasIa)
+  }, [asin, ia.analisis, ajenasIa, datos.ajenasIa, ajenasDelAnalisis])
   const decisiones = useMemo(() => decisionesDe(datos), [datos])
   // Las marcas y productos de otros que se subrayan en rojo: los de la cuenta y los del análisis, MENOS los que están en la propia ficha (el Trivial de Harry
   // Potter lleva «harry potter»: para él no es ajeno) y la marca propia
@@ -105,7 +129,10 @@ export function PestanaSeoFicha({ cuentaId, datos, asin, setAsin, irAProductos, 
               mkt={mkt}
               ficha={ficha}
               ventana={ventana}
-              onAplicada={recargar ? () => void recargar() : undefined}
+              onAplicada={(textos, campos) => {
+                if (asin && fichaAplicada) fichaAplicada(asin, textosAplicados(textos, campos))
+                if (recargar) void recargar()
+              }}
               busquedas={diagnostico?.busquedas ?? []}
               marca={marcaDelTitulo(ficha.titulo)}
               publicidad={publicidad.datos?.hayMarketingTest ? publicidad.datos.vendePorPublicidad : undefined}

@@ -55,6 +55,39 @@ export function useCuentaSeo(cuentaId: string) {
   const [error, setError] = useState<string | null>(null)
   const generacion = useRef(0)
 
+  /*
+   * LO QUE LA PANTALLA SABE ANTES QUE EL SERVIDOR. La nota de las tarjetas y del selector sale de estos datos, cargados al entrar; el editor, en cambio, hace
+   * el análisis con IA al abrir un producto y aplica cambios. Sin esto la lista se quedaba con la nota vieja (Daniella, 1 dic 2026: 97 en el editor y 52 en
+   * el selector; 61 en dos productos ya cambiados). Se guardan aquí y se ponen encima de cada carga del servidor: las ajenas del análisis nuevo, y el texto
+   * aplicado hasta que Amazon vuelva a leer la ficha.
+   */
+  const aplicadas = useRef(new Map<string, { textos: Partial<FichaGuardada>; at: number }>())
+  const ajenasNuevas = useRef(new Map<string, string[]>())
+  const conParches = useCallback((d: DatosSeo): DatosSeo => {
+    if (aplicadas.current.size === 0 && ajenasNuevas.current.size === 0) return d
+    const fichas = d.fichas.map((f) => {
+      const p = aplicadas.current.get(f.asin)
+      if (!p) return f
+      // Ya se ha vuelto a leer de Amazon después de aplicar: manda la lectura
+      if (Date.parse(f.leidaAt) > p.at) {
+        aplicadas.current.delete(f.asin)
+        return f
+      }
+      return { ...f, ...p.textos }
+    })
+    const ajenasIa = { ...(d.ajenasIa ?? {}) }
+    for (const [asin, lista] of ajenasNuevas.current) ajenasIa[asin] = lista
+    return { ...d, fichas, ajenasIa }
+  }, [])
+  const fichaAplicada = useCallback((asin: string, textos: Partial<FichaGuardada>) => {
+    aplicadas.current.set(asin, { textos, at: Date.now() })
+    setDatos((d) => (d ? conParches(d) : d))
+  }, [conParches])
+  const ajenasDelAnalisis = useCallback((asin: string, ajenas: string[]) => {
+    ajenasNuevas.current.set(asin, ajenas)
+    setDatos((d) => (d ? conParches(d) : d))
+  }, [conParches])
+
   const cargar = useCallback(
     async (forzar: boolean) => {
       const mia = ++generacion.current
@@ -65,7 +98,7 @@ export function useCuentaSeo(cuentaId: string) {
           if (!vigente()) return
           const d = await llamar<DatosSeo>(`/api/seo/cuenta?cuenta=${encodeURIComponent(cuentaId)}`)
           if (!vigente()) return
-          setDatos(d)
+          setDatos(conParches(d))
           setError(null)
           // Con un error apuntado y nada en marcha no se vuelve a preguntar: la lectura no se reintenta hasta dentro de 30 minutos y la pantalla ya enseña el error (antes se quedaba
           // preguntando diez minutos con la ruedita, sin decir nada)
@@ -77,10 +110,12 @@ export function useCuentaSeo(cuentaId: string) {
         if (vigente()) setError(e instanceof Error ? e.message : 'No se ha podido cargar.')
       }
     },
-    [cuentaId]
+    [cuentaId, conParches]
   )
 
   useEffect(() => {
+    aplicadas.current.clear()
+    ajenasNuevas.current.clear()
     setDatos(null)
     void cargar(false)
     return () => {
@@ -88,5 +123,5 @@ export function useCuentaSeo(cuentaId: string) {
     }
   }, [cargar])
 
-  return { datos, error, recargar: () => cargar(false), actualizar: () => cargar(true) }
+  return { datos, error, recargar: () => cargar(false), actualizar: () => cargar(true), fichaAplicada, ajenasDelAnalisis }
 }

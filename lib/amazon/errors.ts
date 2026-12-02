@@ -420,6 +420,32 @@ const ISSUE_CATEGORY_MESSAGES: Record<string, string> = {
     'Este producto necesita una aprobación de Amazon que el cliente todavía no tiene.',
 }
 
+/** El nombre en cristiano de los atributos de una ficha que más salen en los issues */
+const NOMBRE_DE_ATRIBUTO: Record<string, string> = {
+  item_name: 'el título',
+  title_differentiation: 'los Item Highlights',
+  bullet_point: 'las viñetas',
+  product_description: 'la descripción',
+  generic_keyword: 'el backend',
+  brand: 'la marca',
+}
+
+/**
+ * 8541: lo enviado choca con lo que ya tiene el catálogo de Amazon para ese ASIN, y esta cuenta no manda en la ficha (la marca en Brand Registry o quien
+ * la creó). Amazon lo marca como INVALID_ATTRIBUTE y antes salía «Uno de los datos enviados no vale para este tipo de producto», que no decía nada (Ham
+ * Master, 30 nov–2 dic 2026: todos sus rechazos eran 8541 sobre el título). Con el título, los Item Highlights cuentan también: Amazon los pega al título
+ * («título | highlights»), así que el cambio es mucho mayor y se pasa del límite; sin ellos el mismo título a veces entra.
+ */
+function mensajeDeCatalogo(atributos: readonly string[]): string {
+  const nombres = [...new Set(atributos.map((a) => NOMBRE_DE_ATRIBUTO[a] ?? a))]
+  const titulo = atributos.includes('item_name')
+  return (
+    `Amazon no deja cambiar ${nombres.length ? nombres.join(', ') : 'algún dato'} de esta ficha desde esta cuenta: choca con lo que tiene su catálogo (error 8541), ` +
+    'y eso solo lo puede cambiar quien manda en la ficha (la marca en Brand Registry).' +
+    (titulo ? ' Los Item Highlights van pegados al título y cuentan como cambio de título: mándala sin título ni Item Highlights; el título, por Brand Registry o con un caso a Soporte.' : '')
+  )
+}
+
 /**
  * Convierte los issues de Amazon en una frase que se pueda leer.
  *
@@ -435,6 +461,7 @@ export function describeIssues(issues: AmazonIssue[]): string {
   }
 
   const partes = lista.map((issue) => {
+    if (issue.code === '8541') return mensajeDeCatalogo(issue.attributeNames ?? [])
     const categoria = (issue.categories ?? []).find((c) => ISSUE_CATEGORY_MESSAGES[c])
     if (categoria) return ISSUE_CATEGORY_MESSAGES[categoria]
     // Sin categoría conocida se usa el mensaje de Amazon tal cual. Viene en el

@@ -136,7 +136,7 @@ function SelectorMovil({ clientes, cliente, cuentaId, elegir }: { clientes: Clie
 }
 
 function CuerpoDeCuenta({ cuentaId, cliente, cuenta, activa, irA, asin, setAsin }: { cuentaId: string; cliente: ClienteDeBarra; cuenta: ClienteDeBarra['cuentas'][number]; activa: IdPestana; irA: (t: IdPestana, asin?: string) => void; asin: string | null; setAsin: (a: string | null) => void }) {
-  const { datos, error, recargar, actualizar } = useCuentaSeo(cuentaId)
+  const { datos, error, recargar, actualizar, fichaAplicada, ajenasDelAnalisis } = useCuentaSeo(cuentaId)
   // El historial de 5 semanas de la cuenta, cargado aparte (no frena la primera pintura): movimientos de la semana y gasto PPC
   const historial = useHistorial(cuentaId, { semanas: 5 })
   // La búsqueda abierta en «Búsquedas» (su ficha en el panel lateral), para abrirla desde Hoy y Productos
@@ -222,7 +222,7 @@ function CuerpoDeCuenta({ cuentaId, cliente, cuenta, activa, irA, asin, setAsin 
             ) : activa === 'helium' ? (
               <PestanaSeoHelium cuentaId={cuentaId} datos={datos} asin={asinElegido} setAsin={setAsin} irAProductos={() => irA('productos')} />
             ) : (
-              <PestanaSeoFicha cuentaId={cuentaId} datos={datos} asin={asinElegido} setAsin={setAsin} irAProductos={() => irA('productos')} recargar={recargar} />
+              <PestanaSeoFicha cuentaId={cuentaId} datos={datos} asin={asinElegido} setAsin={setAsin} irAProductos={() => irA('productos')} recargar={recargar} fichaAplicada={fichaAplicada} ajenasDelAnalisis={ajenasDelAnalisis} />
             )}
           </>
         )}

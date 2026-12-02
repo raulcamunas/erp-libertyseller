@@ -1,4 +1,4 @@
-import { AmazonApiError, humanMessageOf } from '@/lib/amazon/errors'
+import { AmazonApiError, describeIssues, humanMessageOf } from '@/lib/amazon/errors'
 
 let fallos = 0
 const ok = (n: string, bien: boolean, d = '') => {
@@ -46,6 +46,19 @@ ok('null', humanMessageOf(null) === GENERICO)
 ok('undefined', humanMessageOf(undefined) === GENERICO)
 ok('un texto suelto', humanMessageOf('boom') === GENERICO)
 ok('un Error sin mensaje', humanMessageOf(new Error('')) === GENERICO)
+
+console.log('\n=== describeIssues: el 8541 (choca con el catálogo) ===')
+{
+  // Como llegó en los rechazos de Ham Master (30 nov–2 dic 2026)
+  const titulo = describeIssues([{ code: '8541', severity: 'ERROR', categories: ['INVALID_ATTRIBUTE'], attributeNames: ['item_name'], message: 'Los datos proporcionados del listing son diferentes de los que ya están en el catálogo de Amazon…' }])
+  ok('8541 del título: dice que es el título y el catálogo', /no deja cambiar el título/.test(titulo) && /8541/.test(titulo), titulo)
+  ok('y qué hacer: sin título ni Item Highlights', /sin título ni Item Highlights/.test(titulo), titulo)
+  ok('ya no sale el «no vale para este tipo de producto»', !/no vale para este tipo de producto/.test(titulo), titulo)
+  const vinetas = describeIssues([{ code: '8541', categories: ['INVALID_ATTRIBUTE'], attributeNames: ['bullet_point'] }])
+  ok('8541 de otro campo: lo nombra y no habla de highlights', /las viñetas/.test(vinetas) && !/Highlights van pegados/.test(vinetas), vinetas)
+  const otro = describeIssues([{ code: '90220', categories: ['INVALID_ATTRIBUTE'], attributeNames: ['item_name'] }])
+  ok('los demás INVALID_ATTRIBUTE siguen igual', /no vale para este tipo de producto/.test(otro), otro)
+}
 
 console.log(fallos === 0 ? '\nTODO BIEN\n' : `\n${fallos} FALLOS\n`)
 if (fallos > 0) process.exit(1)

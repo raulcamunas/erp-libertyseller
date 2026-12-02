@@ -26,7 +26,10 @@ import type { PropuestaGuardada } from '@/lib/seo/propuesta-servidor'
 import type { EstadoDelAnalisis } from './useAnalisisIa'
 import { COLOR_DE_NIVEL, TextoSubrayado } from './TextoSubrayado'
 
-type Issue = { message?: string; code?: string; severity?: string }
+type Issue = { message?: string; code?: string; severity?: string; attributeNames?: string[] }
+
+/** Amazon no deja cambiar el título de esta ficha desde esta cuenta (8541 sobre item_name): choca con su catálogo. Los Item Highlights van pegados al título */
+const choqueDeTitulo = (issues: readonly Issue[]) => issues.some((i) => i.code === '8541' && ((i.attributeNames ?? []).includes('item_name') || /item_name/.test(i.message ?? '')))
 
 /** Lo que acompaña a un rechazo del servidor: la ficha viva, los campos que cambiaron en Amazon y, si es bilingüe, sus idiomas */
 type Rechazo = { motivo: string; issues: Issue[]; viva?: TextosFicha | null; cambiadosEnAmazon?: CampoFicha[]; idiomas?: string[] | null }
@@ -104,7 +107,8 @@ export function EditorDeFicha({
   mkt: string | null
   ficha: FichaGuardada
   ventana: ReturnType<typeof ventanaDeCambio>
-  onAplicada?: () => void
+  /** Tras aplicar: lo que se ha mandado (para que la lista y las tarjetas lo puntúen ya, sin esperar a releer la ficha) */
+  onAplicada?: (textos: TextosFicha, campos: CampoFicha[]) => void
   /** Las búsquedas del producto, diagnosticadas: con ellas se puntúa en vivo */
   busquedas: ReadonlyArray<BusquedaDiagnosticada<ConsultaGuardada>>
   /** La marca del producto (para el orden del título) */
@@ -237,7 +241,7 @@ export function EditorDeFicha({
       setValidada(null)
       setBorrador(null)
       void historial.recargar()
-      onAplicada?.()
+      onAplicada?.(t, camposAMandar)
     } catch (e) {
       setRechazo(rechazoDe(e, 'No se ha podido aplicar.'))
       setValidada(null)
@@ -359,6 +363,22 @@ export function EditorDeFicha({
       setConfirmar(true)
     } else if (rechazo || (vigente && !vigente.id)) setEnviarTrasValidar(false)
   }, [enviarTrasValidar, vigente, rechazo])
+  /**
+   * Tras un 8541 sobre el título: el título y los Item Highlights vuelven a lo que tiene Amazon y se manda lo demás (lo que hacía Patricia a mano, 2 dic
+   * 2026). Se vuelve a validar en el render siguiente, con el texto ya cambiado.
+   */
+  const [reenviar, setReenviar] = useState(false)
+  const otrosCampos = campos.filter((c) => c !== 'titulo' && c !== 'highlights')
+  function mandarSinTitulo() {
+    setT((x) => ({ ...x, titulo: original.titulo, highlights: original.highlights }))
+    setRechazo(null)
+    setReenviar(true)
+  }
+  useEffect(() => {
+    if (!reenviar) return
+    setReenviar(false)
+    void enviarAAmazon()
+  }, [reenviar]) // eslint-disable-line react-hooks/exhaustive-deps
   async function enviarAAmazon() {
     if (vigente?.id) return setConfirmar(true)
     setEnviarTrasValidar(true)
@@ -707,6 +727,18 @@ export function EditorDeFicha({
                     <Boton variante="secundario" tamano="sm" icono={DownloadCloud} onClick={traerLaViva}>
                       Traer la ficha de Amazon y mantener mis cambios
                     </Boton>
+                  </div>
+                )}
+                {choqueDeTitulo(rechazo.issues) && (campos.includes('titulo') || campos.includes('highlights')) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {otrosCampos.length > 0 ? (
+                      <Boton variante="secundario" tamano="sm" icono={Send} onClick={mandarSinTitulo}>
+                        Mandar sin título ni Item Highlights
+                      </Boton>
+                    ) : null}
+                    <span className="text-[11.5px] text-[var(--ls-t4)]">
+                      {otrosCampos.length > 0 ? `Se manda lo demás (${nombres(otrosCampos)}); el título y los highlights se quedan como están en Amazon.` : 'Solo has cambiado el título o los highlights, y Amazon no deja cambiarlos desde esta cuenta.'}
+                    </span>
                   </div>
                 )}
               </div>
