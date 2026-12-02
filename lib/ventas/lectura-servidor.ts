@@ -39,6 +39,7 @@ import { aLaLineaEntera,
   sinDiferidosLiberados,
   type LineaGuardada,
   type Movimiento,
+  type TarifaDeAmazon,
 } from './lectura'
 
 type Servicio = ReturnType<typeof createServiceClient>
@@ -689,6 +690,42 @@ async function devolucionesDelResumen(service: Servicio, connectionId: string, d
   return filas.map((f) => ({ dia: diaEnZona(f.fecha, zonaDeMercado(mercado)) ?? f.fecha.slice(0, 10), sku: f.sku, unidades: Number(f.unidades) || 1, vendible: /^sellable$/i.test(String(f.disposicion ?? '').trim()), mercado }))
 }
 
+/**
+ * Lo que Amazon dice que cobrará (su estimación de tarifas, la que usa el motor de Entrais) de los SKU con pedidos sin tarifas reales y sin ninguna
+ * real en la ventana: sin esto se estimaban al 15 % aunque su categoría pague un 7 % (Entrais, 2 dic 2026: un QNAP «perdía» 9 € y ganaba 26).
+ * Por `mercado|sku`, la última de cada uno (la tabla es de solo inserción). Si falla, sin estimaciones: el 15 % de siempre.
+ */
+async function tarifasDeAmazon(service: Servicio, connectionId: string, lineas: ReadonlyArray<Pick<LineaGuardada, 'marketplace_id' | 'sku' | 'ventas' | 'tarifas_reales'>>): Promise<Map<string, TarifaDeAmazon>> {
+  const conReales = new Set(lineas.filter((l) => l.tarifas_reales && l.ventas != null && l.ventas > 0).map((l) => `${l.marketplace_id}|${l.sku}`))
+  const skus = [...new Set(lineas.filter((l) => !l.tarifas_reales && !conReales.has(`${l.marketplace_id}|${l.sku}`)).map((l) => l.sku))]
+  const salida = new Map<string, TarifaDeAmazon>()
+  if (!skus.length) return salida
+  const desde = new Date(Date.now() - 45 * DIA_MS).toISOString()
+  try {
+    for (let i = 0; i < skus.length; i += 100) {
+      const filas = await leerTodo<{ marketplace_id: string; sku: string; canal: string | null; precio_referencia: number | null; referral_fee: number | null; fba_fee: number | null }>((d) =>
+        service.from('amazon_fees_estimados').select('marketplace_id, sku, canal, precio_referencia, referral_fee, fba_fee').eq('connection_id', connectionId).in('sku', skus.slice(i, i + 100)).gte('fecha', desde).order('fecha').order('id').range(d, d + 999),
+      )
+      for (const f of filas) {
+        const k = `${f.marketplace_id}|${f.sku}`
+        const referencia = Number(f.precio_referencia)
+        const t = salida.get(k) ?? { pct: NaN, referencia: NaN, fba: null }
+        // La comisión, del canal que tiene hoy el SKU (o del otro si no hay); la logística, del escenario FBA
+        if (f.referral_fee != null && referencia > 0 && (f.canal === 'propio' || !(t.pct >= 0))) {
+          t.pct = Number(f.referral_fee) / referencia
+          t.referencia = referencia
+        }
+        if (f.canal === 'fba' && f.fba_fee != null) t.fba = Number(f.fba_fee)
+        salida.set(k, t)
+      }
+    }
+  } catch (e) {
+    console.warn('[ventas] sin estimaciones de tarifas de Amazon:', e instanceof Error ? e.message : e)
+    return new Map()
+  }
+  return salida
+}
+
 export async function rehacerResumen(service: Servicio, connectionId: string): Promise<number> {
   const hoy = hoyEn()
   const desde = desplazar(hoy, -DIAS_VENTANA)
@@ -708,12 +745,14 @@ export async function rehacerResumen(service: Servicio, connectionId: string): P
   ])
   // Una tarifa suelta de un pedido que SÍ está entre las líneas no cuenta (ya está en su línea)
   const hayLinea = new Set(lineas.map((l) => `t|${l.pedido}|${l.sku}`))
+  const estimadas = await tarifasDeAmazon(service, connectionId, lineas.map((l) => ({ marketplace_id: l.marketplace_id, sku: l.sku, ventas: l.ventas == null ? null : Number(l.ventas), tarifas_reales: l.tarifas_reales })))
   const filas = resumirDias(
     lineas.map(({ canal, ...l }) => ({ ...l, fbm: canal === 'fbm', envio: l.envio == null ? null : Number(l.envio), iva_amazon: l.iva_amazon == null ? null : Number(l.iva_amazon), iva_retenido: l.iva_retenido == null ? null : Number(l.iva_retenido), unidades: Number(l.unidades), ventas: l.ventas == null ? null : Number(l.ventas), promo: Number(l.promo), tarifa_referral: l.tarifa_referral == null ? null : Number(l.tarifa_referral), tarifa_fba: l.tarifa_fba == null ? null : Number(l.tarifa_fba), otras_tarifas: l.otras_tarifas == null ? null : Number(l.otras_tarifas) })),
     // Las comisiones de pedidos que no están entre las líneas (anteriores a la ventana) no cuentan aquí: las cuenta el historial con su pedido
     // Un reembolso diferido que Amazon ya ha liberado no cuenta dos veces (el provisional `d|r|…` se va en cuanto llega el de la v0)
     sinDiferidosLiberados(movimientos.filter((m) => m.tipo !== 'tarifa_pedido' && !hayLinea.has(m.clave))).map((m) => ({ ...m, importe: Number(m.importe), extra: Number(m.extra), unidades: Number(m.unidades), extra_unidades: Number(m.extra_unidades), iva: m.iva == null ? undefined : Number(m.iva), iva_retenido: m.iva_retenido == null ? undefined : Number(m.iva_retenido) })),
     devoluciones,
+    estimadas,
   ).filter((f) => f.dia >= desde)
   const { error } = await service.from('ventas_dia').delete().eq('connection_id', connectionId).gte('dia', desde)
   if (error) throw error

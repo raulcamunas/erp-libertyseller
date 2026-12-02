@@ -767,6 +767,32 @@ export function tipoDeTarifa(clave: string): 'entrante' | 'almacenamiento' | 'su
  *  vienen las reales (el panel les quita el IVA al sumar: lib/ventas/panel.ts) */
 export const REFERRAL_POR_DEFECTO = 0.15 * 1.21
 
+/** Lo que Amazon dice que cobrará por un SKU (su estimación de tarifas, `amazon_fees_estimados`), SIN IVA ni tasa digital, como la da Amazon */
+export interface TarifaDeAmazon {
+  /** Comisión de venta en tanto por uno, al precio al que se pidió */
+  pct: number
+  /** El precio por unidad al que se pidió (con IVA, el publicado) */
+  referencia: number
+  /** Tarifa de logística por unidad (la del escenario FBA). null = no la sabemos */
+  fba: number | null
+}
+
+/** Tasa digital que Amazon suma a sus tarifas en cada país (la cobra como `DigitalServicesFee`, que aquí va con la comisión) */
+const TASA_DIGITAL: Record<string, number> = { A1RKKUPIHCS9HS: 0.03, A13V1IB3VIYZZH: 0.03, APJ6JRA9NG5V4: 0.03, A1F83G8C2ARO7P: 0.02 }
+
+/**
+ * Las tarifas de una línea sin las reales, con la estimación de Amazon para ese SKU: comisión × precio y logística × unidades, con la tasa digital del
+ * país y el IVA dentro (como vienen las reales; fuera de Europa, sin IVA). Solo si el precio de la línea está a menos de un 25 % del precio al que se
+ * pidió: la comisión tiene mínimos por artículo y tramos, y lejos de ese precio el porcentaje ya no vale (el mismo criterio que el motor de Entrais).
+ */
+export function tarifasConEstimacion(t: TarifaDeAmazon | undefined, ventas: number, unidades: number, mercado: string, fbm: boolean): { referral: number; fba: number } | null {
+  if (!t || !(t.pct >= 0) || !(t.referencia > 0) || !(ventas > 0) || !(unidades > 0)) return null
+  const precio = ventas / unidades
+  if (Math.abs(t.referencia - precio) / precio > 0.25) return null
+  const factor = (1 + (TASA_DIGITAL[mercado] ?? 0)) * (SIN_IVA.has(mercado) ? 1 : 1.21)
+  return { referral: -t.pct * ventas * factor, fba: !fbm && t.fba != null ? -t.fba * unidades * factor : 0 }
+}
+
 /**
  * LO QUE AMAZON PIERDE, COMO SELLERBOARD (migración 369). De un ajuste de Amazon (su `clave` lleva el tipo: `o|AdjustmentEventList|<fecha>|<tipo>|…`):
  *   · perdido o dañado en el almacén, faltante de entrada o devolución que no volvió (Amazon lo reembolsa) → esas unidades cuestan su coste (+);
@@ -788,10 +814,11 @@ export function unidadesPerdidasDeAjuste(clave: string, unidades: number): numbe
 
 /**
  * Junta las líneas de pedido y los movimientos en una fila por país × SKU × día. Las líneas sin precio toman el precio medio de ese SKU; las que aún no
- * tienen sus tarifas reales las estiman con lo que Amazon ha cobrado a ese SKU (proporción de comisión y tarifa FBA por unidad) o, si nunca, un 15 %.
+ * tienen sus tarifas reales las estiman con lo que Amazon ha cobrado a ese SKU (proporción de comisión y tarifa FBA por unidad); si nunca, con lo que
+ * Amazon dice que le cobrará (`tarifasAmazon`, por `mercado|sku`: ver tarifasConEstimacion); y si tampoco, un 15 %.
  */
 /** `devoluciones`: las de FBA (para el coste de lo devuelto: vendibles e inservibles por día y SKU), en el mercado principal de la cuenta */
-export function resumirDias(lineas: readonly LineaGuardada[], movimientos: readonly Movimiento[], devoluciones: ReadonlyArray<{ dia: string; sku: string; unidades: number; vendible: boolean; mercado: string }> = []): FilaDia[] {
+export function resumirDias(lineas: readonly LineaGuardada[], movimientos: readonly Movimiento[], devoluciones: ReadonlyArray<{ dia: string; sku: string; unidades: number; vendible: boolean; mercado: string }> = [], tarifasAmazon?: ReadonlyMap<string, TarifaDeAmazon>): FilaDia[] {
   // Lo aprendido de cada SKU con tarifas reales
   const aprendido = new Map<string, { ventas: number; referral: number; fba: number; otras: number; unidades: number }>()
   const precio = new Map<string, { ventas: number; unidades: number }>()
@@ -867,8 +894,10 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
       f.otras_tarifas += l.otras_tarifas ?? 0
     } else {
       const a = aprendido.get(k)
-      const referral = a && a.ventas > 0 ? (a.referral / a.ventas) * ventas : -REFERRAL_POR_DEFECTO * ventas
-      const fba = a && a.unidades > 0 ? (a.fba / a.unidades) * l.unidades : 0
+      // Sin nada real de ese SKU: lo que Amazon dice que le cobrará (un 7 % de categoría no es el 15 % de por defecto; Entrais, 2 dic 2026)
+      const amazon = a ? null : tarifasConEstimacion(tarifasAmazon?.get(k), ventas, l.unidades, l.marketplace_id, Boolean(l.fbm))
+      const referral = a && a.ventas > 0 ? (a.referral / a.ventas) * ventas : amazon ? amazon.referral : -REFERRAL_POR_DEFECTO * ventas
+      const fba = a && a.unidades > 0 ? (a.fba / a.unidades) * l.unidades : amazon ? amazon.fba : 0
       // Las demás por unidad (en FBM, el envío que Amazon retiene: ShippingHB)
       const otras = a && a.unidades > 0 ? (a.otras / a.unidades) * l.unidades : 0
       f.tarifa_referral += referral

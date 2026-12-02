@@ -1,6 +1,6 @@
 import { ajustarPeriodo, sumarTotales, periodosDe, rangoAComparar, rangoDePreajuste, totalizar, type FilaPanel } from './panel'
 import { costePickPack } from './ajustes'
-import { aLaLineaEntera, firmaSinFecha, leerDinero, parsearPedidosVentas, resumirDias } from './lectura'
+import { aLaLineaEntera, firmaSinFecha, leerDinero, parsearPedidosVentas, REFERRAL_POR_DEFECTO, resumirDias, tarifasConEstimacion } from './lectura'
 
 let fallos = 0
 const ok = (que: string, c: boolean, detalle = '') => {
@@ -261,6 +261,30 @@ console.log('=== el resumen del día ===')
   const hoy = filas.find((f) => f.dia === '2026-11-26')
   ok('un pendiente sin precio toma el precio medio del SKU', hoy != null && casi(hoy.ventas, 200), JSON.stringify(hoy))
   ok('y estima comisión y tarifa FBA con lo que Amazon le cobró antes', hoy != null && casi(hoy.tarifa_referral, -30) && casi(hoy.tarifa_fba, -10) && casi(hoy.tarifas_estimadas, -40))
+}
+
+console.log('=== tarifas estimadas con lo que dice Amazon (Entrais, 2 dic 2026) ===')
+{
+  const ES = 'A1RKKUPIHCS9HS'
+  // Un QNAP a 627,71 € que nunca se había vendido: Amazon dice 57,22 € de comisión a ese precio (9,1 %)
+  const qnap = { pedido: 'q', sku: '36936', marketplace_id: ES, dia: '2026-12-02', asin: 'B', unidades: 1, ventas: 627.71, promo: 0, tarifa_referral: null, tarifa_fba: null, otras_tarifas: null, tarifas_reales: false, fbm: true }
+  const est = new Map([[`${ES}|36936`, { pct: 57.22 / 627.71, referencia: 627.71, fba: 5.64 }]])
+  const [f] = resumirDias([qnap], [], [], est)
+  // Con la tasa digital (3 %) y el IVA dentro, como las reales; el panel quita el IVA: 58,94 €, lo mismo que el motor de Entrais
+  ok('la comisión de Amazon, no el 15 %', casi(f.tarifa_referral, -57.22 * 1.03 * 1.21) && casi(f.tarifa_referral / 1.21, -58.94), String(f.tarifa_referral))
+  ok('en FBM no hay logística de Amazon', f.tarifa_fba === 0)
+  ok('y cuenta como estimada', casi(f.tarifas_estimadas, f.tarifa_referral))
+  const [sin] = resumirDias([qnap], [])
+  ok('sin estimación de Amazon, el 15 % de siempre', casi(sin.tarifa_referral, -REFERRAL_POR_DEFECTO * 627.71))
+  const [fba] = resumirDias([{ ...qnap, fbm: false, unidades: 2, ventas: 1255.42 }], [], [], est)
+  ok('en FBA, la logística por unidad', casi(fba.tarifa_fba, -5.64 * 2 * 1.03 * 1.21), String(fba.tarifa_fba))
+  const [lejos] = resumirDias([{ ...qnap, ventas: 400 }], [], [], est)
+  ok('a un precio muy distinto del pedido no vale (mínimos y tramos): el 15 %', casi(lejos.tarifa_referral, -REFERRAL_POR_DEFECTO * 400))
+  const real = { ...qnap, pedido: 'r', dia: '2026-11-20', tarifa_referral: -60, tarifas_reales: true }
+  const hoy = resumirDias([real, qnap], [], [], est).find((x) => x.dia === '2026-12-02')
+  ok('lo que Amazon ya le cobró a ese SKU manda sobre la estimación', hoy != null && casi(hoy.tarifa_referral, -60), JSON.stringify(hoy?.tarifa_referral))
+  ok('fuera de Europa, sin IVA ni tasa digital', casi(tarifasConEstimacion({ pct: 0.15, referencia: 20, fba: 4 }, 20, 1, 'ATVPDKIKX0DER', false)?.referral ?? 0, -3) && casi(tarifasConEstimacion({ pct: 0.15, referencia: 20, fba: 4 }, 20, 1, 'ATVPDKIKX0DER', false)?.fba ?? 0, -4))
+  ok('sin unidades o sin precio, nada', tarifasConEstimacion({ pct: 0.07, referencia: 20, fba: null }, 0, 1, ES, true) === null && tarifasConEstimacion({ pct: NaN, referencia: 20, fba: null }, 20, 1, ES, true) === null)
 }
 
 // IVA retenido por Amazon como facilitador (Yo by Yolanda, sep 2026): en ese pedido el IVA es lo retenido (4,95), no el 21 % (9,46)

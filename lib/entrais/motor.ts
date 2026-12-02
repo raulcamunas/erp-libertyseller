@@ -330,6 +330,59 @@ async function datosDeAmazon(
 }
 
 /* ------------------------------------------------------------------ */
+/* Los costes del Sellerboard, al día                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * EL COSTE DE CADA PRODUCTO EN EL SELLERBOARD ES EL DEL MOTOR.
+ *
+ * El COGS de Entrais en el Sellerboard (`ventas_costes`) era una copia del
+ * 27 nov 2026 y el proveedor cambia precios a diario: el 2 dic una impresora
+ * Brother salía con 89,71 € de coste cuando ya costaba 83,39 €, y su venta
+ * parecía en pérdidas. Ahora, en cada cálculo, el coste del motor (proveedor +
+ * canon + porte sin IVA, el mismo con el que se pone el precio) pasa al
+ * Sellerboard en los SKU que ya tienen coste allí o que están publicados.
+ *
+ * Solo se escriben los que cambian. Un producto sin precio del proveedor no se
+ * toca: su «coste» sería solo el porte. Y un fallo aquí no tumba el cálculo de
+ * precios, que es lo importante: se avisa y ya está.
+ */
+async function costesAlSellerboard(
+  connectionId: string,
+  productos: ProductoEntrais[],
+  resultados: (ResultadoPrecio & { datos: DatosAmazon })[]
+): Promise<number> {
+  const service = createServiceClient()
+  const actuales = await fetchAll<{ sku: string; coste: number }>((a, b) =>
+    service
+      .from('ventas_costes')
+      .select('sku, coste')
+      .eq('connection_id', connectionId)
+      .order('sku', { ascending: true })
+      .range(a, b)
+  )
+  const antes = new Map(actuales.map((c) => [c.sku, Number(c.coste)]))
+  const ahora = new Date().toISOString()
+  const cambian: { connection_id: string; sku: string; coste: number; updated_by: null; updated_at: string }[] = []
+  resultados.forEach((r, i) => {
+    if (!(Number(productos[i]?.price) > 0)) return
+    const coste = Math.round(Number(r.coste) * 100) / 100
+    if (!(coste > 0)) return
+    const previo = antes.get(r.sku)
+    if (previo === undefined && r.datos.pvp === null) return
+    if (previo !== undefined && Math.abs(previo - coste) < 0.005) return
+    cambian.push({ connection_id: connectionId, sku: r.sku, coste, updated_by: null, updated_at: ahora })
+  })
+  for (let i = 0; i < cambian.length; i += 500) {
+    const { error } = await service
+      .from('ventas_costes')
+      .upsert(cambian.slice(i, i + 500), { onConflict: 'connection_id,sku' })
+    if (error) throw error
+  }
+  return cambian.length
+}
+
+/* ------------------------------------------------------------------ */
 /* El cálculo entero                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -548,6 +601,15 @@ export async function calcularTodo(
       .lt('calculado_at', ahora)
       .select('sku')
     if (errorRetirar) throw errorRetirar
+
+    /* ---------- Los costes del Sellerboard ---------- */
+    if (config.connection_id) {
+      await costesAlSellerboard(config.connection_id, productos, resultados)
+        .then((n) => n > 0 && console.log(`[entrais] ${n} costes puestos al día en el Sellerboard`))
+        .catch((e) =>
+          console.warn('[entrais] los costes del Sellerboard no se han puesto al día:', e instanceof Error ? e.message : e)
+        )
+    }
 
     /* ---------- El resumen ---------- */
     const conPrecio = resultados.filter((r) => r.precio !== null)
