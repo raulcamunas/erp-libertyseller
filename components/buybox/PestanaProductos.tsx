@@ -444,7 +444,8 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
         <div className="grid grid-cols-3 gap-2">
           <Dato t="Nuestro precio" v={dinero(f.precio, f.moneda)} />
           <Dato t={f.buybox === 'nuestra' ? 'Hasta dónde subir (FOEP)' : 'Para ganar'} v={f.buybox === 'nuestra' ? dinero(f.foep, f.moneda) : dinero(f.precioGanar, f.moneda)} />
-          <Dato t="Buy Box" v={dinero(f.precioBuybox, f.moneda)} />
+          {/* El precio de la Buy Box sin el envío del que la tiene: con él se ve por qué «Para ganar» puede quedar por encima (gana el precio puesto en casa) */}
+          <Dato t="Buy Box" v={<>{dinero(f.precioBuybox, f.moneda)}{f.envioBuybox ? <span className="ml-1 text-[11.5px] font-normal text-[var(--ls-t3)]">+ {dinero(f.envioBuybox, f.moneda)} envío</span> : null}</>} />
           <Dato t="Margen hoy" v={<MargenTexto importe={f.margenActual} pctV={f.margenActualPct} moneda={f.moneda} />} />
           <Dato t="Margen si gana" v={f.buybox === 'nuestra' ? '—' : <MargenTexto importe={f.margenGanar} pctV={f.margenGanarPct} moneda={f.moneda} />} />
           <Dato t="Hoy con la Buy Box" v={f.diaLecturas ? pct((f.diaGanadas / f.diaLecturas) * 100, 0) : '—'} />
