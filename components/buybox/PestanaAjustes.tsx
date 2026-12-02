@@ -88,8 +88,8 @@ function AjustesCuenta({ cliente, cuenta, alGuardar, unica }: { cliente: string;
             <Num t="Margen mínimo (%)" v={c.margenMinPct} on={n('margenMinPct')} ayuda={c.margenMinEur != null ? 'No cuenta mientras haya ganancia mínima en euros.' : 'Sobre el precio sin IVA. Cada producto puede tener el suyo.'} />
             <Num t="O ganancia mínima por unidad (€)" v={c.margenMinEur} on={n('margenMinEur')} ayuda="Lo que tiene que dejar cada unidad después de coste, comisiones, envío e IVA, sea cual sea el precio (p. ej. 7 €). Si la pones, manda sobre el %. Vacío = el %." vacio />
             <Num t="Techo automático (+%)" v={c.techoExtraPct} on={n('techoExtraPct')} ayuda="Sobre el mayor de: Buy Box, nuestro precio, máximo de 30 días." />
-            <Num t="Envío propio por pedido FBM (€)" v={c.envioFbm} on={n('envioFbm')} ayuda="Para el margen de los FBM y comparar con FBA. Vacío = 0." vacio />
-            <Toggle t="Las comisiones llevan IVA" v={c.comisionesConIva} on={(v) => pon('comisionesConIva', v)} ayuda="Si la cuenta recupera el IVA de las comisiones de Amazon." />
+            <Num t="Envío propio por pedido FBM (€)" v={c.envioFbm} on={n('envioFbm')} ayuda="Vacío = el de «Costo de envío» del tablero de ventas, producto a producto (lo normal). Si pones un importe, manda sobre ese para todos los FBM." vacio />
+            <Toggle t="Las comisiones llevan IVA" v={c.comisionesConIva} on={(v) => pon('comisionesConIva', v)} ayuda="Apagado (lo normal en una empresa con IVA): las comisiones cuentan sin IVA porque se desgrava. Enciéndelo solo si la cuenta no se lo desgrava: cuestan un IVA más." />
             <Toggle t="IVA de cada país (OSS)" v={c.ivaPorPais} on={(v) => pon('ivaPorPais', v)} ayuda="Apagado: el IVA de la cuenta del tablero de ventas." />
           </div>
         </Seccion>
