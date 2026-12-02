@@ -1,7 +1,7 @@
 import type { EstadoSku, IdTramo, InventarioDeCliente, SkuInventario } from '@/lib/fba/inventario'
 import type { IdTramoAmazon } from '@/lib/fba/planificacion'
 import type { TonoEstado } from '@/lib/estilo/denso'
-import type { Confianza, EnCamino, EnvioPropuestoGuardado, LineaPlan, PlanParaCliente, Prioridad, RitmoSku } from '@/lib/fba/plan-tipos'
+import type { Confianza, EnCamino, EnvioDeCaminoDeLinea, EnvioPropuestoGuardado, LineaPlan, PlanParaCliente, Prioridad, RitmoSku } from '@/lib/fba/plan-tipos'
 import { estadoDeStock, ORDEN_PRIORIDAD, type CalidadParaBanda, type EstadoStock } from '../comun/estilo-plan'
 import { diasEntre, dinero, entero, sumarDias } from '../formato'
 
@@ -158,6 +158,12 @@ export interface FilaStock {
   estado: EstadoStock
   /** El stock de esta referencia sale de otro mercado y es viejo (D11) */
   stockViejo: boolean
+  /** Agotada hoy: el día que llega lo primero que ya va de camino. null = no está agotada o no viene nada enviado */
+  agotadoHasta: string | null
+  /** Lo que ya va de camino, envío a envío (salida, unidades, llegada). null = la pasada del plan no lo trae */
+  envios: EnvioDeCaminoDeLinea[] | null
+  /** Unidades en remesas sin salir o envíos hablados: NO cuentan para la cobertura (solo la agencia) */
+  sinSalir: number
 }
 
 /** El estado de stock cuando la línea no trae prioridad (cliente externo o inventario): por la cobertura */
@@ -176,8 +182,31 @@ const tienePrioridad = (l: LineaDeStock): l is LineaDeStock & { prioridad: Prior
   typeof l.prioridad === 'string' && l.fuera !== undefined
 
 /**
+ * El estado con SOLO lo que hay en Amazon y lo que ya va de camino (2 dic 2026): agotado si no hay nada vendible y vende; después, por los
+ * días que dura (≤ 14 rompe pronto, ≤ 30 bajo, > la cobertura máxima de sobra). Lo de remesas sin salir y envíos hablados no cuenta.
+ * Parado, sin ventas y sin datos los sigue diciendo el plan.
+ */
+function estadoConLoEnviado(l: LineaDeStock, s: SkuInventario, cobertura: number | null, maxima: number): EstadoStock {
+  if (!tienePrioridad(l)) return estadoPorCobertura(s, l.ritmo.base, cobertura, maxima)
+  if (l.fuera === 'parado') return 'parado'
+  if (l.fuera === 'sin_ventas') return 'sin_ventas'
+  const vende = (l.ritmo.base ?? 0) > 0 || (l.ritmo.ventas30 ?? 0) > 0
+  if (l.vendibles <= 0 && vende && l.ritmo.confianza !== 'sin_datos') return 'agotado'
+  if (l.fuera === 'sin_datos' || l.ritmo.confianza === 'sin_datos') return l.vendibles <= 0 && vende ? 'agotado' : 'sin_datos'
+  if (!vende) return 'ok'
+  if (cobertura === null || cobertura > maxima) return 'exceso'
+  if (cobertura <= 14) return 'urgente'
+  if (cobertura <= 30) return 'bajo'
+  return 'ok'
+}
+
+/**
  * Una fila por referencia del inventario (las del plan que no están en el inventario no salen: la tabla es lo que hay en
  * Amazon). Ritmo, cobertura y rotura: los del plan si lo tiene; si no, los del inventario.
+ *
+ * COBERTURA, ROTURA Y ESTADO CUENTAN SOLO LO QUE HAY EN AMAZON Y LO QUE YA VA DE CAMINO (2 dic 2026): una talla «agotada» con 43 días de
+ * cobertura porque contaba 12 ud de un envío hablado que no había salido. Lo sin salir se enseña aparte (`sinSalir`) y no suma. Las pasadas
+ * de antes no traen `roturaReal`: si tenían algo sin salir, solo lo vendible y sin rotura; si no, la del plan ya era eso.
  */
 export function filasDeStock(
   skus: readonly SkuInventario[],
@@ -195,18 +224,28 @@ export function filasDeStock(
       const cobertura = sinDatos ? null : s.vendibles <= 0 ? 0 : s.cobertura
       return {
         sku: s, linea: null, origen: 'inventario', ritmo, ritmoExplicacion: null, confianza: null,
-        cobertura, rotura: s.seAgotaEl, estado: s.estado, stockViejo: false,
+        cobertura, rotura: s.seAgotaEl, estado: s.estado, stockViejo: false, agotadoHasta: null, envios: null, sinSalir: 0,
       }
     }
-    const cobertura = l.coberturaConLoQueViene ?? l.coberturaDias
     const ritmo = l.ritmo.base
-    const estado = tienePrioridad(l)
-      ? estadoDeStock(l as Parameters<typeof estadoDeStock>[0], maxima)
-      : estadoPorCobertura(s, ritmo, cobertura, maxima)
-    return {
-      sku: s, linea: l, origen: 'plan', ritmo, ritmoExplicacion: l.ritmo.explicacion || null, confianza: l.ritmo.confianza,
-      cobertura, rotura: l.fechaRotura, estado, stockViejo: (l.avisos ?? []).includes('stock_viejo'),
+    const sinSalir = Math.max(0, l.comprometido ?? 0)
+    const stockViejo = (l.avisos ?? []).includes('stock_viejo')
+    const comun = { sku: s, linea: l, origen: 'plan' as const, ritmo, ritmoExplicacion: l.ritmo.explicacion || null, confianza: l.ritmo.confianza, stockViejo, sinSalir }
+    if (l.roturaReal !== undefined) {
+      const cobertura = l.coberturaReal ?? l.coberturaDias
+      return {
+        ...comun, cobertura, rotura: l.roturaReal, estado: estadoConLoEnviado(l, s, cobertura, maxima),
+        agotadoHasta: l.agotadoHasta ?? null, envios: l.enviosDeCamino ?? [],
+      }
     }
+    // Pasada de antes de la cobertura real
+    const cobertura = sinSalir > 0 ? (l.vendibles <= 0 ? 0 : l.coberturaDias) : (l.coberturaConLoQueViene ?? l.coberturaDias)
+    const estado = sinSalir > 0
+      ? estadoConLoEnviado(l, s, cobertura, maxima)
+      : tienePrioridad(l)
+        ? estadoDeStock(l as Parameters<typeof estadoDeStock>[0], maxima)
+        : estadoPorCobertura(s, ritmo, cobertura, maxima)
+    return { ...comun, cobertura, rotura: sinSalir > 0 ? null : l.fechaRotura, estado, agotadoHasta: null, envios: null }
   })
 }
 
@@ -292,14 +331,20 @@ export function ventanaDeVentas(
 /* ------------------------------------------------------------------ */
 
 /** Las `n` referencias que antes se quedan sin stock, entre las que venden (ritmo > 0). Las de rotura sin fecha, detrás */
-export function topCobertura<L extends Pick<LineaDeStock, 'sku' | 'coberturaConLoQueViene' | 'coberturaDias' | 'fechaRotura'> & { ritmo: { base: number | null } }>(
+/** Días y rotura como la tabla de Stock: solo Amazon y lo enviado si la pasada lo trae; si no, lo del plan */
+type ConCobertura = Pick<LineaDeStock, 'coberturaConLoQueViene' | 'coberturaDias' | 'fechaRotura' | 'coberturaReal' | 'roturaReal'>
+export const diasDeCobertura = (l: ConCobertura): number | null =>
+  l.roturaReal !== undefined ? (l.coberturaReal ?? l.coberturaDias) : (l.coberturaConLoQueViene ?? l.coberturaDias)
+export const roturaDeLinea = (l: ConCobertura): string | null => (l.roturaReal !== undefined ? l.roturaReal : l.fechaRotura)
+
+export function topCobertura<L extends Pick<LineaDeStock, 'sku' | 'coberturaConLoQueViene' | 'coberturaDias' | 'fechaRotura' | 'coberturaReal' | 'roturaReal'> & { ritmo: { base: number | null } }>(
   lineas: readonly L[],
   n = 15,
 ): L[] {
-  const dias = (l: L) => l.coberturaConLoQueViene ?? l.coberturaDias ?? Number.POSITIVE_INFINITY
+  const dias = (l: L) => diasDeCobertura(l) ?? Number.POSITIVE_INFINITY
   return lineas
     .filter((l) => (l.ritmo.base ?? 0) > 0)
-    .sort((a, b) => dias(a) - dias(b) || (a.fechaRotura ?? '9999').localeCompare(b.fechaRotura ?? '9999') || a.sku.localeCompare(b.sku))
+    .sort((a, b) => dias(a) - dias(b) || (roturaDeLinea(a) ?? '9999').localeCompare(roturaDeLinea(b) ?? '9999') || a.sku.localeCompare(b.sku))
     .slice(0, n)
 }
 

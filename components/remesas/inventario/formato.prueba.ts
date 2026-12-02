@@ -77,6 +77,33 @@ console.log('\n=== filasDeStock: un único número por pregunta ===')
   ok('cliente: 400 días → de sobra', cliente[2].estado === 'exceso', cliente[2].estado)
 }
 
+console.log('\n=== filasDeStock: solo cuenta lo que hay en Amazon y lo que ya va de camino (2 dic 2026) ===')
+{
+  const v = (sk: string, vendibles: number) => sku({ sku: sk, vendibles, vendidas: { d7: 3, d14: 6, d30: 14, d60: 28, d90: 42 } })
+  const ag = { ritmo: { base: 0.47, confianza: 'media' as const, explicacion: '', ventas30: 14 }, avisos: [], fuera: null, prioridad: 'este_mes' as const }
+  const f = filasDeStock(
+    [v('HABLADO', 0), v('CAMINO', 0), v('POCO', 5), v('VIEJA', 0)],
+    [
+      // Agotada, 12 ud en un envío hablado que no ha salido: el plan decía 43 días y el 14 ene
+      linea({ sku: 'HABLADO', ...ag, vendibles: 0, comprometido: 12, coberturaDias: 0, coberturaConLoQueViene: 43, fechaRotura: '2027-01-14', coberturaReal: 0, roturaReal: '2026-12-02', agotadoHasta: null, enviosDeCamino: [] }),
+      // Agotada, 12 ud ya enviadas que llegan el 15 dic
+      linea({ sku: 'CAMINO', ...ag, vendibles: 0, deCamino: 12, comprometido: 0, coberturaDias: 0, coberturaConLoQueViene: 43, fechaRotura: '2027-01-14', coberturaReal: 43, roturaReal: '2027-01-14', agotadoHasta: '2026-12-15', enviosDeCamino: [{ nombre: 'Reposición', origen: 'camino', salio: '2026-11-28', llega: '2026-12-15', unidades: 12 }] }),
+      // 5 vendibles (10 días) y 20 en una remesa sin salir: para el plan estaba bien
+      linea({ sku: 'POCO', ...ag, prioridad: 'mas_adelante', vendibles: 5, comprometido: 20, coberturaDias: 10, coberturaConLoQueViene: 50, fechaRotura: '2027-01-21', coberturaReal: 10, roturaReal: '2026-12-12', agotadoHasta: null, enviosDeCamino: [] }),
+      // Pasada de antes (sin roturaReal) con algo sin salir
+      linea({ sku: 'VIEJA', ...ag, vendibles: 0, comprometido: 12, coberturaDias: 0, coberturaConLoQueViene: 43, fechaRotura: '2027-01-14' }),
+    ],
+    { coberturaMaxima: 120 },
+  )
+  const [hablado, camino, poco, vieja] = f
+  ok('lo hablado no cuenta: agotada, sin cobertura y rota hoy', hablado.estado === 'agotado' && hablado.cobertura === 0 && hablado.rotura === '2026-12-02', JSON.stringify([hablado.estado, hablado.cobertura, hablado.rotura]))
+  ok('y se dice aparte lo que hay sin salir', hablado.sinSalir === 12 && hablado.agotadoHasta === null)
+  ok('lo enviado sí cuenta: agotada hasta que llega, y la rotura después', camino.estado === 'agotado' && camino.cobertura === 43 && camino.rotura === '2027-01-14' && camino.agotadoHasta === '2026-12-15')
+  ok('con su envío: salida y unidades', camino.envios?.length === 1 && camino.envios[0].salio === '2026-11-28' && camino.envios[0].unidades === 12)
+  ok('10 días con lo de Amazon: rompe pronto aunque haya 20 sin salir', poco.estado === 'urgente' && poco.cobertura === 10, poco.estado)
+  ok('pasada de antes con algo sin salir: solo lo vendible y sin rotura', vieja.cobertura === 0 && vieja.rotura === null && vieja.estado === 'agotado' && vieja.envios === null)
+}
+
 console.log('\n=== calidadDeInventario ===')
 {
   const c = calidadDeInventario({ libro: 'ok', leidoHasta: '2026-11-06', conectado: true, lectura: { intentoAt: null, error: 'Throttled' }, marketplaceId: 'A1RKKUPIHCS9HS' }, '2026-11-15')

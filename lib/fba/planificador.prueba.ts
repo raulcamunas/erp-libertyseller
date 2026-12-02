@@ -10,6 +10,7 @@ import {
   semanaIso,
   simularStock,
   sumarDias,
+  stockReal,
 } from './planificador'
 import type { AjustesReposicion, EntradaSku, LlegadaPrevista, MedidasCliente, PlazoEtapas, RitmoSku } from './plan-tipos'
 
@@ -521,6 +522,28 @@ console.log('\n=== 24 nov 2026. La frase dice cuánto del ritmo es FBM ===')
 {
   const l = plan(entrada({ vendibles: 0, ritmo: ritmoBase(2, { fbm90: 120 }) }))
   ok('«incluye 120 ud vendidas por FBM en 90 días»', /incluye 120 ud vendidas por FBM en 90 días/.test(l.porque), l.porque)
+}
+
+console.log('\n=== stockReal: solo lo de Amazon y lo enviado (2 dic 2026) ===')
+{
+  const hoy = '2026-12-02'
+  const ll = (fecha: string, unidades: number, origen: LlegadaPrevista['origen'], extra: Partial<LlegadaPrevista> = {}): LlegadaPrevista =>
+    ({ fecha, unidades, origen, remesaId: null, envioPropuestoId: null, nombre: null, dudoso: false, fechaEnvio: null, ...extra })
+  const uno = () => 1
+  // Agotada y solo un envío hablado: no cuenta
+  const a = stockReal(0, [ll('2026-12-15', 12, 'envio_hablado'), ll('2026-12-12', 5, 'comprometido')], uno, hoy, 365)
+  ok('lo hablado y lo sin salir no cuentan: rota hoy, 0 días', a.roturaReal === hoy && a.coberturaReal === 0 && a.agotadoHasta === null && a.enviosDeCamino.length === 0, a)
+  // Agotada y 12 ud enviadas el 28 nov que llegan el 15 dic: rota cuando se acaban
+  const b = stockReal(0, [ll('2026-12-15', 12, 'camino', { fechaEnvio: '2026-11-28', nombre: 'Reposición' }), ll('2026-12-20', 30, 'envio_hablado')], uno, hoy, 365)
+  ok('lo enviado cuenta: rota 12 días después de llegar', b.roturaReal === '2026-12-27' && b.coberturaReal === 25, b)
+  ok('agotada hasta que llega', b.agotadoHasta === '2026-12-15')
+  ok('el envío con su salida y sus unidades', b.enviosDeCamino.length === 1 && b.enviosDeCamino[0].salio === '2026-11-28' && b.enviosDeCamino[0].unidades === 12 && b.enviosDeCamino[0].llega === '2026-12-15', b.enviosDeCamino)
+  // Lo que Amazon da como entrante sin remesa también es enviado; un envío dudoso no
+  const c = stockReal(10, [ll('2026-12-05', 4, 'amazon_sin_remesa'), ll('2026-12-06', 50, 'camino', { dudoso: true })], uno, hoy, 365)
+  ok('entrante de Amazon sí, dudoso no', c.roturaReal === '2026-12-16' && c.agotadoHasta === null && c.enviosDeCamino.length === 1, c)
+  // Sin ventas: no se rompe nunca
+  const d = stockReal(10, [], () => 0, hoy, 365)
+  ok('sin ventas: sin rotura', d.roturaReal === null && d.coberturaReal === null, d)
 }
 
 console.log(`\n${comprobaciones - fallos}/${comprobaciones} bien${fallos ? ` · ${fallos} FALLAN` : ''}`)

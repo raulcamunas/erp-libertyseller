@@ -110,6 +110,9 @@ export interface LlegadaPrevista {
   estadoRemesa?: string | null
 }
 
+/** Un envío que ya va de camino a Amazon con esta referencia: una remesa enviada (`camino`) o lo que Amazon da como entrante sin remesa en el ERP */
+export interface EnvioDeCaminoDeLinea { nombre: string | null; origen: 'camino' | 'amazon_sin_remesa'; salio: string | null; llega: string; unidades: number }
+
 /** Una remesa sin salir que ya lleva esta referencia (para el aviso del envío: no prometer «añádelo ahí» si no se puede) */
 export interface RemesaSinSalirDeLinea { remesaId: string; nombre: string | null; estado: string | null; fechaEnvio: string | null; unidades: number }
 
@@ -166,6 +169,18 @@ export interface LineaPlan {
   porque: string
   /** Remesas sin salir que ya llevan esta referencia (opcional: las pasadas viejas no lo traen) */
   remesasSinSalir?: RemesaSinSalirDeLinea[]
+  /**
+   * LO QUE ENSEÑA LA TABLA DE STOCK (2 dic 2026): SOLO lo que hay en Amazon y lo que ya ha salido hacia Amazon. Las remesas sin salir y los
+   * envíos hablados NO cuentan aquí (sí en la cantidad del plan, para no pedirlos dos veces). Opcionales: las pasadas de antes no lo traen.
+   *   · `roturaReal`: el día que se queda sin stock cuando ya no llega nada más de lo enviado (agotada y sin nada de camino: hoy).
+   *   · `coberturaReal`: los días de hoy a `roturaReal` (null = aguanta todo el horizonte).
+   *   · `agotadoHasta`: agotada hoy, el día que llega lo primero que ya va de camino.
+   *   · `enviosDeCamino`: lo enviado, con su salida, sus unidades y su llegada prevista.
+   */
+  coberturaReal?: number | null
+  roturaReal?: string | null
+  agotadoHasta?: string | null
+  enviosDeCamino?: EnvioDeCaminoDeLinea[]
   ajusteIa: { tipo: AjusteIa['tipo']; valor: number | null; motivo: string } | null
   /** Verano, invierno o todo el año, si se sabe */
   temporada?: 'verano' | 'invierno' | 'todo' | null
@@ -273,7 +288,7 @@ export interface PlanCliente {
 export interface PlanParaCliente {
   clienteId: string; hoy: string; calculadoAt: string | null
   calidad: Pick<CalidadDatos, 'libro' | 'leidoHasta' | 'diasAtraso' | 'mercado' | 'avisos'>
-  lineas: Array<Pick<LineaPlan, 'sku' | 'asin' | 'nombre' | 'modelo' | 'talla' | 'vendibles' | 'deCamino' | 'coberturaDias' | 'coberturaConLoQueViene' | 'fechaRotura'>
+  lineas: Array<Pick<LineaPlan, 'sku' | 'asin' | 'nombre' | 'modelo' | 'talla' | 'vendibles' | 'deCamino' | 'coberturaDias' | 'coberturaConLoQueViene' | 'fechaRotura' | 'coberturaReal' | 'roturaReal' | 'agotadoHasta' | 'enviosDeCamino'>
     & { ritmo: Pick<RitmoSku, 'base' | 'confianza' | 'explicacion'> }>
   enCamino: EnCamino[]
   resumen: Pick<ResumenPlan, 'referencias' | 'vendibles' | 'deCamino' | 'primeraRotura' | 'coberturaMediana'>

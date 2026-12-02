@@ -311,6 +311,34 @@ function simularInterno(
 }
 
 /**
+ * LA COBERTURA «REAL» DE UNA REFERENCIA: con lo que hay en Amazon y lo que ya ha salido hacia Amazon (remesas enviadas y lo que Amazon da
+ * como entrante sin remesa), nada de remesas sin salir ni envíos hablados. La rotura es el primer día sin stock cuando ya no llega nada más
+ * de lo enviado (agotada y sin nada de camino: hoy). Ver `LineaPlan.coberturaReal`.
+ */
+export function stockReal(
+  vendibles: number,
+  llegadas: readonly LlegadaPrevista[],
+  consumoDia: (fecha: string) => number,
+  hoy: string,
+  horizonte: number,
+): Required<Pick<LineaPlan, 'coberturaReal' | 'roturaReal' | 'agotadoHasta' | 'enviosDeCamino'>> {
+  const enviadas = llegadas.filter((l) => !l.dudoso && l.unidades > 0 && (l.origen === 'camino' || l.origen === 'amazon_sin_remesa'))
+  // Sin «hasta la venta» (infinito): la rotura es el primer hueco a partir de la última llegada
+  const sim = simularInterno(vendibles, enviadas, consumoDia, hoy, horizonte, Number.POSITIVE_INFINITY)
+  const roturaReal = sim.rotura === null ? null : sim.fechas[sim.rotura]
+  const enviosDeCamino = [...enviadas]
+    .map((l) => ({ nombre: l.nombre, origen: l.origen as 'camino' | 'amazon_sin_remesa', salio: l.fechaEnvio, llega: maxFecha(l.fecha, hoy), unidades: Math.round(l.unidades) }))
+    .sort((a, b) => a.llega.localeCompare(b.llega))
+  const agotadoHoy = sim.hueco[0] === true || vendibles <= 0
+  return {
+    roturaReal,
+    coberturaReal: roturaReal ? diasEntre(hoy, roturaReal) : null,
+    agotadoHasta: agotadoHoy && enviosDeCamino.length > 0 && roturaReal !== hoy ? enviosDeCamino[0].llega : null,
+    enviosDeCamino,
+  }
+}
+
+/**
  * Cada día: entran las llegadas de ese día (las dudosas no), se consume `consumoDia(fecha)` y lo que no se sirve se pierde (no se recupera).
  *   · Hueco = día que empieza con menos de medio día de consumo.
  *   · `fechaPrimerHueco`: el primero, aunque sea inevitable.
@@ -482,6 +510,10 @@ export const planificarSku: FnPlanificarSku = (e, hoy, plazo, ajustes, medidas, 
 
   const caja = cajaDeLaReferencia(e, ajustes)
 
+  // Lo de la tabla de Stock: solo lo que hay en Amazon y lo que ya ha salido (2 dic 2026, Daniella: «agotado» con 43 días de cobertura
+  // porque contaba 12 ud de un envío hablado que no había salido). La cantidad del plan sigue contando lo comprometido
+  const real = stockReal(e.vendibles, cuentan, consumo, H, Math.max(L + Tef + M + 60, 365))
+
   const base: LineaPlan = {
     sku: e.sku, asin: e.asin, fnsku: e.fnsku, nombre: e.nombre,
     modelo: e.modelo, talla: e.talla, precio: e.precio, moneda: e.moneda,
@@ -515,6 +547,7 @@ export const planificarSku: FnPlanificarSku = (e, hoy, plazo, ajustes, medidas, 
       return porRemesa.size ? { remesasSinSalir: [...porRemesa.values()] } : {}
     })(),
     ajusteIa: factorIa !== 1 ? { tipo: 'factor_ritmo', valor: factorIa, motivo: '' } : null,
+    ...real,
   }
 
   const cerrar = (fuera: MotivoFuera | null, porque: string): LineaPlan => {

@@ -11,7 +11,7 @@ import type { CallbacksRemesas, ClienteRemesas, SesionRemesas } from '../comun/t
 import { esPlanDeAgencia, usePlan } from '../comun/usePlan'
 import { Tarjeta } from '../comun/ui'
 import { decimal, dias as fmtDias, diasEntre, entero, fechaCorta, unidades } from '../formato'
-import { barraDeStock, calidadDeInventario, din, proximoEnvioPropuesto, topCobertura, ventanaDeVentas, type LineaDeStock } from '../inventario/formato'
+import { barraDeStock, calidadDeInventario, din, diasDeCobertura, proximoEnvioPropuesto, roturaDeLinea, topCobertura, ventanaDeVentas, type LineaDeStock } from '../inventario/formato'
 import { BarraStock, GraficoVentas90, MapaCobertura, TarjetaEnCamino, type BarraMapa } from '../inventario/piezas'
 import { useConfirmarPlazos, useInventario, useLeerDeAmazon, useVentas90 } from '../inventario/useInventario'
 
@@ -118,10 +118,10 @@ export function ResumenCliente({ sesion, cliente, hoy, callbacks }: ResumenClien
     return topCobertura(lineas, 15).map((l) => ({
       sku: l.sku,
       nombre: l.nombre,
-      dias: Math.max(0, l.coberturaConLoQueViene ?? l.coberturaDias ?? 0),
+      dias: Math.max(0, diasDeCobertura(l) ?? 0),
       barra: 0,
       topada: false,
-      fechaRotura: l.fechaRotura,
+      fechaRotura: roturaDeLinea(l),
       prioridad: esAgencia ? (l.prioridad ?? null) : null,
       fuera: esAgencia ? (l.fuera ?? null) : null,
     }))

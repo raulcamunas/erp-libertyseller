@@ -211,13 +211,25 @@ function columnasBase(c: Ctx): Columna<FilaStock>[] {
       celda: (f) => {
         const v = f.linea?.deCamino ?? f.sku.entrante
         const dudoso = f.linea?.dudoso ?? 0
+        const envios = f.envios ?? []
+        // Cuándo salió y cuánto: un envío, su fecha de salida; varios, cuántos (el detalle, al pasar el ratón)
+        const salida = envios.length === 1 ? (envios[0].salio ? fechaCorta(envios[0].salio, c.hoy) : envios[0].origen === 'amazon_sin_remesa' ? 'Amazon' : null) : envios.length > 1 ? `${envios.length} envíos` : null
+        const detalle = [
+          ...envios.map((e) =>
+            `${e.salio ? `Salió el ${fechaCorta(e.salio, c.hoy)}` : e.origen === 'amazon_sin_remesa' ? 'Amazon lo da como entrante (sin remesa en el ERP)' : 'Enviado'}: ${n0(e.unidades)} ud · llega ~${fechaCorta(e.llega, c.hoy)}${e.nombre ? ` («${e.nombre}»)` : ''}`,
+          ),
+          ...(envios.length === 0 && v > 0 ? ['Enviado y todavía sin recibir'] : []),
+          ...(dudoso > 0 ? [`${n0(dudoso)} en un envío dudoso que no cuenta`] : []),
+          ...(f.sinSalir > 0 ? [`Aparte, ${n0(f.sinSalir)} ud en remesas sin salir o envíos hablados: no cuentan hasta que salgan hacia Amazon`] : []),
+        ].join('\n')
         return v > 0 ? (
-          <span title={dudoso > 0 ? `${n0(dudoso)} en un envío dudoso que no cuenta` : 'Enviado y todavía sin recibir'}>
+          <span className="inline-flex items-baseline justify-end gap-[5px]" title={detalle}>
             {n0(v)}
+            {salida && <span className="text-[11px] text-[var(--ls-t4)]">· {salida}</span>}
             {dudoso > 0 && <span className="ml-[3px] text-[10px]" style={{ color: COLOR_ESTADO.rojo }}>!</span>}
           </span>
         ) : (
-          raya
+          <span title={detalle || undefined}>{raya}</span>
         )
       },
     },
@@ -257,7 +269,10 @@ function columnasBase(c: Ctx): Columna<FilaStock>[] {
           return <span className="text-[var(--ls-t3)]">{f.sku.entrante > 0 ? 'de camino' : f.sku.enAmazon > 0 ? 'no vendible' : 'agotado'}</span>
         if (f.cobertura === null) return <span className="text-[var(--ls-t4)]">sin ventas</span>
         return (
-          <span className="inline-flex items-center justify-end gap-[6px]" title={f.origen === 'plan' ? 'Días que dura con lo que viene de camino (plan)' : 'Días que dura lo vendible al ritmo actual (inventario)'}>
+          <span
+            className="inline-flex items-center justify-end gap-[6px]"
+            title={f.origen === 'plan' ? `Días que dura con lo que hay en Amazon y lo que ya va de camino (plan)${f.agotadoHasta ? `: ahora agotada, vuelve ~${fechaCorta(f.agotadoHasta, c.hoy)}` : ''}. Lo que no ha salido no cuenta` : 'Días que dura lo vendible al ritmo actual (inventario)'}
+          >
             <span className="h-[7px] w-[7px] rounded-full" style={{ background: tonoCobertura(f.cobertura) }} aria-hidden />
             {n0(f.cobertura)} d
           </span>
@@ -270,7 +285,7 @@ function columnasBase(c: Ctx): Columna<FilaStock>[] {
       rotuloMovil: 'Sin stock el',
       alinear: 'derecha',
       ordenar: (f) => f.rotura ?? '9999-12-31',
-      celda: (f) => (f.rotura ? <span className="text-[var(--ls-t2)]">{fechaCorta(f.rotura, c.hoy)}</span> : raya),
+      celda: (f) => (f.rotura ? <span className="text-[var(--ls-t2)]">{f.rotura <= c.hoy ? 'hoy' : fechaCorta(f.rotura, c.hoy)}</span> : raya),
     },
     {
       id: 'estado',
@@ -280,6 +295,11 @@ function columnasBase(c: Ctx): Columna<FilaStock>[] {
       celda: (f) => (
         <span className="inline-flex items-center gap-[6px]">
           <InsigniaEstadoStock estado={f.estado} />
+          {f.estado === 'agotado' && f.agotadoHasta && (
+            <span className="whitespace-nowrap text-[11px] text-[var(--ls-t3)]" title="Ahora no hay nada vendible; ese día llega lo primero que ya va de camino">
+              hasta ~{fechaCorta(f.agotadoHasta, c.hoy)}
+            </span>
+          )}
           {f.stockViejo && (
             <span className="text-[10.5px] text-[var(--ls-t4)]" title="El stock de esta referencia sale de otro mercado y no es de hoy (D11)">
               viejo
@@ -540,6 +560,13 @@ function Contenido({
     [datos.skus, plan, planAgencia]
   )
   const conPlan = filas.filter((f) => f.origen === 'plan').length
+  // La mediana de la cobertura de las que venden, con lo MISMO que la tabla (solo Amazon y lo enviado), no la del plan (que cuenta lo sin salir)
+  const coberturaMediana = useMemo(() => {
+    const xs = filas.filter((f) => f.origen === 'plan' && (f.ritmo ?? 0) > 0 && f.cobertura !== null).map((f) => f.cobertura as number).sort((a, b) => a - b)
+    if (!xs.length) return null
+    const m = Math.floor(xs.length / 2)
+    return xs.length % 2 ? xs[m] : (xs[m - 1] + xs[m]) / 2
+  }, [filas])
   const viejos = filas.filter((f) => f.stockViejo).length
   const diasPlan = plan ? diasDesde(plan.hoy, hoy) : null
   const mercado = cliente.mercadoLectura ?? plan?.calidad.mercado ?? datos.marketplaceId
@@ -738,10 +765,10 @@ function Contenido({
             <Kpi
               indice={3}
               rotulo="Cobertura"
-              valor={sinLibro ? '—' : plan?.resumen.coberturaMediana != null ? `${n0(plan.resumen.coberturaMediana)} días` : r.coberturaMedia === null ? '—' : `${n0(r.coberturaMedia)} días`}
+              valor={sinLibro ? '—' : coberturaMediana != null ? `${n0(coberturaMediana)} días` : r.coberturaMedia === null ? '—' : `${n0(r.coberturaMedia)} días`}
               tono={cuentas.agotadas + cuentas.urgentes > 0 ? 'ambar' : undefined}
               sub={sinLibro ? 'sin libro mayor' : `${n0(cuentas.agotadas)} agotadas · ${n0(cuentas.urgentes)} rompen pronto`}
-              ayuda={plan?.resumen.coberturaMediana != null ? 'Mediana de los días que dura cada referencia que vende, con lo que viene de camino (plan)' : 'Días que duraría todo el stock vendible al ritmo actual (inventario)'}
+              ayuda={coberturaMediana != null ? 'Mediana de los días que dura cada referencia que vende, con lo que hay en Amazon y lo que ya va de camino (plan)' : 'Días que duraría todo el stock vendible al ritmo actual (inventario)'}
             />
             <Kpi
               indice={4}
@@ -871,6 +898,7 @@ function Contenido({
               <NotaDeOrigen tono={diasPlan && diasPlan > 1 ? 'ambar' : undefined}>
                 Ritmo, cobertura y rotura: plan de reposición
                 {planCalculadoAt ? ` calculado el ${fechaCorta(planCalculadoAt.slice(0, 10), hoy)}` : ` del ${fechaCorta(plan.hoy, hoy)}`}
+                {' · cuentan solo lo que hay en Amazon y lo que ya va de camino'}
                 {diasPlan && diasPlan > 0 ? ` · stock de hace ${diasPlan} día${diasPlan === 1 ? '' : 's'}` : ''}
                 {conPlan < filas.length ? ` · ${n0(filas.length - conPlan)} del inventario («inv»)` : ''}
               </NotaDeOrigen>

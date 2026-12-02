@@ -38,6 +38,8 @@ export function planParaCliente(plan: PlanCliente, calculadoAt: string | null): 
       coberturaDias: l.coberturaDias,
       coberturaConLoQueViene: l.coberturaConLoQueViene,
       fechaRotura: l.fechaRotura,
+      // Lo de la tabla de Stock (solo Amazon y lo enviado): las pasadas viejas no lo traen
+      ...(l.roturaReal !== undefined ? { coberturaReal: l.coberturaReal ?? null, roturaReal: l.roturaReal, agotadoHasta: l.agotadoHasta ?? null, enviosDeCamino: l.enviosDeCamino ?? [] } : {}),
       ritmo: { base: l.ritmo.base, confianza: l.ritmo.confianza, explicacion: l.ritmo.explicacion },
     })),
     enCamino: plan.enCamino.map((c) => ({
