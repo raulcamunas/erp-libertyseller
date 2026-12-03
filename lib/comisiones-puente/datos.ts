@@ -1,6 +1,7 @@
 import { createServiceClient } from '@/lib/supabase/service'
 import { enlaceDeDescarga, faltaLa200 } from '@/lib/tax-reports/datos'
 import { normalizarNombre } from '@/lib/facturacion/tipos'
+import { quitadosEn } from '@/lib/types/treasury'
 import {
   type CampoDeFichero,
   type CandidatoTesoreria,
@@ -1060,7 +1061,30 @@ export async function leerResumenDelMes(anio: number, mes: number): Promise<Resu
   }
 
   /* Los clientes que solo están en Tesorería, detrás de los de comisiones: sin regla de cálculo todavía, pero a la vista con lo que tienen apuntado */
-  lista = [...lista, ...(await clientesSoloDeTesoreria(lista, clientes, anio, mes, period))]
+  const tesoreria = await loQueSeVeEnTesoreria(period)
+  lista = [...lista, ...(await clientesSoloDeTesoreria(lista, clientes, anio, mes, period, tesoreria.quitados))]
+
+  /*
+   * LOS CLIENTES DEL MES SON LOS DE TESORERÍA (Raúl, 3 dic 2026: «que coja los clientes activos en Tesorería de ese mes»). Un cliente de
+   * comisiones cuya fila de Tesorería no sale ese mes —de baja y sin nada apuntado, o quitado con la papelera— tampoco sale aquí. Su fila
+   * es la enlazada; si no hay enlace, la que se llama igual o la pareja conocida. Sin ninguna fila en Tesorería se queda a la vista: hay
+   * que poder enlazarlo.
+   */
+  const treasuryDe = new Map(clientes.map((c) => [c.id, hayColumna ? (c.treasury_client_id ?? null) : null]))
+  const filaDeTesoreria = (c: ResumenDeCliente): string | null => {
+    const enlazada = treasuryDe.get(c.id)
+    if (enlazada) return enlazada
+    const nombres = [c.nombre, ...(c.miembros ?? []).map((m) => m.nombre)].map(normalizarNombre)
+    const igual = tesoreria.clientes.find((t) => nombres.includes(normalizarNombre(t.name)))
+    if (igual) return igual.id
+    const pareja = PAREJAS_CONOCIDAS.find((p) => nombres.includes(normalizarNombre(p.comisiones)))
+    return pareja ? (tesoreria.clientes.find((t) => normalizarNombre(t.name).startsWith(pareja.tesoreria))?.id ?? null) : null
+  }
+  lista = lista.filter((c) => {
+    if (c.soloTesoreria) return true
+    const t = filaDeTesoreria(c)
+    return !t || tesoreria.visibles.has(t)
+  })
 
   return {
     anio,
@@ -1085,7 +1109,8 @@ async function clientesSoloDeTesoreria(
   clientesDeComisiones: (ClienteDeComisiones & { treasury_client_id?: string | null })[],
   anio: number,
   mes: number,
-  period: string
+  period: string,
+  quitados: Set<string>
 ): Promise<ResumenDeCliente[]> {
   const service = createServiceClient()
 
@@ -1121,6 +1146,8 @@ async function clientesSoloDeTesoreria(
 
   for (const t of (clientesRes.data ?? []) as { id: string; name: string; is_active: boolean }[]) {
     if (enlazados.has(t.id)) continue
+    // Quitado de este mes en Tesorería (la papelera de su tabla, migración 373)
+    if (quitados.has(t.id)) continue
     if (TESORERIA_FUERA_DEL_PANEL.includes(normalizarNombre(t.name))) continue
     if (nombresVisibles.has(normalizarNombre(t.name))) continue
     // Pareja ya conocida de un cliente que se ve arriba, aunque no esté emparejada: no se repite ni se suma dos veces
@@ -1146,4 +1173,27 @@ async function clientesSoloDeTesoreria(
     })
   }
   return salida
+}
+
+/**
+ * QUÉ CLIENTES SALEN EN LA TABLA DE TESORERÍA ESE MES, con su misma regla (components/treasury/TreasuryBoard.tsx): activos o con fila del mes,
+ * menos los quitados. Los quitados se miran con todo el historial hasta ese mes porque se arrastran (ver quitadosEn). `*` para no romper
+ * antes de lanzar la 373: sin la columna no hay quitados.
+ */
+async function loQueSeVeEnTesoreria(
+  period: string
+): Promise<{ clientes: { id: string; name: string; is_active: boolean }[]; visibles: Set<string>; quitados: Set<string> }> {
+  const service = createServiceClient()
+  const [clientesRes, mesesRes] = await Promise.all([
+    service.from('treasury_clients').select('id, name, is_active'),
+    service.from('treasury_client_months').select('*').lte('period', period),
+  ])
+  if (clientesRes.error) throw clientesRes.error
+  if (mesesRes.error) throw mesesRes.error
+  const clientes = (clientesRes.data ?? []) as { id: string; name: string; is_active: boolean }[]
+  const meses = (mesesRes.data ?? []) as { client_id: string; period: string; fee: number | null; commission: number | null; quitado?: boolean }[]
+  const quitados = quitadosEn(meses, period)
+  const conFila = new Set(meses.filter((m) => m.period === period).map((m) => m.client_id))
+  const visibles = new Set(clientes.filter((t) => !quitados.has(t.id) && (t.is_active || conFila.has(t.id))).map((t) => t.id))
+  return { clientes, visibles, quitados }
 }
