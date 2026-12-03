@@ -75,6 +75,8 @@ export interface FilaFacturacion {
   parejaDeducida: boolean
   fee: number | null
   comision: number | null
+  /** En qué moneda se le factura según Tesorería (migración 374): Portico LLC, USD. Sin factura todavía, es la que se enseña */
+  monedaTesoreria: string
   totalTesoreria: number
   cobradoEnTesoreria: boolean
   estado: EstadoFila

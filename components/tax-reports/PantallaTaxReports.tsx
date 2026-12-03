@@ -37,6 +37,7 @@ import {
 import { useIsMobile } from '@/lib/use-is-mobile'
 import { Aviso, Cargando, Dialogo, Vacio, fechaHora } from '@/components/plataforma/comun'
 import type { ClienteTax, FicheroTax, RanuraFichero, VistaTaxReports } from '@/lib/tax-reports/tipos'
+import { segundoHuecoDe } from '@/lib/tax-reports/tipos'
 import { ClienteDialogo } from './ClienteDialogo'
 
 /**
@@ -456,7 +457,7 @@ export function PantallaTaxReports() {
     const nombre = del?.nombre ?? 'el cliente'
     toast.success(
       ranura === 'segundo'
-        ? `${del?.segundoFichero ?? 'Segundo fichero'} de ${MESES[mes - 1]} de «${nombre}» subido.`
+        ? `${(del && segundoHuecoDe(del, anio, mes)) ?? 'Segundo fichero'} de ${MESES[mes - 1]} de «${nombre}» subido.`
         : `${MESES[mes - 1]} de «${nombre}» subido.`
     )
   }
@@ -1307,9 +1308,9 @@ function CeldaMes({
 
       <p className={`${TIPO.s} mt-[3px] truncate`}>{linea}</p>
 
-      {cliente.segundoFichero && (
+      {segundoHuecoDe(cliente, anio, mes) && (
         <HuecoSegundo
-          nombre={cliente.segundoFichero}
+          nombre={segundoHuecoDe(cliente, anio, mes)!}
           mes={mes}
           fichero={segundo}
           cerrado={cerrado}

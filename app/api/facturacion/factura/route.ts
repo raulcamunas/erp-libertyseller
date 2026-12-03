@@ -144,6 +144,25 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    /**
+     * LA MONEDA DE TESORERÍA Y LA DEL CLIENTE DE ZOHO TIENEN QUE SER LA MISMA (migración 374). Zoho factura en la moneda del contacto y pone
+     * los importes tal cual: 116,59 de una comisión en dólares saldrían como 116,59 € en un contacto en euros, sin ningún error.
+     */
+    if (cuerpo.treasuryClientId) {
+      const [{ data: tc }, { contact }] = await Promise.all([
+        createServiceClient().from('treasury_clients').select('*').eq('id', cuerpo.treasuryClientId).maybeSingle(),
+        zoho<{ contact?: { currency_code?: string } }>(`contacts/${encodeURIComponent(cuerpo.contactoId)}`),
+      ])
+      const enTesoreria = (tc as { currency?: string | null } | null)?.currency === 'USD' ? 'USD' : 'EUR'
+      const enZoho = contact?.currency_code
+      if (enZoho && enZoho !== enTesoreria && (enTesoreria === 'USD' || enZoho === 'USD')) {
+        return NextResponse.json(
+          { error: `En Tesorería se factura en ${enTesoreria} y el cliente de Zoho está en ${enZoho}. Pon el cliente de Zoho en ${enTesoreria} (o crea uno nuevo en esa moneda) y vuelve a intentarlo.` },
+          { status: 400 }
+        )
+      }
+    }
+
     const { invoice } = await zoho<{ invoice: FacturaCompleta }>('invoices', {
       metodo: 'POST',
       query: { ignore_auto_number_generation: 'true' },

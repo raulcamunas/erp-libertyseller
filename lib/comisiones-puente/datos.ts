@@ -25,6 +25,8 @@ import {
   emparejarConTaxReports,
   mesDelInforme,
   mesEnLetra,
+  monedaDe,
+  tramoExtraDe,
   perfilDeCalculo,
   periodoDe,
 } from '@/lib/comisiones-puente/tipos'
@@ -304,6 +306,20 @@ export async function leerEstadoDelMes(
     }
   }
 
+  /**
+   * EL COBRO EXTRA DE ESTE MES (Portico en febrero de 2027: el 35 % de seis meses). Su fichero va en el segundo hueco de la casilla del
+   * informe y sin él no se calcula: si no, saldría solo el 15 % del mes y el 35 % se olvidaría con el botón en verde. Es el recordatorio.
+   */
+  const extra = tramoExtraDe(cliente.name, anio, mes)
+  if (extra && estaEnTaxReports && (!ficheroEnvio || ficheroEnvio.purgado)) {
+    faltaEnvio = true
+    faltan.push(
+      `${mesEnLetra(anio, mes)} es el mes 6: además del 15 % del mes se cobra el ${Math.round(extra.tasa * 100)} % del beneficio de ` +
+        `${extra.periodo}. Falta ese Sellerboard (el «Tablero de productos» de los seis meses): se cuelga en Tax Reports, en la casilla de ` +
+        `${mesEnLetra(informe.anio, informe.mes)}, en el hueco «${extra.hueco}».`
+    )
+  }
+
   const puedeCalcular = Boolean(ficheroActual && !ficheroActual.purgado) && !faltaEnvio
 
   return {
@@ -312,7 +328,9 @@ export async function leerEstadoDelMes(
       nombre: cliente.name,
       perfil,
       marcaPropia: cliente.marca_propia ?? null,
+      moneda: monedaDe(cliente),
     },
+    tramoExtra: extra ? { tasa: extra.tasa, periodo: extra.periodo, hueco: extra.hueco } : null,
     enlace: {
       treasuryClientId,
       nombre: nombreEnlazado,
@@ -557,6 +575,13 @@ export async function planDeCalculo(
 
   const extras: Record<string, string> = {}
 
+  // Portico en febrero de 2027: el Sellerboard de los seis meses y su tasa. `puedeCalcular` ya exige que esté
+  if (estado.tramoExtra && estado.ficheroEnvio) {
+    descargas.push(await firmar(estado.ficheroEnvio, 'fileExtra'))
+    extras.extraRate = String(estado.tramoExtra.tasa)
+    extras.extraPeriodo = estado.tramoExtra.periodo
+  }
+
   if (perfil.admiteTasaManual && opciones.tasaManual) {
     extras.manualCommissionRate = String(opciones.tasaManual)
   }
@@ -676,9 +701,10 @@ export async function guardarComision(
     }
   }
 
+  // `*`: `currency` no existe hasta la 374
   const { data: destinoRaw, error: errorDestino } = await service
     .from('treasury_clients')
-    .select('id, name')
+    .select('*')
     .eq('id', treasuryClientId)
     .maybeSingle()
 
@@ -691,9 +717,22 @@ export async function guardarComision(
         'El cliente de Tesorería con el que estaba emparejado ya no existe. Vuelve a elegirlo.',
     }
   }
-  const destino = destinoRaw as { id: string; name: string }
+  const destino = destinoRaw as { id: string; name: string; currency?: string | null }
+
+  // Tesorería no convierte: una comisión en dólares escrita en una fila que se factura en euros saldría en la factura como euros
+  const monedaFactura = destino.currency === 'USD' ? 'USD' : 'EUR'
+  if (monedaDe(cliente) !== monedaFactura) {
+    return {
+      ok: false,
+      estado: 409,
+      mensaje:
+        `La comisión de «${cliente.name}» sale en ${monedaDe(cliente)} y «${destino.name}» se factura en ${monedaFactura}. ` +
+        'Así no se guarda: cambia la moneda de uno de los dos.',
+    }
+  }
 
   const mesActual = await leerMesDeTesoreria(treasuryClientId, period)
+  const simbolo = monedaFactura === 'USD' ? '$' : '€'
 
   if (mesActual.facturado && corregir && mesActual.estadoFactura === 'paid') {
     return {
@@ -728,8 +767,8 @@ export async function guardarComision(
       ok: false,
       estado: 409,
       mensaje:
-        `${mesEnLetra(anio, mes)} de «${destino.name}» ya tenía ${mesActual.commission} € de ` +
-        `comisión apuntados y el cálculo dice ${importe} €.`,
+        `${mesEnLetra(anio, mes)} de «${destino.name}» ya tenía ${mesActual.commission} ${simbolo} de ` +
+        `comisión apuntados y el cálculo dice ${importe} ${simbolo}.`,
       conflicto: { actual: mesActual.commission as number, nuevo: importe },
     }
   }
@@ -1008,8 +1047,9 @@ export async function leerResumenDelMes(anio: number, mes: number): Promise<Resu
     else if (!celda?.actual) situacion = 'sin_informe'
     else if (celda.actual.purgado_at) situacion = 'purgado'
     else if (perfil.dosFicheros && (!celda.anterior || celda.anterior.purgado_at)) situacion = 'falta_anterior'
-    // Shoplamp sin su Sellerboard no se puede calcular: cuenta como que le falta el informe
+    // Shoplamp sin su Sellerboard no se puede calcular: cuenta como que le falta el informe. Y lo mismo el fichero de un cobro extra
     else if (perfil.restaEnvio && (!celda.envio || celda.envio.purgado_at)) situacion = 'sin_informe'
+    else if (tramoExtraDe(c.name, anio, mes) && (!celda.envio || celda.envio.purgado_at)) situacion = 'sin_informe'
     else situacion = 'listo'
 
     const tes = treasuryId ? mesTesoreria.get(treasuryId) : undefined
@@ -1028,6 +1068,7 @@ export async function leerResumenDelMes(anio: number, mes: number): Promise<Resu
       fee: tes?.fee ?? null,
       facturado: treasuryId ? facturados.has(treasuryId) : false,
       enlazado: Boolean(treasuryId),
+      moneda: monedaDe(c),
     }
   })
 
@@ -1091,7 +1132,11 @@ export async function leerResumenDelMes(anio: number, mes: number): Promise<Resu
     mes,
     period,
     clientes: lista,
-    totalComision: lista.reduce((s, c) => s + (c.comision ?? 0), 0),
+    // Los euros con los euros: los dólares de Portico van aparte y sin convertir
+    totalComision: lista.filter((c) => c.moneda === 'EUR').reduce((s, c) => s + (c.comision ?? 0), 0),
+    otrasMonedas: lista
+      .filter((c) => c.moneda !== 'EUR' && c.comision != null)
+      .reduce<Record<string, number>>((t, c) => ({ ...t, [c.moneda]: Math.round(((t[c.moneda] ?? 0) + (c.comision ?? 0)) * 100) / 100 }), {}),
     faltaMigracion: faltaLa200Aqui ? '200' : hayColumna ? false : '201',
   }
 }
@@ -1118,7 +1163,8 @@ async function clientesSoloDeTesoreria(
   const desde = new Date(Date.UTC(anio, mes - 1 - 3, 1)).toISOString().slice(0, 10)
 
   const [clientesRes, mesesRes, facturasRes] = await Promise.all([
-    service.from('treasury_clients').select('id, name, is_active').order('name', { ascending: true }),
+    // `*`: `currency` no existe hasta la 374
+    service.from('treasury_clients').select('*').order('name', { ascending: true }),
     service.from('treasury_client_months').select('client_id, period, fee, commission').gte('period', desde).lte('period', period),
     service.from('invoices').select('treasury_client_id').eq('period', period).neq('status', 'cancelled'),
   ])
@@ -1144,7 +1190,7 @@ async function clientesSoloDeTesoreria(
   const sinPerfil = { dosFicheros: false, porMarca: false, admiteTasaManual: false, pideTramoBeneficio: false, restaEnvio: false }
   const salida: ResumenDeCliente[] = []
 
-  for (const t of (clientesRes.data ?? []) as { id: string; name: string; is_active: boolean }[]) {
+  for (const t of (clientesRes.data ?? []) as { id: string; name: string; is_active: boolean; currency?: string | null }[]) {
     if (enlazados.has(t.id)) continue
     // Quitado de este mes en Tesorería (la papelera de su tabla, migración 373)
     if (quitados.has(t.id)) continue
@@ -1169,6 +1215,7 @@ async function clientesSoloDeTesoreria(
       fee: delMes?.fee ?? null,
       facturado: facturados.has(t.id),
       enlazado: true,
+      moneda: t.currency === 'USD' ? 'USD' : 'EUR',
       soloTesoreria: { ultimosMeses: historial.filter((m) => m.period !== period), activo: t.is_active },
     })
   }

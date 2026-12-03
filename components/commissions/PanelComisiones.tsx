@@ -8,8 +8,13 @@ import { CommissionsCalculator } from './CommissionsCalculator'
 
 type ClienteDeCalculadora = React.ComponentProps<typeof CommissionsCalculator>['clients'][number]
 
-const EUROS = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' })
-const euros = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? '—' : EUROS.format(n))
+const FORMATOS: Record<string, Intl.NumberFormat> = {}
+/** El importe en su moneda: euros casi siempre; dólares para Portico LLC (migración 374) */
+const euros = (n: number | null | undefined, moneda = 'EUR') => {
+  if (n == null || !Number.isFinite(n)) return '—'
+  FORMATOS[moneda] ??= new Intl.NumberFormat('es-ES', { style: 'currency', currency: moneda, currencyDisplay: 'narrowSymbol' })
+  return FORMATOS[moneda].format(n)
+}
 
 const SITUACION: Record<SituacionDelCliente, { texto: string; punto: string; ayuda: string }> = {
   sin_regla: { texto: 'Sin regla de cálculo', punto: 'bg-sky-400', ayuda: 'Cliente de Tesorería: todavía no hay regla para calcularle la comisión aquí' },
@@ -56,7 +61,7 @@ function DetalleSoloTesoreria({ cliente, anio, mes }: { cliente: ResumenDeClient
           ].map(([rotulo, valor]) => (
             <div key={String(rotulo)} className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2">
               <p className="text-[10px] uppercase tracking-wider text-white/40">{rotulo} · {mesEnLetra(anio, mes)}</p>
-              <p className="text-[18px] font-bold text-white tabular-nums">{euros(valor as number | null)}</p>
+              <p className="text-[18px] font-bold text-white tabular-nums">{euros(valor as number | null, cliente.moneda)}</p>
             </div>
           ))}
           <div className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2">
@@ -73,7 +78,7 @@ function DetalleSoloTesoreria({ cliente, anio, mes }: { cliente: ResumenDeClient
               {meses.map((m) => (
                 <li key={m.period} className="flex items-center justify-between px-3 py-1.5 text-[12.5px]">
                   <span className="text-white/60 capitalize">{mesEnLetra(Number(m.period.slice(0, 4)), Number(m.period.slice(5, 7)))}</span>
-                  <span className="tabular-nums text-white/80">fee {euros(m.fee)} · comisión {euros(m.commission)}</span>
+                  <span className="tabular-nums text-white/80">fee {euros(m.fee, cliente.moneda)} · comisión {euros(m.commission, cliente.moneda)}</span>
                 </li>
               ))}
             </ul>
@@ -228,6 +233,10 @@ export function PanelComisiones({ clientesCalculadora }: { clientesCalculadora: 
             <div className="px-4 py-3 border-b border-white/[0.06] bg-gradient-to-br from-[#FF6600]/[0.10] to-transparent">
               <p className="text-[10px] uppercase tracking-wider text-white/45">Comisión de {MESES[mes - 1].toLowerCase()}</p>
               <p className="text-[26px] leading-tight font-bold text-[#FF8A3D] tabular-nums">{euros(resumen?.totalComision ?? 0)}</p>
+              {/* Lo que se factura en otra moneda va aparte y sin convertir (Portico LLC, en dólares) */}
+              {Object.entries(resumen?.otrasMonedas ?? {}).map(([moneda, total]) => (
+                <p key={moneda} className="text-[13px] font-semibold text-[#FF8A3D]/80 tabular-nums">+ {euros(total, moneda)}</p>
+              ))}
               <p className="text-[11px] text-white/40">
                 {resumen ? `${conComision} de ${resumen.clientes.length} clientes con comisión apuntada` : 'Cargando…'}
               </p>
@@ -281,7 +290,7 @@ export function PanelComisiones({ clientesCalculadora }: { clientesCalculadora: 
                       </span>
                       <span className="text-right flex-shrink-0">
                         <span className={`block text-[13px] tabular-nums font-semibold ${c.comision != null ? 'text-white' : 'text-white/20'}`}>
-                          {c.comision != null ? euros(c.comision) : '—'}
+                          {c.comision != null ? euros(c.comision, c.moneda) : '—'}
                         </span>
                         {c.comision != null && c.origenComision === 'informe_guardado' && (
                           <span className="block text-[9.5px] text-white/35" title="Sale del último informe guardado en la calculadora, aún no está en Tesorería">
@@ -315,8 +324,8 @@ export function PanelComisiones({ clientesCalculadora }: { clientesCalculadora: 
                   </div>
                   <div className="text-right">
                     <p className="text-[10px] uppercase tracking-wider text-white/40">Comisión de {MESES[mes - 1].toLowerCase()}</p>
-                    <p className="text-[24px] leading-tight font-bold text-white tabular-nums">{euros(elegido.comision)}</p>
-                    {elegido.fee != null && <p className="text-[11px] text-white/40">Fee {euros(elegido.fee)}</p>}
+                    <p className="text-[24px] leading-tight font-bold text-white tabular-nums">{euros(elegido.comision, elegido.moneda)}</p>
+                    {elegido.fee != null && <p className="text-[11px] text-white/40">Fee {euros(elegido.fee, elegido.moneda)}</p>}
                   </div>
                 </div>
                 {elegido.soloTesoreria ? (

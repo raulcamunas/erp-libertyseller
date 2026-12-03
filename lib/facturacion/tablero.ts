@@ -158,6 +158,10 @@ export async function cargarTablero(period: string): Promise<Tablero> {
   )
   clientes = clientes.filter((c) => !quitados.has(c.id))
 
+  /** La moneda de cada uno (migración 374). `*` para que antes de lanzarla no falle: sin la columna, todos en EUR */
+  const monedas = await service.from('treasury_clients').select('*')
+  const monedaDe = new Map(((monedas.data ?? []) as { id: string; currency?: string | null }[]).map((t) => [t.id, t.currency === 'USD' ? 'USD' : 'EUR']))
+
   /** Los subencargos del mes (migración 328). Sin la tabla, ninguno: el tablero sale como antes */
   const subencargosRes = await service
     .from('treasury_extras')
@@ -251,6 +255,7 @@ export async function cargarTablero(period: string): Promise<Tablero> {
       parejaDeducida: args.parejaDeducida,
       fee,
       comision,
+      monedaTesoreria: (args.treasuryClientId && monedaDe.get(args.treasuryClientId)) || 'EUR',
       totalTesoreria,
       cobradoEnTesoreria,
       estado,

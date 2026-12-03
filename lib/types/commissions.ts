@@ -121,6 +121,15 @@ export interface CommissionCalculationData {
     totalAmazonFees?: number
     /** Suma del gasto en publicidad (PPC y demás) */
     totalAds?: number
+    /** Moneda del informe (migración 374). Sin poner = EUR. Portico LLC: USD */
+    moneda?: string
+    /** La comisión del mes sola, cuando hay un cobro extra que se suma (`extra`). Sin extra, es `totalCommission` */
+    comisionDelMes?: number
+    /**
+     * UN COBRO EXTRA QUE SE SUMA A LA DEL MES (Portico en febrero de 2027): el beneficio de su propio Sellerboard —los seis meses de
+     * `periodo`— por su tasa. `totalCommission` ya lo incluye.
+     */
+    extra?: { periodo: string; beneficio: number; tasa: number; comision: number }
   }
   // CSV original subido (para poder descargarlo tal cual en el reporte)
   /**

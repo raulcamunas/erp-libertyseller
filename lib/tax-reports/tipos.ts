@@ -45,6 +45,8 @@
  * columna: una fila que no dice que fichero toca deja al que la mira el dia 3
  * sin saber que tiene que ir a descargar.
  */
+
+import { huecoExtraEnTaxReports } from '@/lib/comisiones-puente/tipos'
 export type TipoFichero = string
 
 /**
@@ -86,6 +88,14 @@ export interface ClienteTax {
 
 /** En qué hueco de la celda va un fichero: el de siempre o el de al lado (`ClienteTax.segundoFichero`) */
 export type RanuraFichero = 'principal' | 'segundo'
+
+/**
+ * EL SEGUNDO HUECO DE UNA CASILLA, o null. El de todos los meses del cliente (Shoplamp: «Sellerboard (envío)») o uno de UN SOLO MES para un
+ * cobro extra (Portico: el Sellerboard de los seis meses en la casilla de enero 2027, ver TRAMOS_EXTRA en lib/comisiones-puente/tipos.ts).
+ */
+export function segundoHuecoDe(cliente: Pick<ClienteTax, 'nombre' | 'segundoFichero'>, anio: number | null, mes: number): string | null {
+  return cliente.segundoFichero ?? (anio == null ? null : huecoExtraEnTaxReports(cliente.nombre, anio, mes))
+}
 
 /** Una celda con fichero. Si no hay celda, es que ese mes falta por subir */
 export interface FicheroTax {

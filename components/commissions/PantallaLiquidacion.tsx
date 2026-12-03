@@ -123,12 +123,15 @@ interface CalculoEnPantalla {
   data: ResultadoCalculo
 }
 
-const EUROS = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' })
+const FORMATOS: Record<string, Intl.NumberFormat> = {}
 
-function euros(valor: number | null | undefined): string {
+/** El importe en su moneda: euros casi siempre; dólares para Portico LLC (migración 374), «116,59 $» */
+function euros(valor: number | null | undefined, moneda = 'EUR'): string {
   if (valor == null || !Number.isFinite(valor)) return '—'
-  return EUROS.format(valor)
+  FORMATOS[moneda] ??= new Intl.NumberFormat('es-ES', { style: 'currency', currency: moneda, currencyDisplay: 'narrowSymbol' })
+  return FORMATOS[moneda].format(valor)
 }
+const dineroEn = euros
 
 /**
  * El mes que se va a liquidar casi siempre: el DE HOY. El panel va por mes de COBRO (la comisión que se cobra en noviembre aparece en noviembre) y
@@ -982,6 +985,8 @@ function Resultado({
   onCancelarConflicto: () => void
 }) {
   const porMarca = esResultadoPorMarca(resultado)
+  // La moneda del cliente: la de su informe, que es también la de su factura (guardarComision no deja mezclarlas)
+  const m = estado.cliente.moneda
   const yaFacturado = estado.tesoreria?.facturado === true
   const sinPareja = !estado.enlace.treasuryClientId
   // La comisión que ya hay en Tesorería es la misma que sale del cálculo: validar sería escribir lo que ya está
@@ -1001,12 +1006,12 @@ function Resultado({
       <div className={`${TARJETA.cuerpo} space-y-[9px]`}>
         <div className={CIFRAS.tira}>
           <span className={CIFRAS.celda}>
-            <span className={CIFRAS.valor}>{euros(importe)}</span>
+            <span className={CIFRAS.valor}>{euros(importe, m)}</span>
             <span className={CIFRAS.rotulo}>comisión calculada</span>
           </span>
           {grupo && (
             <span className={CIFRAS.celda}>
-              <span className={CIFRAS.valor}>{euros(importeAGuardar)}</span>
+              <span className={CIFRAS.valor}>{euros(importeAGuardar, m)}</span>
               <span className={CIFRAS.rotulo}>
                 suma de {grupo.nombre}
                 {grupo.faltan.length > 0 ? ` (falta ${grupo.faltan.join(', ')})` : ''}
@@ -1014,11 +1019,11 @@ function Resultado({
             </span>
           )}
           <span className={CIFRAS.celda}>
-            <span className={CIFRAS.valor}>{euros(estado.tesoreria?.fee ?? null)}</span>
+            <span className={CIFRAS.valor}>{euros(estado.tesoreria?.fee ?? null, m)}</span>
             <span className={CIFRAS.rotulo}>fee en Tesorería (no se toca)</span>
           </span>
           <span className={CIFRAS.celda}>
-            <span className={CIFRAS.valor}>{euros(estado.tesoreria?.commission ?? null)}</span>
+            <span className={CIFRAS.valor}>{euros(estado.tesoreria?.commission ?? null, m)}</span>
             <span className={CIFRAS.rotulo}>comisión apuntada hoy</span>
           </span>
         </div>
@@ -1040,18 +1045,18 @@ function Resultado({
         ) : guardado ? (
           <Aviso tono="verde" icono={CheckCircle2}>
             <span className={AVISO.fuerte}>
-              {euros(guardado.commission)} escritos en «{guardado.clienteTesoreria}»
+              {euros(guardado.commission, m)} escritos en «{guardado.clienteTesoreria}»
             </span>{' '}
             para {mesEnLetra(estado.anio, estado.mes)} ({guardado.period}).{' '}
             {guardado.creada ? 'Ese mes no tenía fila y se ha creado. ' : ''}
-            El fee ({euros(guardado.fee)}) no se ha tocado: ese lo pones tú.{' '}
+            El fee ({euros(guardado.fee, m)}) no se ha tocado: ese lo pones tú.{' '}
             <Link href="/dashboard/tesoreria" className="underline">
               Ver en Tesorería
             </Link>
             {guardado.facturaPorCorregir && (
               <div className="mt-[7px]">
                 <span className={AVISO.fuerte}>Falta la factura.</span> {guardado.facturaPorCorregir} sigue diciendo la cifra de antes, y el
-                informe del cliente ya dice {euros(guardado.commission)}. Ábrela en Facturación, pulsa «Poner las cifras de Tesorería», guarda y
+                informe del cliente ya dice {euros(guardado.commission, m)}. Ábrela en Facturación, pulsa «Poner las cifras de Tesorería», guarda y
                 vuelve a enviársela.{' '}
                 <Link href="/dashboard/facturacion" className="underline">
                   Ir a Facturación
@@ -1062,7 +1067,7 @@ function Resultado({
         ) : yaApuntada ? (
           <Aviso tono="verde" icono={CheckCircle2}>
             <span className={AVISO.fuerte}>
-              Ya está guardado en Tesorería: {euros(estado.tesoreria?.commission ?? null)}
+              Ya está guardado en Tesorería: {euros(estado.tesoreria?.commission ?? null, m)}
             </span>{' '}
             en «{estado.enlace.nombre}» para {mesEnLetra(estado.anio, estado.mes)}, el mismo importe que sale del cálculo. No hay nada que
             validar.{' '}
@@ -1081,14 +1086,14 @@ function Resultado({
                 onClick={() => onGuardar(true)}
                 className={`${BOTON.base} ${BOTON.primario}`}
               >
-                Sí, poner {euros(conflicto.nuevo)}
+                Sí, poner {euros(conflicto.nuevo, m)}
               </button>
               <button
                 type="button"
                 onClick={onCancelarConflicto}
                 className={`${BOTON.base} ${BOTON.secundario}`}
               >
-                Dejar {euros(conflicto.actual)}
+                Dejar {euros(conflicto.actual, m)}
               </button>
             </div>
           </Aviso>
@@ -1096,13 +1101,13 @@ function Resultado({
           <Aviso tono="ambar" icono={AlertTriangle}>
             <span className={AVISO.fuerte}>
               {mesEnLetra(estado.anio, estado.mes)} ya está facturado
-              {estado.tesoreria?.numeroFactura ? ` (${estado.tesoreria.numeroFactura})` : ''} con {euros(apuntada ?? null)} de comisión.
+              {estado.tesoreria?.numeroFactura ? ` (${estado.tesoreria.numeroFactura})` : ''} con {euros(apuntada ?? null, m)} de comisión.
             </span>{' '}
             {estado.tesoreria?.estadoFactura === 'paid' ? (
               <>Está cobrada: cambiar la comisión sería un abono, y eso se hace en Zoho.</>
             ) : (
               <>
-                Si el cálculo de ahora es el bueno, corrígelo: se escriben {euros(importeAGuardar)} en Tesorería, se actualiza el informe del
+                Si el cálculo de ahora es el bueno, corrígelo: se escriben {euros(importeAGuardar, m)} en Tesorería, se actualiza el informe del
                 cliente y después corriges la factura en Facturación.
                 <div className="mt-[7px]">
                   <button
@@ -1111,7 +1116,7 @@ function Resultado({
                     onClick={() => {
                       const ok = window.confirm(
                         `¿Corregir la comisión de ${mesEnLetra(estado.anio, estado.mes)}?\n\n` +
-                          `Tesorería y el informe del cliente pasarán de ${euros(apuntada ?? null)} a ${euros(importeAGuardar)}.\n` +
+                          `Tesorería y el informe del cliente pasarán de ${euros(apuntada ?? null, m)} a ${euros(importeAGuardar, m)}.\n` +
                           `La factura${estado.tesoreria?.numeroFactura ? ` ${estado.tesoreria.numeroFactura}` : ''} NO cambia sola: después hay que corregirla en Facturación y volver a enviarla.`
                       )
                       if (ok) onCorregir()
@@ -1223,6 +1228,9 @@ function DesglosePorMarcaSimple({ resultado }: { resultado: ResultadoCalculo }) 
 /** El desglose del camino normal: lo que hay en `summary` */
 function DesgloseNormal({ resultado }: { resultado: ResultadoCalculo }) {
   const summary = (resultado.summary ?? {}) as Record<string, unknown>
+  const m = summary.moneda === 'USD' ? 'USD' : 'EUR'
+  const euros = (v: number | null) => dineroEn(v, m)
+  const extra = summary.extra as { periodo: string; beneficio: number; tasa: number; comision: number } | undefined
 
   const lineas: { etiqueta: string; valor: string }[] = []
   const num = (clave: string): number | null => {
@@ -1237,7 +1245,8 @@ function DesgloseNormal({ resultado }: { resultado: ResultadoCalculo }) {
   } else {
     lineas.push({ etiqueta: 'Ventas', valor: euros(num('totalSales')) })
     lineas.push({ etiqueta: 'Devoluciones', valor: euros(num('totalRefunds')) })
-    lineas.push({ etiqueta: 'Base sin IVA', valor: euros(num('netBase')) })
+    // Sobre beneficio la base ES el beneficio neto del Sellerboard: llamarla «Base sin IVA» confundía
+    lineas.push({ etiqueta: summary.modoCalculo === 'beneficio' ? 'Beneficio neto' : 'Base sin IVA', valor: euros(num('netBase')) })
   }
 
   const tasa = num('commissionRateUsed') ?? num('averageCommissionRate')
@@ -1245,7 +1254,14 @@ function DesgloseNormal({ resultado }: { resultado: ResultadoCalculo }) {
     lineas.push({ etiqueta: 'Tasa aplicada', valor: `${(tasa * 100).toFixed(2)} %` })
   }
   const pedidos = num('totalOrders')
-  if (pedidos != null) lineas.push({ etiqueta: 'Pedidos', valor: String(pedidos) })
+  if (pedidos != null) lineas.push({ etiqueta: summary.modoCalculo === 'beneficio' ? 'Productos' : 'Pedidos', valor: String(pedidos) })
+
+  // Portico en febrero de 2027: el 35 % de los seis meses, que se suma al del mes
+  if (extra) {
+    lineas.push({ etiqueta: 'Comisión del mes', valor: euros(num('comisionDelMes')) })
+    lineas.push({ etiqueta: `Beneficio ${extra.periodo}`, valor: euros(extra.beneficio) })
+    lineas.push({ etiqueta: `Comisión de esos meses (${(extra.tasa * 100).toFixed(0)} %)`, valor: euros(extra.comision) })
+  }
 
   return (
     <div className={`${RADIO.r2} border ${LINEA.normal} ${SUPERFICIE.sup} px-[10px] py-[7px]`}>

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requireAppAccess } from '@/lib/auth/api'
 import { UUID, errorResponse, fail, readText } from '@/lib/amazon/api'
 import { comprobarTamañoPeticion } from '@/lib/subidas-limite'
+import { segundoHuecoDe } from '@/lib/tax-reports/tipos'
 import {
   EXTENSIONES_ACEPTADAS,
   MAX_BYTES_INFORME,
@@ -112,7 +113,7 @@ export async function POST(request: NextRequest) {
 
     // El segundo hueco de la celda (Shoplamp: el Sellerboard del envío), solo en los clientes que lo tienen abierto (migración 300)
     const ranura = form.get('ranura') === 'segundo' ? 'segundo' : 'principal'
-    if (ranura === 'segundo' && !cliente.segundoFichero) {
+    if (ranura === 'segundo' && !segundoHuecoDe(cliente, anio, mes)) {
       return fail(400, `«${cliente.nombre}» no tiene segundo fichero por mes. Si deberia tenerlo, falta lanzar la migracion 300.`)
     }
 

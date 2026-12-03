@@ -22,6 +22,8 @@ export interface TreasuryClient {
   notes: string | null
   created_at: string
   updated_at: string
+  /** En qué moneda se le factura (migración 374). Antes de lanzarla no viene: EUR */
+  currency?: string
 }
 
 export interface TreasuryClientMonth {
@@ -146,6 +148,16 @@ export function euros(n: number): string {
 
 export function eurosPrecise(n: number): string {
   return n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
+}
+
+/** Un importe en su moneda: «116,59 $» para un cliente que se factura en dólares, «116,59 €» para los demás */
+export function importeEn(n: number, moneda: string | null | undefined): string {
+  return moneda === 'USD' ? n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $' : eurosPrecise(n)
+}
+
+/** Lo que factura un cliente, en euros: los que se facturan en dólares se pasan con el cambio de Tesorería, como los gastos */
+export function clienteEnEuros(n: number, moneda: string | null | undefined, usdEur: number): number {
+  return moneda === 'USD' ? n * usdEur : n
 }
 
 /** Un gasto en euros, convirtiendo si está apuntado en dólares */

@@ -462,7 +462,7 @@ function FilaCliente({
   onCambio: () => void
 }) {
   const f = fila.factura
-  const moneda = f?.moneda ?? 'EUR'
+  const moneda = f?.moneda ?? fila.monedaTesoreria ?? 'EUR'
   const sinCliente = !fila.contactoId && fila.estado === 'por_crear'
   const seAbre = fila.estado !== 'sin_importes' && !sinCliente
   const retraso = f?.vence && fila.estado === 'vencida' ? diasDesde(f.vence, hoyISO()) : 0

@@ -37,6 +37,8 @@ import {
   eurosPrecise,
   expenseInEuros,
   quitadosEn,
+  importeEn,
+  clienteEnEuros,
 } from '@/lib/types/treasury'
 import {
   cellsForPeriod,
@@ -209,14 +211,15 @@ export function TreasuryBoard({
     [clients, monthByClient, quitados]
   )
 
+  // Los que se facturan en dólares (Portico LLC) entran en euros con el cambio de Tesorería, como los gastos en dólares
   const income = useMemo(
     () =>
       visibleClients.reduce((sum, c) => {
         const m = monthByClient.get(c.id)
-        return sum + (Number(m?.fee) || 0) + (Number(m?.commission) || 0) + sumaExtras(extrasDelMes.get(c.id))
+        return sum + clienteEnEuros((Number(m?.fee) || 0) + (Number(m?.commission) || 0) + sumaExtras(extrasDelMes.get(c.id)), c.currency, usdEur)
       }, 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visibleClients, monthByClient, extrasDelMes]
+    [visibleClients, monthByClient, extrasDelMes, usdEur]
   )
 
   /**
@@ -261,10 +264,10 @@ export function TreasuryBoard({
       visibleClients.reduce((sum, c) => {
         const m = monthByClient.get(c.id)
         const delMes = !m || m.paid ? 0 : (Number(m.fee) || 0) + (Number(m.commission) || 0)
-        return sum + delMes + sumaExtras(extrasDelMes.get(c.id), true)
+        return sum + clienteEnEuros(delMes + sumaExtras(extrasDelMes.get(c.id), true), c.currency, usdEur)
       }, 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visibleClients, monthByClient, extrasDelMes]
+    [visibleClients, monthByClient, extrasDelMes, usdEur]
   )
 
   // ---------- Evolución de los últimos 12 meses ----------
@@ -274,10 +277,13 @@ export function TreasuryBoard({
   // barras de aquí abajo dirían otra cosa.
   const evolution = useMemo(() => {
     const keys = Array.from({ length: 12 }, (_, i) => periodKey(offset - 11 + i))
+    const monedaDe = new Map(clients.map((c) => [c.id, c.currency]))
     return keys.map((k) => {
       const inc =
-        months.filter((m) => m.period === k).reduce((s, m) => s + (Number(m.fee) || 0) + (Number(m.commission) || 0), 0) +
-        extras.filter((x) => x.period === k).reduce((s, x) => s + (Number(x.amount) || 0), 0)
+        months
+          .filter((m) => m.period === k)
+          .reduce((s, m) => s + clienteEnEuros((Number(m.fee) || 0) + (Number(m.commission) || 0), monedaDe.get(m.client_id), usdEur), 0) +
+        extras.filter((x) => x.period === k).reduce((s, x) => s + clienteEnEuros(Number(x.amount) || 0, monedaDe.get(x.client_id), usdEur), 0)
       // Mismo filtro por categoría que arriba, y por el mismo motivo: si aquí
       // entrara una fila que la interfaz no pinta, las doce barras dirían una
       // cosa y la tarjeta de «Gastos» otra.
@@ -287,7 +293,7 @@ export function TreasuryBoard({
           .reduce((s, e) => s + expenseInEuros(e, usdEur), 0) + (employeeTotals[k]?.eur ?? 0)
       return { key: k, income: inc, expense: exp }
     })
-  }, [months, expenses, extras, offset, usdEur, employeeTotals])
+  }, [months, expenses, extras, offset, usdEur, employeeTotals, clients])
 
   const evoMax = Math.max(1, ...evolution.flatMap((e) => [e.income, e.expense]))
 
@@ -401,7 +407,7 @@ export function TreasuryBoard({
     const importe = (Number(m?.fee) || 0) + (Number(m?.commission) || 0)
     if (importe > 0 || m?.invoice_sent || m?.paid) {
       const zoho = m?.invoice_sent ? ' Su factura de Zoho no se toca: si sobra, anúlala en Facturación.' : ''
-      if (!window.confirm(`¿Quitar a ${c.name} de ${periodLabel(period)}? Se borra lo apuntado este mes (${eurosPrecise(importe)}).${zoho}`)) return
+      if (!window.confirm(`¿Quitar a ${c.name} de ${periodLabel(period)}? Se borra lo apuntado este mes (${importeEn(importe, c.currency)}).${zoho}`)) return
     }
     const antes: Partial<TreasuryClientMonth> = m
       ? { fee: m.fee, commission: m.commission, invoice_sent: m.invoice_sent, paid: m.paid, quitado: false }
@@ -930,6 +936,11 @@ export function TreasuryBoard({
                             }}
                             className="min-w-0 flex-1 bg-transparent hover:bg-white/[0.05] focus:bg-white/[0.08] border border-transparent focus:border-[#FF6600] rounded px-1.5 py-1 text-[12px] text-white font-medium outline-none transition-colors"
                           />
+                          {c.currency === 'USD' && (
+                            <span className="shrink-0 rounded px-1 text-[9px] font-semibold text-sky-300 bg-sky-400/10" title="Se factura en dólares: fee y comisión van en $">
+                              USD
+                            </span>
+                          )}
                           {susExtras.length > 0 && (
                             <button type="button" onClick={() => desplegar(c.id)} className="shrink-0 text-[10px] text-[#FF8A3D] hover:underline" title={susExtras.map((x) => `${x.concept}: ${eurosPrecise(Number(x.amount))}`).join('\n')}>
                               {susExtras.length} {susExtras.length === 1 ? 'subencargo' : 'subencargos'}
@@ -1008,8 +1019,11 @@ export function TreasuryBoard({
                           className={numInput}
                         />
                       </td>
-                      <td className="px-2 py-1 text-right text-white font-semibold tabular-nums">
-                        {total > 0 ? eurosPrecise(total) : <span className="text-white/20">—</span>}
+                      <td
+                        className="px-2 py-1 text-right text-white font-semibold tabular-nums"
+                        title={c.currency === 'USD' && total > 0 ? `Se factura en dólares. En los totales: ${eurosPrecise(total * usdEur)} (cambio ${usdEur})` : undefined}
+                      >
+                        {total > 0 ? importeEn(total, c.currency) : <span className="text-white/20">—</span>}
                       </td>
                       <td className="px-1 py-1 text-center">
                         <button

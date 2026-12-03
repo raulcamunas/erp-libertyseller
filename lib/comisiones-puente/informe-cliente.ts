@@ -188,6 +188,12 @@ interface Resumen {
   shippingDeducted?: number
   previousYearNetBase?: number
   currentYearNetBase?: number
+  /** Moneda del informe (migración 374): Portico LLC, USD. Sin poner = EUR */
+  moneda?: string
+  /** La comisión del mes sola cuando hay un cobro extra que se suma */
+  comisionDelMes?: number
+  /** Portico en febrero de 2027: el 35 % del beneficio de seis meses, que ya va dentro de totalCommission */
+  extra?: { periodo: string; beneficio: number; tasa: number; comision: number }
   byCurrency?: Record<string, { currency?: string; unitsGross?: number; unitsNet?: number; netBase?: number; iva?: number; totalInclusive?: number; commission?: number }>
   byJurisdiction?: Record<string, { jurisdiction?: string; previousYearNetBase?: number; currentYearNetBase?: number; excessAmount?: number }>
   calculationBreakdown?: { currentYear?: AnoDelCalculo; previousYear?: AnoDelCalculo }
@@ -485,6 +491,10 @@ function informeSobreVentas(
 
 function informeBeneficio(cliente: string, periodo: string, s: Resumen, lineas: Fila[], rotuloComision: string, simple: boolean): InformeCliente {
   const filas = agruparPorProducto(lineas)
+  // En la moneda del informe: Portico LLC viene en dólares
+  const din = (v: number) => dinero(v, s.moneda)
+  const men = (v: number) => menos(v, s.moneda)
+  const extra = s.extra
   const unidades = sumar(filas, 'quantity')
   const ventas = num(s.totalSales)
   const devoluciones = num(s.totalRefunds)
@@ -495,22 +505,22 @@ function informeBeneficio(cliente: string, periodo: string, s: Resumen, lineas: 
 
   const cifras = simple
     ? [
-        { rotulo: 'Ventas brutas', valor: dinero(ventas) },
-        { rotulo: 'Devoluciones', valor: menos(devoluciones) },
+        { rotulo: 'Ventas brutas', valor: din(ventas) },
+        { rotulo: 'Devoluciones', valor: men(devoluciones) },
         { rotulo: 'Productos', valor: entero(filas.length) },
-        { rotulo: 'Beneficio', valor: dinero(beneficio), nota: 'Sobre el que se calcula' },
+        { rotulo: 'Beneficio', valor: din(beneficio), nota: 'Sobre el que se calcula' },
       ]
     : [
-        { rotulo: 'Ventas', valor: dinero(ventas), nota: unidades > 0 ? `${entero(unidades)} unidades` : `${entero(filas.length)} productos` },
-        { rotulo: 'Devoluciones', valor: menos(devoluciones) },
+        { rotulo: 'Ventas', valor: din(ventas), nota: unidades > 0 ? `${entero(unidades)} unidades` : `${entero(filas.length)} productos` },
+        { rotulo: 'Devoluciones', valor: men(devoluciones) },
         {
           rotulo: 'Costes',
-          valor: menos(costes),
-          nota: `Producto ${dinero(num(s.totalCostOfGoods))} · Amazon ${dinero(num(s.totalAmazonFees))} · Publicidad ${dinero(num(s.totalAds))}`,
+          valor: men(costes),
+          nota: `Producto ${din(num(s.totalCostOfGoods))} · Amazon ${din(num(s.totalAmazonFees))} · Publicidad ${din(num(s.totalAds))}`,
         },
         {
           rotulo: 'Beneficio neto',
-          valor: dinero(beneficio),
+          valor: din(beneficio),
           nota: ventas > 0 ? `Margen del ${porcentaje(beneficio / ventas)} sobre ventas` : 'Sobre el que se calcula',
         },
       ]
@@ -537,40 +547,56 @@ function informeBeneficio(cliente: string, periodo: string, s: Resumen, lineas: 
         { id: 'margen', titulo: 'Margen', alinear: 'der' },
         { id: 'comision', titulo: 'Comisión', alinear: 'der' },
       ]
-  const resta = (v: unknown) => (num(v) > 0 ? menos(num(v)) : '—')
+  const resta = (v: unknown) => (num(v) > 0 ? men(num(v)) : '—')
   const orden = [...filas].sort((a, b) => num(b.commission) - num(a.commission))
   const celdas = (f: Fila): string[] =>
     simple
-      ? [nombreCorto(f.productTitle), f.asin ?? '—', dinero(num(f.grossSales)), resta(f.refunds), dinero(num(f.netBase)), porcentaje(num(f.commissionRate)), dinero(num(f.commission))]
+      ? [nombreCorto(f.productTitle), f.asin ?? '—', din(num(f.grossSales)), resta(f.refunds), din(num(f.netBase)), porcentaje(num(f.commissionRate)), din(num(f.commission))]
       : [
           nombreCorto(f.productTitle),
           f.asin ?? '—',
           f.quantity != null ? entero(f.quantity) : '—',
-          dinero(num(f.grossSales)),
+          din(num(f.grossSales)),
           resta(f.costOfGoods),
           resta(f.amazonFees),
           resta(f.adsSpend),
-          dinero(num(f.netProfit ?? f.netBase)),
+          din(num(f.netProfit ?? f.netBase)),
           hay(f.margin) ? porcentaje(f.margin) : '—',
-          dinero(num(f.commission)),
+          din(num(f.commission)),
         ]
   const total = simple
-    ? ['Total', '', dinero(sumar(filas, 'grossSales')), menos(sumar(filas, 'refunds')), dinero(sumar(filas, 'netBase')), '', dinero(sumar(filas, 'commission'))]
-    : ['Total', '', entero(sumar(filas, 'quantity')), dinero(sumar(filas, 'grossSales')), menos(sumar(filas, 'costOfGoods')), menos(sumar(filas, 'amazonFees')), menos(sumar(filas, 'adsSpend')), dinero(filas.reduce((a, f) => a + num(f.netProfit ?? f.netBase), 0)), '', dinero(sumar(filas, 'commission'))]
+    ? ['Total', '', din(sumar(filas, 'grossSales')), men(sumar(filas, 'refunds')), din(sumar(filas, 'netBase')), '', din(sumar(filas, 'commission'))]
+    : ['Total', '', entero(sumar(filas, 'quantity')), din(sumar(filas, 'grossSales')), men(sumar(filas, 'costOfGoods')), men(sumar(filas, 'amazonFees')), men(sumar(filas, 'adsSpend')), din(filas.reduce((a, f) => a + num(f.netProfit ?? f.netBase), 0)), '', din(sumar(filas, 'commission'))]
 
   return {
     modo: simple ? 'beneficio_simple' : 'beneficio',
     cliente,
     periodo,
-    principal: { rotulo: rotuloComision, valor: dinero(comision), detalle: `${porcentaje(tasa)} del beneficio` },
+    principal: {
+      rotulo: rotuloComision,
+      valor: din(comision),
+      detalle: extra
+        ? `${porcentaje(tasa)} del beneficio del mes + ${porcentaje(extra.tasa)} del de ${extra.periodo}`
+        : `${porcentaje(tasa)} del beneficio`,
+    },
     cifras,
     calculo: {
       titulo: 'Cómo se calcula',
-      pasos: [
-        { texto: simple ? 'Beneficio' : 'Beneficio neto', valor: dinero(beneficio) },
-        { texto: 'Tasa de comisión', valor: porcentaje(tasa) },
-        { texto: 'Comisión', valor: dinero(comision), tipo: 'resultado' },
-      ],
+      pasos: extra
+        ? [
+            { texto: simple ? 'Beneficio del mes' : 'Beneficio neto del mes', valor: din(beneficio) },
+            { texto: 'Tasa de comisión', valor: porcentaje(tasa) },
+            { texto: 'Comisión del mes', valor: din(num(s.comisionDelMes)) },
+            { texto: `Beneficio neto de ${extra.periodo}`, valor: din(extra.beneficio) },
+            { texto: 'Tasa sobre esos meses', valor: porcentaje(extra.tasa) },
+            { texto: `Comisión de ${extra.periodo}`, valor: din(extra.comision) },
+            { texto: 'Comisión total', valor: din(comision), tipo: 'resultado' },
+          ]
+        : [
+            { texto: simple ? 'Beneficio' : 'Beneficio neto', valor: din(beneficio) },
+            { texto: 'Tasa de comisión', valor: porcentaje(tasa) },
+            { texto: 'Comisión', valor: din(comision), tipo: 'resultado' },
+          ],
     },
     tablas: [],
     detalle: {

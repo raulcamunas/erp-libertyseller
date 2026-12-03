@@ -37,6 +37,8 @@ export async function POST(request: NextRequest) {
     const fileCurrentYear = formData.get('fileCurrentYear') as File | null
     // Shoplamp: el «Tablero de productos» de Sellerboard del mismo mes, para restar el envío (ver lib/comisiones-puente/envio-sellerboard.ts)
     const fileShipping = formData.get('fileShipping') as File | null
+    // Un cobro extra con su propio Sellerboard (Portico en febrero de 2027: los seis meses al 35 %, ver TRAMOS_EXTRA)
+    const fileExtra = formData.get('fileExtra') as File | null
 
     // Segundo filtro, por si el cuerpo vino sin Content-Length (chunked).
     for (const [fichero, etiqueta] of [
@@ -44,6 +46,7 @@ export async function POST(request: NextRequest) {
       [filePreviousYear, 'El fichero del año anterior'],
       [fileCurrentYear, 'El fichero del año actual'],
       [fileShipping, 'El Sellerboard del envío'],
+      [fileExtra, 'El Sellerboard del cobro extra'],
     ] as const) {
       const grande = comprobarTamañoFichero(fichero, etiqueta)
       if (grande) return grande
@@ -207,11 +210,18 @@ export async function POST(request: NextRequest) {
       const benefitRateRaw = formData.get('benefitRate') as string | null
       const benefitRate = benefitRateRaw ? parseFloat(benefitRateRaw) : undefined
 
+      const extraRate = Number(formData.get('extraRate'))
+      const extraPeriodo = String(formData.get('extraPeriodo') || '').trim() || 'el periodo del fichero extra'
+      if (fileExtra && !(extraRate > 0 && extraRate <= 1)) {
+        return NextResponse.json({ error: 'Falta la tasa del cobro extra' }, { status: 400 })
+      }
+
       return await processDIRUBenefits(
         file!,
         client,
         supabase,
-        isSAUSI && benefitRate ? benefitRate : undefined
+        isSAUSI && benefitRate ? benefitRate : undefined,
+        fileExtra ? { file: fileExtra, tasa: extraRate, periodo: extraPeriodo } : undefined
       )
     }
 
@@ -1210,7 +1220,9 @@ async function processDIRUBenefits(
   file: File,
   client: any,
   supabase: any,
-  benefitRateOverride?: number
+  benefitRateOverride?: number,
+  /** Un segundo Sellerboard cuyo beneficio se cobra a otra tasa y se SUMA (Portico en febrero de 2027: seis meses al 35 %) */
+  extraDe?: { file: File; tasa: number; periodo: string }
 ) {
   try {
     const rows = await leerInforme(file)
@@ -1362,7 +1374,37 @@ async function processDIRUBenefits(
      * filas negativas y el cliente pague comisión por un mes en el que perdió
      * dinero en esos productos.
      */
-    const totalCommission = totalBenefits * commissionRate
+    const comisionDelMes = totalBenefits * commissionRate
+
+    /**
+     * EL COBRO EXTRA, SI LO HAY: el «Net profit» de su propio Sellerboard, con la misma búsqueda de columna y las mismas filas que el del mes,
+     * por su tasa. Se suma entero (Raúl, 3 dic 2026: el 35 % de los seis meses, sin descontar lo cobrado al 15 %).
+     */
+    let extra: { periodo: string; beneficio: number; tasa: number; comision: number } | undefined
+    if (extraDe) {
+      const filasExtra = await leerInforme(extraDe.file)
+      const clavesExtra = filasExtra.length > 0 ? Object.keys(filasExtra[0]) : []
+      const claveExtra =
+        clavesExtra.find((k) => ['net profit', 'netprofit'].includes(normaliza(k))) ??
+        clavesExtra.find((k) => ['net profit', 'netprofit', 'beneficios netos', 'net benefits', 'beneficio neto'].some((c) => normaliza(k).includes(c)))
+      if (!claveExtra) {
+        return NextResponse.json(
+          { error: `No se encuentra la columna «Net profit» en el Sellerboard de ${extraDe.periodo}. Tiene que ser el Tablero de Productos.` },
+          { status: 400 }
+        )
+      }
+      let beneficio = 0
+      for (let i = 0; i < filasExtra.length; i++) {
+        const row = filasExtra[i]
+        const titulo = getVal(row, ['Product', 'Producto', 'Title', 'Nombre', /Product.*Title/i]) || ''
+        const asinExtra = getVal(row, ['ASIN', 'asin', 'Asin']) || 'N/A'
+        if (String(asinExtra).trim() === 'N/A' && String(titulo).trim() === '') continue
+        beneficio += parseNum(getVal(row, [claveExtra]))
+      }
+      extra = { periodo: extraDe.periodo, beneficio, tasa: extraDe.tasa, comision: beneficio * extraDe.tasa }
+    }
+
+    const totalCommission = comisionDelMes + (extra?.comision ?? 0)
 
     const totalSales = processedRows.reduce((s, r) => s + r.grossSales, 0)
     const totalRefunds = processedRows.reduce((s, r) => s + r.refunds, 0)
@@ -1386,6 +1428,8 @@ async function processDIRUBenefits(
         totalAmazonFees,
         totalAds,
         modoCalculo: 'beneficio',
+        ...(client.moneda === 'USD' ? { moneda: 'USD' } : {}),
+        ...(extra ? { extra, comisionDelMes } : {}),
       },
       rows: processedRows,
       errors,

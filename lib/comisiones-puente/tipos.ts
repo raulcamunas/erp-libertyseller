@@ -136,6 +136,47 @@ export interface ClienteDeComisiones {
   marca_propia?: string | null
   tasa_marca_propia?: number | null
   modo_calculo?: 'facturacion' | 'beneficio' | 'excedente_anual' | null
+  /** Moneda del informe de la cuenta (migración 374). Antes de lanzarla no viene: EUR */
+  moneda?: string | null
+}
+
+/** La moneda de un cliente de comisiones: la de su informe (migración 374), EUR si no se ha dicho */
+export const monedaDe = (c: { moneda?: string | null } | null | undefined): string => (c?.moneda === 'USD' ? 'USD' : 'EUR')
+
+/**
+ * UN COBRO EXTRA EN UN MES CONCRETO, CON SU PROPIO FICHERO.
+ *
+ * PORTICO LLC (Raúl, 3 dic 2026): cada mes el 15 % del beneficio neto de su Sellerboard (en dólares). Febrero de 2027 es el mes 6 y ese mes
+ * se cobra ADEMÁS el 35 % del beneficio de los seis meses de agosto 2026 a enero 2027, entero, sin descontar lo ya cobrado. Después sigue el
+ * 15 %. El fichero de los seis meses es el «Tablero de productos» de Sellerboard de ese periodo y se cuelga en Tax Reports en el segundo hueco
+ * de la casilla del mes del informe (enero 2027, al lado del de siempre). Sin él, ese mes no se calcula: es el recordatorio.
+ *
+ * `anio`/`mes` son el mes de COBRO (el del panel de comisiones); el fichero va en el mes anterior (ver mesDelInforme).
+ */
+export interface TramoExtra {
+  cliente: string
+  anio: number
+  mes: number
+  tasa: number
+  /** Qué meses cubre el fichero, para decirlo: «agosto 2026 a enero 2027» */
+  periodo: string
+  /** El nombre del segundo hueco en Tax Reports */
+  hueco: string
+}
+
+export const TRAMOS_EXTRA: TramoExtra[] = [
+  { cliente: 'Portico LLC', anio: 2027, mes: 2, tasa: 0.35, periodo: 'agosto 2026 a enero 2027', hueco: 'Sellerboard ago–ene (35 %)' },
+]
+
+/** El cobro extra de ese cliente en ese mes de cobro, o null */
+export function tramoExtraDe(cliente: string, anio: number, mes: number): TramoExtra | null {
+  return TRAMOS_EXTRA.find((t) => t.cliente === cliente && t.anio === anio && t.mes === mes) ?? null
+}
+
+/** El hueco extra de Tax Reports de ese cliente en ese mes DEL INFORME (el anterior al de cobro), o null */
+export function huecoExtraEnTaxReports(cliente: string, anioInforme: number, mesInforme: number): string | null {
+  const cobro = mesInforme === 12 ? { anio: anioInforme + 1, mes: 1 } : { anio: anioInforme, mes: mesInforme + 1 }
+  return tramoExtraDe(cliente, cobro.anio, cobro.mes)?.hueco ?? null
 }
 
 /**
@@ -287,7 +328,11 @@ export interface EstadoDelMes {
     nombre: string
     perfil: PerfilDeCalculo
     marcaPropia: string | null
+    /** En qué moneda viene su informe y se enseña su comisión (migración 374) */
+    moneda: string
   }
+  /** El cobro extra de este mes (Portico en febrero de 2027: el 35 % de seis meses), o null */
+  tramoExtra: { tasa: number; periodo: string; hueco: string } | null
   enlace: {
     treasuryClientId: string | null
     nombre: string | null
@@ -315,8 +360,11 @@ export interface EstadoDelMes {
   faltaMigracion: false | '200' | '201'
 }
 
-/** Los nombres de campo que entiende /api/commissions/process. `fileShipping`: el Sellerboard del envío de Shoplamp */
-export type CampoDeFichero = 'file' | 'filePreviousYear' | 'fileCurrentYear' | 'fileShipping'
+/**
+ * Los nombres de campo que entiende /api/commissions/process. `fileShipping`: el Sellerboard del envío de Shoplamp. `fileExtra`: el de un cobro
+ * extra (Portico en febrero de 2027: los seis meses), con su tasa en `extraRate`
+ */
+export type CampoDeFichero = 'file' | 'filePreviousYear' | 'fileCurrentYear' | 'fileShipping' | 'fileExtra'
 
 /** Un fichero que la pantalla tiene que bajar y volver a mandar */
 export interface DescargaPlanificada {
@@ -410,6 +458,8 @@ export interface ResumenDeCliente {
   facturado: boolean
   /** Tiene pareja en Tesorería (migración 201) */
   enlazado: boolean
+  /** La moneda de su comisión (migración 374): la de su informe, o la de Tesorería si solo está allí */
+  moneda: string
   /**
    * Cliente que solo existe en Tesorería: todavía no tiene regla de cálculo en el panel. Se enseña lo que Tesorería tiene apuntado (fee,
    * comisión y los últimos meses) y se calculará cuando Raúl diga cómo. El `id` es el de `treasury_clients`, NO el de `clients`.
@@ -424,8 +474,10 @@ export interface ResumenDelMes {
   mes: number
   period: string
   clientes: ResumenDeCliente[]
-  /** Suma de las comisiones que hay apuntadas ese mes */
+  /** Suma de las comisiones que hay apuntadas ese mes, en EUROS: las de otra moneda van aparte, sin convertir */
   totalComision: number
+  /** Las comisiones en otra moneda, sumadas por moneda (Portico: USD). No entran en `totalComision` */
+  otrasMonedas: Record<string, number>
   faltaMigracion: false | '200' | '201'
 }
 
