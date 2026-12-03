@@ -167,6 +167,7 @@ export default async function EmployeesPage() {
           initialExtras={data.extras}
           profiles={(profiles as LinkableProfile[]) ?? []}
           hoursDetail={data.hoursDetail}
+          citasCost={data.dataset.citasCost}
           periods={periods}
           currentPeriod={currentPeriod}
           usdEur={data.usdEur}

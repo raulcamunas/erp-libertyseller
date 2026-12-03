@@ -448,6 +448,14 @@ export interface EmployeeMonthAmount {
    * como líneas aparte, que además es como se leen.
    */
   extras: EmployeeExtra[]
+  /**
+   * COMISIÓN POR CITAS DE QUIEN COBRA SUELDO FIJO, en dólares (Raúl, 3 dic 2026: Jhanna, manager comercial, cobra su sueldo y además sus citas
+   * cualificadas de la Agenda, a la tarifa por cita de «Mis Horas»). Va APARTE de `amount` por lo mismo que los encargos: el sueldo puede
+   * estar en euros y las citas siempre van en dólares. 0 para quien cobra por horas: a ellos ya les van dentro de `amount`.
+   */
+  citas: number
+  /** Cuántas citas son. 0 si no hay */
+  nCitas: number
 }
 
 /**
@@ -467,6 +475,11 @@ export interface EmployeesDataset {
   hoursCost?: Record<string, Record<string, number>>
   /** Encargos y comisiones sueltas. Ver la migración 178 */
   extras?: EmployeeExtra[]
+  /**
+   * Las citas de quien cobra SUELDO FIJO y tiene perfil enlazado, del mismo motor y el mismo tramo que `hoursCost` pero sin horas:
+   * `citasCost[employeeId][period] = { importe en dólares, número de citas }`.
+   */
+  citasCost?: Record<string, Record<string, { importe: number; n: number }>>
   /** Mes en curso. Lo anterior es historia y no se reescribe */
   currentPeriod?: string
   /**
@@ -523,6 +536,9 @@ export function employeeMonth(
     (e) => e.employee_id === employee.id && monthKeyOf(e.period) === period
   )
 
+  // Las citas de quien cobra sueldo fijo: aparte del sueldo y dentro de su alta (a los de horas ya les van en `amount`)
+  const susCitas = employee.pay_model !== 'horas' && inContract ? data.citasCost?.[employee.id]?.[period] : undefined
+
   const base = {
     employeeId: employee.id,
     period,
@@ -531,6 +547,8 @@ export function employeeMonth(
     divergence,
     step,
     extras,
+    citas: susCitas?.importe ?? 0,
+    nCitas: susCitas?.n ?? 0,
   }
 
   // Mes cerrado: manda lo que se apuntó. Aunque el modelo diga otra cosa,
@@ -710,6 +728,12 @@ export function employeesMonthTotal(
     for (const extra of month.extras) {
       eur += toEuros(extra.amount, extra.currency, usdEur)
       usd += toDollars(extra.amount, extra.currency, usdEur)
+    }
+    // Las citas de quien cobra sueldo fijo, siempre en dólares
+    if (month.citas) {
+      eur += toEuros(month.citas, 'USD', usdEur)
+      usd += month.citas
+      if (sigueAbierto(period, current, data.baseCoste)) accruing += 1
     }
     if (month.divergence != null) warnings += 1
     if (month.source === 'sin_registro') warnings += 1

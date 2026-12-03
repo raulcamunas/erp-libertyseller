@@ -8,6 +8,7 @@ import { CalendarClock, ChevronLeft, ChevronRight, Palmtree, Plus, TrendingUp, U
 import {
   MONTHS_SHORT,
   addMonths,
+  employeeMonth,
   employeesMonthTotal,
   futureSteps,
   isWithinContract,
@@ -52,6 +53,8 @@ export interface EmployeesBoardProps {
    * horas del equipo y tener un segundo motor que se puede desviar del primero.
    */
   hoursDetail: Record<string, Record<string, PersonCost>>
+  /** Las citas de quien cobra sueldo fijo y tiene perfil (Jhanna): `citasCost[employeeId][period]`. Ver lib/employees/data.ts */
+  citasCost?: EmployeesDataset['citasCost']
   /** Ventana de meses cargada, consecutiva y en orden */
   periods: string[]
   currentPeriod: string
@@ -86,6 +89,7 @@ export function EmployeesBoard({
   initialExtras,
   profiles,
   hoursDetail,
+  citasCost,
   periods,
   currentPeriod,
   usdEur,
@@ -165,9 +169,73 @@ export function EmployeesBoard({
     // currentPeriod va explícito: lo calcula el servidor y así el navegador no
     // puede discrepar del mes en el que se pintó la página.
     // baseCoste 'ciclo': los comerciales se cuentan por el ciclo 15→14 que se paga ese mes (el mismo criterio que Tesorería)
-    () => ({ employees: sorted, steps, records, extras, hoursCost, currentPeriod, baseCoste: 'ciclo' as const }),
-    [sorted, steps, records, extras, hoursCost, currentPeriod]
+    () => ({ employees: sorted, steps, records, extras, hoursCost, citasCost, currentPeriod, baseCoste: 'ciclo' as const }),
+    [sorted, steps, records, extras, hoursCost, citasCost, currentPeriod]
   )
+
+  /** «Mes a mes» con los de sueldo fijo (administración) arriba y los comerciales debajo, cada grupo en su orden (Raúl, 3 dic 2026) */
+  const porGrupos = useMemo(
+    () => [...sorted.filter((e) => e.pay_model !== 'horas'), ...sorted.filter((e) => e.pay_model === 'horas')],
+    [sorted]
+  )
+
+  /**
+   * LOS MESES PASADOS SIN REGISTRAR QUE SE PUEDEN CERRAR DE GOLPE: los que suman lo calculado (su escalón o el ciclo de «Mis Horas») y salen en
+   * amarillo. Registrarlos apunta esa misma cifra, así que el total no se mueve: solo deja el mes cerrado. Los que no tienen con qué calcularse
+   * (sin escalón ese mes) se quedan fuera: ahí hay que poner a mano lo que se pagó.
+   */
+  const sinRegistrar = useMemo(() => {
+    const out: { employee: Employee; period: string; amount: number; currency: EmployeeCurrency }[] = []
+    let sinCifra = 0
+    for (const employee of sorted) {
+      for (const p of periods) {
+        if (p >= currentPeriod) continue
+        const m = employeeMonth(employee, p, data)
+        if (m.source !== 'sin_registro') continue
+        if (m.computed == null) sinCifra += 1
+        else out.push({ employee, period: p, amount: Math.round(m.computed * 100) / 100, currency: m.currency })
+      }
+    }
+    return { pendientes: out, sinCifra }
+  }, [sorted, periods, currentPeriod, data])
+  const [registrando, setRegistrando] = useState(false)
+
+  async function registrarPendientes() {
+    const { pendientes } = sinRegistrar
+    if (pendientes.length === 0) return
+    const lista = pendientes
+      .slice(0, 12)
+      .map((x) => `· ${x.employee.name}, ${monthLongLabel(x.period)}: ${shortMoney(x.amount, x.currency)}`)
+      .join('\n')
+    const mas = pendientes.length > 12 ? `\n… y ${pendientes.length - 12} más` : ''
+    if (!window.confirm(`Registrar ${pendientes.length} ${pendientes.length === 1 ? 'mes' : 'meses'} con lo que ya suman (no cambia ningún total):\n\n${lista}${mas}`)) return
+    setRegistrando(true)
+    try {
+      const { data: filas, error } = await supabase
+        .from('employee_month_records')
+        .upsert(
+          pendientes.map((x) => ({
+            employee_id: x.employee.id,
+            period: x.period,
+            amount: x.amount,
+            currency: x.currency,
+            source: 'manual',
+            paid: false,
+            notes: 'Registrado de golpe con lo calculado',
+          })),
+          { onConflict: 'employee_id,period' }
+        )
+        .select('*')
+      if (error) throw error
+      for (const r of (filas ?? []) as EmployeeMonthRecord[]) upsertRecord(r)
+      toast.success(`${pendientes.length} ${pendientes.length === 1 ? 'mes registrado' : 'meses registrados'}`)
+    } catch (err) {
+      console.error('Error registrando los meses:', err)
+      toast.error('No se han podido registrar')
+    } finally {
+      setRegistrando(false)
+    }
+  }
 
   // ---------- Cabecera ----------
   const conv = (n: number, cur: EmployeeCurrency) => (moneda === 'USD' ? toDollars(n, cur, usdEur) : toEuros(n, cur, usdEur))
@@ -461,10 +529,33 @@ export function EmployeesBoard({
       {/* El desglose mes a mes: lo que cobra y va a cobrar cada uno (aquí se programan las subidas) */}
       <div ref={verPrevision} className="scroll-mt-2">
         <Tarjeta className="flex h-[620px] flex-col">
-          <CabeceraTarjeta icono={TrendingUp} titulo="Mes a mes: lo que cobra y lo que va a cobrar" sub="Pulsa una celda para cambiar el sueldo o programar una subida" tonoIcono="verde" />
+          <CabeceraTarjeta
+            icono={TrendingUp}
+            titulo="Mes a mes: lo que cobra y lo que va a cobrar"
+            sub="Pulsa una celda para cambiar el sueldo o programar una subida"
+            tonoIcono="verde"
+            accion={
+              sinRegistrar.pendientes.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => void registrarPendientes()}
+                  disabled={registrando}
+                  title={
+                    'Apunta en cada mes en amarillo la cifra que ya suma, y queda cerrado. No cambia ningún total.' +
+                    (sinRegistrar.sinCifra > 0
+                      ? ` ${sinRegistrar.sinCifra} no tienen con qué calcularse (sin sueldo ese mes): esos se apuntan a mano pulsando la celda.`
+                      : '')
+                  }
+                  className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-yellow-400/40 bg-yellow-400/[0.08] px-[11px] text-[11.5px] font-medium text-yellow-300 hover:bg-yellow-400/[0.14] disabled:opacity-40"
+                >
+                  {registrando ? 'Registrando…' : `Registrar ${sinRegistrar.pendientes.length} sin registrar`}
+                </button>
+              ) : null
+            }
+          />
           <div className="min-h-0 flex-1 px-1 pb-1">
             <SalaryMatrix
-              employees={sorted}
+              employees={porGrupos}
               data={data}
               periods={periods}
               currentPeriod={currentPeriod}

@@ -183,7 +183,8 @@ export function EmployeesMonthBlock({
               (suma, x) => suma + toEuros(Number(x.amount), x.currency, usdEur),
               0
             )
-            const eur = toEuros(month.amount, month.currency, usdEur) + eurExtras
+            // Y las citas de quien cobra sueldo fijo (Jhanna), en dólares: también suman en el total de arriba
+            const eur = toEuros(month.amount, month.currency, usdEur) + eurExtras + toEuros(month.citas ?? 0, 'USD', usdEur)
 
             return (
               <div

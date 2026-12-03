@@ -82,9 +82,20 @@ export function PagosDelMes({ employees, data, hoursDetail, period, currentPerio
       const cost = hoursDetail[employee.id]?.[period]
       const porHoras = (m.source === 'horas' || (m.source === 'sin_registro' && employee.pay_model === 'horas')) && cost
       const base = porHoras ? conv(cost.salary, 'USD') : conv(m.amount, m.currency)
-      const citas = porHoras ? conv(cost.commissions, 'USD') : 0
+      // Los de sueldo fijo también pueden cobrar citas (Jhanna, manager comercial): van aparte de su sueldo, en dólares
+      const citas = porHoras ? conv(cost.commissions, 'USD') : conv(m.citas, 'USD')
       const sueltos = m.extras.reduce((s, e) => s + conv(Number(e.amount), e.currency), 0)
-      out.push({ employee, base, citas, sueltos, total: base + citas + sueltos, horas: porHoras ? cost.hours : null, nCitas: porHoras ? cost.appointments : null, extras: m.extras, fuente: m.source })
+      out.push({
+        employee,
+        base,
+        citas,
+        sueltos,
+        total: base + citas + sueltos,
+        horas: porHoras ? cost.hours : null,
+        nCitas: porHoras ? cost.appointments : m.nCitas || null,
+        extras: m.extras,
+        fuente: m.source,
+      })
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -92,6 +103,8 @@ export function PagosDelMes({ employees, data, hoursDetail, period, currentPerio
 
   const comerciales = filas.filter((f) => f.employee.pay_model === 'horas')
   const fijos = filas.filter((f) => f.employee.pay_model !== 'horas')
+  // La columna «Citas» de los de sueldo fijo solo sale si alguno las tiene
+  const fijosConCitas = fijos.some((f) => f.nCitas)
   const maxTotal = Math.max(1, ...filas.map((f) => f.total))
   const abierto = period === currentPeriod && new Date().getDate() <= 14
   const nombreDe = (id: string) => employees.find((e) => e.id === id)?.name ?? '—'
@@ -132,7 +145,7 @@ export function PagosDelMes({ employees, data, hoursDetail, period, currentPerio
             <span>Persona</span>
             <span>{porHoras ? 'Ciclo' : 'Condición'}</span>
             <span className="text-right">{porHoras ? 'Horas' : 'Sueldo'}</span>
-            <span className="text-right">{porHoras ? 'Citas' : ''}</span>
+            <span className="text-right">{porHoras || fijosConCitas ? 'Citas' : ''}</span>
             <span className="text-right">Sueltos</span>
             <span className="text-right">A pagar</span>
             <span>Datos de pago</span>
@@ -160,13 +173,18 @@ export function PagosDelMes({ employees, data, hoursDetail, period, currentPerio
                   ) : aviso ? (
                     <Pastilla tono="ambar">{f.fuente === 'sin_perfil' ? 'Sin perfil enlazado' : 'Sin apuntar'}</Pastilla>
                   ) : f.fuente === 'registrado' ? (
-                    'Apuntado'
+                    `Apuntado${f.nCitas ? ` · ${f.nCitas} ${f.nCitas === 1 ? 'cita' : 'citas'}` : ''}`
                   ) : (
-                    'Sueldo estipulado'
+                    `Sueldo estipulado${f.nCitas ? ` · ${f.nCitas} ${f.nCitas === 1 ? 'cita' : 'citas'}` : ''}`
                   )}
                 </span>
                 <span className="text-right text-[12.5px] tabular-nums text-[var(--ls-t2)]">{f.base ? shortMoney(f.base, moneda) : '—'}</span>
-                <span className="text-right text-[12.5px] tabular-nums text-[var(--ls-t2)]">{porHoras ? (f.citas ? shortMoney(f.citas, moneda) : '—') : ''}</span>
+                <span
+                  className="text-right text-[12.5px] tabular-nums text-[var(--ls-t2)]"
+                  title={!porHoras && f.nCitas ? 'Citas cualificadas de la Agenda en el ciclo del 15 al 14, a la tarifa por cita de «Mis Horas»' : undefined}
+                >
+                  {porHoras || f.nCitas ? (f.citas ? shortMoney(f.citas, moneda) : '—') : ''}
+                </span>
                 <span className="text-right text-[12.5px] tabular-nums" title={f.extras.map((e) => `${EXTRA_KIND_LABELS[e.kind]}: ${e.concept} (${shortMoney(Number(e.amount), e.currency)})`).join('\n')} style={{ color: f.sueltos ? COLOR_ESTADO.violeta : 'var(--ls-t4)' }}>
                   {f.sueltos ? `+${shortMoney(f.sueltos, moneda)}` : '—'}
                 </span>

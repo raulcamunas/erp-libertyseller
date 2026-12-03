@@ -249,8 +249,9 @@ export function EmployeeDetail({
                 coste. Sin enlace su sueldo es 0 en Tesorería todos los meses,
                 en silencio y para siempre, y hasta ahora la ficha lo avisaba
                 pero no ofrecía arreglarlo: había que entrar por SQL. */}
-            {employee.pay_model === 'horas' && (
-              <Field label="Perfil del ERP («Mis Horas»)">
+            {/* También para el sueldo fijo: con perfil enlazado cobra además sus citas cualificadas de la Agenda (Jhanna, manager comercial) */}
+            {(employee.pay_model === 'horas' || employee.pay_model === 'fijo') && (
+              <Field label={employee.pay_model === 'horas' ? 'Perfil del ERP («Mis Horas»)' : 'Perfil del ERP (sus citas de la Agenda)'}>
                 <select
                   value={employee.user_id ?? ''}
                   onChange={(e) => {
@@ -273,7 +274,12 @@ export function EmployeeDetail({
                     )
                   })}
                 </select>
-                {!employee.user_id && (
+                {!employee.user_id && employee.pay_model === 'fijo' && (
+                  <p className="mt-1 text-[10px] text-white/40 leading-relaxed">
+                    Solo si cobra comisión por citas: con su perfil enlazado, sus citas cualificadas del ciclo se suman a su sueldo.
+                  </p>
+                )}
+                {!employee.user_id && employee.pay_model === 'horas' && (
                   <p className="mt-1 text-[10px] text-yellow-400 leading-relaxed">
                     Sin perfil enlazado no se puede sacar su coste de «Mis Horas»: cuesta 0 € en
                     Tesorería este mes y todos los siguientes.

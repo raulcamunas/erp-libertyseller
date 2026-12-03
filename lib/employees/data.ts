@@ -214,10 +214,13 @@ async function loadFromTables(
   const usdEur = Number(settings.data?.value ?? 0.92)
 
   const hourly = employees.filter((e) => e.pay_model === 'horas' && e.user_id)
+  // Los de sueldo fijo con perfil: cobran además sus citas cualificadas de la Agenda (Jhanna, manager comercial)
+  const fijosConPerfil = employees.filter((e) => e.pay_model !== 'horas' && e.user_id)
   const hoursDetail: Record<string, Record<string, PersonCost>> = {}
   const hoursCost: Record<string, Record<string, number>> = {}
+  const citasCost: Record<string, Record<string, { importe: number; n: number }>> = {}
 
-  if (hourly.length > 0 && periods.length > 0) {
+  if ((hourly.length > 0 || fijosConPerfil.length > 0) && periods.length > 0) {
     const [workHours, rates, qualified, manual] = await Promise.all([
       fetchAll<WorkHourEntry>((a, b) =>
         service.from('work_hours').select('*').order('id').range(a, b)
@@ -267,6 +270,22 @@ async function loadFromTables(
       hoursDetail[e.id] = byPeriod
       hoursCost[e.id] = totals
     }
+
+    /**
+     * LAS CITAS DE QUIEN COBRA SUELDO FIJO: el mismo motor y el mismo tramo que a los comerciales, pero SIN HORAS. Si apuntara horas en
+     * «Mis Horas» no se le pagarían: su sueldo es el estipulado. Solo cuentan las citas (y las que un admin sume a mano).
+     */
+    for (const e of fijosConPerfil) {
+      const porMes: Record<string, { importe: number; n: number }> = {}
+      for (const p of periods) {
+        const cost =
+          base === 'ciclo'
+            ? cycleCostForUser(e.user_id!, { periodKey: cycleKeyPaidInMonth(p), hours: [], rates, qualified, manual })
+            : monthCostForUser(e.user_id!, { month: p, hours: [], rates, qualified, manual })
+        if (cost.appointments > 0 || cost.commissions > 0) porMes[p] = { importe: cost.commissions, n: cost.appointments }
+      }
+      if (Object.keys(porMes).length > 0) citasCost[e.id] = porMes
+    }
   }
 
   return {
@@ -277,7 +296,7 @@ async function loadFromTables(
     missingTables: false,
     usdEur,
     hoursDetail,
-    dataset: { employees, steps, records, extras, hoursCost, baseCoste: base },
+    dataset: { employees, steps, records, extras, hoursCost, citasCost, baseCoste: base },
   }
 }
 
