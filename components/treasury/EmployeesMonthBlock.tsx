@@ -99,7 +99,7 @@ export function EmployeesMonthBlock({
   return (
     <div>
       <div className="flex items-center justify-between gap-2 mb-1">
-        <span className="flex items-center gap-1.5 text-[11px] font-semibold text-white/60">
+        <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ls-t3)]">
           <span
             className="h-2 w-2 rounded-sm"
             style={{ backgroundColor: EMPLOYEES_COLOR }}
@@ -110,13 +110,13 @@ export function EmployeesMonthBlock({
               mes, porque a la gente se le paga el día 15. Sin decirlo, el
               importe no cuadra con ningún calendario que nadie tenga en la
               cabeza y parece que falta gente o que sobra dinero. */}
-          <span className="text-[10px] font-normal text-white/30">
+          <span className="text-[10px] font-normal text-[var(--ls-t4)]">
             {rotuloDelCiclo(period)}
           </span>
-          {loading && <Loader2 className="h-3 w-3 animate-spin text-white/35" />}
+          {loading && <Loader2 className="h-3 w-3 animate-spin text-[var(--ls-t4)]" />}
         </span>
         <span className="flex items-center gap-2">
-          <span className="text-[11px] text-white/45 tabular-nums">
+          <span className="text-[11px] text-[var(--ls-t3)] tabular-nums">
             {total ? eurosPrecise(total.eur) : '—'}
           </span>
           {/* El enlace solo si quien mira puede entrar: a un partner el
@@ -125,7 +125,7 @@ export function EmployeesMonthBlock({
             <Link
               href="/dashboard/empleados"
               title="Abrir Control empleados"
-              className="h-5 w-5 rounded flex items-center justify-center text-white/30 hover:text-white hover:bg-white/[0.08] transition-colors"
+              className="h-5 w-5 rounded flex items-center justify-center text-[var(--ls-t4)] hover:text-[var(--ls-t1)] hover:bg-[var(--ls-sup3)] transition-colors"
             >
               <ArrowUpRight className="h-3 w-3" />
             </Link>
@@ -143,21 +143,21 @@ export function EmployeesMonthBlock({
           este mes. Ejecuta las migraciones 111 a 115 y volverán a contar.
         </p>
       ) : !total ? (
-        <p className="text-[10px] text-white/20 pl-3.5">Calculando el coste del equipo...</p>
+        <p className="text-[10px] text-[var(--ls-t4)] pl-3.5">Calculando el coste del equipo...</p>
       ) : !detail ? (
         /* Un partner ve el total —lo necesita para que le cuadre su parte—
            pero no quién cobra cuánto. Se dice, en vez de enseñar una lista
            vacía que parecería que este mes no cobra nadie. */
         <div className="pl-3.5 flex items-start gap-1.5">
-          <Lock className="h-3 w-3 mt-0.5 flex-shrink-0 text-white/25" />
-          <p className="text-[10px] text-white/30 leading-relaxed">
+          <Lock className="h-3 w-3 mt-0.5 flex-shrink-0 text-[var(--ls-t4)]" />
+          <p className="text-[10px] text-[var(--ls-t4)] leading-relaxed">
             {total && total.headcount > 0
               ? `${total.headcount} personas en nómina este mes. El desglose por persona es solo para administración.`
               : 'El desglose por persona es solo para administración.'}
           </p>
         </div>
       ) : visibles.length === 0 ? (
-        <p className="text-[10px] text-white/20 pl-3.5">Nadie en nómina este mes</p>
+        <p className="text-[10px] text-[var(--ls-t4)] pl-3.5">Nadie en nómina este mes</p>
       ) : (
         <div className="space-y-0.5">
           {visibles.map(({ employeeId, name, payModel, month }) => {
@@ -189,9 +189,9 @@ export function EmployeesMonthBlock({
             return (
               <div
                 key={employeeId}
-                className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-white/[0.03] transition-colors"
+                className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-[var(--ls-sup3)] transition-colors"
               >
-                <span className="flex-1 min-w-0 truncate px-1.5 py-1 text-[12px] text-white/80">
+                <span className="flex-1 min-w-0 truncate px-1.5 py-1 text-[12px] text-[var(--ls-t2)]">
                   {name}
                   {month.source === 'sin_registro' && (
                     <span
@@ -214,7 +214,7 @@ export function EmployeesMonthBlock({
                       empleados para saber por qué. */}
                   {month.extras.length > 0 && (
                     <span
-                      className="ml-1.5 text-[10px] font-medium text-[#FF6600]"
+                      className="ml-1.5 text-[10px] font-medium text-[var(--ls-acc)]"
                       title={month.extras
                         .map((x) => `${x.concept}: ${formatMoney(Number(x.amount), x.currency)}`)
                         .join('\n')}
@@ -222,6 +222,15 @@ export function EmployeesMonthBlock({
                       {month.extras.length === 1
                         ? month.extras[0].concept
                         : `${month.extras.length} encargos`}
+                    </span>
+                  )}
+                  {/* Las citas de quien cobra sueldo fijo (Jhanna): suman en los euros de la derecha */}
+                  {(month.citas ?? 0) > 0 && (
+                    <span
+                      className="ml-1.5 text-[10px] font-medium text-[var(--ls-e-verde)]"
+                      title={`${month.nCitas} ${month.nCitas === 1 ? 'cita cualificada' : 'citas cualificadas'} del ciclo: ${formatMoney(month.citas, 'USD')}, aparte del sueldo`}
+                    >
+                      + {formatMoney(month.citas, 'USD')} citas
                     </span>
                   )}
                   {month.divergence != null && (
@@ -241,18 +250,18 @@ export function EmployeesMonthBlock({
                   )}
                 </span>
 
-                <span className="w-[74px] flex-shrink-0 text-right px-1.5 py-1 text-[13px] text-white tabular-nums">
+                <span className="w-[104px] flex-shrink-0 whitespace-nowrap text-right px-1.5 py-1 text-[13px] text-[var(--ls-t1)] tabular-nums">
                   {pending ? (
-                    <span className="text-[10px] italic text-white/30">variable</span>
+                    <span className="text-[10px] italic text-[var(--ls-t4)]">variable</span>
                   ) : accruing ? (
                     <span
-                      className="inline-flex items-center justify-end gap-1 italic text-white/70"
+                      className="inline-flex items-center justify-end gap-1 italic text-[var(--ls-t2)]"
                       title={`Lleva devengados ${formatMoney(
                         month.amount,
                         month.currency
                       )} de este mes. Cobra por horas, así que la cifra sube según trabaje: el mes todavía no ha cerrado.`}
                     >
-                      <Clock className="h-2.5 w-2.5 flex-shrink-0 text-white/40" />
+                      <Clock className="h-2.5 w-2.5 flex-shrink-0 text-[var(--ls-t4)]" />
                       <span className="whitespace-nowrap">
                         {formatMoney(month.amount, month.currency)}
                       </span>
@@ -262,7 +271,7 @@ export function EmployeesMonthBlock({
                   )}
                 </span>
 
-                <span className="w-[62px] flex-shrink-0 text-right text-[10px] text-white/30 tabular-nums">
+                <span className="w-[70px] flex-shrink-0 whitespace-nowrap text-right text-[10.5px] text-[var(--ls-t4)] tabular-nums">
                   {!pending && month.currency === 'USD' ? eurosPrecise(eur) : ''}
                 </span>
               </div>
@@ -288,7 +297,7 @@ export function EmployeesMonthBlock({
 
       {/* Por qué el bloque no se puede editar aquí. Sin esto, lo primero que
           hace cualquiera es buscar el botón «+» que había antes. */}
-      <p className="mt-1 pl-3.5 text-[10px] text-white/25 leading-relaxed">
+      <p className="mt-1 pl-3.5 text-[10px] text-[var(--ls-t4)] leading-relaxed">
         Sale de Control empleados, no se apunta aquí. Los sueldos ya no son un gasto suelto:
         así no se puede olvidar a nadie ni contar a nadie dos veces.
       </p>

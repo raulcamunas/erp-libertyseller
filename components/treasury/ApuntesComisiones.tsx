@@ -54,7 +54,7 @@ export interface ModeloComision {
 }
 
 const celda =
-  'w-full bg-transparent border border-transparent hover:border-white/10 focus:border-[#FF6600] focus:bg-white/[0.04] rounded px-1.5 py-1 text-[12px] text-white outline-none transition-colors placeholder:text-white/20'
+  'w-full bg-transparent border border-transparent hover:border-[var(--ls-linea)] focus:border-[var(--ls-acc)] focus:bg-[var(--ls-sup2)] rounded px-1.5 py-1 text-[12px] text-[var(--ls-t1)] outline-none transition-colors placeholder:text-[var(--ls-t4)]'
 
 /** Un campo que se guarda al salir, sin botón */
 function Campo({
@@ -155,27 +155,26 @@ export function ApuntesComisiones({
     f.client_id ? (nombrePorCliente.get(f.client_id) ?? 'Cliente borrado') : (f.nombre ?? '—')
 
   return (
-    <div className="flex-shrink-0 rounded-2xl border border-white/10 bg-white/[0.02]">
+    <div className="flex-shrink-0 overflow-hidden rounded-2xl border border-[var(--ls-linea)] bg-[var(--ls-sup)]">
       {/* ---------------- Cabecera, plegable ----------------
           Plegada por defecto: es una referencia que se consulta de vez en
           cuando, no lo que se viene a hacer a Tesorería todos los días. */}
       <button
         type="button"
         onClick={() => setAbierto((v) => !v)}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-white/[0.02]"
+        className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left outline-none transition-colors hover:bg-[var(--ls-sup2)] focus-visible:bg-[var(--ls-sup2)]"
       >
-        <Handshake className="h-3.5 w-3.5 text-[#FF6600]" />
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
-          Apuntes comisiones
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[var(--ls-acc-suave)] text-[var(--ls-acc)]">
+          <Handshake className="h-[15px] w-[15px]" />
         </span>
-        <span className="text-[11px] text-white/30">
-          Lo pactado con cada cliente: set up, mantenimiento y sobre qué se calcula
+        <span className="min-w-0">
+          <span className="block text-[13px] font-semibold text-[var(--ls-t1)]">Lo pactado con cada cliente</span>
+          <span className="block truncate text-[11.5px] text-[var(--ls-t3)]">Set up, mantenimiento y sobre qué se calcula la comisión</span>
         </span>
-        <ChevronDown
-          className={`ml-auto h-4 w-4 text-white/35 transition-transform duration-200 ${
-            abierto ? 'rotate-180' : ''
-          }`}
-        />
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11.5px] text-[var(--ls-t3)]">
+          {abierto ? 'Plegar' : 'Ver'}
+          <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${abierto ? 'rotate-180' : ''}`} />
+        </span>
       </button>
 
       <AnimatePresence initial={false}>
@@ -191,26 +190,26 @@ export function ApuntesComisiones({
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[900px] border-collapse text-left">
                   <thead>
-                    <tr className="border-b border-white/10">
-                      <th className="w-[150px] pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                    <tr className="border-b border-[var(--ls-linea)]">
+                      <th className="w-[150px] pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ls-t4)]">
                         Cliente
                       </th>
-                      <th className="pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                      <th className="pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ls-t4)]">
                         Set up · precio
                       </th>
-                      <th className="pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                      <th className="pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ls-t4)]">
                         Set up · comisión
                       </th>
-                      <th className="pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                      <th className="pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ls-t4)]">
                         Mantenim. · precio
                       </th>
-                      <th className="pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                      <th className="pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ls-t4)]">
                         Mantenim. · comisión
                       </th>
-                      <th className="w-[190px] pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                      <th className="w-[190px] pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ls-t4)]">
                         Se calcula sobre
                       </th>
-                      <th className="pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                      <th className="pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ls-t4)]">
                         Notas
                       </th>
                       <th className="w-8" />
@@ -218,8 +217,8 @@ export function ApuntesComisiones({
                   </thead>
                   <tbody>
                     {filas.map((f) => (
-                      <tr key={f.id} className="border-b border-white/[0.04] hover:bg-white/[0.02]">
-                        <td className="py-1 pr-2 text-[12px] font-medium text-white/85">
+                      <tr key={f.id} className="border-b border-[var(--ls-linea)] hover:bg-[var(--ls-sup3)]">
+                        <td className="py-1 pr-2 text-[12px] font-medium text-[var(--ls-t2)]">
                           {nombreDe(f)}
                         </td>
                         <td className="py-1 pr-1">
@@ -286,7 +285,7 @@ export function ApuntesComisiones({
                             <button
                               type="button"
                               onClick={() => void quitar(f.id)}
-                              className="text-white/20 transition-colors hover:text-red-300"
+                              className="text-[var(--ls-t4)] transition-colors hover:text-red-300"
                               aria-label="Quitar"
                             >
                               <Trash2 className="h-3 w-3" />
@@ -298,7 +297,7 @@ export function ApuntesComisiones({
 
                     {filas.length === 0 && (
                       <tr>
-                        <td colSpan={8} className="py-4 text-center text-[12px] text-white/30">
+                        <td colSpan={8} className="py-4 text-center text-[12px] text-[var(--ls-t4)]">
                           {cargando
                             ? 'Cargando…'
                             : 'Todavía no hay apuntes. Falta lanzar la migración 172, o añade uno a mano.'}
@@ -313,12 +312,12 @@ export function ApuntesComisiones({
                 <button
                   type="button"
                   onClick={() => void anadir()}
-                  className="flex h-7 items-center gap-1 rounded-lg border border-white/10 px-2.5 text-[11px] text-white/70 transition-colors hover:border-white/25 hover:text-white"
+                  className="flex h-7 items-center gap-1 rounded-lg border border-[var(--ls-linea)] px-2.5 text-[11px] text-[var(--ls-t2)] transition-colors hover:border-[var(--ls-linea2)] hover:text-[var(--ls-t1)]"
                 >
                   <Plus className="h-3 w-3" />
                   Añadir uno
                 </button>
-                <span className="text-[10.5px] leading-relaxed text-white/30">
+                <span className="text-[10.5px] leading-relaxed text-[var(--ls-t4)]">
                   Los clientes de Tesorería salen solos. Añade a mano los tratos cerrados con quien
                   todavía no factura. Se guarda al salir de cada casilla — todo es texto libre,
                   porque «10 % sobre el incremento» no cabe en una casilla de números.

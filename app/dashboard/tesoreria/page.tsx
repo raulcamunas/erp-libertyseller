@@ -102,8 +102,8 @@ export default async function TreasuryPage() {
     <div className="flex flex-col lg:h-[calc(100vh-4rem)] min-w-0">
       <BarraContabilidad rol={profile.role} />
       <div className="mb-3 flex-shrink-0 max-lg:hidden">
-        <h1 className="heading-medium text-white mb-1">Tesorería</h1>
-        <p className="text-white/50 text-sm">
+        <h1 className="heading-medium text-[var(--ls-t1)] mb-1">Tesorería</h1>
+        <p className="text-[var(--ls-t3)] text-sm">
           Lo que factura cada cliente, lo que se va en gastos y lo que queda,
           mes a mes.
         </p>

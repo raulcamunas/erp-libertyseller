@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
@@ -15,13 +15,20 @@ import {
   Users,
   Plus,
   Trash2,
-  Check,
   CopyPlus,
   CalendarDays,
   BarChart3,
   ChevronDown,
   Undo2,
+  Search,
+  HandCoins,
+  History,
+  Repeat,
+  type LucideIcon,
 } from 'lucide-react'
+import { BarraReparto, CabeceraTarjeta, Iniciales, Pastilla, Tarjeta, velo } from '@/components/contabilidad/ui'
+import { COLOR_ESTADO, type TonoEstado } from '@/lib/estilo/denso'
+import { BotonEstado, Variacion, campoEnLinea, campoNumero, dinero } from './piezas'
 import {
   TreasuryClient,
   TreasuryClientMonth,
@@ -30,7 +37,6 @@ import {
   ExpenseCategory,
   EXPENSE_CATEGORIES,
   EXPENSE_LABELS,
-  EXPENSE_COLORS,
   periodKey,
   periodLabel,
   previousPeriod,
@@ -65,13 +71,7 @@ interface TreasuryBoardProps {
   partners: number
 }
 
-// Sin ancho: quien lo use decide. Antes llevaba `w-full` de serie y en la
-// fila de gastos ganaba sobre el `w-[78px]` del importe, dejando el campo
-// del concepto con ancho cero — se veía solo el número.
-const numInputBase =
-  'bg-transparent hover:bg-white/[0.05] focus:bg-white/[0.08] border border-transparent focus:border-[#FF6600] rounded px-1.5 py-1 text-[13px] text-white text-right outline-none transition-colors tabular-nums placeholder:text-white/20'
 
-const numInput = `w-full ${numInputBase}`
 
 /**
  * Si esta pantalla sabe pintar esa categoría. Fuera del componente para que
@@ -96,7 +96,7 @@ export function TreasuryBoard({
   const [offset, setOffset] = useState(0)
   const [busy, setBusy] = useState(false)
   // Qué clientes se ven en la tabla: todos, solo a los que aún falta enviar / cobrar la factura, o los quitados del mes
-  const [filtro, setFiltro] = useState<'todos' | 'sin_enviar' | 'sin_cobrar' | 'quitados'>('todos')
+  const [filtro, setFiltro] = useState<'todos' | 'sin_enviar' | 'sin_cobrar' | 'vencidos' | 'quitados'>('todos')
   const [evolucionAbierta, setEvolucionAbierta] = useState(false)
 
   const period = useMemo(() => periodKey(offset), [offset])
@@ -295,7 +295,6 @@ export function TreasuryBoard({
     })
   }, [months, expenses, extras, offset, usdEur, employeeTotals, clients])
 
-  const evoMax = Math.max(1, ...evolution.flatMap((e) => [e.income, e.expense]))
 
   /**
    * Los meses de la gráfica que todavía no tienen coste de equipo calculado.
@@ -610,14 +609,6 @@ export function TreasuryBoard({
   const sinCobrar = visibleClients.filter(faltaCobrar).length
   // Si se devuelve el último quitado, la pestaña desaparece y se vuelve a «Todos»
   const filtroReal = filtro === 'quitados' && clientesQuitados.length === 0 ? 'todos' : filtro
-  const shownClients =
-    filtroReal === 'quitados'
-      ? clientesQuitados
-      : visibleClients.filter((c) => {
-          if (filtroReal === 'sin_enviar') return faltaEnviar(c)
-          if (filtroReal === 'sin_cobrar') return faltaCobrar(c)
-          return true
-        })
 
   function desplegar(id: string) {
     setDesplegados((prev) => {
@@ -661,21 +652,147 @@ export function TreasuryBoard({
     setExtras((prev) => prev.filter((y) => y.id !== x.id))
   }
 
+  // ---------- Para el día a día ----------
+  const prevPeriod = previousPeriod(period)
+  const mesCorto = (p: string) => periodLabel(p).split(' ')[0]
+  /** El mes anterior, para comparar cada cliente y las cifras de arriba */
+  const prevMonthByClient = useMemo(() => {
+    const map = new Map<string, TreasuryClientMonth>()
+    for (const m of months) if (m.period === prevPeriod) map.set(m.client_id, m)
+    return map
+  }, [months, prevPeriod])
+  // `evolution` acaba en el mes que se mira: el penúltimo es el anterior
+  const anterior = evolution[evolution.length - 2] ?? { income: 0, expense: 0 }
+
+  /** Cómo va el cobro del mes, en euros: cobrado, enviado y sin cobrar, y por enviar */
+  const cobro = useMemo(() => {
+    let cobrado = 0
+    let enviado = 0
+    let porEnviar = 0
+    const sumar = (v: number, paid: boolean, sent: boolean) => {
+      if (!(v > 0)) return
+      if (paid) cobrado += v
+      else if (sent) enviado += v
+      else porEnviar += v
+    }
+    for (const c of visibleClients) {
+      const m = monthByClient.get(c.id)
+      sumar(clienteEnEuros((Number(m?.fee) || 0) + (Number(m?.commission) || 0), c.currency, usdEur), Boolean(m?.paid), Boolean(m?.invoice_sent))
+      for (const x of extrasDelMes.get(c.id) ?? []) sumar(clienteEnEuros(Number(x.amount) || 0, c.currency, usdEur), x.paid, x.invoice_sent)
+    }
+    return { cobrado, enviado, porEnviar, total: cobrado + enviado + porEnviar }
+  }, [visibleClients, monthByClient, extrasDelMes, usdEur])
+
+  /**
+   * CUÁNDO TOCA COBRAR A CADA UNO: su «Día» de pago en el mes que se mira. Rojo si ya pasó y no está cobrado, ámbar si es esta semana.
+   * Sin día de pago no se dice nada (no se inventa).
+   */
+  const vencimientoDe = (c: TreasuryClient): { dias: number; texto: string; tono: TonoEstado } | null => {
+    const m = monthByClient.get(c.id)
+    if (!c.payment_day || totalDelMes(c) <= 0 || m?.paid) return null
+    const [y, mo] = period.split('-').map(Number)
+    const vence = new Date(y, mo - 1, Math.min(c.payment_day, new Date(y, mo, 0).getDate()))
+    const hoy = new Date()
+    hoy.setHours(0, 0, 0, 0)
+    const dias = Math.round((vence.getTime() - hoy.getTime()) / 86_400_000)
+    if (dias < 0) return { dias, texto: `${-dias} ${dias === -1 ? 'día' : 'días'} tarde`, tono: 'rojo' }
+    if (dias === 0) return { dias, texto: 'paga hoy', tono: 'ambar' }
+    if (dias <= 7) return { dias, texto: `paga en ${dias} ${dias === 1 ? 'día' : 'días'}`, tono: 'ambar' }
+    return null
+  }
+  const vencidos = visibleClients.filter((c) => (vencimientoDe(c)?.dias ?? 0) < 0)
+  const shownClients =
+    filtroReal === 'quitados'
+      ? clientesQuitados
+      : visibleClients.filter((c) => {
+          if (filtroReal === 'sin_enviar') return faltaEnviar(c)
+          if (filtroReal === 'sin_cobrar') return faltaCobrar(c)
+          if (filtroReal === 'vencidos') return (vencimientoDe(c)?.dias ?? 0) < 0
+          return true
+        })
+
+  /**
+   * LO QUE QUEDÓ SIN COBRAR DE MESES ANTERIORES (al de hoy, no al que se mira). Una factura de septiembre sin la casilla de cobrada es
+   * dinero que falta o una casilla que nadie marcó: las dos cosas hay que verlas.
+   */
+  const [verAnteriores, setVerAnteriores] = useState(false)
+  const pendientesAnteriores = useMemo(() => {
+    const hoyKey = periodKey(0)
+    const porId = new Map(clients.map((c) => [c.id, c]))
+    const out: { id: string; client: TreasuryClient; period: string; importe: number; enviada: boolean }[] = []
+    for (const m of months) {
+      if (m.period >= hoyKey || m.paid) continue
+      const importe = (Number(m.fee) || 0) + (Number(m.commission) || 0)
+      const client = porId.get(m.client_id)
+      if (importe <= 0 || !client) continue
+      out.push({ id: m.id, client, period: m.period, importe, enviada: m.invoice_sent })
+    }
+    return out.sort((a, b) => a.period.localeCompare(b.period) || a.client.name.localeCompare(b.client.name, 'es'))
+  }, [months, clients])
+  const totalAnteriores = pendientesAnteriores.reduce((s, p) => s + clienteEnEuros(p.importe, p.client.currency, usdEur), 0)
+
+  async function marcarCobradaAnterior(id: string) {
+    const { error } = await supabase.from('treasury_client_months').update({ paid: true }).eq('id', id)
+    if (error) {
+      toast.error('No se pudo marcar como cobrada')
+      return
+    }
+    setMonths((prev) => prev.map((m) => (m.id === id ? { ...m, paid: true } : m)))
+  }
+
+  /** Ir a un mes concreto desde la lista de pendientes */
+  function irAlMes(p: string) {
+    const hoyKey = periodKey(0)
+    setOffset((Number(p.slice(0, 4)) - Number(hoyKey.slice(0, 4))) * 12 + Number(p.slice(5, 7)) - Number(hoyKey.slice(5, 7)))
+  }
+
+  // Buscar por nombre, sin tildes ni mayúsculas
+  const [buscar, setBuscar] = useState('')
+  const normal = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  const encontrados = (lista: TreasuryClient[]) => (buscar.trim() ? lista.filter((c) => normal(c.name).includes(normal(buscar.trim()))) : lista)
+
+  const conFactura = visibleClients.filter((c) => totalDe(c) > 0).length
+  const pctCobrado = cobro.total > 0 ? Math.round((cobro.cobrado / cobro.total) * 100) : 0
+  const filtrosVisibles = (
+    [
+      ['todos', 'Todos', visibleClients.length],
+      ['sin_enviar', 'Por enviar', sinEnviar],
+      ['sin_cobrar', 'Por cobrar', sinCobrar],
+      ['vencidos', 'Vencidos', vencidos.length],
+      ['quitados', 'Quitados', clientesQuitados.length],
+    ] as const
+  ).filter(([id, , n]) => (id !== 'quitados' && id !== 'vencidos') || n > 0 || filtroReal === id)
+
+  /** El tono de cada categoría de gasto, con los colores del ERP */
+  const TONO_GASTO: Record<ExpenseCategory, TonoEstado> = { marketing: 'magenta', software: 'cian', otros: 'gris' }
+  const repartoGastos = [
+    { clave: 'equipo', etiqueta: 'Equipo', valor: employeesEur, tono: 'azul' as TonoEstado },
+    ...EXPENSE_CATEGORIES.map((cat) => ({
+      clave: cat,
+      etiqueta: EXPENSE_LABELS[cat],
+      valor: periodExpenses.filter((e) => e.category === cat).reduce((s, e) => s + expenseInEuros(e, usdEur), 0),
+      tono: TONO_GASTO[cat],
+    })),
+  ]
+
+  const boton =
+    'inline-flex h-9 items-center gap-2 rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-3.5 text-[12.5px] font-medium text-[var(--ls-t2)] transition-colors hover:border-[var(--ls-linea2)] hover:text-[var(--ls-t1)] disabled:opacity-50'
+
   return (
-    <div className="flex flex-col gap-3 min-w-0 lg:h-full">
+    <div className="flex min-w-0 flex-col gap-3 lg:h-full lg:overflow-y-auto lg:pr-1">
       {/* ---------------- Lo pactado con cada cliente ----------------
           Arriba del todo y plegado: es la referencia que se consulta antes de
           facturar, no lo que se viene a hacer aquí todos los días. */}
-      <ApuntesComisiones
-        nombrePorCliente={new Map(clients.map((c) => [c.id, c.name]))}
-      />
+      <ApuntesComisiones nombrePorCliente={new Map(clients.map((c) => [c.id, c.name]))} />
 
-      {/* Navegación de mes */}
-      <div className="flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
-        <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-1.5 py-1">
+      {/* ---------------- Mes, búsqueda y acciones ---------------- */}
+      <div className="flex flex-shrink-0 flex-wrap items-center gap-2">
+        <div className="flex items-center gap-0.5 rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-1">
           <button
+            type="button"
             onClick={() => setOffset((o) => o - 1)}
-            className="h-7 w-7 flex items-center justify-center rounded-full text-white/60 hover:text-white hover:bg-white/[0.06] transition-colors"
+            aria-label="Mes anterior"
+            className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ls-t3)] transition-colors hover:bg-[var(--ls-sup3)] hover:text-[var(--ls-t1)]"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -686,469 +803,534 @@ export function TreasuryBoard({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 3 }}
               transition={{ duration: 0.15 }}
-              className="text-[14px] font-semibold text-white px-2 capitalize whitespace-nowrap flex items-center gap-1.5"
+              className="flex min-w-[150px] items-center justify-center gap-1.5 whitespace-nowrap px-2 text-[14px] font-semibold capitalize text-[var(--ls-t1)]"
             >
-              <CalendarDays className="h-3.5 w-3.5 text-[#FF6600]" />
+              <CalendarDays className="h-3.5 w-3.5 text-[var(--ls-acc)]" />
               {periodLabel(period)}
             </motion.span>
           </AnimatePresence>
           <button
+            type="button"
             onClick={() => setOffset((o) => o + 1)}
-            className="h-7 w-7 flex items-center justify-center rounded-full text-white/60 hover:text-white hover:bg-white/[0.06] transition-colors"
+            aria-label="Mes siguiente"
+            className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ls-t3)] transition-colors hover:bg-[var(--ls-sup3)] hover:text-[var(--ls-t1)]"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
-          {offset !== 0 && (
-            <button
-              onClick={() => setOffset(0)}
-              className="text-[11px] text-white/40 hover:text-white px-2 transition-colors"
-            >
-              Este mes
-            </button>
-          )}
         </div>
+        {offset !== 0 && (
+          <button type="button" onClick={() => setOffset(0)} className={boton}>
+            Volver a {mesCorto(periodKey(0))}
+          </button>
+        )}
 
-        <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setEvolucionAbierta(true)}
-          title="Ingresos, gastos y beneficio de los últimos 12 meses"
-          className="h-9 px-4 rounded-full border border-white/10 bg-white/[0.03] text-white/80 text-[13px] font-medium flex items-center gap-2 hover:bg-white/[0.06] hover:border-white/20 transition-colors"
-        >
-          <BarChart3 className="h-4 w-4 text-[#FF6600]" />
-          Evolución
-        </button>
-        <button
-          onClick={copyFromPrevious}
-          disabled={busy}
-          title="Copiar los fees de los clientes activos y los gastos recurrentes del mes anterior"
-          className="h-9 px-4 rounded-full border border-white/10 bg-white/[0.03] text-white/80 text-[13px] font-medium flex items-center gap-2 hover:bg-white/[0.06] hover:border-white/20 transition-colors disabled:opacity-50"
-        >
-          <CopyPlus className="h-4 w-4" />
-          {busy ? 'Trayendo...' : 'Traer del mes anterior'}
-        </button>
-        </div>
-      </div>
-
-      {/* Resultado del mes */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 flex-shrink-0">
-        {[
-          {
-            icon: TrendingUp,
-            label: 'Ingresos',
-            value: eurosPrecise(income),
-            tone: 'text-green-300',
-            chip: 'bg-green-400/15 text-green-300',
-            // Los ingresos no dependen del coste del equipo: nunca quedan a medias
-            partial: false,
-            note: '',
-            hint: income > 0 ? (pending > 0 ? `${eurosPrecise(pending)} sin cobrar` : 'Todo cobrado') : 'Nada facturado todavía',
-          },
-          {
-            icon: TrendingDown,
-            label: 'Gastos',
-            value: eurosPrecise(expenseTotal),
-            tone: 'text-red-300',
-            chip: 'bg-red-400/15 text-red-300',
-            partial: employeesPartial,
-            note: accruingNote && `sin cerrar: ${accruingNote}`,
-            hint: income > 0 ? `${Math.round((expenseTotal / income) * 100)} % de lo facturado` : '',
-          },
-          {
-            icon: Wallet,
-            label: 'Beneficio',
-            value: eurosPrecise(profit),
-            tone: profit >= 0 ? 'text-white' : 'text-red-300',
-            chip: 'bg-white/10 text-white/80',
-            partial: employeesPartial,
-            note: accruingNote && 'sin cerrar: bajará según fichen',
-            hint: income > 0 ? `Margen del ${Math.round((profit / income) * 100)} %` : '',
-          },
-          {
-            icon: Users,
-            label: `Para cada socio (÷${partners})`,
-            value: eurosPrecise(perPartner),
-            tone: 'text-[#FF8A3D]',
-            chip: 'bg-[#FF6600]/20 text-[#FF8A3D]',
-            partial: employeesPartial,
-            note: accruingNote && 'sin cerrar: bajará según fichen',
-            hint: '',
-          },
-        ].map((k, i) => (
-          <div
-            key={k.label}
-            className={`rounded-2xl border px-3 py-2.5 sm:px-4 sm:py-3 ${
-              i === 3
-                ? 'border-[#FF6600]/35 bg-gradient-to-br from-[#FF6600]/[0.10] to-white/[0.02]'
-                : 'border-white/10 bg-white/[0.025]'
-            }`}
+        <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+          <label className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ls-t4)]" />
+            <input
+              value={buscar}
+              onChange={(e) => setBuscar(e.target.value)}
+              placeholder="Buscar cliente"
+              className="h-9 w-[170px] rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup)] pl-8 pr-2 text-[12.5px] text-[var(--ls-t1)] outline-none transition-colors placeholder:text-[var(--ls-t4)] focus:border-[var(--ls-acc)]"
+            />
+          </label>
+          <button type="button" onClick={() => setEvolucionAbierta(true)} title="Ingresos, gastos y beneficio de los últimos 12 meses" className={boton}>
+            <BarChart3 className="h-4 w-4 text-[var(--ls-acc)]" />
+            Evolución
+          </button>
+          <button
+            type="button"
+            onClick={copyFromPrevious}
+            disabled={busy}
+            title="Copiar los fees de los clientes activos y los gastos recurrentes del mes anterior"
+            className={boton}
           >
-            <p className="text-[11px] font-medium text-white/50 flex items-center gap-2">
-              <span className={`h-6 w-6 rounded-lg flex items-center justify-center ${k.chip}`}>
-                <k.icon className="h-3.5 w-3.5" />
-              </span>
-              {k.label}
-            </p>
-            {/* Dos cosas distintas y se dicen distinto. Si FALTA el coste del
-                equipo, la cifra está corta y se apaga entera. Si el dato está
-                pero el mes sigue corriendo —hay quien cobra por horas y lleva
-                cuatro días trabajados mientras los ingresos ya están apuntados
-                enteros—, la cifra es cierta pero se va a mover, y eso se avisa
-                debajo en vez de enseñarla como un cierre. Un beneficio del mes
-                en curso leído como definitivo se lleva por delante el reparto
-                entre socios. */}
-            <p
-              className={`font-bold text-[21px] sm:text-[28px] leading-tight mt-1 sm:mt-1.5 tabular-nums tracking-tight ${k.tone} ${
-                k.partial ? 'opacity-50' : ''
-              }`}
-              title={k.partial ? 'Falta por sumar el coste del equipo de este mes' : undefined}
-            >
-              {k.value}
-            </p>
-            {k.note ? (
-              <p
-                className="mt-0.5 text-[11px] text-yellow-400/90 truncate flex items-center gap-1"
-                title={accruingTitle}
-              >
-                <Clock className="h-3 w-3 flex-shrink-0" />
-                {k.note}
-              </p>
-            ) : (
-              <p className="mt-0.5 text-[11px] text-white/35 truncate">{k.hint || '\u00A0'}</p>
-            )}
-          </div>
-        ))}
+            <CopyPlus className="h-4 w-4" />
+            {busy ? 'Trayendo…' : `Traer de ${mesCorto(prevPeriod)}`}
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 lg:flex-1 lg:min-h-0 lg:overflow-y-auto xl:grid-cols-[1.35fr_1fr] xl:overflow-hidden">
-        {/* Clientes */}
-        <div className="rounded-2xl border border-white/10 bg-white/[0.02] flex flex-col min-h-0 overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-white/[0.06] flex flex-wrap items-center gap-y-2 flex-shrink-0">
-            <h3 className="text-[11px] font-semibold text-white/55 uppercase tracking-wider flex items-center gap-2">
-              Clientes · {periodLabel(period)}
-              <button
-                type="button"
-                onClick={addClient}
-                title="Dar de alta un cliente nuevo"
-                className="normal-case tracking-normal text-[11px] font-medium text-white/45 hover:text-white transition-colors flex items-center gap-1"
-              >
-                <Plus className="h-3 w-3" /> Nuevo
+      {/* ---------------- Las cuatro cifras del mes ---------------- */}
+      {/* Dos cosas distintas y se dicen distinto. Si FALTA el coste del equipo, la cifra está corta y se apaga entera. Si el dato está pero el
+          mes sigue corriendo —hay quien cobra por horas y lleva días trabajados mientras los ingresos ya están apuntados enteros—, la cifra es
+          cierta pero se va a mover, y eso se avisa debajo en vez de enseñarla como un cierre. */}
+      <div className="grid flex-shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
+        <Cifra
+          icono={TrendingUp}
+          tono="verde"
+          titulo="Ingresos"
+          valor={dinero(income, { decimales: 0 })}
+          nota={
+            income > 0 ? (
+              <>
+                <Variacion actual={income} anterior={anterior.income} etiqueta={mesCorto(prevPeriod)} />
+                <span className="text-[var(--ls-t4)]"> · {conFactura} {conFactura === 1 ? 'cliente' : 'clientes'}</span>
+              </>
+            ) : (
+              'Nada facturado todavía'
+            )
+          }
+        />
+        <Cifra
+          icono={TrendingDown}
+          tono="rojo"
+          titulo="Gastos"
+          valor={dinero(expenseTotal, { decimales: 0 })}
+          apagada={employeesPartial}
+          aviso={accruingNote && `sin cerrar: ${accruingNote}`}
+          avisoTitulo={accruingTitle}
+          nota={
+            <>
+              {income > 0 && <span className="text-[var(--ls-t3)]">{Math.round((expenseTotal / income) * 100)} % de lo facturado · </span>}
+              <Variacion actual={expenseTotal} anterior={anterior.expense} bueno="baja" etiqueta={mesCorto(prevPeriod)} />
+            </>
+          }
+        />
+        <Cifra
+          icono={Wallet}
+          tono={profit >= 0 ? 'gris' : 'rojo'}
+          titulo="Beneficio"
+          valor={dinero(profit, { decimales: 0 })}
+          apagada={employeesPartial}
+          aviso={accruingNote && 'sin cerrar: bajará según fichen'}
+          avisoTitulo={accruingTitle}
+          nota={income > 0 ? `Margen del ${Math.round((profit / income) * 100)} %` : ''}
+        />
+        <Cifra
+          icono={Users}
+          tono="naranja"
+          destacada
+          titulo={`Para cada socio (÷${partners})`}
+          valor={dinero(perPartner, { decimales: 0 })}
+          apagada={employeesPartial}
+          aviso={accruingNote && 'sin cerrar: bajará según fichen'}
+          avisoTitulo={accruingTitle}
+          nota="Beneficio del mes repartido"
+        />
+      </div>
+
+      {/* ---------------- Cómo va el cobro ---------------- */}
+      {(cobro.total > 0 || pendientesAnteriores.length > 0) && (
+        <Tarjeta className="flex-shrink-0 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
+            <div className="flex items-center gap-2">
+              <span className="grid h-7 w-7 place-items-center rounded-lg" style={{ background: velo('verde', 14), color: COLOR_ESTADO.verde }}>
+                <HandCoins className="h-[15px] w-[15px]" />
+              </span>
+              <div className="leading-tight">
+                <p className="text-[13px] font-semibold text-[var(--ls-t1)]">Cobro de {mesCorto(period)}</p>
+                <p className="text-[11.5px] tabular-nums text-[var(--ls-t3)]">{cobro.total > 0 ? `${pctCobrado} % cobrado` : 'Nada que cobrar'}</p>
+              </div>
+            </div>
+            {cobro.total > 0 && (
+              <div className="min-w-[220px] flex-1">
+                <BarraReparto
+                  alto={8}
+                  partes={[
+                    { valor: cobro.cobrado, tono: 'verde', titulo: `Cobrado: ${dinero(cobro.cobrado)}` },
+                    { valor: cobro.enviado, tono: 'ambar', titulo: `Enviado, sin cobrar: ${dinero(cobro.enviado)}` },
+                    { valor: cobro.porEnviar, tono: 'gris', titulo: `Por enviar: ${dinero(cobro.porEnviar)}` },
+                  ]}
+                />
+                <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-[var(--ls-t3)]">
+                  {(
+                    [
+                      ['verde', 'Cobrado', cobro.cobrado],
+                      ['ambar', 'Enviado sin cobrar', cobro.enviado],
+                      ['gris', 'Por enviar', cobro.porEnviar],
+                    ] as const
+                  ).map(([t, rotulo, v]) => (
+                    <span key={rotulo} className="inline-flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full" style={{ background: COLOR_ESTADO[t] }} />
+                      {rotulo} <strong className="font-semibold tabular-nums text-[var(--ls-t1)]">{dinero(v, { decimales: 0 })}</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {vencidos.length > 0 && (
+                <button type="button" onClick={() => setFiltro('vencidos')} title="Ver solo los que ya tenían que haber pagado">
+                  <Pastilla tono="rojo">
+                    <AlertTriangle className="h-3 w-3" /> {vencidos.length} con el pago vencido
+                  </Pastilla>
+                </button>
+              )}
+              {pendientesAnteriores.length > 0 && (
+                <button type="button" onClick={() => setVerAnteriores((v) => !v)} title="Facturas de meses anteriores que no están marcadas como cobradas">
+                  <Pastilla tono="ambar">
+                    <History className="h-3 w-3" /> {pendientesAnteriores.length} sin cobrar de meses anteriores · {dinero(totalAnteriores, { decimales: 0 })}
+                    <ChevronDown className={`h-3 w-3 transition-transform ${verAnteriores ? 'rotate-180' : ''}`} />
+                  </Pastilla>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {verAnteriores && pendientesAnteriores.length > 0 && (
+            <div className="mt-3 overflow-hidden rounded-xl border border-[var(--ls-linea)]">
+              <p className="border-b border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-1.5 text-[11px] text-[var(--ls-t3)]">
+                Sin la casilla de cobrada. Si ya se cobró, márcala; si no, es dinero que falta.
+              </p>
+              <div className="max-h-[260px] overflow-y-auto">
+                {pendientesAnteriores.map((p) => (
+                  <div key={p.id} className="flex items-center gap-3 border-b border-[var(--ls-linea)] px-3 py-1.5 last:border-b-0 hover:bg-[var(--ls-sup2)]">
+                    <span className="w-[124px] shrink-0 whitespace-nowrap text-[12px] capitalize text-[var(--ls-t3)]">{periodLabel(p.period)}</span>
+                    <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--ls-t1)]">{p.client.name}</span>
+                    <span className="shrink-0">{p.enviada ? <Pastilla tono="ambar">enviada</Pastilla> : <Pastilla tono="gris">sin enviar</Pastilla>}</span>
+                    <span className="w-[92px] shrink-0 text-right text-[12.5px] font-semibold tabular-nums text-[var(--ls-t1)]">{dinero(p.importe, { moneda: p.client.currency })}</span>
+                    <button type="button" onClick={() => irAlMes(p.period)} className="shrink-0 text-[11.5px] text-[var(--ls-t3)] hover:text-[var(--ls-acc)]">
+                      Ir al mes
+                    </button>
+                    <BotonEstado activo={false} tono="verde" onClick={() => void marcarCobradaAnterior(p.id)} title="Marcarla como cobrada">
+                      Cobrada
+                    </BotonEstado>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </Tarjeta>
+      )}
+
+      <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1.6fr)_minmax(340px,1fr)]">
+        {/* ---------------- Clientes ---------------- */}
+        <Tarjeta>
+          <CabeceraTarjeta
+            icono={Users}
+            tonoIcono="naranja"
+            titulo={`Clientes · ${periodLabel(period)}`}
+            sub={`${conFactura} con algo que facturar · ${dinero(income)}${pending > 0 ? ` · ${dinero(pending)} por cobrar` : income > 0 ? ' · todo cobrado' : ''}`}
+            accion={
+              <button type="button" onClick={addClient} title="Dar de alta un cliente nuevo" className={`${boton} h-8`}>
+                <Plus className="h-3.5 w-3.5" /> Nuevo
               </button>
-            </h3>
-            <div className="flex items-center gap-1 mr-auto ml-3 max-sm:order-3 max-sm:ml-0 max-sm:w-full max-sm:overflow-x-auto">
-              {([
-                ['todos', 'Todos', visibleClients.length],
-                ['sin_enviar', 'Sin enviar', sinEnviar],
-                ['sin_cobrar', 'Sin cobrar', sinCobrar],
-                ['quitados', 'Quitados', clientesQuitados.length],
-              ] as const).filter(([id, , n]) => id !== 'quitados' || n > 0).map(([id, label, n]) => (
+            }
+          />
+          <div className="flex flex-wrap items-center gap-1 px-4 pb-2">
+            {filtrosVisibles.map(([id, label, n]) => {
+              const activo = filtroReal === id
+              const tonoF: TonoEstado = id === 'vencidos' ? 'rojo' : id === 'sin_cobrar' ? 'verde' : id === 'sin_enviar' ? 'ambar' : 'gris'
+              return (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setFiltro(id)}
                   title={id === 'quitados' ? `Clientes quitados de ${periodLabel(period)}: desde aquí se devuelven` : undefined}
-                  className={`h-6 px-2.5 rounded-full text-[11px] font-medium normal-case tracking-normal flex items-center gap-1.5 transition-colors ${
-                    filtroReal === id ? 'bg-white/12 bg-white/10 text-white' : 'text-white/45 hover:text-white hover:bg-white/[0.05]'
-                  }`}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors"
+                  style={
+                    activo
+                      ? { background: id === 'todos' ? 'var(--ls-sup3)' : velo(tonoF, 15), color: id === 'todos' ? 'var(--ls-t1)' : COLOR_ESTADO[tonoF] }
+                      : { color: 'var(--ls-t3)' }
+                  }
                 >
                   {label}
-                  <span className="text-[10px] tabular-nums text-white/40">{n}</span>
+                  <span className="text-[11px] tabular-nums opacity-70">{n}</span>
                 </button>
-              ))}
-            </div>
-            {income > 0 &&
-              (pending > 0 ? (
-                <span className="text-[11px] text-yellow-300 flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-yellow-400" />
-                  {eurosPrecise(pending)} sin cobrar
-                </span>
-              ) : (
-                <span className="text-[11px] text-green-300/80 flex items-center gap-1.5">
-                  <Check className="h-3 w-3" /> Todo cobrado
-                </span>
-              ))}
+              )
+            })}
           </div>
 
-          <div className="flex-1 overflow-auto">
-            <table className="w-full text-[12px] border-collapse">
-              <thead className="sticky top-0 bg-[#0d0d0d] z-10">
-                <tr>
-                  <th className="text-left px-2.5 py-1.5 text-[10px] font-semibold text-white/45 uppercase tracking-wider border-b border-white/10">
-                    Cliente
-                  </th>
-                  <th className="text-center px-1 py-1.5 text-[10px] font-semibold text-white/45 uppercase tracking-wider border-b border-white/10 w-[44px]">
-                    Día
-                  </th>
-                  <th className="text-right px-1 py-1.5 text-[10px] font-semibold text-white/45 uppercase tracking-wider border-b border-white/10 w-[92px]">
-                    Fee
-                  </th>
-                  <th className="text-right px-1 py-1.5 text-[10px] font-semibold text-white/45 uppercase tracking-wider border-b border-white/10 w-[92px]">
-                    Comisiones
-                  </th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-white/45 uppercase tracking-wider border-b border-white/10 w-[92px]">
-                    Total
-                  </th>
-                  <th className="text-center px-1 py-1.5 text-[10px] font-semibold text-white/45 uppercase tracking-wider border-b border-white/10 w-[62px]">
-                    Enviado
-                  </th>
-                  <th className="text-center px-1 py-1.5 text-[10px] font-semibold text-white/45 uppercase tracking-wider border-b border-white/10 w-[60px]">
-                    Cobrado
-                  </th>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] border-collapse text-[12.5px]">
+              <thead>
+                <tr className="border-y border-[var(--ls-linea)] bg-[var(--ls-sup2)] text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ls-t4)]">
+                  <th className="px-3 py-2 text-left font-semibold">Cliente</th>
+                  <th className="w-[52px] px-1 py-2 text-center font-semibold" title="Día del mes en que paga">Día</th>
+                  <th className="w-[92px] px-1 py-2 text-right font-semibold">Fee</th>
+                  <th className="w-[92px] px-1 py-2 text-right font-semibold">Comisión</th>
+                  <th className="w-[112px] px-2 py-2 text-right font-semibold">Total</th>
+                  <th className="w-[176px] px-2 py-2 text-left font-semibold">Factura</th>
+                  <th className="w-[40px]" />
                 </tr>
               </thead>
               <tbody>
-                {shownClients.map((c) => {
+                {encontrados(shownClients).length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-[12.5px] text-[var(--ls-t3)]">
+                      {buscar.trim() ? `Nadie se llama «${buscar.trim()}» este mes` : 'Nadie en este filtro'}
+                    </td>
+                  </tr>
+                )}
+                {encontrados(shownClients).map((c) => {
                   const m = monthByClient.get(c.id)
                   const total = totalDe(c)
                   const susExtras = extrasDelMes.get(c.id) ?? []
                   const abierto = desplegados.has(c.id)
+                  const venc = vencimientoDe(c)
+                  const prev = prevMonthByClient.get(c.id)
+                  const prevTotal = (Number(prev?.fee) || 0) + (Number(prev?.commission) || 0)
+                  const cambio = prev && totalDelMes(c) > 0 && prevTotal > 0 ? totalDelMes(c) - prevTotal : 0
+                  const tonoFila: TonoEstado = m?.paid ? 'verde' : m?.invoice_sent ? 'ambar' : 'gris'
                   return (
                     <Fragment key={c.id}>
-                    <tr
-                      key={c.id}
-                      // Verde al marcar cobrado: al repasar el mes se ve de
-                      // un vistazo lo que ya ha entrado sin leer casilla a
-                      // casilla.
-                      className={`border-b border-white/[0.04] group transition-colors hover:bg-white/[0.03] ${
-                        m?.paid
-                          ? 'bg-green-500/[0.07]'
-                          : m?.invoice_sent
-                            ? 'bg-yellow-400/[0.06]'
-                            : ''
-                      } ${total === 0 ? 'opacity-55 hover:opacity-100' : ''}`}
-                    >
-                      <td className="px-1.5 py-1 text-white font-medium">
-                        <span className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => desplegar(c.id)}
-                            className={`shrink-0 h-5 w-5 rounded flex items-center justify-center transition-colors ${susExtras.length > 0 ? 'text-[#FF8A3D] hover:bg-[#FF6600]/10' : 'text-white/20 hover:text-white/60 hover:bg-white/[0.05]'}`}
-                            title={abierto ? 'Plegar los subencargos' : 'Subencargos: creatividades, packaging, estudios… que se facturan aparte'}
-                          >
-                            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${abierto ? '' : '-rotate-90'}`} />
-                          </button>
+                      {/* Verde al marcar cobrado, ámbar al enviar: al repasar el mes se ve de un vistazo lo que ya ha entrado */}
+                      <tr
+                        className={`group border-b border-[var(--ls-linea)] transition-colors hover:bg-[var(--ls-sup2)] ${total === 0 ? 'opacity-60 hover:opacity-100' : ''}`}
+                        style={m?.paid ? { background: velo('verde', 5) } : m?.invoice_sent ? { background: velo('ambar', 5) } : undefined}
+                      >
+                        <td className="py-1.5 pl-2 pr-1">
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => desplegar(c.id)}
+                              className="grid h-5 w-5 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--ls-sup3)]"
+                              style={{ color: susExtras.length > 0 ? 'var(--ls-acc)' : 'var(--ls-t4)' }}
+                              title={abierto ? 'Plegar los subencargos' : 'Subencargos: creatividades, packaging, estudios… que se facturan aparte'}
+                            >
+                              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${abierto ? '' : '-rotate-90'}`} />
+                            </button>
+                            <Iniciales nombre={c.name || '?'} tono={tonoFila} tam={26} />
+                            <input
+                              defaultValue={c.name}
+                              key={`name-${c.id}`}
+                              onBlur={(e) => {
+                                const v = e.target.value.trim()
+                                if (v && v !== c.name) saveClient(c.id, { name: v })
+                              }}
+                              placeholder="Sin nombre"
+                              className={`${campoEnLinea} min-w-[90px] flex-1 font-medium`}
+                            />
+                            {c.currency === 'USD' && (
+                              <Pastilla tono="azul" title="Se factura en dólares: fee y comisión van en $">
+                                USD
+                              </Pastilla>
+                            )}
+                            {susExtras.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => desplegar(c.id)}
+                                title={susExtras.map((x) => `${x.concept}: ${dinero(Number(x.amount), { moneda: c.currency })}`).join('\n')}
+                              >
+                                <Pastilla tono="naranja">+{susExtras.length} {susExtras.length === 1 ? 'subencargo' : 'subencargos'}</Pastilla>
+                              </button>
+                            )}
+                          </span>
+                        </td>
+                        <td className="px-1 py-1.5">
                           <input
-                            defaultValue={c.name}
-                            key={`name-${c.id}`}
+                            defaultValue={c.payment_day != null ? String(c.payment_day) : ''}
+                            key={`day-${c.id}`}
                             onBlur={(e) => {
                               const v = e.target.value.trim()
-                              if (v && v !== c.name) saveClient(c.id, { name: v })
+                              const parsed = v === '' ? null : Math.round(Number(v))
+                              if (parsed !== null && (Number.isNaN(parsed) || parsed < 1 || parsed > 31)) {
+                                toast.error('El día de pago va del 1 al 31')
+                                e.target.value = c.payment_day != null ? String(c.payment_day) : ''
+                                return
+                              }
+                              if ((c.payment_day ?? null) === parsed) return
+                              saveClient(c.id, { payment_day: parsed })
                             }}
-                            className="min-w-0 flex-1 bg-transparent hover:bg-white/[0.05] focus:bg-white/[0.08] border border-transparent focus:border-[#FF6600] rounded px-1.5 py-1 text-[12px] text-white font-medium outline-none transition-colors"
+                            inputMode="numeric"
+                            placeholder="—"
+                            title={venc ? `Paga el día ${c.payment_day}: ${venc.texto}` : 'Día del mes en que paga'}
+                            className={`${campoEnLinea} w-full text-center tabular-nums ${venc ? 'font-semibold' : 'text-[var(--ls-t3)]'}`}
+                            style={venc ? { background: velo(venc.tono, 15), color: COLOR_ESTADO[venc.tono] } : undefined}
                           />
-                          {c.currency === 'USD' && (
-                            <span className="shrink-0 rounded px-1 text-[9px] font-semibold text-sky-300 bg-sky-400/10" title="Se factura en dólares: fee y comisión van en $">
-                              USD
+                        </td>
+                        <td className="px-1 py-1.5">
+                          <input
+                            defaultValue={m?.fee != null ? conComa(m.fee) : ''}
+                            key={`fee-${c.id}-${period}`}
+                            onBlur={(e) => {
+                              const v = e.target.value.trim()
+                              const parsed = v === '' ? null : Number(v.replace(',', '.'))
+                              if (parsed !== null && Number.isNaN(parsed)) return
+                              if ((m?.fee ?? null) === parsed) return
+                              saveMonth(c.id, { fee: parsed })
+                            }}
+                            inputMode="decimal"
+                            placeholder="—"
+                            className={`${campoNumero} w-full`}
+                          />
+                        </td>
+                        <td className="px-1 py-1.5">
+                          <input
+                            defaultValue={m?.commission != null ? conComa(m.commission) : ''}
+                            key={`com-${c.id}-${period}`}
+                            onBlur={(e) => {
+                              const v = e.target.value.trim()
+                              const parsed = v === '' ? null : Number(v.replace(',', '.'))
+                              if (parsed !== null && Number.isNaN(parsed)) return
+                              if ((m?.commission ?? null) === parsed) return
+                              saveMonth(c.id, { commission: parsed })
+                            }}
+                            inputMode="decimal"
+                            placeholder="—"
+                            className={`${campoNumero} w-full`}
+                          />
+                        </td>
+                        <td
+                          className="px-2 py-1.5 text-right"
+                          title={c.currency === 'USD' && total > 0 ? `Se factura en dólares. En los totales: ${dinero(total * usdEur)} (cambio ${usdEur})` : undefined}
+                        >
+                          {total > 0 ? (
+                            <span className="block text-[13px] font-semibold tabular-nums text-[var(--ls-t1)]">{dinero(total, { moneda: c.currency })}</span>
+                          ) : (
+                            <span className="text-[var(--ls-t4)]">—</span>
+                          )}
+                          {Math.abs(cambio) >= 1 && (
+                            <span
+                              className="block whitespace-nowrap text-[10.5px] font-medium tabular-nums"
+                              style={{ color: cambio > 0 ? COLOR_ESTADO.verde : COLOR_ESTADO.rojo }}
+                              title={`En ${periodLabel(prevPeriod)}: ${dinero(prevTotal, { moneda: c.currency })}`}
+                            >
+                              {cambio > 0 ? '▲' : '▼'} {dinero(Math.abs(cambio), { decimales: 0, moneda: c.currency })} vs {mesCorto(prevPeriod).slice(0, 3)}
                             </span>
                           )}
-                          {susExtras.length > 0 && (
-                            <button type="button" onClick={() => desplegar(c.id)} className="shrink-0 text-[10px] text-[#FF8A3D] hover:underline" title={susExtras.map((x) => `${x.concept}: ${eurosPrecise(Number(x.amount))}`).join('\n')}>
-                              {susExtras.length} {susExtras.length === 1 ? 'subencargo' : 'subencargos'}
-                            </button>
+                        </td>
+                        <td className="px-2 py-1.5">
+                          {/* Sin nada que facturar este mes no hay factura que enviar ni cobrar: no se enseñan, salvo que ya estén marcadas */}
+                          {total > 0 || m?.invoice_sent || m?.paid ? (
+                          <span className="flex items-center gap-1">
+                            <BotonEstado
+                              activo={Boolean(m?.invoice_sent)}
+                              tono="ambar"
+                              onClick={() => saveMonth(c.id, { invoice_sent: !m?.invoice_sent })}
+                              title={m?.invoice_sent ? 'Factura enviada. Pulsa para desmarcar' : 'Marcar la factura como enviada'}
+                            >
+                              Enviada
+                            </BotonEstado>
+                            <BotonEstado
+                              activo={Boolean(m?.paid)}
+                              tono="verde"
+                              onClick={() => saveMonth(c.id, { paid: !m?.paid })}
+                              title={m?.paid ? 'Cobrado. Pulsa para desmarcar' : 'Marcar como cobrado'}
+                            >
+                              Cobrada
+                            </BotonEstado>
+                          </span>
+                          ) : (
+                            <span className="pl-1 text-[11.5px] text-[var(--ls-t4)]">Nada este mes</span>
                           )}
+                        </td>
+                        <td className="px-1 py-1.5 text-center">
                           {filtroReal === 'quitados' ? (
                             <button
                               type="button"
                               onClick={() => void devolverAlMes(c)}
-                              className="shrink-0 h-5 px-1.5 rounded flex items-center gap-1 text-[10px] font-medium text-[#FF8A3D] hover:bg-[#FF6600]/10 transition-colors"
+                              className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[11px] font-medium text-[var(--ls-acc)] transition-colors hover:bg-[var(--ls-acc-suave)]"
                               title={`Volver a poner a ${c.name} en ${periodLabel(period)}`}
                             >
-                              <Undo2 className="h-3 w-3" /> Devolver
+                              <Undo2 className="h-3.5 w-3.5" />
                             </button>
                           ) : (
                             <button
                               type="button"
                               onClick={() => void quitarDelMes(c)}
-                              className="shrink-0 h-5 w-5 rounded flex items-center justify-center text-white/30 hover:text-red-400 hover:bg-red-500/10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition"
+                              className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ls-t4)] opacity-0 transition hover:bg-[var(--ls-sup3)] hover:text-[var(--ls-e-rojo)] focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                               title={`Quitar a ${c.name} de ${periodLabel(period)} (el cliente no se borra)`}
                             >
-                              <Trash2 className="h-3 w-3" />
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           )}
-                        </span>
-                      </td>
-                      <td className="px-1 py-1">
-                        <input
-                          defaultValue={c.payment_day != null ? String(c.payment_day) : ''}
-                          key={`day-${c.id}`}
-                          onBlur={(e) => {
-                            const v = e.target.value.trim()
-                            const parsed = v === '' ? null : Math.round(Number(v))
-                            if (parsed !== null && (Number.isNaN(parsed) || parsed < 1 || parsed > 31)) {
-                              toast.error('El día de pago va del 1 al 31')
-                              e.target.value = c.payment_day != null ? String(c.payment_day) : ''
-                              return
-                            }
-                            if ((c.payment_day ?? null) === parsed) return
-                            saveClient(c.id, { payment_day: parsed })
-                          }}
-                          inputMode="numeric"
-                          placeholder="—"
-                          className="w-full bg-transparent hover:bg-white/[0.05] focus:bg-white/[0.08] border border-transparent focus:border-[#FF6600] rounded px-1 py-1 text-[11px] text-white/60 text-center outline-none transition-colors tabular-nums placeholder:text-white/20"
+                        </td>
+                      </tr>
+                      {abierto && (
+                        <FilasDeSubencargos
+                          subencargos={susExtras}
+                          moneda={c.currency}
+                          onGuardar={(id, cambio) => void guardarSubencargo(id, cambio)}
+                          onAnadir={(concepto, importe) => anadirSubencargo(c.id, concepto, importe)}
+                          onBorrar={(x) => void borrarSubencargo(x)}
                         />
-                      </td>
-                      <td className="px-1 py-1.5">
-                        <input
-                          defaultValue={m?.fee != null ? String(m.fee) : ''}
-                          key={`fee-${c.id}-${period}`}
-                          onBlur={(e) => {
-                            const v = e.target.value.trim()
-                            const parsed = v === '' ? null : Number(v.replace(',', '.'))
-                            if (parsed !== null && Number.isNaN(parsed)) return
-                            if ((m?.fee ?? null) === parsed) return
-                            saveMonth(c.id, { fee: parsed })
-                          }}
-                          inputMode="decimal"
-                          placeholder="—"
-                          className={numInput}
-                        />
-                      </td>
-                      <td className="px-1 py-1">
-                        <input
-                          defaultValue={m?.commission != null ? String(m.commission) : ''}
-                          key={`com-${c.id}-${period}`}
-                          onBlur={(e) => {
-                            const v = e.target.value.trim()
-                            const parsed = v === '' ? null : Number(v.replace(',', '.'))
-                            if (parsed !== null && Number.isNaN(parsed)) return
-                            if ((m?.commission ?? null) === parsed) return
-                            saveMonth(c.id, { commission: parsed })
-                          }}
-                          inputMode="decimal"
-                          placeholder="—"
-                          className={numInput}
-                        />
-                      </td>
-                      <td
-                        className="px-2 py-1 text-right text-white font-semibold tabular-nums"
-                        title={c.currency === 'USD' && total > 0 ? `Se factura en dólares. En los totales: ${eurosPrecise(total * usdEur)} (cambio ${usdEur})` : undefined}
-                      >
-                        {total > 0 ? importeEn(total, c.currency) : <span className="text-white/20">—</span>}
-                      </td>
-                      <td className="px-1 py-1 text-center">
-                        <button
-                          type="button"
-                          onClick={() => saveMonth(c.id, { invoice_sent: !m?.invoice_sent })}
-                          className={`h-5 w-5 rounded border flex items-center justify-center transition-colors mx-auto ${
-                            m?.invoice_sent
-                              ? 'bg-yellow-400/25 border-yellow-400/60 text-yellow-300'
-                              : 'border-white/15 text-transparent hover:border-white/35'
-                          }`}
-                          title={m?.invoice_sent ? 'Factura enviada' : 'Marcar como enviada'}
-                        >
-                          <Check className="h-3 w-3" />
-                        </button>
-                      </td>
-                      <td className="px-1 py-1 text-center">
-                        <button
-                          type="button"
-                          onClick={() => saveMonth(c.id, { paid: !m?.paid })}
-                          className={`h-5 w-5 rounded border flex items-center justify-center transition-colors mx-auto ${
-                            m?.paid
-                              ? 'bg-green-500/25 border-green-500/50 text-green-300'
-                              : 'border-white/15 text-transparent hover:border-white/35'
-                          }`}
-                          title={m?.paid ? 'Cobrado' : 'Marcar como cobrado'}
-                        >
-                          <Check className="h-3 w-3" />
-                        </button>
-                      </td>
-                    </tr>
-                    {abierto && (
-                      <FilasDeSubencargos
-                        subencargos={susExtras}
-                        onGuardar={(id, cambio) => void guardarSubencargo(id, cambio)}
-                        onAnadir={(concepto, importe) => anadirSubencargo(c.id, concepto, importe)}
-                        onBorrar={(x) => void borrarSubencargo(x)}
-                      />
-                    )}
+                      )}
                     </Fragment>
                   )
                 })}
               </tbody>
-              <tfoot className="sticky bottom-0 bg-[#0d0d0d]">
-                <tr>
-                  <td
-                    colSpan={4}
-                    className="px-2.5 py-2 text-[11px] uppercase tracking-wider text-white/40 border-t border-white/10"
-                  >
+              <tfoot>
+                <tr className="bg-[var(--ls-sup2)]">
+                  <td colSpan={4} className="px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--ls-t4)]">
                     Total facturado
                   </td>
-                  <td className="px-2 py-2 text-right text-green-300 font-bold tabular-nums border-t border-white/10">
-                    {eurosPrecise(income)}
+                  <td className="px-2 py-2.5 text-right text-[14px] font-bold tabular-nums" style={{ color: COLOR_ESTADO.verde }}>
+                    {dinero(income)}
                   </td>
-                  <td className="border-t border-white/10" />
-                  <td className="border-t border-white/10" />
+                  <td colSpan={2} className="px-2 py-2.5 text-[11.5px] text-[var(--ls-t3)]">
+                    {income > 0 ? (pending > 0 ? `${dinero(pending)} por cobrar` : 'Todo cobrado') : ''}
+                  </td>
                 </tr>
               </tfoot>
             </table>
           </div>
-        </div>
+        </Tarjeta>
 
-        {/* Gastos */}
-        <div className="rounded-2xl border border-white/10 bg-white/[0.02] flex flex-col min-h-0 overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-white/[0.06] flex items-center justify-between flex-shrink-0">
-            <h3 className="text-[11px] font-semibold text-white/55 uppercase tracking-wider">
-              Gastos · {periodLabel(period)}
-            </h3>
-            <span className="text-[11px] text-white/35">cambio USD {usdEur}</span>
-          </div>
+        {/* ---------------- Gastos ---------------- */}
+        <Tarjeta>
+          <CabeceraTarjeta
+            icono={TrendingDown}
+            tonoIcono="rojo"
+            titulo={`Gastos · ${periodLabel(period)}`}
+            sub={`Los dólares al cambio de ${String(usdEur).replace('.', ',')}`}
+            accion={
+              <span className="text-[17px] font-semibold tabular-nums" style={{ color: COLOR_ESTADO.rojo }}>
+                {dinero(expenseTotal)}
+              </span>
+            }
+          />
 
-          <div className="flex-1 overflow-y-auto p-2 space-y-2.5">
-            {/* Va el primero, en el sitio exacto que ocupaba la categoría
-                «Equipo»: es el gasto más grande del mes y lo primero que se
-                mira. La diferencia es que ya no son filas, es un cálculo. */}
-            <EmployeesMonthBlock
-              period={period}
-              total={employeeTotals[period] ?? null}
-              cells={employeeCells[period] ?? []}
-              detail={employeeDetail}
-              usdEur={usdEur}
-              loading={employeesLoading}
-              pendingSetup={initialEmployeeCost.pendingSetup}
-            />
+          {/* En qué se va: el equipo y cada categoría, de un vistazo */}
+          {expenseTotal > 0 && (
+            <div className="px-4 pb-3">
+              <BarraReparto alto={8} partes={repartoGastos.map((r) => ({ valor: r.valor, tono: r.tono, titulo: `${r.etiqueta}: ${dinero(r.valor)}` }))} />
+              <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
+                {repartoGastos.map((r) => (
+                  <span key={r.clave} className="flex items-center gap-1.5 text-[11.5px] text-[var(--ls-t3)]">
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: COLOR_ESTADO[r.tono] }} />
+                    <span className="truncate">{r.etiqueta}</span>
+                    <span className="ml-auto font-semibold tabular-nums text-[var(--ls-t1)]">{dinero(r.valor, { decimales: 0 })}</span>
+                    <span className="w-[34px] text-right tabular-nums text-[var(--ls-t4)]">{Math.round((r.valor / expenseTotal) * 100)} %</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
-            {/* Filas con una categoría que esta pantalla ya no pinta —las
-                viejas de «equipo» si la migración 112 todavía no se ha
-                pegado, o si alguien ha deshecho la importación—. No suman al
-                total (los sueldos ya entran por el bloque de arriba y se
-                contarían dos veces), pero tampoco se callan: el importe está
-                escrito en la base y quien mira el mes tiene que saberlo. */}
+          <div className="space-y-2 px-3 pb-3">
+            {/* Va el primero: es el gasto más grande del mes y lo primero que se mira. No son filas, es un cálculo de Control empleados. */}
+            <div className="rounded-xl border border-[var(--ls-linea)] p-2.5" style={{ borderLeft: `3px solid ${COLOR_ESTADO.azul}` }}>
+              <EmployeesMonthBlock
+                period={period}
+                total={employeeTotals[period] ?? null}
+                cells={employeeCells[period] ?? []}
+                detail={employeeDetail}
+                usdEur={usdEur}
+                loading={employeesLoading}
+                pendingSetup={initialEmployeeCost.pendingSetup}
+              />
+            </div>
+
+            {/* Filas con una categoría que esta pantalla ya no pinta —las viejas de «equipo» si la migración 112 todavía no se ha pegado—.
+                No suman al total (los sueldos ya entran por el bloque de arriba y se contarían dos veces), pero tampoco se callan. */}
             {(strayExpenses.length > 0 || strayOtherMonths > 0) && (
-              <div className="rounded-lg border border-yellow-500/30 bg-yellow-400/[0.06] px-2.5 py-2">
-                <p className="flex items-center gap-1.5 text-[11px] font-semibold text-yellow-200">
-                  <AlertTriangle className="h-3 w-3 flex-shrink-0" />
+              <div className="rounded-xl border px-3 py-2" style={{ borderColor: velo('ambar', 35), background: velo('ambar', 7) }}>
+                <p className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: COLOR_ESTADO.ambar }}>
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                   Gastos con una categoría retirada
                 </p>
-                <p className="mt-1 text-[10px] text-white/55 leading-relaxed">
+                <p className="mt-1 text-[11px] leading-relaxed text-[var(--ls-t3)]">
                   {strayExpenses.length > 0 ? (
                     <>
-                      {strayExpenses.length}{' '}
-                      {strayExpenses.length === 1 ? 'fila' : 'filas'} de {periodLabel(period)} por{' '}
-                      <strong className="text-white/80">{eurosPrecise(strayTotal)}</strong>. No
-                      están sumadas arriba: si son sueldos, ya entran por «Empleados al mes» y
-                      contarlas otra vez doblaría el gasto del mes.
+                      {strayExpenses.length} {strayExpenses.length === 1 ? 'fila' : 'filas'} de {periodLabel(period)} por{' '}
+                      <strong className="text-[var(--ls-t1)]">{dinero(strayTotal)}</strong>. No están sumadas arriba: si son sueldos, ya entran por
+                      «Empleados al mes» y contarlas otra vez doblaría el gasto del mes.
                     </>
                   ) : (
-                    <>
-                      Este mes no tiene ninguna, pero quedan {strayOtherMonths} en otros meses.
-                    </>
+                    <>Este mes no tiene ninguna, pero quedan {strayOtherMonths} en otros meses.</>
                   )}{' '}
                   Lanza la migración 112 o cámbialas de categoría en la base.
                 </p>
                 {strayExpenses.length > 0 && (
                   <div className="mt-1.5 space-y-0.5">
                     {strayExpenses.map((e) => (
-                      <p
-                        key={e.id}
-                        className="flex items-center justify-between gap-2 text-[10px] text-white/45"
-                      >
+                      <p key={e.id} className="flex items-center justify-between gap-2 text-[11px] text-[var(--ls-t3)]">
                         <span className="truncate">
                           {e.concept} · {e.category}
                         </span>
-                        <span className="tabular-nums flex-shrink-0">
-                          {eurosPrecise(expenseInEuros(e, usdEur))}
-                        </span>
+                        <span className="shrink-0 tabular-nums">{dinero(expenseInEuros(e, usdEur))}</span>
                       </p>
                     ))}
                   </div>
@@ -1159,40 +1341,30 @@ export function TreasuryBoard({
             {EXPENSE_CATEGORIES.map((cat) => {
               const rows = periodExpenses.filter((e) => e.category === cat)
               const subtotal = rows.reduce((s, e) => s + expenseInEuros(e, usdEur), 0)
+              const tonoCat = TONO_GASTO[cat]
               return (
-                <div key={cat} className="rounded-xl border border-white/[0.06] bg-white/[0.015] p-2.5" style={{ borderLeft: `3px solid ${EXPENSE_COLORS[cat]}` }}>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="flex items-center gap-1.5 text-[12px] font-semibold text-white/75">
-                      <span
-                        className="h-2 w-2 rounded-sm"
-                        style={{ backgroundColor: EXPENSE_COLORS[cat] }}
-                      />
-                      {EXPENSE_LABELS[cat]}
-                    </span>
+                <div key={cat} className="rounded-xl border border-[var(--ls-linea)] p-2.5" style={{ borderLeft: `3px solid ${COLOR_ESTADO[tonoCat]}` }}>
+                  <div className="mb-1 flex items-center justify-between gap-2 px-1">
+                    <span className="text-[12.5px] font-semibold text-[var(--ls-t1)]">{EXPENSE_LABELS[cat]}</span>
                     <span className="flex items-center gap-2">
-                      <span className="text-[12px] font-medium text-white/65 tabular-nums">
-                        {eurosPrecise(subtotal)}
-                      </span>
+                      <span className="text-[12.5px] font-semibold tabular-nums text-[var(--ls-t2)]">{dinero(subtotal)}</span>
                       <button
                         type="button"
                         onClick={() => addExpense(cat)}
-                        className="h-6 w-6 rounded-md flex items-center justify-center text-white/45 hover:text-white bg-white/[0.04] hover:bg-[#FF6600]/30 transition-colors"
+                        className="grid h-6 w-6 place-items-center rounded-md text-[var(--ls-t3)] transition-colors hover:bg-[var(--ls-acc-suave)] hover:text-[var(--ls-acc)]"
                         title={`Añadir gasto de ${EXPENSE_LABELS[cat].toLowerCase()}`}
                       >
-                        <Plus className="h-3 w-3" />
+                        <Plus className="h-3.5 w-3.5" />
                       </button>
                     </span>
                   </div>
 
                   {rows.length === 0 ? (
-                    <p className="text-[11px] text-white/25 pl-1">Sin gastos · pulsa + para añadir uno</p>
+                    <p className="px-1 text-[11.5px] text-[var(--ls-t4)]">Sin gastos · pulsa + para añadir uno</p>
                   ) : (
-                    <div className="space-y-0.5">
+                    <div className="space-y-px">
                       {rows.map((e) => (
-                        <div
-                          key={e.id}
-                          className="group flex items-center gap-1 rounded px-1 py-0.5 hover:bg-white/[0.03] transition-colors"
-                        >
+                        <div key={e.id} className="group flex items-center gap-1 rounded-lg transition-colors hover:bg-[var(--ls-sup2)]">
                           <input
                             defaultValue={e.concept}
                             onBlur={(ev) => {
@@ -1200,36 +1372,44 @@ export function TreasuryBoard({
                               if (v && v !== e.concept) saveExpense(e.id, { concept: v })
                             }}
                             placeholder="Concepto"
-                            className="flex-1 min-w-[80px] bg-transparent hover:bg-white/[0.05] focus:bg-white/[0.08] border border-transparent focus:border-[#FF6600] rounded px-1.5 py-1 text-[12px] text-white/80 outline-none transition-colors placeholder:text-white/20"
+                            className={`${campoEnLinea} min-w-[80px] flex-1 text-[var(--ls-t2)]`}
                           />
+                          {/* Si se repite cada mes: es lo que copia «Traer del mes anterior» */}
+                          <button
+                            type="button"
+                            onClick={() => saveExpense(e.id, { is_recurring: !e.is_recurring })}
+                            className="grid h-6 w-6 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--ls-sup3)]"
+                            style={{ color: e.is_recurring ? COLOR_ESTADO.cian : 'var(--ls-t4)', opacity: e.is_recurring ? 1 : 0.6 }}
+                            title={e.is_recurring ? 'Se repite cada mes: «Traer del mes anterior» lo copia. Pulsa para que sea solo de este mes' : 'Solo de este mes. Pulsa para que se repita cada mes'}
+                          >
+                            <Repeat className="h-3 w-3" />
+                          </button>
                           <input
-                            defaultValue={String(e.amount)}
+                            defaultValue={conComa(e.amount)}
                             onBlur={(ev) => {
                               const parsed = Number(ev.target.value.replace(',', '.')) || 0
                               if (parsed !== Number(e.amount)) saveExpense(e.id, { amount: parsed })
                             }}
                             inputMode="decimal"
-                            className={`${numInputBase} w-[74px] flex-shrink-0`}
+                            className={`${campoNumero} w-[78px] shrink-0`}
                           />
                           <button
                             type="button"
-                            onClick={() =>
-                              saveExpense(e.id, { currency: e.currency === 'EUR' ? 'USD' : 'EUR' })
-                            }
-                            className="w-6 flex-shrink-0 text-[11px] font-semibold text-white/45 hover:text-white transition-colors"
+                            onClick={() => saveExpense(e.id, { currency: e.currency === 'EUR' ? 'USD' : 'EUR' })}
+                            className="w-5 shrink-0 text-[12px] font-semibold text-[var(--ls-t3)] transition-colors hover:text-[var(--ls-t1)]"
                             title="Cambiar divisa"
                           >
                             {e.currency === 'USD' ? '$' : '€'}
                           </button>
-                          {/* En dólares se enseña también el equivalente, que es
-                              lo que suma al total del mes */}
-                          <span className="w-[62px] flex-shrink-0 text-right text-[10px] text-white/30 tabular-nums">
-                            {e.currency === 'USD' ? eurosPrecise(expenseInEuros(e, usdEur)) : ''}
+                          {/* En dólares se enseña también el equivalente, que es lo que suma al total del mes */}
+                          <span className="w-[64px] shrink-0 text-right text-[10.5px] tabular-nums text-[var(--ls-t4)]">
+                            {e.currency === 'USD' ? dinero(expenseInEuros(e, usdEur)) : ''}
                           </span>
                           <button
                             type="button"
                             onClick={() => removeExpense(e.id)}
-                            className="h-5 w-5 flex-shrink-0 rounded flex items-center justify-center text-white/20 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all"
+                            className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--ls-t4)] opacity-0 transition hover:text-[var(--ls-e-rojo)] focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                            title="Borrar este gasto"
                           >
                             <Trash2 className="h-3 w-3" />
                           </button>
@@ -1242,13 +1422,13 @@ export function TreasuryBoard({
             })}
           </div>
 
-          <div className="px-4 py-3 border-t border-white/10 bg-white/[0.02] flex items-center justify-between flex-shrink-0">
-            <span className="text-[11px] uppercase tracking-wider text-white/40">
-              Total gastos
+          <div className="flex items-center justify-between border-t border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-4 py-2.5">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--ls-t4)]">Total gastos</span>
+            <span className="text-[15px] font-bold tabular-nums" style={{ color: COLOR_ESTADO.rojo }}>
+              {dinero(expenseTotal)}
             </span>
-            <span className="text-red-300 font-bold text-[18px] tabular-nums">{eurosPrecise(expenseTotal)}</span>
           </div>
-        </div>
+        </Tarjeta>
       </div>
 
       {evolucionAbierta && (
@@ -1264,5 +1444,59 @@ export function TreasuryBoard({
         />
       )}
     </div>
+  )
+}
+
+/** «894,47»: el número tal cual, con la coma de aquí (al guardar se vuelve a leer con coma o con punto) */
+const conComa = (n: number | string) => String(n).replace('.', ',')
+
+/** Una de las cuatro cifras del mes. `apagada`: le falta el coste del equipo. `aviso`: es cierta, pero el mes sigue corriendo */
+function Cifra({
+  icono: Icono,
+  titulo,
+  valor,
+  tono,
+  nota,
+  aviso,
+  avisoTitulo,
+  apagada,
+  destacada,
+}: {
+  icono: LucideIcon
+  titulo: string
+  valor: string
+  tono: TonoEstado
+  nota?: ReactNode
+  aviso?: string | false
+  avisoTitulo?: string
+  apagada?: boolean
+  destacada?: boolean
+}) {
+  return (
+    <Tarjeta acento={tono} className="px-4 py-3.5" style={destacada ? { borderColor: velo(tono, 45) } : undefined}>
+      <div className="flex items-center gap-2">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg" style={{ background: velo(tono, 15), color: COLOR_ESTADO[tono] }}>
+          <Icono className="h-[15px] w-[15px]" />
+        </span>
+        <span className="min-w-0 truncate text-[12px] font-medium text-[var(--ls-t3)]">{titulo}</span>
+      </div>
+      <div
+        className={`mt-2.5 truncate text-[22px] font-semibold leading-none tracking-[-0.02em] tabular-nums sm:text-[28px] ${apagada ? 'opacity-50' : ''}`}
+        style={{ color: tono === 'gris' ? 'var(--ls-t1)' : COLOR_ESTADO[tono] }}
+        title={apagada ? 'Falta por sumar el coste del equipo de este mes' : undefined}
+      >
+        {valor}
+      </div>
+      <div className="mt-1.5 min-h-[17px] truncate text-[11.5px] text-[var(--ls-t3)]">
+        {aviso ? (
+          <span className="inline-flex items-center gap-1" style={{ color: COLOR_ESTADO.ambar }} title={avisoTitulo}>
+            <Clock className="h-3 w-3 shrink-0" />
+            {aviso}
+          </span>
+        ) : (
+          nota
+        )}
+      </div>
+    </Tarjeta>
   )
 }

@@ -63,11 +63,11 @@ export function EvolucionModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="w-full max-w-5xl rounded-2xl border border-white/10 bg-[#0d0d0d] shadow-2xl">
+      <div className="w-full max-w-5xl rounded-2xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] shadow-2xl">
         <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
           <div>
-            <h3 className="text-[15px] font-semibold text-white">Evolución de los últimos 12 meses</h3>
-            <p className="text-[11px] text-white/40">Pasa el ratón por un mes para ver sus cifras · pulsa para abrirlo</p>
+            <h3 className="text-[15px] font-semibold text-[var(--ls-t1)]">Evolución de los últimos 12 meses</h3>
+            <p className="text-[11px] text-[var(--ls-t4)]">Pasa el ratón por un mes para ver sus cifras · pulsa para abrirlo</p>
           </div>
           <div className="flex items-center gap-2">
             {(Object.keys(COLOR) as Serie[]).map((s) => (
@@ -76,14 +76,14 @@ export function EvolucionModal({
                 type="button"
                 onClick={() => setActivas((a) => ({ ...a, [s]: !a[s] }))}
                 className={`h-7 px-3 rounded-full border text-[12px] flex items-center gap-1.5 transition-colors ${
-                  activas[s] ? 'border-white/20 bg-white/[0.06] text-white' : 'border-white/10 text-white/35 hover:text-white/70'
+                  activas[s] ? 'border-[var(--ls-linea2)] bg-[var(--ls-sup3)] text-[var(--ls-t1)]' : 'border-[var(--ls-linea)] text-[var(--ls-t4)] hover:text-[var(--ls-t2)]'
                 }`}
               >
                 <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: COLOR[s], opacity: activas[s] ? 1 : 0.35 }} />
                 {NOMBRE[s]}
               </button>
             ))}
-            <button type="button" onClick={onClose} className="h-8 w-8 rounded-full flex items-center justify-center text-white/50 hover:text-white hover:bg-white/10">
+            <button type="button" onClick={onClose} className="h-8 w-8 rounded-full flex items-center justify-center text-[var(--ls-t3)] hover:text-[var(--ls-t1)] hover:bg-[var(--ls-sup3)]">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -143,13 +143,13 @@ export function EvolucionModal({
 
           {h && hover != null && (
             <div
-              className="pointer-events-none absolute top-3 rounded-xl border border-white/15 bg-[#161616]/95 px-3 py-2 text-[12px] shadow-xl"
+              className="pointer-events-none absolute top-3 rounded-xl border border-[var(--ls-linea)] bg-[#161616]/95 px-3 py-2 text-[12px] shadow-xl"
               style={{ left: `${Math.min(78, Math.max(2, ((xc(hover) / W) * 100) - 10))}%` }}
             >
-              <p className="font-semibold text-white capitalize mb-1">{periodLabel(h.key)}</p>
-              <p className="flex justify-between gap-6"><span className="text-green-300">Ingresos</span><span className="tabular-nums text-white">{eurosPrecise(h.income)}</span></p>
-              <p className="flex justify-between gap-6"><span className="text-red-300">Gastos</span><span className="tabular-nums text-white">{eurosPrecise(h.expense)}</span></p>
-              <p className="flex justify-between gap-6 border-t border-white/10 mt-1 pt-1"><span className="text-white/70">Beneficio</span><span className={`tabular-nums font-semibold ${h.profit < 0 ? 'text-red-300' : 'text-white'}`}>{eurosPrecise(h.profit)}</span></p>
+              <p className="font-semibold text-[var(--ls-t1)] capitalize mb-1">{periodLabel(h.key)}</p>
+              <p className="flex justify-between gap-6"><span className="text-green-300">Ingresos</span><span className="tabular-nums text-[var(--ls-t1)]">{eurosPrecise(h.income)}</span></p>
+              <p className="flex justify-between gap-6"><span className="text-red-300">Gastos</span><span className="tabular-nums text-[var(--ls-t1)]">{eurosPrecise(h.expense)}</span></p>
+              <p className="flex justify-between gap-6 border-t border-[var(--ls-linea)] mt-1 pt-1"><span className="text-[var(--ls-t2)]">Beneficio</span><span className={`tabular-nums font-semibold ${h.profit < 0 ? 'text-red-300' : 'text-[var(--ls-t1)]'}`}>{eurosPrecise(h.profit)}</span></p>
             </div>
           )}
         </div>
@@ -158,8 +158,8 @@ export function EvolucionModal({
           {(['income', 'expense', 'profit'] as Serie[]).map((s) => {
             const total = puntos.reduce((acc, p) => acc + p[s], 0)
             return (
-              <div key={s} className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2">
-                <p className="text-[10px] uppercase tracking-wider text-white/40">{NOMBRE[s]} · 12 meses</p>
+              <div key={s} className="rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-2">
+                <p className="text-[10px] uppercase tracking-wider text-[var(--ls-t4)]">{NOMBRE[s]} · 12 meses</p>
                 <p className="text-[18px] font-bold tabular-nums" style={{ color: s === 'profit' ? '#fff' : COLOR[s] }}>{eurosPrecise(total)}</p>
               </div>
             )
