@@ -15,6 +15,7 @@ import {
   importeDeInformes,
 } from './logica'
 import type { ContactoZoho, FacturaZoho, FilaFacturacion, InformeDeComision, Tablero } from './tipos'
+import { quitadosEn } from '@/lib/types/treasury'
 
 export interface ContactoCrudo {
   contact_id: string
@@ -145,6 +146,17 @@ export async function cargarTablero(period: string): Promise<Tablero> {
       .order('position', { ascending: true, nullsFirst: false })
     clientes = (data as FilaCliente[] | null) ?? []
   }
+
+  /**
+   * Los quitados de este mes en Tesorería (migración 373) tampoco se facturan: con la misma regla, la última fila hasta
+   * este mes manda. `*` para que antes de lanzar la migración no falle (sin la columna, nadie está quitado).
+   */
+  const historial = await service.from('treasury_client_months').select('*').lte('period', period)
+  const quitados = quitadosEn(
+    (historial.data ?? []) as { client_id: string; period: string; fee: number | null; commission: number | null; quitado?: boolean }[],
+    period
+  )
+  clientes = clientes.filter((c) => !quitados.has(c.id))
 
   /** Los subencargos del mes (migración 328). Sin la tabla, ninguno: el tablero sale como antes */
   const subencargosRes = await service

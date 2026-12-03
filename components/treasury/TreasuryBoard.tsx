@@ -20,6 +20,7 @@ import {
   CalendarDays,
   BarChart3,
   ChevronDown,
+  Undo2,
 } from 'lucide-react'
 import {
   TreasuryClient,
@@ -35,6 +36,7 @@ import {
   previousPeriod,
   eurosPrecise,
   expenseInEuros,
+  quitadosEn,
 } from '@/lib/types/treasury'
 import {
   cellsForPeriod,
@@ -91,8 +93,8 @@ export function TreasuryBoard({
   const [expenses, setExpenses] = useState(initialExpenses)
   const [offset, setOffset] = useState(0)
   const [busy, setBusy] = useState(false)
-  // Qué clientes se ven en la tabla: todos, o solo a los que aún falta enviar / cobrar la factura
-  const [filtro, setFiltro] = useState<'todos' | 'sin_enviar' | 'sin_cobrar'>('todos')
+  // Qué clientes se ven en la tabla: todos, solo a los que aún falta enviar / cobrar la factura, o los quitados del mes
+  const [filtro, setFiltro] = useState<'todos' | 'sin_enviar' | 'sin_cobrar' | 'quitados'>('todos')
   const [evolucionAbierta, setEvolucionAbierta] = useState(false)
 
   const period = useMemo(() => periodKey(offset), [offset])
@@ -187,12 +189,24 @@ export function TreasuryBoard({
     [strayExpenses, usdEur]
   )
 
+  /** Los quitados de este mes (migración 373): no salen en la tabla ni suman, y se arrastran a los meses siguientes */
+  const quitados = useMemo(() => quitadosEn(months, period), [months, period])
+
   const visibleClients = useMemo(
     () =>
       clients
-        .filter((c) => c.is_active || monthByClient.has(c.id))
+        .filter((c) => !quitados.has(c.id) && (c.is_active || monthByClient.has(c.id)))
         .sort((a, b) => (a.position ?? 999) - (b.position ?? 999)),
-    [clients, monthByClient]
+    [clients, monthByClient, quitados]
+  )
+
+  /** Los que saldrían este mes si no estuvieran quitados: la pestaña «Quitados», para devolverlos */
+  const clientesQuitados = useMemo(
+    () =>
+      clients
+        .filter((c) => quitados.has(c.id) && (c.is_active || monthByClient.has(c.id)))
+        .sort((a, b) => (a.position ?? 999) - (b.position ?? 999)),
+    [clients, monthByClient, quitados]
   )
 
   const income = useMemo(
@@ -333,8 +347,10 @@ export function TreasuryBoard({
   }, [employeesMissing, offset])
 
   // ---------- Guardado ----------
-  async function saveMonth(clientId: string, patch: Partial<TreasuryClientMonth>) {
+  async function saveMonth(clientId: string, patch: Partial<TreasuryClientMonth>): Promise<boolean> {
     const existing = monthByClient.get(clientId)
+    // Tocar algo de un mes quitado (un fee, una casilla) lo devuelve: si se le apunta algo, ese mes es cliente
+    if (existing?.quitado && !('quitado' in patch)) patch = { ...patch, quitado: false }
     try {
       const { data, error } = await supabase
         .from('treasury_client_months')
@@ -360,10 +376,46 @@ export function TreasuryBoard({
           ? prev.map((m) => (m.id === row.id ? row : m))
           : [...prev, row]
       )
+      return true
     } catch (err) {
       console.error('Error guardando el mes del cliente:', err)
-      toast.error('No se pudo guardar')
+      const sinColumna = 'quitado' in patch && JSON.stringify(err).includes('quitado')
+      toast.error(sinColumna ? 'Falta lanzar la migración 373 (quitar clientes del mes)' : 'No se pudo guardar')
+      return false
     }
+  }
+
+  /**
+   * QUITAR UN CLIENTE DEL MES. No se borra el cliente ni se tocan los meses anteriores: su fila de este mes se vacía y se
+   * marca, y deja de salir aquí y en los meses siguientes hasta que se devuelva desde «Quitados».
+   */
+  async function quitarDelMes(c: TreasuryClient) {
+    const susExtras = extrasDelMes.get(c.id) ?? []
+    if (susExtras.length > 0) {
+      toast.error(
+        `${c.name} tiene ${susExtras.length === 1 ? 'un subencargo' : `${susExtras.length} subencargos`} en ${periodLabel(period)}: quítalos antes`
+      )
+      return
+    }
+    const m = monthByClient.get(c.id)
+    const importe = (Number(m?.fee) || 0) + (Number(m?.commission) || 0)
+    if (importe > 0 || m?.invoice_sent || m?.paid) {
+      const zoho = m?.invoice_sent ? ' Su factura de Zoho no se toca: si sobra, anúlala en Facturación.' : ''
+      if (!window.confirm(`¿Quitar a ${c.name} de ${periodLabel(period)}? Se borra lo apuntado este mes (${eurosPrecise(importe)}).${zoho}`)) return
+    }
+    const antes: Partial<TreasuryClientMonth> = m
+      ? { fee: m.fee, commission: m.commission, invoice_sent: m.invoice_sent, paid: m.paid, quitado: false }
+      : { quitado: false }
+    const ok = await saveMonth(c.id, { fee: null, commission: null, invoice_sent: false, paid: false, quitado: true })
+    if (!ok) return
+    toast.success(`${c.name} fuera de ${periodLabel(period)}`, {
+      description: 'Tampoco saldrá en los meses siguientes. Lo puedes devolver desde «Quitados».',
+      action: { label: 'Deshacer', onClick: () => void saveMonth(c.id, antes) },
+    })
+  }
+
+  async function devolverAlMes(c: TreasuryClient) {
+    if (await saveMonth(c.id, { quitado: false })) toast.success(`${c.name} vuelve a ${periodLabel(period)}`)
   }
 
   async function saveClient(id: string, patch: Partial<TreasuryClient>) {
@@ -459,6 +511,8 @@ export function TreasuryBoard({
       // facturó el mes anterior, sigue siendo cliente este mes.
       const newMonths = clients
         .map((c) => {
+          // Al quitado no se le trae: si se quitó, es que ya no factura
+          if (quitados.has(c.id)) return null
           const existing = monthByClient.get(c.id)
           if (existing && existing.fee != null) return null
           const fee = prevMonths.find((m) => m.client_id === c.id)?.fee ?? c.default_fee ?? null
@@ -548,11 +602,16 @@ export function TreasuryBoard({
     (totalDelMes(c) > 0 && !monthByClient.get(c.id)?.paid) || (extrasDelMes.get(c.id) ?? []).some((x) => Number(x.amount) > 0 && !x.paid)
   const sinEnviar = visibleClients.filter(faltaEnviar).length
   const sinCobrar = visibleClients.filter(faltaCobrar).length
-  const shownClients = visibleClients.filter((c) => {
-    if (filtro === 'sin_enviar') return faltaEnviar(c)
-    if (filtro === 'sin_cobrar') return faltaCobrar(c)
-    return true
-  })
+  // Si se devuelve el último quitado, la pestaña desaparece y se vuelve a «Todos»
+  const filtroReal = filtro === 'quitados' && clientesQuitados.length === 0 ? 'todos' : filtro
+  const shownClients =
+    filtroReal === 'quitados'
+      ? clientesQuitados
+      : visibleClients.filter((c) => {
+          if (filtroReal === 'sin_enviar') return faltaEnviar(c)
+          if (filtroReal === 'sin_cobrar') return faltaCobrar(c)
+          return true
+        })
 
   function desplegar(id: string) {
     setDesplegados((prev) => {
@@ -775,13 +834,15 @@ export function TreasuryBoard({
                 ['todos', 'Todos', visibleClients.length],
                 ['sin_enviar', 'Sin enviar', sinEnviar],
                 ['sin_cobrar', 'Sin cobrar', sinCobrar],
-              ] as const).map(([id, label, n]) => (
+                ['quitados', 'Quitados', clientesQuitados.length],
+              ] as const).filter(([id, , n]) => id !== 'quitados' || n > 0).map(([id, label, n]) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setFiltro(id)}
+                  title={id === 'quitados' ? `Clientes quitados de ${periodLabel(period)}: desde aquí se devuelven` : undefined}
                   className={`h-6 px-2.5 rounded-full text-[11px] font-medium normal-case tracking-normal flex items-center gap-1.5 transition-colors ${
-                    filtro === id ? 'bg-white/12 bg-white/10 text-white' : 'text-white/45 hover:text-white hover:bg-white/[0.05]'
+                    filtroReal === id ? 'bg-white/12 bg-white/10 text-white' : 'text-white/45 hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
                   {label}
@@ -872,6 +933,25 @@ export function TreasuryBoard({
                           {susExtras.length > 0 && (
                             <button type="button" onClick={() => desplegar(c.id)} className="shrink-0 text-[10px] text-[#FF8A3D] hover:underline" title={susExtras.map((x) => `${x.concept}: ${eurosPrecise(Number(x.amount))}`).join('\n')}>
                               {susExtras.length} {susExtras.length === 1 ? 'subencargo' : 'subencargos'}
+                            </button>
+                          )}
+                          {filtroReal === 'quitados' ? (
+                            <button
+                              type="button"
+                              onClick={() => void devolverAlMes(c)}
+                              className="shrink-0 h-5 px-1.5 rounded flex items-center gap-1 text-[10px] font-medium text-[#FF8A3D] hover:bg-[#FF6600]/10 transition-colors"
+                              title={`Volver a poner a ${c.name} en ${periodLabel(period)}`}
+                            >
+                              <Undo2 className="h-3 w-3" /> Devolver
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void quitarDelMes(c)}
+                              className="shrink-0 h-5 w-5 rounded flex items-center justify-center text-white/30 hover:text-red-400 hover:bg-red-500/10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition"
+                              title={`Quitar a ${c.name} de ${periodLabel(period)} (el cliente no se borra)`}
+                            >
+                              <Trash2 className="h-3 w-3" />
                             </button>
                           )}
                         </span>

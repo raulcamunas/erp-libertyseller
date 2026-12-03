@@ -35,6 +35,33 @@ export interface TreasuryClientMonth {
   invoice_sent: boolean
   paid: boolean
   notes: string | null
+  /** Quitado de este mes (migración 373). Antes de lanzarla no viene */
+  quitado?: boolean
+}
+
+type FilaDeMes = { client_id: string; period: string; fee: number | null; commission: number | null; quitado?: boolean | null }
+
+/**
+ * UNA FILA QUITADA (migración 373): marcada y SIN importes. Si luego entra un fee o una comisión —el informe de comisiones
+ * escribe solo—, ese mes vuelve a contar: con dinero apuntado, ese mes sí es cliente.
+ */
+export function filaQuitada(m: FilaDeMes | undefined): boolean {
+  return Boolean(m?.quitado) && m?.fee == null && m?.commission == null
+}
+
+/**
+ * LOS CLIENTES QUITADOS EN UN MES: los que tienen como última fila hasta ese mes (incluido) una quitada. Así quitar a
+ * alguien en diciembre lo saca también de enero y de lo que venga, hasta que tenga una fila propia o se devuelva; los
+ * meses anteriores no cambian.
+ */
+export function quitadosEn(filas: FilaDeMes[], period: string): Set<string> {
+  const ultima = new Map<string, FilaDeMes>()
+  for (const m of filas) {
+    if (m.period > period) continue
+    const u = ultima.get(m.client_id)
+    if (!u || m.period > u.period) ultima.set(m.client_id, m)
+  }
+  return new Set([...ultima.values()].filter(filaQuitada).map((m) => m.client_id))
 }
 
 /**
