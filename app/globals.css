@@ -6123,12 +6123,32 @@ html.light {
 .im-editor-auto input { width: 18px; height: 18px; accent-color: var(--ls-acc); }
 .im-editor .im-edicion-ayuda { margin: 0 2px; }
 
-/* SELLERBOARD · MODO DEMOSTRACIÓN (components/ventas/demo.tsx): nombres de cuentas y productos, SKU, ASIN, pedidos y fotos, difuminados.
-   El atributo solo está puesto mientras el Sellerboard está abierto y en demostración; las cifras no llevan la clase y se ven tal cual */
+/* SELLERBOARD · MODO DEMOSTRACIÓN (components/ventas/demo.tsx): nombres de cuentas y productos, SKU, ASIN, pedidos y fotos, tapados.
+   El atributo solo está puesto mientras el Sellerboard está abierto y en demostración; las cifras no llevan la clase y se ven tal cual.
+   4 dic 2026: el difuminado se veía «muy borroso». Ahora cada nombre es una barra redondeada suave del ancho de su texto (el texto sigue ahí, transparente,
+   así la barra mide lo mismo y nada se mueve) y cada foto un recuadro neutro. Mismo tono en claro y en oscuro (sale de --ls-t1). */
 html[data-ventas-demo] .ls-velo {
-  filter: blur(6px);
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  text-decoration: none !important;
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--ls-t1) 15%, transparent), color-mix(in srgb, var(--ls-t1) 8%, transparent));
+  background-repeat: no-repeat;
+  /* Más fina que la línea: entre el nombre y lo de debajo queda aire */
+  background-size: 100% 0.8em;
+  background-position: 0 55%;
+  border-radius: 999px;
+  width: fit-content;
+  max-width: 100%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   user-select: none;
 }
+html[data-ventas-demo] .ls-velo .ls-velo {
+  background-image: none;
+}
 html[data-ventas-demo] [data-imagen-producto] {
-  filter: blur(7px);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ls-t1) 14%, var(--ls-sup2)), color-mix(in srgb, var(--ls-t1) 6%, var(--ls-sup2))) !important;
+}
+html[data-ventas-demo] [data-imagen-producto] > * {
+  opacity: 0 !important;
 }
