@@ -22,7 +22,7 @@ import { fail, type AmazonSession } from '@/lib/amazon/api'
 import { esCeo } from '@/lib/usuarios/ceo'
 
 export const APP_CUENTAS = 'cuentas'
-export const APPS_DE_CUENTAS = [APP_CUENTAS, 'marketing-test', 'seo-test', 'cumplimiento', 'buybox'] as const
+export const APPS_DE_CUENTAS = [APP_CUENTAS, 'marketing-test', 'seo-test', 'cumplimiento', 'buybox', 'informes-clientes'] as const
 export type AppDeCuentas = (typeof APPS_DE_CUENTAS)[number]
 
 /** PURO. ¿Abre esta app? `tieneCasilla` = su fila en user_app_permissions con can_access */
@@ -42,6 +42,11 @@ export async function entraEnApp(supabase: Supa, userId: string, rol: string | n
   return puedeLlevarCuentas(rol, puesto, Boolean((data as { can_access?: boolean } | null)?.can_access))
 }
 
+/** SOLO SERVIDOR. Informes Clientes la abre quien tenga su casilla o la de Cuentas de clientes: preparar y enviar informes es parte de llevar la cuenta */
+export async function entraEnInformes(supabase: Supa, userId: string, rol: string | null | undefined, puesto: string | null | undefined): Promise<boolean> {
+  return (await entraEnApp(supabase, userId, rol, puesto, 'informes-clientes')) || (await entraEnApp(supabase, userId, rol, puesto, APP_CUENTAS))
+}
+
 /** SOLO SERVIDOR. La guarda de las rutas de API de las cuatro apps. Devuelve la sesión con la misma forma que requireAmazonAdmin() */
 export async function requireAppDeCuentas(app: AppDeCuentas): Promise<AmazonSession | NextResponse> {
   const supabase = await createClient()
@@ -52,7 +57,8 @@ export async function requireAppDeCuentas(app: AppDeCuentas): Promise<AmazonSess
   const { data: perfil } = await supabase.from('profiles').select('role, puesto').eq('id', user.id).maybeSingle()
   const p = perfil as { role: string | null; puesto: string | null } | null
   const role = p?.role ?? 'employee'
-  if (!(await entraEnApp(supabase, user.id, role, p?.puesto ?? null, app))) {
+  const entra = app === 'informes-clientes' ? await entraEnInformes(supabase, user.id, role, p?.puesto ?? null) : await entraEnApp(supabase, user.id, role, p?.puesto ?? null, app)
+  if (!entra) {
     return fail(403, 'No tienes concedida esta aplicación. Pídesela a un administrador.')
   }
   return { supabase, userId: user.id, role }

@@ -10,6 +10,8 @@ import { tipoDeSemana, type LineaEjecutada, type TipoDeInforme } from '@/lib/cue
 import { datosDelInforme } from '@/lib/cuentas/informe-datos'
 import { lecturaConIa } from '@/lib/cuentas/informe-ia'
 import { asuntoPorDefecto, borrarBorrador, crearInforme, enviarInforme, guardarBorrador, informePorId, informesDeCliente, urlDelInforme } from '@/lib/cuentas/informes'
+import { crearInforme as crearInformeNuevo } from '@/lib/informes-cliente/servidor'
+import { periodoPropuesto } from '@/lib/informes-cliente/calendario'
 
 /**
  * EL INFORME AL CLIENTE. Quien lleva cuentas (lib/cuentas/acceso.ts).
@@ -88,6 +90,16 @@ export async function POST(request: NextRequest) {
       const tipo = TIPOS.includes(b.tipo as TipoDeInforme) ? (b.tipo as TipoDeInforme) : semana ? tipoDeSemana(semana.semana) : 'semanal'
       // Por defecto acaba el domingo pasado: es lo que Amazon ya ha cerrado y lo que cuenta la semana del ciclo
       const hasta = typeof b.hasta === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.hasta) ? b.hasta : semana ? ventanaDelInforme(semana).hasta : new Date(Date.now() - ((new Date().getUTCDay() || 7) * 86_400_000)).toISOString().slice(0, 10)
+      // Desde el 4 dic 2026 se prepara el informe NUEVO (Informes Clientes: editor del informe y del correo, publicar para el cliente). La página
+      // /dashboard/cuentas/informe/<id> lo manda a su editor. Sin la migración 375, el de antes
+      const desde = semana ? ventanaDelInforme(semana).desde : periodoPropuesto(tipo, hoyIso()).desde
+      const { data: perfil } = await createServiceClient().from('profiles').select('full_name').eq('id', sesion.userId).maybeSingle()
+      try {
+        const nuevo = await crearInformeNuevo({ amazonClientId: c.amazonClientId as string, nombre: c.nombre, tipo, desde, hasta, userId: sesion.userId, firmante: ((perfil as { full_name: string | null } | null)?.full_name ?? '').trim() || null, para: porCliente.get(c.amazonClientId as string)?.correoInformes ?? '' })
+        return NextResponse.json({ ok: true, id: nuevo })
+      } catch (e) {
+        if (!isMissingSchema(e)) throw e
+      }
       const datos = await datosDelInforme({ amazonClientId: c.amazonClientId as string, nombre: c.nombre }, tipo, hasta)
       const lectura = await lecturaConIa(datos)
       const inf = await crearInforme({ amazonClientId: c.amazonClientId as string, datos, lectura: lectura.texto, lecturaIa: lectura.deIa, userId: sesion.userId })

@@ -1,0 +1,126 @@
+/**
+ * LA LECTURA DEL INFORME: el titular y «Cómo ha ido», construidos con las cifras.
+ *
+ * Reglas (Raúl, 4 dic 2026, y las del sistema de documentos de Liberty Seller):
+ *   · Informativo. Nada de «vamos a», «conseguiremos», fechas ni planes.
+ *   · Pone en valor el trabajo de la agencia y lo que ha ido bien: abre con lo conseguido y lo hecho, y lo que ha ido peor se cuenta como cifra
+ *     neutra o no se destaca. NUNCA se inventa ni se cambia una cifra: todo sale de los datos y el cliente lo puede comprobar en Amazon.
+ *   · Nada que abra preguntas innecesarias: sin «lo que señalan los datos» ni avisos (se quitaron el 4 dic 2026).
+ *   · Sin jerga: ni ACoS, ni TACOS, ni «negativizar», ni nombres de campaña internos.
+ */
+import { acosDe, entero, euros, porcentaje, variacion, mesLargo, type InformeCliente } from './tipos'
+
+const pctAbs = (v: number | null) => (v == null ? '—' : porcentaje(Math.abs(v), 0))
+const lista = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`)
+
+export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCliente['lectura'] {
+  const a = d.negocio.actual
+  const b = d.negocio.anterior
+  const pa = d.publicidad.actual
+  const pb = d.publicidad.anterior
+  const mensual = d.tipo === 'mensual'
+  const vVentas = variacion(a.ventas, b.ventas)
+  // Sujeto y comparación con concordancia: «Noviembre 2026 cierra», «La semana cierra», «Estas dos semanas cierran», «Estos 30 días cierran» (el mensual del ciclo)
+  const mesNatural = d.mesNatural ?? mensual
+  const sujeto = mesNatural ? `${capital(mesLargo(d.hasta.slice(0, 7)))} cierra` : d.tipo === 'semanal' ? 'La semana cierra' : d.tipo === 'quincenal' ? 'Estas dos semanas cierran' : `Estos ${d.dias} días cierran`
+  const anteriorTxt = mesNatural ? 'el mes anterior' : d.tipo === 'semanal' ? 'la semana anterior' : d.tipo === 'quincenal' ? 'las dos semanas anteriores' : `los ${d.dias} días anteriores`
+  const anteriorCorto = mesNatural ? 'el mes anterior' : d.tipo === 'semanal' ? 'la anterior' : d.tipo === 'quincenal' ? 'las dos anteriores' : 'los anteriores'
+
+  /* ---------- lo que destaca del mes en el año ---------- */
+  let destacadoMes: string | null = null
+  if (mesNatural) {
+    const mes = d.hasta.slice(0, 7)
+    const meses = d.negocio.serie.filter((x) => x.ventas > 0).slice(-12)
+    const este = meses.find((x) => x.mes === mes)
+    if (este && meses.length >= 4) {
+      const puesto = 1 + meses.filter((x) => x.ventas > este.ventas).length
+      const ambito = meses.every((x) => x.mes.slice(0, 4) === mes.slice(0, 4)) ? 'del año' : 'de los últimos doce meses'
+      const media = meses.reduce((t, x) => t + x.ventas, 0) / meses.length
+      if (puesto <= 3) destacadoMes = `${['el mejor', 'el segundo mejor', 'el tercer mejor'][puesto - 1]} mes ${ambito}`
+      else if (este.ventas > media * 1.02) destacadoMes = `por encima de la media mensual ${ambito}`
+    }
+  }
+
+  /* ---------- titular: siempre con lo que suma ---------- */
+  const n = d.trabajo.total
+  const trabajoTxt = n > 0 ? `${n} ${n === 1 ? 'optimización aplicada' : 'optimizaciones aplicadas'} en la publicidad` : null
+  let titular: string
+  if (vVentas != null && vVentas >= 0.02) titular = `${sujeto} con ${euros(a.ventas)} vendidos, un ${pctAbs(vVentas)} más que ${anteriorCorto}${destacadoMes ? `: ${destacadoMes}` : ''}.`
+  else if (vVentas != null && vVentas > -0.02) titular = `${sujeto} con ${euros(a.ventas)} vendidos, en línea con ${anteriorCorto}${trabajoTxt ? `, y ${trabajoTxt}` : ''}.`
+  else if (destacadoMes) titular = `${sujeto} con ${euros(a.ventas)} vendidos, ${destacadoMes}${trabajoTxt ? `, y ${trabajoTxt}` : ''}.`
+  else titular = `${sujeto} con ${euros(a.ventas)} vendidos${trabajoTxt ? ` y ${trabajoTxt}` : ''}.`
+
+  /* ---------- cómo ha ido ---------- */
+  const puntos: string[] = []
+
+  // 1 · El trabajo, lo primero
+  if (n > 0) {
+    const partes = [...d.trabajo.hecho]
+      .sort((x, y) => y.cantidad - x.cantidad)
+      .slice(0, 3)
+      .map((h) => (h.cantidad === 1 ? `1 ${h.singular}` : `${h.cantidad} ${h.titulo.charAt(0).toLowerCase()}${h.titulo.slice(1)}`))
+    const ahorro = d.trabajo.hecho.find((h) => h.ahorro != null)?.ahorro ?? null
+    puntos.push(
+      `Liberty Seller ha analizado la publicidad a diario y ha aplicado ${n} ${n === 1 ? 'optimización' : 'optimizaciones'}${partes.length ? `: ${lista(partes)}` : ''}${d.trabajo.fichas.length ? `, además de actualizar ${d.trabajo.fichas.length} ${d.trabajo.fichas.length === 1 ? 'ficha' : 'fichas'}` : ''}.${ahorro ? ` Solo con las búsquedas excluidas se dejan de gastar unos ${euros(ahorro)} cada dos semanas en clics que no vendían.` : ''}`,
+    )
+  } else {
+    puntos.push('Liberty Seller ha revisado la cuenta a diario; la publicidad no ha necesitado cambios en el periodo.')
+  }
+
+  // 2 · Lo que ha ido bien, ordenado por lo que pesa
+  const logros: Array<{ peso: number; texto: string }> = []
+  const e = d.mercado?.embudo
+  if (e && e.impresiones.sector > 0 && e.compras.sector > 0) {
+    const ci = e.impresiones.nuestro / e.impresiones.sector
+    const cc = e.compras.nuestro / e.compras.sector
+    if (ci > 0 && cc > ci * 1.3)
+      logros.push({ peso: 90, texto: `En las búsquedas de su sector, el producto se lleva el ${porcentaje(cc)} de las compras con el ${porcentaje(ci)} de lo que se enseña: quien lo ve, lo compra ${(cc / ci).toFixed(1).replace('.', ',')} veces más que la media del mercado.` })
+  }
+  const acA = acosDe(pa)
+  const acB = acosDe(pb)
+  if (acA != null && acB != null && acA < acB * 0.97)
+    logros.push({ peso: 85, texto: `La publicidad es más eficiente: cada 100 € vendidos con anuncio cuestan ${euros(acA * 100)}, frente a ${euros(acB * 100)} ${anteriorTxt}.` })
+  const ganadas = d.mercado?.busquedas.filter((x) => x.etiqueta === 'Búsqueda ganada') ?? []
+  if (ganadas.length)
+    logros.push({ peso: 80, texto: `${ganadas.length === 1 ? 'Hay una búsqueda' : `Hay ${ganadas.length} búsquedas`} en las que la cuenta se lleva más de un tercio de todas las compras, como ${lista(ganadas.slice(0, 2).map((x) => `«${x.consulta}»`))}.` })
+  const vPub = variacion(pa.ventas, pb.ventas)
+  if (vPub != null && vPub >= 0.03) logros.push({ peso: 70, texto: `Las ventas que llegan por la publicidad suben un ${pctAbs(vPub)}, hasta ${euros(pa.ventas)}.` })
+  // Solo si la tasa ya es baja: una tasa alta, aunque baje, abre preguntas
+  if (a.tasaDevolucion != null && b.tasaDevolucion != null && a.tasaDevolucion < b.tasaDevolucion * 0.9 && a.tasaDevolucion <= 0.08)
+    logros.push({ peso: 65, texto: `Las devoluciones bajan del ${porcentaje(b.tasaDevolucion)} al ${porcentaje(a.tasaDevolucion)} de las unidades vendidas.` })
+  const vUds = variacion(a.unidades, b.unidades)
+  if (vUds != null && vUds >= 0.03) logros.push({ peso: 60, texto: `Se han vendido ${entero(a.unidades)} unidades, un ${pctAbs(vUds)} más que ${anteriorTxt}.` })
+  for (const m of d.negocio.mercados) {
+    const v = variacion(m.actual.ventas, m.anterior.ventas)
+    if (v != null && v >= 0.05 && m.actual.ventas >= 100 && d.negocio.mercados.length > 1) logros.push({ peso: 55, texto: `${m.nombre} crece un ${pctAbs(v)}, hasta ${euros(m.actual.ventas)}.` })
+  }
+  if (a.tacos != null && a.tacos < 0.3 && a.ventas > 0) logros.push({ peso: 50, texto: `El ${porcentaje(1 - a.tacos, 0)} de la venta llega de forma orgánica, sin anuncio.` })
+  const vGasto = variacion(pa.gasto, pb.gasto)
+  if (vGasto != null && vGasto <= -0.05) logros.push({ peso: 45, texto: `La inversión en publicidad se ha ajustado a ${euros(pa.gasto)}, un ${pctAbs(vGasto)} menos que ${anteriorTxt}, concentrada en lo que vende.` })
+  const vTicket = variacion(a.ticketMedio, b.ticketMedio)
+  if (vTicket != null && vTicket >= 0.03 && a.ticketMedio != null) logros.push({ peso: 40, texto: `El ticket medio sube a ${euros(a.ticketMedio, 2)}.` })
+  if (a.conversion != null && b.conversion != null && a.conversion > b.conversion * 1.03)
+    logros.push({ peso: 75, texto: `De cada 100 visitas a las fichas salen ${(a.conversion * 100).toFixed(1).replace('.', ',')} unidades, frente a ${(b.conversion * 100).toFixed(1).replace('.', ',')} antes.` })
+  logros.sort((x, y) => y.peso - x.peso)
+  puntos.push(...logros.slice(0, mensual ? 5 : 4).map((x) => x.texto))
+
+  // 3 · Las cifras de base, en neutro (sin destacar lo que baja)
+  const conVenta = d.negocio.mercados.filter((m) => m.actual.ventas > 0)
+  if (conVenta.length > 1) {
+    const [p0, ...resto] = conVenta
+    const otros = resto.filter((m) => m.actual.ventas >= a.ventas * 0.03).slice(0, 2)
+    puntos.push(`${p0.nombre} aporta el ${porcentaje(p0.actual.ventas / Math.max(1, a.ventas), 0)} de la venta (${euros(p0.actual.ventas)})${otros.length ? `, seguida de ${lista(otros.map((m) => `${m.nombre} (${euros(m.actual.ventas)})`))}` : ''}.`)
+  }
+  if (!logros.some((x) => x.texto.includes('unidades, un'))) puntos.push(`${entero(a.unidades)} unidades en ${entero(a.pedidos)} pedidos, con un ticket medio de ${euros(a.ticketMedio, 2)}.`)
+  if (pa.gasto > 0 && !logros.some((x) => x.texto.startsWith('Las ventas que llegan por la publicidad'))) puntos.push(`La publicidad ha traído ${euros(pa.ventas)} en ventas y ${entero(pa.pedidos)} pedidos.`)
+
+  return { titular, puntos, destacadoMes }
+}
+
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
+
+/** Palabras que no pueden salir en lo que lee el cliente (promesas y vocabulario interno) */
+export function textoNoPermitido(texto: string): string[] {
+  const malos = [/\bTACOS\b/i, /\bvamos a\b/i, /\bconseguiremos\b/i, /\blograremos\b/i, /\bgarantiz/i, /\bACoS\b/, /\bbulk\b/i, /\bnegativiz/i, /\bS[1-4]\b/, /\bSOP\b/, /\bLog\b/]
+  return malos.filter((r) => r.test(texto)).map((r) => r.source)
+}

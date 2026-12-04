@@ -46,6 +46,8 @@ import {
   Wallet,
   Settings2,
   ImagePlus,
+  FileChartColumn,
+  BookOpenCheck,
 } from 'lucide-react'
 import { LucideIcon } from 'lucide-react'
 import type { GrupoParaElMenu } from '@/lib/layout/menu'
@@ -390,6 +392,30 @@ export const apps: AppConfig[] = [
     description: 'Cada cliente que llevas: qué toca esta semana, sus cifras, sus tareas y sus avisos',
     icon: BriefcaseBusiness,
     route: '/dashboard/cuentas',
+    status: 'new',
+    category: 'core'
+  },
+  {
+    // INFORMES CLIENTES (4 dic 2026): el calendario de informes de cada cuenta (sigue su ciclo S1–S4), el editor del informe y del correo, publicar
+    // para el cliente y quién de fuera los ve en «Mis informes». Va por casilla como el resto de Gestión de cuentas (lib/cuentas/acceso.ts)
+    id: 'informes-clientes',
+    name: 'Informes Clientes',
+    nombreCorto: 'Informes',
+    description: 'El calendario de informes de cada cliente, el editor del informe y del correo, y publicarlos para que el cliente los vea',
+    icon: FileChartColumn,
+    route: '/dashboard/informes-clientes',
+    status: 'new',
+    category: 'core'
+  },
+  {
+    // MIS INFORMES: la pantalla del CLIENTE (rol 'cliente', como Remesas a FBA). Ve los informes publicados de los clientes de su fila en
+    // informes_accesos (375). No sale en el menú de la agencia ni da nada como casilla (APPS_SIN_EFECTO)
+    id: 'mis-informes',
+    name: 'Mis informes',
+    nombreCorto: 'Informes',
+    description: 'Los informes de tu cuenta de Amazon que te publica Liberty Seller',
+    icon: BookOpenCheck,
+    route: '/dashboard/mis-informes',
     status: 'new',
     category: 'core'
   },
@@ -1056,6 +1082,7 @@ export const PERMISOS_SUELTOS: ReadonlyArray<{ id: string; name: string; descrip
  * tener acceso.
  */
 export const APPS_SIN_EFECTO: ReadonlyMap<string, string> = new Map([
+  ['mis-informes', 'Es la pantalla de los clientes (rol «Cliente»): qué informes ve cada uno se decide en Informes Clientes › Accesos de clientes.'],
   [
     APP_GROWTH,
     'Growth Partner es solo para administradores. Para dar acceso al mapeo de stock, usa la casilla «Mapeo de stock».',
@@ -1115,9 +1142,9 @@ export const GRUPOS_DEL_MENU: readonly GrupoDelMenu[] = [
     id: 'gestion-de-cuentas',
     name: 'Gestión de cuentas',
     // Remesas a FBA vive aquí desde el 24 nov 2026 (Raúl): es parte del día a día de quien lleva la cuenta
-    description: 'Cuentas de clientes, Remesas a FBA, PPC, SEO de fichas, Cumplimiento y Buy Box',
+    description: 'Cuentas de clientes, Informes Clientes, Remesas a FBA, PPC, SEO de fichas, Cumplimiento y Buy Box',
     icon: BriefcaseBusiness,
-    apps: ['cuentas', 'remesas', 'marketing-test', 'seo-test', 'cumplimiento', 'buybox'],
+    apps: ['cuentas', 'informes-clientes', 'remesas', 'marketing-test', 'seo-test', 'cumplimiento', 'buybox'],
     despuesDe: 'correo',
   },
   {

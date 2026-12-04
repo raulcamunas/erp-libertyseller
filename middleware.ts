@@ -214,7 +214,8 @@ export async function middleware(request: NextRequest) {
        * del edificio.
        */
       if (userRole === 'cliente') {
-        if (!pathname.startsWith('/dashboard/remesas')) {
+        // Y sus informes (4 dic 2026, migración 375): qué informes ve lo decide informes_accesos en /api/mis-informes
+        if (!pathname.startsWith('/dashboard/remesas') && !pathname.startsWith('/dashboard/mis-informes')) {
           const url = request.nextUrl.clone()
           url.pathname = '/dashboard/remesas'
           url.search = ''
@@ -302,6 +303,7 @@ export async function middleware(request: NextRequest) {
       // casilla, porque vería las cuentas de los demás clientes. El filtro de verdad es requireAppDeCuentas() en cada ruta de /api.
       if (
         pathname.startsWith('/dashboard/cuentas') ||
+        pathname.startsWith('/dashboard/informes-clientes') ||
         pathname.startsWith('/dashboard/marketing-test') ||
         pathname.startsWith('/dashboard/seo-test') ||
         pathname.startsWith('/dashboard/cumplimiento') ||

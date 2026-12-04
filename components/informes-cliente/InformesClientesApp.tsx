@@ -1,0 +1,542 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
+import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, FileChartColumn, ListChecks, Loader2, Plus, Search, UsersRound } from 'lucide-react'
+import { Boton, CabeceraDeModulo, EstadoVacio, Insignia, PanelLateral, Pestanas, Segmentado } from '@/components/ui-ls'
+import { periodoPropuesto, type Cita } from '@/lib/informes-cliente/calendario'
+import type { FichaInforme } from '@/lib/informes-cliente/servidor'
+import type { TipoInforme } from '@/lib/informes-cliente/tipos'
+import { ESTADO_CITA, fechaCorta, haceRato, NOMBRE_TIPO, nombreMes, pedir, periodoCorto, TONO_TIPO, type EstadoCita } from './comun'
+import { COLOR_ESTADO } from '@/lib/estilo/denso'
+
+/**
+ * INFORMES CLIENTES (Gestión de cuentas, 4 dic 2026). Tres pestañas:
+ *   · Calendario: cada lunes, el informe que toca a cada cliente según su ciclo S1–S4. Un clic prepara el borrador (o lo abre si ya existe).
+ *   · Informes: todos, con su estado; un clic abre el editor.
+ *   · Accesos de clientes: qué clientes ve cada persona con rol «Cliente» en «Mis informes».
+ */
+
+interface ClienteFila {
+  amazonClientId: string
+  nombre: string
+  slug: string
+  cicloInicio: string | null
+  responsable: string | null
+  correoInformes: string | null
+}
+interface Inicio {
+  mes: string
+  rejilla: string[]
+  clientes: ClienteFila[]
+  citas: Cita[]
+  informes: FichaInforme[]
+  falta307: boolean
+  falta375: boolean
+  esAdmin: boolean
+  hoy: string
+}
+type Pestana = 'calendario' | 'informes' | 'accesos'
+
+const DIA = 86_400_000
+const masDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * DIA).toISOString().slice(0, 10)
+const mesMas = (mes: string, n: number) => {
+  const [a, m] = mes.split('-').map(Number)
+  const d = new Date(Date.UTC(a, m - 1 + n, 1))
+  return d.toISOString().slice(0, 7)
+}
+export const rutaDelInforme = (i: Pick<FichaInforme, 'id' | 'version'>) => (i.version === 2 ? `/dashboard/informes-clientes/${i.id}` : `/dashboard/cuentas/informe/${i.id}`)
+
+function estadoDeCita(c: Cita, inf: FichaInforme | undefined, hoy: string): EstadoCita {
+  if (inf) return inf.estado === 'publicado' ? 'publicado' : 'borrador'
+  if (c.dia > hoy) return 'programado'
+  return c.dia >= masDias(hoy, -2) ? 'pendiente' : 'atrasado'
+}
+
+export function InformesClientesApp() {
+  const router = useRouter()
+  const [pestana, setPestana] = useState<Pestana>('calendario')
+  const [mes, setMes] = useState<string | null>(null)
+  const [datos, setDatos] = useState<Inicio | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [cargando, setCargando] = useState(false)
+  const [nuevo, setNuevo] = useState<{ amazonClientId: string; tipo: TipoInforme; desde: string; hasta: string } | null>(null)
+  const [preparando, setPreparando] = useState<string | null>(null)
+
+  const cargar = useCallback(async (m: string | null) => {
+    setCargando(true)
+    try {
+      const d = await pedir<Inicio>(`/api/informes-clientes${m ? `?mes=${m}` : ''}`)
+      setDatos(d)
+      setMes(d.mes)
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setCargando(false)
+    }
+  }, [])
+  useEffect(() => {
+    void cargar(null)
+  }, [cargar])
+
+  /** Prepara el borrador (tarda unos segundos: el motor lee ventas, publicidad, mercado y competencia) y abre el editor */
+  const preparar = useCallback(
+    async (p: { amazonClientId: string; tipo: TipoInforme; desde: string; hasta: string }, clave: string) => {
+      setPreparando(clave)
+      try {
+        const r = await pedir<{ id: string }>('/api/informes-clientes', { method: 'POST', body: JSON.stringify({ accion: 'crear', ...p }) })
+        toast.success('Borrador preparado')
+        router.push(`/dashboard/informes-clientes/${r.id}`)
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : 'No se ha podido preparar')
+        setPreparando(null)
+      }
+    },
+    [router],
+  )
+
+  const sinCiclo = useMemo(() => (datos?.clientes ?? []).filter((c) => !c.cicloInicio), [datos])
+  const abrirNuevo = (amazonClientId?: string) => {
+    const hoy = datos?.hoy ?? new Date().toISOString().slice(0, 10)
+    const tipo: TipoInforme = 'semanal'
+    setNuevo({ amazonClientId: amazonClientId ?? datos?.clientes[0]?.amazonClientId ?? '', tipo, ...periodoPropuesto(tipo, hoy) })
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-[1500px]">
+      <CabeceraDeModulo
+        icono={FileChartColumn}
+        titulo="Informes Clientes"
+        subtitulo="El calendario de informes de cada cuenta, el editor del informe y del correo, y lo que ve cada cliente"
+        acento="marca"
+        acciones={
+          <Boton variante="primario" icono={Plus} onClick={() => abrirNuevo()} disabled={!datos?.clientes.length}>
+            Nuevo informe
+          </Boton>
+        }
+        debajo={
+          <Pestanas
+            etiqueta="Secciones de Informes Clientes"
+            valor={pestana}
+            onCambio={setPestana}
+            opciones={[
+              { id: 'calendario', texto: 'Calendario', icono: CalendarDays },
+              { id: 'informes', texto: 'Informes', icono: ListChecks, cuenta: datos?.informes.filter((i) => i.estado === 'borrador').length || undefined },
+              { id: 'accesos', texto: 'Accesos de clientes', icono: UsersRound },
+            ]}
+          />
+        }
+      />
+
+      {error && <p className="mb-4 rounded-[12px] border border-[var(--ls-linea)] px-4 py-3 text-[13px]" style={{ color: COLOR_ESTADO.rojo }}>{error}</p>}
+      {datos?.falta375 && (
+        <Aviso>
+          Falta lanzar la <b>migración 375</b> en Supabase: sin ella se ve el calendario pero no se pueden preparar ni guardar los informes nuevos.
+        </Aviso>
+      )}
+      {datos?.falta307 && <Aviso>Falta la migración 307 (Cuentas de clientes): sin ella no hay ciclos ni responsables.</Aviso>}
+
+      {!datos ? (
+        <div className="flex items-center gap-2 py-16 text-[13px] text-[var(--ls-t3)]">
+          <Loader2 className="h-4 w-4 animate-spin" /> Cargando el calendario…
+        </div>
+      ) : pestana === 'calendario' ? (
+        <Calendario datos={datos} mes={mes ?? datos.mes} cargando={cargando} onMes={(m) => void cargar(m)} preparando={preparando} onPreparar={preparar} onAbrir={(i) => router.push(rutaDelInforme(i))} sinCiclo={sinCiclo} />
+      ) : pestana === 'informes' ? (
+        <ListaDeInformes informes={datos.informes} clientes={datos.clientes} onNuevo={abrirNuevo} />
+      ) : (
+        <Accesos clientes={datos.clientes} />
+      )}
+
+      <PanelLateral abierto={nuevo != null} onCambio={(a) => !a && setNuevo(null)} titulo="Nuevo informe" descripcion="Se prepara un borrador con las cifras de ese periodo; lo revisas y lo publicas cuando quieras" icono={Plus} acento="marca" ancho={440}>
+        {nuevo && datos && (
+          <div className="flex flex-col gap-4">
+            <Campo etiqueta="Cliente">
+              <select value={nuevo.amazonClientId} onChange={(e) => setNuevo({ ...nuevo, amazonClientId: e.target.value })} className={CAMPO}>
+                {datos.clientes.map((c) => (
+                  <option key={c.amazonClientId} value={c.amazonClientId}>
+                    {c.nombre}
+                  </option>
+                ))}
+              </select>
+            </Campo>
+            <Campo etiqueta="Tipo">
+              <Segmentado
+                etiqueta="Tipo de informe"
+                anchoCompleto
+                valor={nuevo.tipo}
+                onCambio={(tipo) => setNuevo({ ...nuevo, tipo, ...periodoPropuesto(tipo, datos.hoy) })}
+                opciones={[
+                  { id: 'semanal', texto: 'Semanal' },
+                  { id: 'quincenal', texto: 'Quincenal' },
+                  { id: 'mensual', texto: 'Mensual' },
+                ]}
+              />
+              <p className="mt-2 text-[12px] leading-[1.45] text-[var(--ls-t3)]">
+                {nuevo.tipo === 'semanal' ? 'Resumen corto que va en el propio correo, con el enlace al detalle.' : nuevo.tipo === 'quincenal' ? 'Informe con ventas, productos, trabajo, publicidad, mercado y competencia.' : 'El informe completo, con la evolución mes a mes. Del 1 al último día = se titula con el mes.'}
+              </p>
+            </Campo>
+            <div className="grid grid-cols-2 gap-3">
+              <Campo etiqueta="Desde">
+                <input type="date" value={nuevo.desde} max={nuevo.hasta} onChange={(e) => e.target.value && setNuevo({ ...nuevo, desde: e.target.value })} className={CAMPO} />
+              </Campo>
+              <Campo etiqueta="Hasta">
+                <input type="date" value={nuevo.hasta} min={nuevo.desde} max={datos.hoy} onChange={(e) => e.target.value && setNuevo({ ...nuevo, hasta: e.target.value })} className={CAMPO} />
+              </Campo>
+            </div>
+            <Boton variante="primario" icono={FileChartColumn} cargando={preparando === 'nuevo'} disabled={!nuevo.amazonClientId || datos.falta375} onClick={() => void preparar(nuevo, 'nuevo')}>
+              {preparando === 'nuevo' ? 'Preparando… (unos segundos)' : 'Preparar borrador'}
+            </Boton>
+          </div>
+        )}
+      </PanelLateral>
+    </div>
+  )
+}
+
+const CAMPO = 'h-10 w-full rounded-[11px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-3 text-[13.5px] text-[var(--ls-t1)] outline-none focus:border-[color-mix(in_srgb,#F26212_55%,var(--ls-linea))]'
+
+function Campo({ etiqueta, children }: { etiqueta: string; children: React.ReactNode }) {
+  return (
+    <label className="flex flex-col gap-[6px]">
+      <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--ls-t4)]">{etiqueta}</span>
+      {children}
+    </label>
+  )
+}
+
+function Aviso({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mb-4 flex items-start gap-2 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-4 py-3 text-[13px] text-[var(--ls-t2)]">
+      <CircleAlert className="mt-[2px] h-4 w-4 shrink-0" style={{ color: COLOR_ESTADO.ambar }} />
+      <span>{children}</span>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Calendario                                                          */
+/* ------------------------------------------------------------------ */
+
+type Celda = { clave: string; cliente: string; tipo: TipoInforme; estado: EstadoCita; periodo: string; responsable: string | null; accion: () => void }
+const ORDEN_ESTADO: Record<EstadoCita, number> = { atrasado: 0, pendiente: 1, borrador: 2, publicado: 3, programado: 4 }
+
+function Calendario({ datos, mes, cargando, onMes, preparando, onPreparar, onAbrir, sinCiclo }: { datos: Inicio; mes: string; cargando: boolean; onMes: (m: string) => void; preparando: string | null; onPreparar: (p: { amazonClientId: string; tipo: TipoInforme; desde: string; hasta: string }, clave: string) => void; onAbrir: (i: FichaInforme) => void; sinCiclo: ClienteFila[] }) {
+  const [buscar, setBuscar] = useState('')
+  const responsableDe = useMemo(() => new Map(datos.clientes.map((c) => [c.amazonClientId, c.responsable])), [datos.clientes])
+  const q = buscar.trim().toLowerCase()
+
+  // Cada día de la rejilla con lo que toca: las citas del ciclo (con su informe si ya existe) y los informes hechos a mano, el día después de su `hasta`
+  const porDia = useMemo(() => {
+    const m = new Map<string, Celda[]>()
+    const usados = new Set<string>()
+    const poner = (dia: string, c: Celda) => m.set(dia, [...(m.get(dia) ?? []), c])
+    for (const c of datos.citas) {
+      if (q && !c.cliente.toLowerCase().includes(q)) continue
+      const inf = datos.informes.find((i) => i.amazonClientId === c.amazonClientId && i.tipo === c.tipo && i.hasta === c.hasta)
+      if (inf) usados.add(inf.id)
+      const estado = estadoDeCita(c, inf, datos.hoy)
+      const clave = `${c.amazonClientId}|${c.dia}`
+      poner(c.dia, {
+        clave,
+        cliente: c.cliente,
+        tipo: c.tipo,
+        estado,
+        periodo: periodoCorto(c.desde, c.hasta),
+        responsable: responsableDe.get(c.amazonClientId) ?? null,
+        accion: () => (inf ? onAbrir(inf) : estado === 'programado' ? toast.info(`Se podrá preparar a partir del ${fechaCorta(c.dia)}: el periodo acaba el ${fechaCorta(c.hasta)}.`) : onPreparar({ amazonClientId: c.amazonClientId, tipo: c.tipo, desde: c.desde, hasta: c.hasta }, clave)),
+      })
+    }
+    for (const i of datos.informes) {
+      if (usados.has(i.id) || (q && !i.cliente.toLowerCase().includes(q))) continue
+      const dia = masDias(i.hasta, 1)
+      if (!datos.rejilla.includes(dia)) continue
+      poner(dia, { clave: i.id, cliente: i.cliente, tipo: i.tipo, estado: i.estado === 'publicado' ? 'publicado' : 'borrador', periodo: periodoCorto(i.desde, i.hasta), responsable: responsableDe.get(i.amazonClientId) ?? null, accion: () => onAbrir(i) })
+    }
+    return m
+  }, [datos, q, responsableDe, onAbrir, onPreparar])
+
+  const semanas = datos.rejilla.filter((_, i) => i % 7 === 0)
+  const porSemana = useMemo(() => {
+    const m = new Map<string, Celda[]>()
+    for (const [dia, cs] of porDia) {
+      const dow = (new Date(`${dia}T12:00:00Z`).getUTCDay() + 6) % 7
+      const lunes = masDias(dia, -dow)
+      m.set(lunes, [...(m.get(lunes) ?? []), ...cs])
+    }
+    // Lo que pide atención primero: atrasados, por preparar, borradores, publicados y lo programado
+    for (const cs of m.values()) cs.sort((a, b) => ORDEN_ESTADO[a.estado] - ORDEN_ESTADO[b.estado] || a.cliente.localeCompare(b.cliente, 'es'))
+    return m
+  }, [porDia])
+  const todas = [...porDia.values()].flat()
+  const cuenta = (e: EstadoCita) => todas.filter((c) => c.estado === e).length
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1 rounded-[13px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-1">
+          <button type="button" aria-label="Mes anterior" onClick={() => onMes(mesMas(mes, -1))} className="flex h-8 w-8 items-center justify-center rounded-[9px] text-[var(--ls-t2)] hover:bg-[var(--ls-sup2)]">
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <span className="min-w-[150px] text-center text-[14px] font-semibold capitalize text-[var(--ls-t1)]">{nombreMes(mes)}</span>
+          <button type="button" aria-label="Mes siguiente" onClick={() => onMes(mesMas(mes, 1))} className="flex h-8 w-8 items-center justify-center rounded-[9px] text-[var(--ls-t2)] hover:bg-[var(--ls-sup2)]">
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+        {mes !== datos.hoy.slice(0, 7) && (
+          <Boton tamano="sm" variante="fantasma" onClick={() => onMes(datos.hoy.slice(0, 7))}>
+            Hoy
+          </Boton>
+        )}
+        {cargando && <Loader2 className="h-4 w-4 animate-spin text-[var(--ls-t4)]" />}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {(['atrasado', 'pendiente', 'borrador', 'publicado', 'programado'] as EstadoCita[]).map((e) =>
+            cuenta(e) ? (
+              <Insignia key={e} tono={ESTADO_CITA[e].tono}>
+                {cuenta(e)} {ESTADO_CITA[e].texto.toLowerCase()}
+              </Insignia>
+            ) : null,
+          )}
+          <label className="flex h-9 items-center gap-2 rounded-[11px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-3">
+            <Search className="h-[14px] w-[14px] text-[var(--ls-t4)]" />
+            <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar cliente" className="w-[150px] bg-transparent text-[13px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)]" />
+          </label>
+        </div>
+      </div>
+
+      {/* Semana a semana: todo se prepara el lunes, así que cada fila es una semana con sus informes (más legible que una rejilla de días vacíos) */}
+      <div className="flex flex-col gap-3">
+        {semanas.map((lunes) => {
+          const celdas = porSemana.get(lunes) ?? []
+          const domingo = masDias(lunes, 6)
+          const actual = datos.hoy >= lunes && datos.hoy <= domingo
+          return (
+            <section key={lunes} className="rounded-[16px] border bg-[var(--ls-sup)] p-3 sm:p-4" style={{ borderColor: actual ? 'color-mix(in srgb, #F26212 45%, var(--ls-linea))' : 'var(--ls-linea)' }}>
+              <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h3 className="text-[14px] font-semibold text-[var(--ls-t1)]">
+                  Semana del {fechaCorta(lunes)} al {fechaCorta(domingo)}
+                </h3>
+                {actual && <Insignia tono="naranja">Esta semana</Insignia>}
+                <span className="text-[12px] text-[var(--ls-t4)]">{celdas.length ? `${celdas.length} ${celdas.length === 1 ? 'informe' : 'informes'} · se preparan el lunes ${fechaCorta(lunes)}` : 'Nada que preparar'}</span>
+              </div>
+              {celdas.length > 0 && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                  {celdas.map((c) => (
+                    <ChipDeInforme key={c.clave} c={c} cargando={preparando === c.clave} />
+                  ))}
+                </div>
+              )}
+            </section>
+          )
+        })}
+      </div>
+
+      {sinCiclo.length > 0 && (
+        <p className="text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">
+          <b className="text-[var(--ls-t2)]">{sinCiclo.length} {sinCiclo.length === 1 ? 'cliente no tiene' : 'clientes no tienen'} ciclo</b> y no salen en el calendario: {sinCiclo.slice(0, 6).map((c) => c.nombre).join(', ')}
+          {sinCiclo.length > 6 ? '…' : ''}. Ponles la fecha de inicio en{' '}
+          <Link href="/dashboard/cuentas" className="text-[#FF8A3D] underline-offset-2 hover:underline">
+            Cuentas de clientes
+          </Link>{' '}
+          o prepárales un informe con «Nuevo informe».
+        </p>
+      )}
+    </div>
+  )
+}
+
+function ChipDeInforme({ c, cargando }: { c: Celda; cargando: boolean }) {
+  const tono = COLOR_ESTADO[TONO_TIPO[c.tipo]]
+  const e = ESTADO_CITA[c.estado]
+  const accion = c.estado === 'publicado' || c.estado === 'borrador' ? 'Abrir' : c.estado === 'programado' ? '' : 'Preparar'
+  return (
+    <button
+      type="button"
+      onClick={c.accion}
+      disabled={cargando}
+      className={`group flex w-full items-center gap-3 rounded-[12px] border px-3 py-[10px] text-left transition-colors hover:bg-[var(--ls-sup2)] ${c.estado === 'programado' ? 'border-dashed opacity-80' : ''}`}
+      style={{ borderColor: c.estado === 'atrasado' ? `color-mix(in srgb, ${COLOR_ESTADO.rojo} 45%, var(--ls-linea))` : 'var(--ls-linea)' }}
+    >
+      <span className="h-9 w-[3px] shrink-0 rounded-full" style={{ background: tono }} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13.5px] font-semibold text-[var(--ls-t1)]">{c.cliente}</span>
+        <span className="block truncate text-[12px] text-[var(--ls-t3)]">
+          <span style={{ color: tono }}>{NOMBRE_TIPO[c.tipo]}</span> · {c.periodo}
+          {c.responsable ? ` · ${c.responsable.split(' ')[0]}` : ''}
+        </span>
+      </span>
+      <span className="flex shrink-0 flex-col items-end gap-1">
+        {cargando ? <Loader2 className="h-4 w-4 animate-spin text-[var(--ls-t3)]" /> : <Insignia tono={e.tono} tamano="sm">{e.texto}</Insignia>}
+        {accion && !cargando && <span className="text-[11px] text-[var(--ls-t4)] transition-colors group-hover:text-[#FF8A3D]">{accion} →</span>}
+      </span>
+    </button>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Lista                                                               */
+/* ------------------------------------------------------------------ */
+
+function ListaDeInformes({ informes, clientes, onNuevo }: { informes: FichaInforme[]; clientes: ClienteFila[]; onNuevo: (cliente?: string) => void }) {
+  const router = useRouter()
+  const [estado, setEstado] = useState<'todos' | 'borrador' | 'publicado'>('todos')
+  const [buscar, setBuscar] = useState('')
+  const q = buscar.trim().toLowerCase()
+  const lista = informes.filter((i) => (estado === 'todos' || i.estado === estado) && (!q || i.cliente.toLowerCase().includes(q)))
+  if (!informes.length)
+    return <EstadoVacio icono={FileChartColumn} titulo="Todavía no hay informes" descripcion="Prepara el primero desde el calendario o con «Nuevo informe»." accion={{ texto: 'Nuevo informe', onClick: () => onNuevo(), icono: Plus }} acento="marca" />
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmentado
+          etiqueta="Estado"
+          tamano="sm"
+          valor={estado}
+          onCambio={setEstado}
+          opciones={[
+            { id: 'todos', texto: 'Todos', cuenta: informes.length },
+            { id: 'borrador', texto: 'Borradores', cuenta: informes.filter((i) => i.estado === 'borrador').length },
+            { id: 'publicado', texto: 'Publicados', cuenta: informes.filter((i) => i.estado === 'publicado').length },
+          ]}
+        />
+        <label className="ml-auto flex h-9 items-center gap-2 rounded-[11px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-3">
+          <Search className="h-[14px] w-[14px] text-[var(--ls-t4)]" />
+          <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder={`Buscar entre ${clientes.length} clientes`} className="w-[180px] bg-transparent text-[13px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)]" />
+        </label>
+      </div>
+      <div className="overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]">
+        {lista.map((i) => (
+          <button key={i.id} type="button" onClick={() => router.push(rutaDelInforme(i))} className="flex w-full items-center gap-3 border-b border-[var(--ls-linea)] px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-[var(--ls-sup2)]">
+            <span className="h-8 w-[3px] shrink-0 rounded-full" style={{ background: COLOR_ESTADO[TONO_TIPO[i.tipo]] }} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13.5px] font-semibold text-[var(--ls-t1)]">{i.cliente}</span>
+              <span className="block text-[12px] text-[var(--ls-t3)]">
+                {NOMBRE_TIPO[i.tipo]} · {periodoCorto(i.desde, i.hasta)}
+                {i.version === 1 ? ' · formato anterior' : ''}
+              </span>
+            </span>
+            <span className="hidden text-right text-[11.5px] text-[var(--ls-t4)] sm:block">
+              {i.estado === 'publicado' ? `Publicado ${haceRato(i.publicadoAt)}` : `Editado ${haceRato(i.actualizadoAt ?? i.creadoAt)}`}
+              {i.enviadoA ? <span className="block truncate">Correo a {i.enviadoA}</span> : null}
+            </span>
+            <Insignia tono={ESTADO_CITA[i.estado].tono}>{ESTADO_CITA[i.estado].texto}</Insignia>
+          </button>
+        ))}
+        {lista.length === 0 && <p className="px-4 py-8 text-center text-[13px] text-[var(--ls-t3)]">Ningún informe con ese filtro.</p>}
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Accesos de clientes                                                 */
+/* ------------------------------------------------------------------ */
+
+interface UsuarioCliente {
+  id: string
+  nombre: string
+  email: string | null
+  clientes: string[]
+}
+
+function Accesos({ clientes }: { clientes: ClienteFila[] }) {
+  const [usuarios, setUsuarios] = useState<UsuarioCliente[] | null>(null)
+  const [esAdmin, setEsAdmin] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [editando, setEditando] = useState<UsuarioCliente | null>(null)
+  const [elegidos, setElegidos] = useState<Set<string>>(new Set())
+  const [guardando, setGuardando] = useState(false)
+  const nombre = useMemo(() => new Map(clientes.map((c) => [c.amazonClientId, c.nombre])), [clientes])
+
+  const cargar = useCallback(() => {
+    pedir<{ usuarios: UsuarioCliente[]; esAdmin: boolean }>('/api/informes-clientes/accesos')
+      .then((r) => (setUsuarios(r.usuarios), setEsAdmin(r.esAdmin), setError(null)))
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+  }, [])
+  useEffect(cargar, [cargar])
+
+  const guardar = async () => {
+    if (!editando) return
+    setGuardando(true)
+    try {
+      await pedir('/api/informes-clientes/accesos', { method: 'PUT', body: JSON.stringify({ usuario: editando.id, clientes: [...elegidos] }) })
+      toast.success(`Accesos de ${editando.nombre} guardados`)
+      setEditando(null)
+      cargar()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se ha podido guardar')
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  if (error) return <Aviso>{error}</Aviso>
+  if (!usuarios)
+    return (
+      <div className="flex items-center gap-2 py-10 text-[13px] text-[var(--ls-t3)]">
+        <Loader2 className="h-4 w-4 animate-spin" /> Cargando…
+      </div>
+    )
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="max-w-[760px] text-[13px] leading-[1.55] text-[var(--ls-t3)]">
+        Cada persona con rol <b className="text-[var(--ls-t2)]">Cliente</b> entra al ERP con su correo y en «Mis informes» ve los informes <b className="text-[var(--ls-t2)]">publicados</b> de los clientes que le marques aquí, como una página interactiva y en PDF. La persona se crea en
+        Gestión de Usuarios con el rol «Cliente» (la misma que usa Remesas a FBA).{!esAdmin && ' Los accesos los cambia un administrador.'}
+      </p>
+      {usuarios.length === 0 ? (
+        <EstadoVacio icono={UsersRound} titulo="Ningún usuario con rol Cliente" descripcion="Créalo en Gestión de Usuarios con el rol «Cliente» y vuelve aquí para darle sus informes." acento="marca" compacto />
+      ) : (
+        <div className="overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]">
+          {usuarios.map((u) => (
+            <div key={u.id} className="flex flex-wrap items-center gap-3 border-b border-[var(--ls-linea)] px-4 py-3 last:border-b-0">
+              <span className="min-w-[200px] flex-1">
+                <span className="block text-[13.5px] font-semibold text-[var(--ls-t1)]">{u.nombre}</span>
+                <span className="block text-[12px] text-[var(--ls-t4)]">{u.email}</span>
+              </span>
+              <span className="flex flex-[2] flex-wrap gap-[6px]">
+                {u.clientes.length ? u.clientes.map((c) => <Insignia key={c} tono="naranja">{nombre.get(c) ?? 'Cliente sin Amazon'}</Insignia>) : <span className="text-[12.5px] text-[var(--ls-t4)]">Sin informes</span>}
+              </span>
+              {esAdmin && (
+                <Boton tamano="sm" onClick={() => (setEditando(u), setElegidos(new Set(u.clientes)))}>
+                  Cambiar
+                </Boton>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <PanelLateral abierto={editando != null} onCambio={(a) => !a && setEditando(null)} titulo={editando ? `Informes de ${editando.nombre}` : ''} descripcion="Marca los clientes cuyos informes publicados puede ver" icono={UsersRound} acento="marca" ancho={420}
+        pie={
+          <Boton variante="primario" cargando={guardando} onClick={() => void guardar()} className="w-full">
+            Guardar
+          </Boton>
+        }
+      >
+        <div className="flex flex-col">
+          {clientes.map((c) => {
+            const on = elegidos.has(c.amazonClientId)
+            return (
+              <label key={c.amazonClientId} className="flex cursor-pointer items-center gap-3 border-b border-[var(--ls-linea)] py-[10px] text-[13.5px] text-[var(--ls-t1)] last:border-b-0">
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={() => {
+                    const s = new Set(elegidos)
+                    if (on) s.delete(c.amazonClientId)
+                    else s.add(c.amazonClientId)
+                    setElegidos(s)
+                  }}
+                  className="h-4 w-4 accent-[#F26212]"
+                />
+                {c.nombre}
+              </label>
+            )
+          })}
+        </div>
+      </PanelLateral>
+    </div>
+  )
+}
