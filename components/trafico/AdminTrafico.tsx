@@ -174,7 +174,7 @@ export function AdminTrafico() {
             <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-[var(--ls-t2)]">
               <span>Leídos de Amazon: <b className="tabular-nums">{e.lectura.hechos}</b> de {total} días{e.lectura.faltan > 0 ? ` (faltan ${e.lectura.faltan})` : ''}</span>
               {e.lectura.pedidos > 0 && <span className="text-[var(--ls-t3)]">{e.lectura.pedidos} preparándose en Amazon</span>}
-              <span className="text-[var(--ls-t3)]">Datos hasta el {e.lectura.ultimoDia ?? '—'}</span>
+              <span className="text-[var(--ls-t3)]">Datos hasta el {e.lectura.ultimoDia ? new Date(`${e.lectura.ultimoDia}T12:00:00Z`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—'}</span>
               {e.lectura.errores > 0 && <span className="text-[var(--ls-e-rojo)]">{e.lectura.errores} días con error{e.lectura.ultimoError ? `: ${e.lectura.ultimoError}` : ''}</span>}
             </div>
             {total > 0 && (

@@ -32,7 +32,8 @@ export function CifraAnimada({ valor, formato = formatoEntero, duracion = 1.1, c
 
   // Si cambia el FORMATO (otra moneda: euros → pesos), React vuelve a escribir el «0» del HTML y la cifra se quedaba en «0,00 $» hasta que cambiara el
   // valor (4 dic 2026, Sellerboard en «Demostración MX»). Al cambiar el formato se reescribe el último valor, antes de pintar
-  const firma = formato(0)
+  // Con 0 no basta: pesos y dólares escriben el cero igual («$0.00»); con 1000 se nota también el cambio (factor) de la moneda
+  const firma = `${formato(0)}|${formato(1000)}`
   useLayoutEffect(() => {
     const el = nodo.current
     if (el && ultimo.current != null) el.textContent = formatoRef.current(ultimo.current)
