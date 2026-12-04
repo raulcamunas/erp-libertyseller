@@ -23,7 +23,10 @@ const paisDe = (marketplaceId: string) => AMAZON_MARKETPLACES.find((m) => m.id =
 export async function paisesDeCliente(amazonClientId: string): Promise<Array<{ id: string; pais: string; nombre: string }>> {
   const conexiones = await conexionesDeCliente(amazonClientId)
   const ids = [...new Set(conexiones.flatMap((c) => (c.marketplaces_activos?.length ? c.marketplaces_activos : c.marketplace_ids)))]
+  // Solo las tiendas de Amazon con nombre: los mercados «de fuera de Amazon» que devuelve con su identificador (A1ZFFQZ3HTUKT9, A38D8NSA03LJTC…) salían en
+  // la lista del cliente como códigos en bruto y no tienen listings que revisar (4 dic 2026)
   return ids
+    .filter((id) => AMAZON_MARKETPLACES.some((m) => m.id === id))
     .map((id) => ({ id, pais: paisDe(id), nombre: marketplaceLabel(id) }))
     .sort((a, b) => (a.pais === 'ES' ? -1 : b.pais === 'ES' ? 1 : a.nombre.localeCompare(b.nombre, 'es')))
 }

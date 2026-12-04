@@ -230,12 +230,17 @@ export interface UsuarioCliente {
 }
 
 /** Las personas con rol 'cliente' y qué clientes ven en «Mis informes» */
-export async function usuariosClientes(): Promise<UsuarioCliente[]> {
+export const FALTA_376 = 'Falta lanzar la migración 376: la base todavía no admite el rol «Cliente», así que no se pueden crear usuarios cliente.'
+
+/** null = la base aún no admite el rol 'cliente' (falta la 376) */
+export async function usuariosClientes(): Promise<UsuarioCliente[] | null> {
   const s = createServiceClient()
   const [{ data: perfiles, error: e1 }, { data: accesos, error: e2 }] = await Promise.all([
     s.from('profiles').select('id, full_name, email').eq('role', 'cliente').order('full_name'),
     s.from('informes_accesos').select('user_id, client_id'),
   ])
+  // 22P02 = «invalid input value for enum user_role: "cliente"»: el tipo de la base no tiene el rol (migración 376)
+  if (e1 && e1.code === '22P02') return null
   if (e1) throw e1
   if (e2) throw e2
   const por = new Map<string, string[]>()

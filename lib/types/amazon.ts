@@ -184,6 +184,18 @@ export function marketplaceLabel(id: string | null | undefined): string {
   return MARKETPLACES_BY_ID.get(id)?.label ?? id
 }
 
+/**
+ * PURO. «9 países · ES, DE, FR, IT, NL, BE +3» para la línea pequeña de una tarjeta. Los mercados que no tienen nombre (los de fuera de Amazon que
+ * Amazon devuelve con su identificador, como «A1ZFFQZ3HTUKT9») no se escriben: se cuentan como «otros» (4 dic 2026: se veía el código en bruto).
+ */
+export function paisesEnTexto(codigos: readonly string[], max = 6): string {
+  const conocidos = [...new Set(codigos.filter((c) => /^[A-Z]{2}$/.test(c)))]
+  const otros = new Set(codigos.filter((c) => !/^[A-Z]{2}$/.test(c))).size
+  const n = conocidos.length
+  const lista = conocidos.slice(0, max).join(', ') + (n > max ? ` +${n - max}` : '')
+  return `${n} ${n === 1 ? 'país' : 'países'}${n ? ` · ${lista}` : ''}${otros ? ` · ${otros} ${otros === 1 ? 'mercado más' : 'mercados más'}` : ''}`
+}
+
 export function marketplacesForRegion(region: AmazonRegion): AmazonMarketplace[] {
   return AMAZON_MARKETPLACES.filter((m) => m.region === region)
 }

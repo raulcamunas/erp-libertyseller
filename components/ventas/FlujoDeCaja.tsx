@@ -476,7 +476,8 @@ function Grafico({ periodos, ocultas }: { periodos: PeriodoFlujo[]; ocultas: Ser
   const x = (i: number) => M.l + paso * i + paso / 2
   const barra = Math.max(6, Math.min(28, paso * 0.46))
   const marcas = [0, 1, 2, 3, 4]
-  const k = (n: number) => (Math.abs(n) >= 10_000 ? `${Math.round(n / 1000).toLocaleString('es-ES')}k` : Math.round(n).toLocaleString('es-ES'))
+  // Todas las marcas del eje con la misma forma: «11k», «8,3k», «2,1k», «−1k» (antes se mezclaban «11k» y «8272» en el mismo eje)
+  const k = (n: number) => (Math.abs(n) >= 1000 ? `${(n / 1000).toLocaleString('es-ES', { maximumFractionDigits: Math.abs(n) >= 10_000 ? 0 : 1 })}k` : Math.round(n).toLocaleString('es-ES'))
   const iPrevisto = periodos.findIndex((p) => p.previsto)
   const corte = iPrevisto < 0 ? periodos.length - 1 : Math.max(0, iPrevisto - 1)
   const linea = (vals: number[], y: (v: number) => number, desde: number, hasta: number) =>

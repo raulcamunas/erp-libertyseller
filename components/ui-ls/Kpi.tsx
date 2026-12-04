@@ -1,7 +1,7 @@
 'use client'
 
 import { animate, useInView, useReducedMotion } from 'framer-motion'
-import { Children, useEffect, useId, useRef, type ReactNode } from 'react'
+import { Children, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react'
 import { Area, AreaChart, ResponsiveContainer, YAxis } from 'recharts'
@@ -29,6 +29,14 @@ export function CifraAnimada({ valor, formato = formatoEntero, duracion = 1.1, c
   const ultimo = useRef<number | null>(null)
   const formatoRef = useRef(formato)
   formatoRef.current = formato
+
+  // Si cambia el FORMATO (otra moneda: euros → pesos), React vuelve a escribir el «0» del HTML y la cifra se quedaba en «0,00 $» hasta que cambiara el
+  // valor (4 dic 2026, Sellerboard en «Demostración MX»). Al cambiar el formato se reescribe el último valor, antes de pintar
+  const firma = formato(0)
+  useLayoutEffect(() => {
+    const el = nodo.current
+    if (el && ultimo.current != null) el.textContent = formatoRef.current(ultimo.current)
+  }, [firma])
 
   useEffect(() => {
     const el = nodo.current
@@ -140,16 +148,17 @@ export function Kpi({ etiqueta, valor, formato = formatoEntero, anterior, mejor 
     >
       {/* Filo de color arriba a la izquierda: dice de qué módulo es la cifra sin teñir el texto */}
       <span aria-hidden className="absolute left-4 top-0 h-[2px] w-8 rounded-b-full" style={{ background: color, boxShadow: `0 0 10px ${mezcla(color, 60)}` }} />
-      <div className="relative flex items-center justify-between gap-2 px-4 pt-[14px]">
-        <span className="flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-[var(--ls-t3)]">
+      <div className="relative flex items-start justify-between gap-2 px-4 pt-[14px]">
+        <span className="flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-[var(--ls-t3)]" title={etiqueta}>
           {Icono && (
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px]" style={{ background: mezcla(color, 14), color }}>
               <Icono className="h-[13px] w-[13px]" aria-hidden />
             </span>
           )}
-          <span className="truncate">{etiqueta}</span>
+          {/* En dos renglones si no cabe con la variación al lado: «Compras pro…» no se entendía (4 dic 2026) */}
+          <span className="line-clamp-2 leading-[1.25]">{etiqueta}</span>
         </span>
-        {!cargando && anterior !== undefined && <Variacion actual={valor} anterior={anterior} mejor={mejor} />}
+        {!cargando && anterior !== undefined && <Variacion actual={valor} anterior={anterior} mejor={mejor} className="shrink-0" />}
       </div>
       <div className={cn('relative px-4', serie ? 'pb-1' : 'pb-[14px]')}>
         {cargando ? (
@@ -162,7 +171,7 @@ export function Kpi({ etiqueta, valor, formato = formatoEntero, anterior, mejor 
             <div className="mt-[6px] text-[26px] font-semibold leading-[1.1] tracking-[-0.03em] text-[var(--ls-t1)] tabular-nums">
               {valor == null ? <span className="text-[var(--ls-t4)]">—</span> : <CifraAnimada valor={valor} formato={formato} />}
             </div>
-            {nota && <div className="mt-1 truncate text-[12px] text-[var(--ls-t4)]">{nota}</div>}
+            {nota && <div className="mt-1 line-clamp-2 text-[12px] leading-[1.35] text-[var(--ls-t4)]" title={typeof nota === 'string' ? nota : undefined}>{nota}</div>}
           </>
         )}
       </div>

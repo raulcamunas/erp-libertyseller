@@ -71,9 +71,9 @@ export function VistaHoy({ sesion, callbacks }: VistaHoyProps) {
     void pendientes.recargar()
   }
 
-  /** «8.420 € + 1.200 $»: la primera (la mayor) se anima; las demás van detrás tal cual */
-  const formatoEuros = (n: number) =>
-    euros.length === 0 ? dinero(n, 'EUR') : [dinero(n, euros[0].moneda), ...euros.slice(1).map((x) => dinero(x.total, x.moneda))].join(' + ')
+  /** La moneda mayor va en grande (y se anima); las demás, en la nota de debajo: «40.643 € + 19.017 $» no cabía en una línea y la tarjeta crecía (4 dic 2026) */
+  const formatoEuros = (n: number) => dinero(n, euros[0]?.moneda ?? 'EUR')
+  const otrasMonedas = euros.slice(1).map((x) => `+ ${dinero(x.total, x.moneda)}`).join(' ')
 
   if (error && !resumen) {
     return (
@@ -154,7 +154,7 @@ export function VistaHoy({ sesion, callbacks }: VistaHoyProps) {
           etiqueta="€ en juego"
           valor={k ? (euros[0]?.total ?? 0) : null}
           formato={formatoEuros}
-          nota={euros.length > 1 ? 'por moneda, sin convertir' : 'ventas que se pierden si no se envía'}
+          nota={euros.length > 1 ? `${otrasMonedas} · sin convertir` : 'ventas que se pierden si no se envía'}
           cargando={cargandoPrimera}
           onClick={() => callbacks.onIrA('plan')}
         />

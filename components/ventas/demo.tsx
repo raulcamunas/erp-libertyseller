@@ -9,6 +9,8 @@ import { Presentation } from 'lucide-react'
  *   · «Demostración»: los nombres de las cuentas y de los productos (y lo que los delata: SKU, ASIN, fotos, número de pedido) salen difuminados.
  *     Las cifras (ventas, márgenes, publicidad…) se ven tal cual.
  *   · «Demostración MX»: lo mismo y, además, todo el dinero en pesos mexicanos con el cambio del día del BCE y con el formato de México ($1,234.50).
+ *   · «Demostración USD»: lo mismo, en dólares (es-US: $1,234.50).
+ * `monedaDeDemo(modo)` dice la moneda y cómo se escriben los números; la pantalla pide el cambio del día y lo pone con ponerMonedaDelPanel.
  *
  * Se recuerda en este navegador (localStorage) y vale para «Todas las cuentas» y para el tablero de cada cuenta. El velo es CSS: con el atributo
  * `data-ventas-demo` en <html> (lo pone la pantalla mientras está abierta), todo lo que lleva la clase `VELO` y las fotos de producto se difuminan,
@@ -16,7 +18,10 @@ import { Presentation } from 'lucide-react'
  * `title` al pasar el ratón) está `oculto()`.
  */
 
-export type ModoDemo = 'no' | 'demo' | 'mx'
+export type ModoDemo = 'no' | 'demo' | 'mx' | 'us'
+
+/** La moneda en que se enseña el dinero en ese modo (null = euros, como siempre) */
+export const monedaDeDemo = (m: ModoDemo): { codigo: string; locale: string } | null => (m === 'mx' ? { codigo: 'MXN', locale: 'es-MX' } : m === 'us' ? { codigo: 'USD', locale: 'es-US' } : null)
 
 const CLAVE = 'ventas-demo'
 const oyentes = new Set<() => void>()
@@ -26,7 +31,7 @@ function leer(): ModoDemo {
   if (actual) return actual
   try {
     const v = localStorage.getItem(CLAVE)
-    actual = v === 'demo' || v === 'mx' ? v : 'no'
+    actual = v === 'demo' || v === 'mx' || v === 'us' ? v : 'no'
   } catch {
     actual = 'no'
   }
@@ -104,7 +109,8 @@ export function SelectorDemo({ modo, className = '' }: { modo: ModoDemo; classNa
       <select value={modo} onChange={(e) => ponerModoDemo(e.target.value as ModoDemo)} aria-label="Modo demostración" className="min-w-0 bg-transparent outline-none">
         <option value="no">Sin demostración</option>
         <option value="demo">Demostración</option>
-        <option value="mx">Demostración MX</option>
+        <option value="mx">Demostración MX (pesos)</option>
+        <option value="us">Demostración USD (dólares)</option>
       </select>
     </label>
   )

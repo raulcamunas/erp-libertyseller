@@ -272,12 +272,16 @@ function TarjetaDeCliente({ c, i }: { c: ClienteDelPanel; i: number }) {
                 </div>
               </div>
             )}
+            {/* Cada columna, del ancho que pide su cifra: con cuatro iguales, «128,18 €» salía «128,1…» (4 dic 2026) */}
             {c.cifras.length > 0 && (
-              <div className={`mt-2.5 grid divide-x divide-[color-mix(in_srgb,var(--ls-t1)_7%,transparent)] rounded-[11px] border border-[color-mix(in_srgb,var(--ls-t1)_6%,transparent)] bg-[color-mix(in_srgb,var(--ls-sup2)_72%,transparent)] py-[6px] ${c.cifras.length >= 4 ? 'grid-cols-4' : c.cifras.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              <div
+                className="mt-2.5 grid divide-x divide-[color-mix(in_srgb,var(--ls-t1)_7%,transparent)] rounded-[11px] border border-[color-mix(in_srgb,var(--ls-t1)_6%,transparent)] bg-[color-mix(in_srgb,var(--ls-sup2)_72%,transparent)] py-[6px]"
+                style={{ gridTemplateColumns: c.cifras.slice(0, 4).map((x) => `minmax(0, ${Math.max(1, Math.min(2.2, x.valor.length / 5, 9), Math.max(...x.texto.split(/\s+/).map((w) => w.length)) / 8).toFixed(2)}fr)`).join(' ') }}
+              >
                 {c.cifras.slice(0, 4).map((x) => (
-                  <div key={x.texto} className="flex min-w-0 flex-col justify-between px-2" title={x.ayuda ? `${x.texto}: ${x.ayuda}` : x.texto}>
+                  <div key={x.texto} className="flex min-w-0 flex-col justify-between px-[7px]" title={x.ayuda ? `${x.texto}: ${x.ayuda}` : x.texto}>
                     {/* En dos renglones si hace falta: cortado («NO APLICA…», «BRAND ANA…») no se entendía */}
-                    <div className="line-clamp-2 min-h-[21px] break-words text-[9px] font-semibold uppercase leading-[1.2] tracking-[0.05em] text-[var(--ls-t4)]">{x.texto}</div>
+                    <div className="line-clamp-2 min-h-[21px] text-[9px] font-semibold uppercase leading-[1.2] tracking-[0.02em] text-[var(--ls-t4)] [hyphens:auto]" lang="es">{x.texto}</div>
                     <div className="truncate text-[12.5px] font-semibold tabular-nums" style={{ color: x.tono ? COLOR[x.tono] : 'var(--ls-t1)' }}>
                       {x.valor}
                     </div>

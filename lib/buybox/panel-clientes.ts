@@ -5,7 +5,7 @@ import type { ClienteDelPanel, ResumenDelPanel } from '@/components/plataforma/P
 import { conMemoria } from '@/lib/plataforma/memoria'
 import { repartirAvisos } from '@/lib/plataforma/avisos-del-panel'
 import { responsablesDeClientes } from '@/lib/cuentas/datos'
-import { marketplaceById } from '@/lib/types/amazon'
+import { marketplaceById, paisesEnTexto } from '@/lib/types/amazon'
 
 /**
  * BUY BOX · TODOS LOS CLIENTES A VISTA DE PÁJARO (la pantalla de inicio del módulo, sin cliente en la URL). Una tarjeta por cliente con su % de
@@ -88,7 +88,7 @@ async function calculo(clientes: Array<{ slug: string; nombre: string; amazonCli
     const { aviso, masAvisos } = repartirAvisos(avisos)
     return {
       ...base,
-      sub: `${x.paises.length} ${x.paises.length === 1 ? 'país' : 'países'} · ${x.paises.slice(0, 5).join(', ')} · ${hace(x.ultima)}`,
+      sub: `${paisesEnTexto(x.paises, 5)} · ${hace(x.ultima)}`,
       principal: { texto: 'Buy Box', valor: pct(p), tono: p >= 70 ? 'verde' : p >= 40 ? 'ambar' : 'rojo', orden: p, ayuda: `${ent(x.nuestras)} de ${ent(x.leidas)} productos leídos` },
       cifras: [
         { texto: 'Se la quitan', valor: ent(x.perdidas), tono: x.perdidas ? 'rojo' : 'verde', orden: x.perdidas, ayuda: 'Productos donde la Buy Box la tiene otro o nadie' },

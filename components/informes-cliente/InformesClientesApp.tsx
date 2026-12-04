@@ -488,14 +488,15 @@ function Accesos({ clientes }: { clientes: ClienteFila[] }) {
   const [usuarios, setUsuarios] = useState<UsuarioCliente[] | null>(null)
   const [esAdmin, setEsAdmin] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [falta, setFalta] = useState<string | null>(null)
   const [editando, setEditando] = useState<UsuarioCliente | null>(null)
   const [elegidos, setElegidos] = useState<Set<string>>(new Set())
   const [guardando, setGuardando] = useState(false)
   const nombre = useMemo(() => new Map(clientes.map((c) => [c.amazonClientId, c.nombre])), [clientes])
 
   const cargar = useCallback(() => {
-    pedir<{ usuarios: UsuarioCliente[]; esAdmin: boolean }>('/api/informes-clientes/accesos')
-      .then((r) => (setUsuarios(r.usuarios), setEsAdmin(r.esAdmin), setError(null)))
+    pedir<{ usuarios: UsuarioCliente[]; esAdmin: boolean; falta?: string | null }>('/api/informes-clientes/accesos')
+      .then((r) => (setUsuarios(r.usuarios), setEsAdmin(r.esAdmin), setFalta(r.falta ?? null), setError(null)))
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
   }, [])
   useEffect(cargar, [cargar])
@@ -528,6 +529,7 @@ function Accesos({ clientes }: { clientes: ClienteFila[] }) {
         Cada persona con rol <b className="text-[var(--ls-t2)]">Cliente</b> entra al ERP con su correo y en «Mis informes» ve los informes <b className="text-[var(--ls-t2)]">publicados</b> de los clientes que le marques aquí, como una página interactiva y en PDF. La persona se crea en
         Gestión de Usuarios con el rol «Cliente» (la misma que usa Remesas a FBA).{!esAdmin && ' Los accesos los cambia un administrador.'}
       </p>
+      {falta && <Aviso>{falta}</Aviso>}
       {usuarios.length === 0 ? (
         <EstadoVacio icono={UsersRound} titulo="Ningún usuario con rol Cliente" descripcion="Créalo en Gestión de Usuarios con el rol «Cliente» y vuelve aquí para darle sus informes." acento="marca" compacto />
       ) : (

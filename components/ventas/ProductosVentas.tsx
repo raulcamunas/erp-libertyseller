@@ -394,7 +394,7 @@ const FilaProducto = memo(function FilaProducto({ p, i, valor, sucio, malo, b, m
           <span className="w-[38px] tabular-nums text-[var(--ls-t1)]">{p.velocidad.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
         </span>
       </td>
-      <td className="px-3 text-right tabular-nums text-[var(--ls-t2)]">{iva.toLocaleString('es-ES')} %</td>
+      <td className="whitespace-nowrap px-3 text-right tabular-nums text-[var(--ls-t2)]">{iva.toLocaleString('es-ES')} %</td>
     </tr>
   )
 }, (a, b) => a.p === b.p && a.valor === b.valor && a.sucio === b.sucio && a.malo === b.malo && a.maxVel === b.maxVel && a.iva === b.iva && a.i === b.i && a.b?.valor === b.b?.valor && a.b?.estimado === b.b?.estimado)

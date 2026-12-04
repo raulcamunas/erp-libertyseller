@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { fail, UUID } from '@/lib/amazon/api'
 import { requireAppDeCuentas } from '@/lib/cuentas/acceso'
 import { isMissingSchema } from '@/lib/plataforma/eventos'
-import { FALTA_375, ponerAccesos, usuariosClientes } from '@/lib/informes-cliente/servidor'
+import { FALTA_375, FALTA_376, ponerAccesos, usuariosClientes } from '@/lib/informes-cliente/servidor'
 
 /**
  * QUÉ INFORMES VE CADA CLIENTE EN «MIS INFORMES».
@@ -17,7 +17,8 @@ export async function GET() {
   try {
     const sesion = await requireAppDeCuentas('informes-clientes')
     if (sesion instanceof NextResponse) return sesion
-    return NextResponse.json({ usuarios: await usuariosClientes(), esAdmin: sesion.role === 'admin' })
+    const usuarios = await usuariosClientes()
+    return NextResponse.json({ usuarios: usuarios ?? [], falta: usuarios ? null : FALTA_376, esAdmin: sesion.role === 'admin' })
   } catch (error) {
     if (isMissingSchema(error)) return fail(409, FALTA_375)
     console.error('Informes clientes: accesos:', error)

@@ -202,7 +202,17 @@ export function TarjetaSaludCliente({ cliente, hoy, enviosNuevos = 0, indice, on
           >
             <Truck className="h-[13px] w-[13px] shrink-0 text-[var(--ls-mod-remesas)]" aria-hidden />
             <span className="truncate">
-              Sale antes del <strong className="font-semibold text-[var(--ls-t1)]">{fechaCorta(prox.salirAntesDe, hoy)}</strong> · {entero(prox.unidades)} ud
+              {/* Si la fecha ya ha pasado, no «sale antes del 1 dic»: va tarde */}
+              {prox.salirAntesDe < hoy ? (
+                <>
+                  <span style={{ color: COLOR_ESTADO.rojo }}>Tenía que salir el</span> <strong className="font-semibold" style={{ color: COLOR_ESTADO.rojo }}>{fechaCorta(prox.salirAntesDe, hoy)}</strong>
+                </>
+              ) : (
+                <>
+                  Sale antes del <strong className="font-semibold text-[var(--ls-t1)]">{fechaCorta(prox.salirAntesDe, hoy)}</strong>
+                </>
+              )}{' '}
+              · {entero(prox.unidades)} ud
             </span>
           </button>
         ) : (

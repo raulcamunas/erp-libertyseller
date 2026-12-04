@@ -9,7 +9,7 @@ import { hoyEnMadrid, sumarDias, sumarTotales, type Totales } from '@/lib/ventas
 import type { CuentaDelPanel, ResumenDeCuenta } from '@/lib/ventas/panel-servidor'
 import { ACENTOS, Marco, MiniArea, TARJETA } from './TableroVentas'
 import { Chip, entero, euros, pct, ponerMonedaDelPanel, ROJO, VERDE } from './piezas'
-import { SelectorDemo, useModoDemo, VELO } from './demo'
+import { monedaDeDemo, SelectorDemo, useModoDemo, VELO } from './demo'
 
 /**
  * VENTAS · TODAS LAS CUENTAS (la vista de pájaro). Cada cliente del panel con lo que ha vendido en el periodo elegido, sus reembolsos, su gasto en
@@ -84,18 +84,19 @@ export function ResumenDeCuentas() {
   const [reloj, setReloj] = useState(0)
   const peticion = useRef(0)
   const r = useMemo(() => rangoDe(periodo, hoy, libre), [periodo, hoy, libre])
-  // MODO DEMOSTRACIÓN (components/ventas/demo.tsx): nombres difuminados y, en «Demostración MX», el dinero en pesos con el cambio del día
+  // MODO DEMOSTRACIÓN (components/ventas/demo.tsx): nombres tapados y, en «Demostración MX/USD», el dinero en pesos o dólares con el cambio del día
   const demo = useModoDemo()
+  const enDemo = monedaDeDemo(demo)
   const [porEuro, setPorEuro] = useState<Record<string, number> | null>(null)
   useEffect(() => {
-    if (demo !== 'mx' || porEuro) return
+    if (!enDemo || porEuro) return
     fetch('/api/ventas?que=cambios', { cache: 'no-store' })
       .then((x) => (x.ok ? x.json() : null))
       .then((j: { porEuro?: Record<string, number> } | null) => j?.porEuro && setPorEuro(j.porEuro))
       .catch(() => undefined)
-  }, [demo, porEuro])
-  const mxn = demo === 'mx' ? (porEuro?.MXN ?? null) : null
-  ponerMonedaDelPanel(mxn ? 'MXN' : 'EUR', mxn ?? 1, mxn ? 'es-MX' : 'es-ES')
+  }, [enDemo, porEuro])
+  const factorDemo = enDemo ? (porEuro?.[enDemo.codigo] ?? null) : null
+  ponerMonedaDelPanel(enDemo && factorDemo ? enDemo.codigo : 'EUR', factorDemo ?? 1, enDemo && factorDemo ? enDemo.locale : 'es-ES')
   useEffect(() => () => ponerMonedaDelPanel('EUR', 1), [])
 
   useEffect(() => {

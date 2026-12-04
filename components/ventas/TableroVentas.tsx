@@ -18,7 +18,7 @@ import { VistaGrafico } from './VistaGrafico'
 import { VistaPyG } from './VistaPyG'
 import { AltoEstable, SERIES_GRAFICA, type SerieGrafica, Buscador, Chip, CuentaDeResultados, Desglose, MotivosDeReembolso, entero, euros, ponerMonedaDelPanel, fechaCorta, GraficaVentas, pais, bandera, pct, RepartoDelDinero, RepartoPorCanal, ROJO, TablaPedidos, TablaProductos, VERDE } from './piezas'
 import { ponerApiDeVentas, rutaVentas } from './api'
-import { SelectorDemo, useModoDemo } from './demo'
+import { monedaDeDemo, SelectorDemo, useModoDemo } from './demo'
 import { useRecordarCuenta } from '@/lib/ventas/cuenta-actual'
 
 /**
@@ -58,6 +58,7 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
   const [seleccion, setSeleccion] = useState<Set<string> | null>(null)
   // De qué cuenta son los datos que se están enseñando: al cambiar de cliente (o de filtros) las cifras cambian, pero eso NO es una venta nueva
   const [datosDe, setDatosDe] = useState<string | null>(null)
+  // La cuenta de lo que hay pintado, para el efecto de carga (sin volver a lanzarlo al cambiar)
   const [series, setSeries] = useState<Set<SerieGrafica>>(new Set(['ventas', 'neto', 'publicidad']))
   // Siempre contra el año anterior (Raúl, 27 nov 2026: «siempre voy a querer comparar vs el año anterior»)
   const comparar: Comparar = 'anio'
@@ -75,8 +76,10 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
   const [anadir, setAnadir] = useState(false)
   const [reloj, setReloj] = useState(0)
   const peticion = useRef(0)
+  const datosDeRef = useRef<string | null>(null)
   const cache = useRef<{ productosDe: string | null; productos: Datos['productos']; compDe: string | null }>({ productosDe: null, productos: null, compDe: null })
 
+  datosDeRef.current = datosDe
   const { hoy, fraccion } = useMemo(() => hoyEnMadrid(), [reloj]) // eslint-disable-line react-hooks/exhaustive-deps
   // BALDOSAS A MEDIDA: cada baldosa puede llevar otro periodo y otra comparación (se guarda en este navegador, por tanda y baldosa)
   const [ajustes, setAjustes] = useState<Record<string, AjusteBaldosa>>({})
@@ -175,8 +178,9 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
     // MENOS CARGA A LA BASE (aviso de CPU de Supabase, 26 nov 2026): el catálogo (títulos y costes) se pide UNA vez por cuenta, y la comparación (que es
     // pasado y no cambia) solo cuando cambian la cuenta o las fechas. El refresco solo relee las cifras del periodo.
     const conProductos = cache.current.productosDe !== cuentaId
-    // Al cambiar de cuenta, fuera las cifras de la anterior: se pintaban con el IVA y los ajustes de la nueva hasta que llegaban los datos
-    if (conProductos) {
+    // Al cambiar de cuenta, fuera las cifras de la anterior: se pintaban con el IVA y los ajustes de la nueva hasta que llegaban los datos.
+    // Al pulsar «Volver a leer» (misma cuenta) NO se vacía nada: lo de la pantalla se queda (tablas, desgloses abiertos) hasta que llega lo nuevo
+    if (conProductos && datosDeRef.current !== cuentaId) {
       setDatos(null)
       setComparacion([])
       setLineas(null)
@@ -206,10 +210,14 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
   }, [cuentaId, rangoPrincipal, rangoComparacion, reloj])
 
   // Los pedidos del periodo elegido (solo hay detalle de los últimos ~62 días)
+  // El refresco de cada 2 minutos NO vacía la tabla (antes se cerraba y se volvía a abrir, perdiendo el pedido abierto): solo al cambiar de cuenta o de periodo
+  const clavePedidos = useRef<string | null>(null)
   useEffect(() => {
     if (!cuentaId || pestana !== 'pedidos') return
     let vivo = true
-    setLineas(null)
+    const clave = `${cuentaId}|${periodoElegido.desde}|${periodoElegido.hasta}`
+    if (clavePedidos.current !== clave) setLineas(null)
+    clavePedidos.current = clave
     pedir<Datos>(rutaVentas(`?cuenta=${cuentaId}&desde=${periodoElegido.desde}&hasta=${periodoElegido.desde}&productos=0&sesiones=0&lineasDesde=${periodoElegido.desde}&lineasHasta=${periodoElegido.hasta}`))
       .then((r) => vivo && setLineas(r.lineas ?? []))
       .catch(() => vivo && setLineas([]))
@@ -274,15 +282,16 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
     }
   }, [])
   useEffect(() => {
-    if ((!conCambio && demo !== 'mx') || porEuro) return
+    if ((!conCambio && !monedaDeDemo(demo)) || porEuro) return
     fetch(rutaVentas('?que=cambios'), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { porEuro?: Record<string, number> } | null) => j?.porEuro && setPorEuro(j.porEuro))
       .catch(() => undefined)
   }, [conCambio, demo, porEuro])
   const monedaVista = conCambio && porEuro && (moneda === 'EUR' || porEuro[moneda]) ? moneda : 'EUR'
-  const mxn = demo === 'mx' ? (porEuro?.MXN ?? null) : null
-  if (mxn) ponerMonedaDelPanel('MXN', mxn, 'es-MX')
+  const enDemo = monedaDeDemo(demo)
+  const factorDemo = enDemo ? (porEuro?.[enDemo.codigo] ?? null) : null
+  if (enDemo && factorDemo) ponerMonedaDelPanel(enDemo.codigo, factorDemo, enDemo.locale)
   else ponerMonedaDelPanel(monedaVista, monedaVista === 'EUR' ? 1 : (porEuro?.[monedaVista] ?? 1))
   useEffect(() => () => ponerMonedaDelPanel('EUR', 1), [])
 
@@ -398,7 +407,7 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
             <span className="hidden sm:inline">Todas las cuentas</span>
           </Link>}
           {!cliente && <SelectorDemo modo={demo} className="hidden sm:inline-flex" />}
-          {conCambio && demo !== 'mx' && (
+          {conCambio && !enDemo && (
             <select
               value={monedaVista}
               onChange={(e) => {

@@ -1,4 +1,5 @@
 import 'server-only'
+import { paisesEnTexto } from '@/lib/types/amazon'
 import { createServiceClient } from '@/lib/supabase/service'
 import { emojisDeClientes } from '@/lib/ventas/emoji-servidor'
 import type { ClienteDelPanel, ResumenDelPanel } from '@/components/plataforma/PanelDeClientes'
@@ -105,7 +106,7 @@ async function panelSeoCalculo(clientes: Array<{ slug: string; nombre: string; a
     return {
       id: c.slug,
       nombre: c.nombre,
-      sub: `${c.cuentas.length} ${c.cuentas.length === 1 ? 'país' : 'países'} · ${c.cuentas.map((x) => x.pais).join(', ')}`,
+      sub: paisesEnTexto(c.cuentas.map((x) => x.pais)),
       emoji: emojis.get(c.nombre) ?? null,
       href: `/dashboard/seo-test?c=${encodeURIComponent(c.slug)}`,
       principal: { texto: 'Cambios aplicados · 30 d', valor: num(aplicadasC), orden: aplicadasC, tono: aplicadasC ? 'verde' : undefined, ayuda: 'Fichas cambiadas en Amazon en los últimos 30 días' },

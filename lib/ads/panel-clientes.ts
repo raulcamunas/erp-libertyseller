@@ -133,10 +133,12 @@ async function panelPpcCalculo(clientes: Array<{ slug: string; nombre: string; a
     ])
     if (aviso) conAviso++
     const cambio = b.gasto > 0 ? (a.gasto - b.gasto) / b.gasto : null
+    // Las cuentas en otra moneda (EE. UU., Reino Unido…) se pasan a euros con el cambio del día para poder sumarlas: se dice, para que «€» no confunda
+    const otraMoneda = [...new Set(c.cuentas.map((x) => x.moneda ?? 'EUR').filter((m) => m !== 'EUR'))]
     return {
       id: c.slug,
       nombre: c.nombre,
-      sub: `${c.cuentas.length} ${c.cuentas.length === 1 ? 'país' : 'países'} · ${c.cuentas.map((x) => x.pais).filter(Boolean).join(', ')}`,
+      sub: `${c.cuentas.length} ${c.cuentas.length === 1 ? 'país' : 'países'} · ${c.cuentas.map((x) => x.pais).filter(Boolean).join(', ')}${otraMoneda.length ? ` · ${otraMoneda.join(', ')} pasado a €` : ''}`,
       emoji: emojis.get(c.nombre) ?? null,
       href: `/dashboard/marketing-test?c=${encodeURIComponent(c.slug)}`,
       principal: { texto: 'Ventas por publicidad · 7 d', valor: eur(a.ventas), orden: a.ventas, ayuda: `Semana anterior: ${eur(b.ventas)}` },

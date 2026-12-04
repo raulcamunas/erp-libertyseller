@@ -1,4 +1,5 @@
 import 'server-only'
+import { paisesEnTexto } from '@/lib/types/amazon'
 import { createServiceClient } from '@/lib/supabase/service'
 import { emojisDeClientes } from '@/lib/ventas/emoji-servidor'
 import type { ClienteDelPanel, ResumenDelPanel } from '@/components/plataforma/PanelDeClientes'
@@ -43,7 +44,7 @@ async function panelCumplimientoCalculo(clientes: Array<{ slug: string; nombre: 
   let conAviso = 0
   const salida: ClienteDelPanel[] = clientes.map((c, i) => {
     const filas = cifras[i]
-    const base = { id: c.slug, nombre: c.nombre, sub: `${c.paises.length} ${c.paises.length === 1 ? 'país' : 'países'} · ${c.paises.join(', ')}`, emoji: emojis.get(c.nombre) ?? null, href: `/dashboard/cumplimiento?c=${encodeURIComponent(c.slug)}`, responsable: responsables.get(c.amazonClientId) ?? null }
+    const base = { id: c.slug, nombre: c.nombre, sub: paisesEnTexto(c.paises), emoji: emojis.get(c.nombre) ?? null, href: `/dashboard/cumplimiento?c=${encodeURIComponent(c.slug)}`, responsable: responsables.get(c.amazonClientId) ?? null }
     if (!filas) return { ...base, cifras: [], sinDatos: 'Sin cuentas de Amazon conectadas' }
     if (!Array.isArray(filas)) {
       conAviso++
