@@ -90,6 +90,8 @@ export function CentroFacturacion() {
   const [abierta, setAbierta] = useState<FilaFacturacion | null>(null)
   const [facturaACobrar, setFacturaACobrar] = useState<string | null>(null)
   const [facturaARecordar, setFacturaARecordar] = useState<string | null>(null)
+  // Al pulsar «N sin casar» en Bancos: «Cobros y banco» se abre con solo los movimientos de esa cuenta
+  const [cuentaACasar, setCuentaACasar] = useState<string | null>(null)
 
   // El aviso de la campana de una factura sin pagar trae «?pestana=cobros&recordar=<factura>»: se abre Cobros con su recordatorio
   // Y la barra de Contabilidad trae «?pestana=extractos» (el apartado «Bancos»): se sigue al cambiar sin recargar
@@ -124,7 +126,13 @@ export function CentroFacturacion() {
     <div className={`${PANTALLA.cuerpo} fac-zona`}>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className={TITULO.pantalla}>Facturación</h1>
-        <Pestanas activa={pestana} onElegir={setPestana} />
+        <Pestanas
+          activa={pestana}
+          onElegir={(p) => {
+            setCuentaACasar(null)
+            setPestana(p)
+          }}
+        />
       </div>
 
       {tablero && !tablero.zohoOk && (
@@ -155,8 +163,24 @@ export function CentroFacturacion() {
             }}
           />
         )}
-        {pestana === 'cobros' && <PestanaCobros zohoOrgId={tablero?.zohoOrgId ?? null} facturaInicial={facturaACobrar} recordarInicial={facturaARecordar} onCambio={() => void traer()} />}
-        {pestana === 'extractos' && <PestanaExtractos onCambio={() => void traer()} onIrACobros={() => setPestana('cobros')} />}
+        {pestana === 'cobros' && (
+          <PestanaCobros
+            zohoOrgId={tablero?.zohoOrgId ?? null}
+            facturaInicial={facturaACobrar}
+            recordarInicial={facturaARecordar}
+            cuentaInicial={cuentaACasar}
+            onCambio={() => void traer()}
+          />
+        )}
+        {pestana === 'extractos' && (
+          <PestanaExtractos
+            onCambio={() => void traer()}
+            onIrACobros={(cuentaId) => {
+              setCuentaACasar(cuentaId ?? null)
+              setPestana('cobros')
+            }}
+          />
+        )}
         {pestana === 'plantillas' && <PestanaPlantillas />}
         {pestana === 'registro' && <PestanaRegistro />}
       </div>

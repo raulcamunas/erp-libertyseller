@@ -20,6 +20,7 @@ import {
   Loader2,
   Plus,
   Receipt,
+  X,
   type LucideIcon,
 } from 'lucide-react'
 import { Avatar, BarraDeCarga } from '@/components/rendimiento/ui'
@@ -68,14 +69,19 @@ export function PestanaCobros({
   zohoOrgId,
   facturaInicial,
   recordarInicial = null,
+  cuentaInicial = null,
   onCambio,
 }: {
   zohoOrgId: string | null
   facturaInicial: string | null
   /** Abrir directamente el recordatorio de esta factura (el aviso de la campana lleva aquí) */
   recordarInicial?: string | null
+  /** Abrir con solo los movimientos sin categorizar de esta cuenta («N sin casar» de Bancos lleva aquí) */
+  cuentaInicial?: string | null
   onCambio: () => void
 }) {
+  const [soloCuenta, setSoloCuenta] = useState<string | null>(cuentaInicial)
+  const movimientosRef = useRef<HTMLElement>(null)
   const [datos, setDatos] = useState<DatosDeCobros | null>(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -147,6 +153,12 @@ export function PestanaCobros({
     onCambio()
   }
 
+  // Si se llega desde «N sin casar» de Bancos, se baja hasta los movimientos en cuanto están leídos
+  const hayDatos = Boolean(datos)
+  useEffect(() => {
+    if (hayDatos && cuentaInicial) movimientosRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [hayDatos, cuentaInicial])
+
   if (error) {
     return (
       <Aviso tono="rojo" icono={AlertTriangle}>
@@ -164,6 +176,9 @@ export function PestanaCobros({
   const facturasDe = (id: IdVencimiento) => datos.pendientes.filter((f) => tramoDeVencimiento(f.diasVencida) === id)
   const importeDe = (id: IdVencimiento) => facturasDe(id).reduce((suma, f) => suma + (f.moneda === monedaPrincipal ? f.saldo : 0), 0)
   const visibles = tramo ? facturasDe(tramo) : datos.pendientes
+  // Los movimientos sin categorizar, de todas las cuentas o solo de la elegida
+  const cuentaFiltrada = soloCuenta ? (datos.cuentas.find((c) => c.id === soloCuenta) ?? null) : null
+  const movimientos = cuentaFiltrada ? datos.movimientos.filter((m) => m.cuentaId === cuentaFiltrada.id) : datos.movimientos
 
   return (
     <div className="flex flex-col gap-2">
@@ -330,9 +345,27 @@ export function PestanaCobros({
             )}
           </section>
 
-          <section className={`${TARJETA.base} fac-entra overflow-hidden`} style={{ '--d': 3 } as CSSProperties}>
-            <CabeceraDeTarjeta tono="ambar" icono={ArrowLeftRight} titulo="Movimientos del banco sin categorizar" cantidad={datos.movimientos.length} />
-            {datos.movimientos.length === 0 ? (
+          <section ref={movimientosRef} className={`${TARJETA.base} fac-entra scroll-mt-3 overflow-hidden`} style={{ '--d': 3 } as CSSProperties}>
+            <CabeceraDeTarjeta
+              tono="ambar"
+              icono={ArrowLeftRight}
+              titulo="Movimientos del banco sin categorizar"
+              cantidad={movimientos.length}
+              derecha={
+                cuentaFiltrada && (
+                  <button
+                    type="button"
+                    onClick={() => setSoloCuenta(null)}
+                    className="inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] font-semibold"
+                    style={{ ...tonoComoEstilo('ambar'), background: 'color-mix(in srgb, var(--ls-e-ambar) 14%, transparent)', color: COLOR_ESTADO.ambar }}
+                    title="Ver los de todas las cuentas"
+                  >
+                    Solo {cuentaFiltrada.nombre} · {cuentaFiltrada.moneda} <X className="h-3 w-3" />
+                  </button>
+                )
+              }
+            />
+            {movimientos.length === 0 ? (
               <p className={`flex items-center gap-2 ${TARJETA.cuerpo} ${TIPO.s} ${TEXTO.t3}`}>
                 <CheckCircle2 className="rend-pop h-3.5 w-3.5" style={{ color: COLOR_ESTADO.verde }} /> Todo categorizado.
               </p>
@@ -350,7 +383,7 @@ export function PestanaCobros({
                     </tr>
                   </thead>
                   <tbody>
-                    {datos.movimientos.map((m, i) => {
+                    {movimientos.map((m, i) => {
                       const cambio = esCambioDeDivisa(m)
                       const tono: TonoEstado = cambio ? 'azul' : m.entrada ? 'verde' : 'rojo'
                       const Icono = cambio ? ArrowLeftRight : m.entrada ? ArrowDownLeft : ArrowUpRight
@@ -419,7 +452,13 @@ export function PestanaCobros({
             <CabeceraDeTarjeta tono="azul" icono={Landmark} titulo="Cuentas" cantidad={datos.cuentas.length} />
             <div className="flex flex-col gap-1.5 p-1.5">
               {datos.cuentas.map((c, i) => (
-                <TarjetaDeCuenta key={c.id} cuenta={c} indice={i} />
+                <TarjetaDeCuenta
+                  key={c.id}
+                  cuenta={c}
+                  indice={i}
+                  elegida={soloCuenta === c.id}
+                  onElegir={c.sinCategorizar > 0 ? () => setSoloCuenta((antes) => (antes === c.id ? null : c.id)) : undefined}
+                />
               ))}
             </div>
           </section>
@@ -474,10 +513,16 @@ export function PestanaCobros({
 }
 
 /** Una cuenta del banco, con lo que hay en ella según Zoho y lo que tiene sin categorizar */
-function TarjetaDeCuenta({ cuenta, indice }: { cuenta: CuentaBancaria; indice: number }) {
+function TarjetaDeCuenta({ cuenta, indice, elegida, onElegir }: { cuenta: CuentaBancaria; indice: number; elegida?: boolean; onElegir?: () => void }) {
   const tono: TonoEstado = cuenta.esPayset ? 'violeta' : cuenta.moneda === 'EUR' ? 'azul' : 'cian'
   return (
-    <div className="fac-cuenta" onMouseMove={seguirAlRaton} style={{ ...tonoComoEstilo(tono), '--d': indice } as CSSProperties}>
+    <div
+      className={`fac-cuenta ${onElegir ? 'cursor-pointer' : ''}`}
+      onMouseMove={seguirAlRaton}
+      onClick={onElegir}
+      title={onElegir ? (elegida ? 'Ver los movimientos de todas las cuentas' : 'Ver solo los movimientos sin categorizar de esta cuenta') : undefined}
+      style={{ ...tonoComoEstilo(tono), '--d': indice, ...(elegida ? { outline: `1px solid ${COLOR_ESTADO.ambar}`, outlineOffset: -1 } : {}) } as CSSProperties}
+    >
       <span className="fac-paso-icono !h-7 !w-7">
         <Landmark className="h-3.5 w-3.5" />
       </span>

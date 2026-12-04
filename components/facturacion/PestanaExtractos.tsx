@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, RefreshCw, Upload } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronRight, Coins, RefreshCw, Upload } from 'lucide-react'
+import { useTiposDeCambio } from '@/lib/divisas/cliente'
 import { BOTON, CAMPO, COLOR_ESTADO, TABLA, TARJETA, TEXTO, TIPO } from '@/lib/estilo/denso'
 import type { CuentaDelPanel, CuentaQueFalta, Hecho, ResultadoDeImportar } from '@/lib/facturacion/extracto-servidor'
 import { Aviso, dinero, fechaCorta, hoyISO, pedir } from './comun'
@@ -36,7 +37,13 @@ const DIAS_AVISO = 8
  * estaba y casa solo lo seguro: cobros con su factura, comisiones, cambios de moneda, envíos a Wio. Lo de Wio llega a Zoho por su conexión directa y se
  * repasa igual. Lo que no sabe, lo deja en «Cobros y banco» con el porqué.
  */
-export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => void; onIrACobros: () => void }) {
+export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => void; onIrACobros: (cuentaId?: string) => void }) {
+  /**
+   * EN EUROS, DE UN VISTAZO (Raúl, 4 dic 2026): debajo de cada saldo en dírhams o en dólares, lo que vale en euros al cambio del día (BCE;
+   * el dírham va atado al dólar). Es orientativo: Zoho y el banco siguen en su moneda.
+   */
+  const tipos = useTiposDeCambio()
+  const enEuros = (n: number, moneda: string): number | null => (moneda === 'EUR' ? n : tipos?.[moneda] ? n / tipos[moneda] : null)
   const [cuentas, setCuentas] = useState<Cuenta[] | null>(null)
   const [puente, setPuente] = useState<{ saldo: number; moneda: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -96,6 +103,9 @@ export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => vo
   }
 
   const payset = (cuentas ?? []).filter((c) => c.esPayset)
+  // Todo lo que hay en los bancos, en euros. Solo si se pueden pasar todas las cuentas: un total al que le falta una cuenta engaña
+  const enEurosTodas = (cuentas ?? []).map((c) => enEuros(c.saldo, c.moneda))
+  const totalEuros = cuentas && cuentas.length > 0 && enEurosTodas.every((v) => v != null) ? enEurosTodas.reduce((s, v) => s + (v ?? 0), 0) : null
   const atrasado = payset.map((c) => diasDesde(c.ultimoExtracto)).some((d) => d == null || d > DIAS_AVISO)
 
   return (
@@ -136,13 +146,54 @@ export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => vo
                     {c.ultimas4 ? ` · …${c.ultimas4}` : ''} · {c.esPayset ? 'se sube cada semana' : 'llega sola'}
                   </div>
                 </div>
-                <Pastilla tono={t}>{c.sinCasar > 0 ? `${c.sinCasar} sin casar` : viejo ? 'extracto viejo' : 'al día'}</Pastilla>
+                {/* «N sin casar» lleva a «Cobros y banco» con solo los movimientos de esta cuenta, que es donde se casan */}
+                {c.sinCasar > 0 ? (
+                  <button type="button" onClick={() => onIrACobros(c.id)} title={`Ver y casar los ${c.sinCasar} movimientos de esta cuenta (Cobros y banco)`}>
+                    <Pastilla tono={t}>
+                      {c.sinCasar} sin casar <ChevronRight className="h-3 w-3" />
+                    </Pastilla>
+                  </button>
+                ) : (
+                  <Pastilla tono={t}>{viejo ? 'extracto viejo' : 'al día'}</Pastilla>
+                )}
               </div>
               <div className="mt-3 text-[24px] font-semibold leading-none tabular-nums text-[var(--ls-t1)]">{dinero(c.saldo, c.moneda)}</div>
+              {c.moneda !== 'EUR' && (
+                <div className="mt-1.5 text-[13px] font-medium tabular-nums text-[var(--ls-t2)]">
+                  {enEuros(c.saldo, c.moneda) != null ? (
+                    <>
+                      ≈ {dinero(enEuros(c.saldo, c.moneda), 'EUR')}
+                      <span className="font-normal text-[var(--ls-t4)]">
+                        {' '}
+                        · 1 € = {tipos![c.moneda].toLocaleString('es-ES', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} {c.moneda}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-[var(--ls-t4)]">Calculando en euros…</span>
+                  )}
+                </div>
+              )}
               <div className="mt-1.5 text-[11.5px] text-[var(--ls-t3)]">{c.esPayset ? (c.ultimoExtracto ? `Último extracto: ${fechaCorta(c.ultimoExtracto)} (hace ${d} d)` : 'Nunca se ha subido un extracto') : 'Saldo en Zoho'}</div>
             </Tarjeta>
           )
         })}
+        {cuentas && cuentas.length > 0 && (
+          <Tarjeta acento="verde" className="px-4 py-3.5">
+            <div className="flex items-center gap-2">
+              <span className="grid h-7 w-7 place-items-center rounded-lg" style={{ background: velo('verde', 16), color: COLOR_ESTADO.verde }}>
+                <Coins className="h-[15px] w-[15px]" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] font-semibold text-[var(--ls-t1)]">Todo en euros</div>
+                <div className="text-[11px] text-[var(--ls-t3)]">Las {cuentas.length} cuentas al cambio de hoy</div>
+              </div>
+            </div>
+            <div className="mt-3 text-[24px] font-semibold leading-none tabular-nums" style={{ color: COLOR_ESTADO.verde }}>
+              {totalEuros != null ? `≈ ${dinero(totalEuros, 'EUR')}` : '…'}
+            </div>
+            <div className="mt-1.5 text-[11.5px] text-[var(--ls-t3)]">Orientativo: Zoho y el banco siguen en su moneda</div>
+          </Tarjeta>
+        )}
       </div>
 
       <Tarjeta>
@@ -220,7 +271,7 @@ export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => vo
   )
 }
 
-function Resultado({ r, onIrACobros }: { r: Respuesta; onIrACobros: () => void }) {
+function Resultado({ r, onIrACobros }: { r: Respuesta; onIrACobros: (cuentaId?: string) => void }) {
   const cuenta = (t: Hecho['tipo']) => r.hechos.filter((h) => h.tipo === t && h.ok).length
   const errores = r.hechos.filter((h) => !h.ok)
   const revisar = r.hechos.filter((h) => h.tipo === 'revisar')
@@ -295,7 +346,7 @@ function Resultado({ r, onIrACobros }: { r: Respuesta; onIrACobros: () => void }
         )}
         {(revisar.length > 0 || errores.length > 0) && (
           <div>
-            <button type="button" onClick={onIrACobros} className={`${BOTON.base} ${BOTON.alto} ${BOTON.secundario}`}>
+            <button type="button" onClick={() => onIrACobros()} className={`${BOTON.base} ${BOTON.alto} ${BOTON.secundario}`}>
               Casar a mano lo que queda (Cobros y banco)
             </button>
           </div>
