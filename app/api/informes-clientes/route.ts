@@ -4,8 +4,9 @@ import { requireAppDeCuentas } from '@/lib/cuentas/acceso'
 import { clientesGrowth } from '@/lib/growth/clientes'
 import { isMissingSchema } from '@/lib/plataforma/eventos'
 import { createServiceClient } from '@/lib/supabase/service'
-import { guardarGestion, leerGestion } from '@/lib/cuentas/datos'
-import { citasDelMes, diasDeLaRejilla, periodoPropuesto } from '@/lib/informes-cliente/calendario'
+import { guardarGestion, leerGestion, marcarPaso } from '@/lib/cuentas/datos'
+import { lunesDe, semanaDelCiclo } from '@/lib/cuentas/ciclo'
+import { citasDelMes, diasDeLaRejilla, periodoPropuesto, tipoDeInformeDeLaSemana } from '@/lib/informes-cliente/calendario'
 import { textosPorDefecto } from '@/lib/informes-cliente/correo'
 import type { InformeCliente, TextosDelCorreo, TipoInforme } from '@/lib/informes-cliente/tipos'
 import {
@@ -22,9 +23,12 @@ import {
 } from '@/lib/informes-cliente/servidor'
 
 /**
- * INFORMES CLIENTES (Gestión de cuentas). Quien lleva cuentas, con la casilla de la app (lib/cuentas/acceso.ts).
+ * INFORMES CLIENTES (Gestión de cuentas). Quien lleva cuentas, con la casilla de la app o la de Cuentas de clientes (lib/cuentas/acceso.ts).
  *
- *   GET  ?mes=AAAA-MM            → los clientes (con su ciclo y responsable), lo que toca cada lunes de ese mes y los informes de esas semanas
+ * El calendario va por SEMANAS DEL AÑO, igual para todos los clientes (lib/informes-cliente/calendario.ts): el primer lunes del mes, el mensual del mes
+ * anterior; la semana del 15, el quincenal; el resto, semanal.
+ *
+ *   GET  ?mes=AAAA-MM            → los clientes (con su responsable), lo que toca cada lunes de ese mes y los informes de esas semanas
  *   GET  ?id=…                   → un informe: cifras, ediciones, correo, enlace
  *   POST {accion:'crear', amazonClientId, tipo, desde?, hasta?}       → prepara el borrador con las cifras del motor
  *   POST {accion:'guardar', id, ediciones?, correo?}                  → guarda lo editado (también publicado: para corregir una errata)
@@ -45,6 +49,13 @@ function errorDe(error: unknown, contexto: string): NextResponse {
   if (isMissingSchema(error)) return fail(409, FALTA_375)
   console.error(`Informes clientes: ${contexto}:`, error)
   return fail(500, 'No se ha podido completar. Vuelve a intentarlo y avisa si sigue fallando.')
+}
+
+/** Al publicar: deja hecho el paso «Informe al cliente» de esta semana en «Cuentas de clientes», si es el tipo que toca y el cliente lleva ciclo */
+async function marcarPasoDelInforme(amazonClientId: string, tipo: TipoInforme, userId: string): Promise<void> {
+  const { porCliente } = await leerGestion()
+  const semana = semanaDelCiclo(porCliente.get(amazonClientId)?.cicloInicio, hoyIso())
+  if (semana && tipoDeInformeDeLaSemana(semana.lunes) === tipo) await marcarPaso(amazonClientId, semana.lunes, `informe-${tipo}`, true, userId)
 }
 
 async function nombreDe(userId: string): Promise<string | null> {
@@ -113,7 +124,7 @@ export async function POST(request: NextRequest) {
       const amazonClientId = typeof b.amazonClientId === 'string' && UUID.test(b.amazonClientId) ? b.amazonClientId : null
       const c = amazonClientId ? (await clientesGrowth()).find((x) => x.amazonClientId === amazonClientId) : null
       if (!c) return fail(404, 'Ese cliente no existe.')
-      const tipo = TIPOS.includes(b.tipo as TipoInforme) ? (b.tipo as TipoInforme) : 'semanal'
+      const tipo = TIPOS.includes(b.tipo as TipoInforme) ? (b.tipo as TipoInforme) : tipoDeInformeDeLaSemana(lunesDe(hoyIso()))
       const propuesto = periodoPropuesto(tipo, hoyIso())
       const hasta = typeof b.hasta === 'string' && FECHA.test(b.hasta) ? b.hasta : propuesto.hasta
       const desde = typeof b.desde === 'string' && FECHA.test(b.desde) && b.desde <= hasta ? b.desde : propuesto.desde
@@ -140,6 +151,7 @@ export async function POST(request: NextRequest) {
     }
     if (b.accion === 'publicar' || b.accion === 'despublicar') {
       await publicarInforme(id, sesion.userId, b.accion === 'publicar')
+      if (b.accion === 'publicar') await marcarPasoDelInforme(inf.amazonClientId, inf.tipo, sesion.userId).catch((e) => console.error('[informes-clientes] sin marcar el paso', e))
       return NextResponse.json({ ok: true })
     }
     if (b.accion === 'enviar') {
@@ -149,6 +161,7 @@ export async function POST(request: NextRequest) {
       if (!r.ok) return fail(r.estado, r.error)
       // Ya ha salido: recordar a quién se manda (lo propone la próxima vez)
       await guardarGestion(inf.amazonClientId, { correoInformes: r.para }, sesion.userId).catch((e) => console.error('[informes-clientes] sin guardar el destinatario', e))
+      await marcarPasoDelInforme(inf.amazonClientId, inf.tipo, sesion.userId).catch((e) => console.error('[informes-clientes] sin marcar el paso', e))
       return NextResponse.json({ ok: true, para: r.para })
     }
     return fail(400, 'Acción desconocida.')

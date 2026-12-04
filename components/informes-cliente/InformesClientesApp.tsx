@@ -1,16 +1,16 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, FileChartColumn, ListChecks, Loader2, Plus, Search, UsersRound } from 'lucide-react'
 import { Boton, CabeceraDeModulo, EstadoVacio, Insignia, PanelLateral, Pestanas, Segmentado } from '@/components/ui-ls'
-import { periodoPropuesto, type Cita } from '@/lib/informes-cliente/calendario'
+import { periodoPropuesto, planDelAnio, semanaDelAnio, tipoDeInformeDeLaSemana, type Cita } from '@/lib/informes-cliente/calendario'
 import type { FichaInforme } from '@/lib/informes-cliente/servidor'
 import type { TipoInforme } from '@/lib/informes-cliente/tipos'
 import { ESTADO_CITA, fechaCorta, haceRato, NOMBRE_TIPO, nombreMes, pedir, periodoCorto, TONO_TIPO, type EstadoCita } from './comun'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
+import { lunesDe } from '@/lib/cuentas/ciclo'
 
 /**
  * INFORMES CLIENTES (Gestión de cuentas, 4 dic 2026). Tres pestañas:
@@ -98,10 +98,10 @@ export function InformesClientesApp() {
     [router],
   )
 
-  const sinCiclo = useMemo(() => (datos?.clientes ?? []).filter((c) => !c.cicloInicio), [datos])
   const abrirNuevo = (amazonClientId?: string) => {
     const hoy = datos?.hoy ?? new Date().toISOString().slice(0, 10)
-    const tipo: TipoInforme = 'semanal'
+    // Por defecto, el que toca esta semana del año
+    const tipo: TipoInforme = tipoDeInformeDeLaSemana(lunesDe(hoy))
     setNuevo({ amazonClientId: amazonClientId ?? datos?.clientes[0]?.amazonClientId ?? '', tipo, ...periodoPropuesto(tipo, hoy) })
   }
 
@@ -110,7 +110,7 @@ export function InformesClientesApp() {
       <CabeceraDeModulo
         icono={FileChartColumn}
         titulo="Informes Clientes"
-        subtitulo="El calendario de informes de cada cuenta, el editor del informe y del correo, y lo que ve cada cliente"
+        subtitulo="Cada semana del año, su informe: mensual el primer lunes del mes, quincenal la semana del 15 y semanal el resto. Se preparan, se editan y se publican aquí"
         acento="marca"
         acciones={
           <Boton variante="primario" icono={Plus} onClick={() => abrirNuevo()} disabled={!datos?.clientes.length}>
@@ -144,7 +144,7 @@ export function InformesClientesApp() {
           <Loader2 className="h-4 w-4 animate-spin" /> Cargando el calendario…
         </div>
       ) : pestana === 'calendario' ? (
-        <Calendario datos={datos} mes={mes ?? datos.mes} cargando={cargando} onMes={(m) => void cargar(m)} preparando={preparando} onPreparar={preparar} onAbrir={(i) => router.push(rutaDelInforme(i))} sinCiclo={sinCiclo} />
+        <Calendario datos={datos} mes={mes ?? datos.mes} cargando={cargando} onMes={(m) => void cargar(m)} preparando={preparando} onPreparar={preparar} onAbrir={(i) => router.push(rutaDelInforme(i))} />
       ) : pestana === 'informes' ? (
         <ListaDeInformes informes={datos.informes} clientes={datos.clientes} onNuevo={abrirNuevo} />
       ) : (
@@ -224,7 +224,7 @@ function Aviso({ children }: { children: React.ReactNode }) {
 type Celda = { clave: string; cliente: string; tipo: TipoInforme; estado: EstadoCita; periodo: string; responsable: string | null; accion: () => void }
 const ORDEN_ESTADO: Record<EstadoCita, number> = { atrasado: 0, pendiente: 1, borrador: 2, publicado: 3, programado: 4 }
 
-function Calendario({ datos, mes, cargando, onMes, preparando, onPreparar, onAbrir, sinCiclo }: { datos: Inicio; mes: string; cargando: boolean; onMes: (m: string) => void; preparando: string | null; onPreparar: (p: { amazonClientId: string; tipo: TipoInforme; desde: string; hasta: string }, clave: string) => void; onAbrir: (i: FichaInforme) => void; sinCiclo: ClienteFila[] }) {
+function Calendario({ datos, mes, cargando, onMes, preparando, onPreparar, onAbrir }: { datos: Inicio; mes: string; cargando: boolean; onMes: (m: string) => void; preparando: string | null; onPreparar: (p: { amazonClientId: string; tipo: TipoInforme; desde: string; hasta: string }, clave: string) => void; onAbrir: (i: FichaInforme) => void }) {
   const [buscar, setBuscar] = useState('')
   const responsableDe = useMemo(() => new Map(datos.clientes.map((c) => [c.amazonClientId, c.responsable])), [datos.clientes])
   const q = buscar.trim().toLowerCase()
@@ -307,43 +307,85 @@ function Calendario({ datos, mes, cargando, onMes, preparando, onPreparar, onAbr
         </div>
       </div>
 
-      {/* Semana a semana: todo se prepara el lunes, así que cada fila es una semana con sus informes (más legible que una rejilla de días vacíos) */}
+      {/* El plan del año: las 52 semanas con su tipo. Un clic lleva al mes de esa semana */}
+      <PlanDelAnio anio={Number(mes.slice(0, 4))} mes={mes} hoy={datos.hoy} onMes={onMes} />
+
+      {/* Semana a semana: todo se prepara el lunes y TODOS los clientes reciben el mismo tipo esa semana */}
       <div className="flex flex-col gap-3">
         {semanas.map((lunes) => {
           const celdas = porSemana.get(lunes) ?? []
           const domingo = masDias(lunes, 6)
           const actual = datos.hoy >= lunes && datos.hoy <= domingo
+          const tipo = tipoDeInformeDeLaSemana(lunes)
+          const periodo = periodoPropuesto(tipo, lunes)
           return (
             <section key={lunes} className="rounded-[16px] border bg-[var(--ls-sup)] p-3 sm:p-4" style={{ borderColor: actual ? 'color-mix(in srgb, #F26212 45%, var(--ls-linea))' : 'var(--ls-linea)' }}>
-              <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="rounded-[8px] bg-[var(--ls-sup2)] px-2 py-[2px] text-[11.5px] font-semibold tabular-nums text-[var(--ls-t2)]">Semana {semanaDelAnio(lunes)}</span>
                 <h3 className="text-[14px] font-semibold text-[var(--ls-t1)]">
-                  Semana del {fechaCorta(lunes)} al {fechaCorta(domingo)}
+                  Del {fechaCorta(lunes)} al {fechaCorta(domingo)}
                 </h3>
-                {actual && <Insignia tono="naranja">Esta semana</Insignia>}
-                <span className="text-[12px] text-[var(--ls-t4)]">{celdas.length ? `${celdas.length} ${celdas.length === 1 ? 'informe' : 'informes'} · se preparan el lunes ${fechaCorta(lunes)}` : 'Nada que preparar'}</span>
+                <Insignia tono={TONO_TIPO[tipo]}>{TITULO_SEMANA[tipo]}</Insignia>
+                {actual && <Insignia tono="naranja" variante="contorno">Esta semana</Insignia>}
+                <span className="text-[12px] text-[var(--ls-t4)]">
+                  {tipo === 'mensual' ? `${nombreMes(periodo.desde.slice(0, 7))} entero` : `${tipo === 'quincenal' ? '14' : '7'} días, del ${fechaCorta(periodo.desde)} al ${fechaCorta(periodo.hasta)}`} · se prepara el lunes {fechaCorta(lunes)}
+                </span>
               </div>
-              {celdas.length > 0 && (
+              {celdas.length > 0 ? (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                   {celdas.map((c) => (
                     <ChipDeInforme key={c.clave} c={c} cargando={preparando === c.clave} />
                   ))}
                 </div>
+              ) : (
+                <p className="text-[12.5px] text-[var(--ls-t4)]">Ningún cliente con ese nombre.</p>
               )}
             </section>
           )
         })}
       </div>
+    </div>
+  )
+}
 
-      {sinCiclo.length > 0 && (
-        <p className="text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">
-          <b className="text-[var(--ls-t2)]">{sinCiclo.length} {sinCiclo.length === 1 ? 'cliente no tiene' : 'clientes no tienen'} ciclo</b> y no salen en el calendario: {sinCiclo.slice(0, 6).map((c) => c.nombre).join(', ')}
-          {sinCiclo.length > 6 ? '…' : ''}. Ponles la fecha de inicio en{' '}
-          <Link href="/dashboard/cuentas" className="text-[#FF8A3D] underline-offset-2 hover:underline">
-            Cuentas de clientes
-          </Link>{' '}
-          o prepárales un informe con «Nuevo informe».
-        </p>
-      )}
+const TITULO_SEMANA: Record<TipoInforme, string> = { mensual: 'Mensual', quincenal: 'Quincenal', semanal: 'Semanal' }
+
+/** La tira de las semanas del año, cada una con el color de su informe: mensual el primer lunes del mes, quincenal la del 15, el resto semanal */
+function PlanDelAnio({ anio, mes, hoy, onMes }: { anio: number; mes: string; hoy: string; onMes: (m: string) => void }) {
+  const plan = useMemo(() => planDelAnio(anio), [anio])
+  return (
+    <div className="rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-3 sm:p-4">
+      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+        <h3 className="text-[13px] font-semibold text-[var(--ls-t1)]">Plan de {anio} · {plan.length} semanas</h3>
+        {(['mensual', 'quincenal', 'semanal'] as TipoInforme[]).map((t) => (
+          <span key={t} className="inline-flex items-center gap-[6px] text-[12px] text-[var(--ls-t3)]">
+            <span className="h-[10px] w-[10px] rounded-[3px]" style={{ background: COLOR_ESTADO[TONO_TIPO[t]] }} />
+            {t === 'mensual' ? 'Mensual · primer lunes del mes' : t === 'quincenal' ? 'Quincenal · semana del 15' : 'Semanal · el resto'}
+          </span>
+        ))}
+      </div>
+      <div className="grid gap-[3px]" style={{ gridTemplateColumns: `repeat(${plan.length}, minmax(0, 1fr))` }}>
+        {plan.map((w) => {
+          const actual = hoy >= w.lunes && hoy <= masDias(w.lunes, 6)
+          const delMes = w.lunes.slice(0, 7) === mes
+          return (
+            <button
+              key={w.lunes}
+              type="button"
+              onClick={() => onMes(w.lunes.slice(0, 7))}
+              title={`Semana ${w.semana} · lunes ${fechaCorta(w.lunes)} · ${TITULO_SEMANA[w.tipo]}`}
+              aria-label={`Semana ${w.semana}, ${TITULO_SEMANA[w.tipo]}`}
+              className="h-7 rounded-[4px] transition-opacity hover:opacity-100"
+              style={{ background: COLOR_ESTADO[TONO_TIPO[w.tipo]], opacity: delMes ? 1 : 0.35, outline: actual ? '2px solid var(--ls-t1)' : undefined, outlineOffset: 1 }}
+            />
+          )
+        })}
+      </div>
+      <div className="mt-1 grid text-[10.5px] text-[var(--ls-t4)]" style={{ gridTemplateColumns: 'repeat(12, minmax(0, 1fr))' }}>
+        {['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'].map((m) => (
+          <span key={m}>{m}</span>
+        ))}
+      </div>
     </div>
   )
 }

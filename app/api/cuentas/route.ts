@@ -86,7 +86,7 @@ export async function GET(request: NextRequest) {
         cicloInicio: g?.cicloInicio ?? null,
         notas: g?.notas ?? null,
         semana,
-        pasos: semana ? pasosDeSemana(semana.semana) : [],
+        pasos: semana ? pasosDeSemana(semana.semana, semana.lunes) : [],
         hechos: [...(hechos.get(id) ?? [])],
         ppc,
         cumplimiento,

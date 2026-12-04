@@ -48,7 +48,7 @@ export async function misCuentasHoy(userId: string): Promise<CuentaDeHoy[]> {
     semanas.map(async ({ g, s: sem }): Promise<CuentaDeHoy | null> => {
       const c = clientes.get(g.amazonClientId)
       if (!c) return null
-      const pasos = sem ? pasosDeSemana(sem.semana) : []
+      const pasos = sem ? pasosDeSemana(sem.semana, sem.lunes) : []
       const hechosDe = hechos.get(g.amazonClientId) ?? new Set<string>()
       const avisos: AvisoDeCuenta[] = []
       const enPpc = `/dashboard/marketing-test?c=${encodeURIComponent(c.slug)}`

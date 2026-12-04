@@ -5,8 +5,8 @@ import { clientesGrowth } from '@/lib/growth/clientes'
 import { isMissingSchema } from '@/lib/plataforma/eventos'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FALTA_307, guardarGestion, leerGestion, marcarPaso } from '@/lib/cuentas/datos'
-import { semanaDelCiclo, ventanaDelInforme } from '@/lib/cuentas/ciclo'
-import { tipoDeSemana, type LineaEjecutada, type TipoDeInforme } from '@/lib/cuentas/informe'
+import { lunesDe, semanaDelCiclo, tipoDeInformeDeLaSemana, ventanaDelInforme } from '@/lib/cuentas/ciclo'
+import type { LineaEjecutada, TipoDeInforme } from '@/lib/cuentas/informe'
 import { datosDelInforme } from '@/lib/cuentas/informe-datos'
 import { lecturaConIa } from '@/lib/cuentas/informe-ia'
 import { asuntoPorDefecto, borrarBorrador, crearInforme, enviarInforme, guardarBorrador, informePorId, informesDeCliente, urlDelInforme } from '@/lib/cuentas/informes'
@@ -87,15 +87,17 @@ export async function POST(request: NextRequest) {
       if (!c) return fail(404, 'Ese cliente no existe.')
       const { porCliente } = await leerGestion()
       const semana = semanaDelCiclo(porCliente.get(c.amazonClientId as string)?.cicloInicio, hoyIso())
-      const tipo = TIPOS.includes(b.tipo as TipoDeInforme) ? (b.tipo as TipoDeInforme) : semana ? tipoDeSemana(semana.semana) : 'semanal'
+      // El tipo, el que toca esta semana DEL AÑO (lib/cuentas/ciclo.ts · tipoDeInformeDeLaSemana): ya no el de la semana del ciclo
+      const tipo = TIPOS.includes(b.tipo as TipoDeInforme) ? (b.tipo as TipoDeInforme) : tipoDeInformeDeLaSemana(lunesDe(hoyIso()))
       // Por defecto acaba el domingo pasado: es lo que Amazon ya ha cerrado y lo que cuenta la semana del ciclo
       const hasta = typeof b.hasta === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.hasta) ? b.hasta : semana ? ventanaDelInforme(semana).hasta : new Date(Date.now() - ((new Date().getUTCDay() || 7) * 86_400_000)).toISOString().slice(0, 10)
       // Desde el 4 dic 2026 se prepara el informe NUEVO (Informes Clientes: editor del informe y del correo, publicar para el cliente). La página
       // /dashboard/cuentas/informe/<id> lo manda a su editor. Sin la migración 375, el de antes
-      const desde = semana ? ventanaDelInforme(semana).desde : periodoPropuesto(tipo, hoyIso()).desde
+      // El periodo, el del calendario: semanal y quincenal acaban el domingo pasado; el mensual es el mes anterior entero
+      const periodo = periodoPropuesto(tipo, hoyIso())
       const { data: perfil } = await createServiceClient().from('profiles').select('full_name').eq('id', sesion.userId).maybeSingle()
       try {
-        const nuevo = await crearInformeNuevo({ amazonClientId: c.amazonClientId as string, nombre: c.nombre, tipo, desde, hasta, userId: sesion.userId, firmante: ((perfil as { full_name: string | null } | null)?.full_name ?? '').trim() || null, para: porCliente.get(c.amazonClientId as string)?.correoInformes ?? '' })
+        const nuevo = await crearInformeNuevo({ amazonClientId: c.amazonClientId as string, nombre: c.nombre, tipo, desde: periodo.desde, hasta: periodo.hasta, userId: sesion.userId, firmante: ((perfil as { full_name: string | null } | null)?.full_name ?? '').trim() || null, para: porCliente.get(c.amazonClientId as string)?.correoInformes ?? '' })
         return NextResponse.json({ ok: true, id: nuevo })
       } catch (e) {
         if (!isMissingSchema(e)) throw e
@@ -138,7 +140,7 @@ export async function POST(request: NextRequest) {
       await guardarGestion(inf.amazonClientId, { correoInformes: r.para }, sesion.userId).catch((e) => console.error('[informe] sin guardar el destinatario', e))
       const { porCliente } = await leerGestion().catch(() => ({ porCliente: new Map() }))
       const semana = semanaDelCiclo(porCliente.get(inf.amazonClientId)?.cicloInicio, hoyIso())
-      if (semana && tipoDeSemana(semana.semana) === inf.tipo) {
+      if (semana && tipoDeInformeDeLaSemana(semana.lunes) === inf.tipo) {
         await marcarPaso(inf.amazonClientId, semana.lunes, `informe-${inf.tipo}`, true, sesion.userId).catch((e) => console.error('[informe] sin marcar el paso', e))
       }
       return NextResponse.json({ ok: true, para: r.para })

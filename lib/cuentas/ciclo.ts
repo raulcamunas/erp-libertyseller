@@ -13,8 +13,13 @@
  * La regla de separación: la ficha y las pujas NUNCA la misma semana (si no, no se sabe qué movió las ventas). Por eso las pujas van en S2 y S4 y
  * la ficha en S3. Todas las semanas se mira lo que bloquea la venta (cumplimiento y stock) y se revisan las negativas y la cosecha del motor.
  *
- * La semana de hoy sale del lunes en que empezó la S1 de ese cliente (`ciclo_inicio`): cada cliente lleva su propio ciclo, para que no caigan
- * todos los informes mensuales la misma semana.
+ * La semana de hoy sale del lunes en que empezó la S1 de ese cliente (`ciclo_inicio`): cada cliente lleva su propio ciclo.
+ *
+ * EL INFORME AL CLIENTE YA NO SIGUE EL CICLO (Raúl, 4 dic 2026): va por SEMANAS DEL AÑO, igual para todos los clientes (`tipoDeInformeDeLaSemana`):
+ *   · la semana del primer lunes del mes → el MENSUAL del mes anterior entero;
+ *   · la semana del día 15 → el QUINCENAL;
+ *   · todas las demás → SEMANAL (un mes con dos semanales seguidos, da igual).
+ * Por eso `pasosDeSemana` recibe el lunes: el paso del informe dice el tipo que toca esa semana del año, no el de la semana del ciclo.
  */
 
 export type Semana = 1 | 2 | 3 | 4
@@ -31,7 +36,23 @@ export interface PasoDelCiclo {
 }
 
 export const VENTANA_DIAS: Record<Semana, number> = { 1: 7, 2: 14, 3: 7, 4: 30 }
-export const NOMBRE_SEMANA: Record<Semana, string> = { 1: 'S1 · semanal', 2: 'S2 · quincenal', 3: 'S3 · semanal + ficha', 4: 'S4 · mensual' }
+// Lo que se trabaja cada semana del ciclo (el informe al cliente ya no va por el ciclo: ver tipoDeInformeDeLaSemana)
+export const NOMBRE_SEMANA: Record<Semana, string> = { 1: 'S1 · negativas', 2: 'S2 · auditoría y pujas', 3: 'S3 · ficha', 4: 'S4 · auditoría y objetivos' }
+
+export type TipoDeInformeDelAnio = 'semanal' | 'quincenal' | 'mensual'
+
+/**
+ * PURO. El informe que toca la semana de ese lunes, por semanas del año (Raúl, 4 dic 2026):
+ *   · el primer lunes del mes (día 1 a 7) → mensual del mes anterior, que ya está cerrado;
+ *   · el lunes de la semana del 15 (día 9 a 15) → quincenal;
+ *   · el resto → semanal.
+ */
+export function tipoDeInformeDeLaSemana(lunes: string): TipoDeInformeDelAnio {
+  const dia = Number(lunes.slice(8, 10))
+  if (dia <= 7) return 'mensual'
+  if (dia >= 9 && dia <= 15) return 'quincenal'
+  return 'semanal'
+}
 
 const CUMPLIMIENTO: PasoDelCiclo = {
   id: 'cumplimiento',
@@ -68,18 +89,22 @@ const FICHA: PasoDelCiclo = {
   detalle: 'SEO → Ficha: aplica la propuesta (máximo un cambio de título cada 30 días por producto, y se juzga a los 21). Si no hay ninguna, márcalo hecho y no inventes palabras.',
   herramienta: 'seo-hoy',
 }
-const informe = (s: Semana): PasoDelCiclo => ({
-  id: s === 4 ? 'informe-mensual' : s === 2 ? 'informe-quincenal' : 'informe-semanal',
-  area: 'informe',
-  titulo: s === 4 ? 'Informe mensual al cliente' : s === 2 ? 'Informe quincenal al cliente' : 'Informe semanal al cliente',
-  detalle:
-    s === 4
-      ? 'Revisa el borrador del mes (negocio, publicidad, mercado y fichas), añade tu lectura y envíalo.'
-      : s === 2
-        ? 'Revisa el borrador de los 14 días con la auditoría de visibilidad, añade tu lectura y envíalo.'
-        : 'Revisa el borrador de la semana (cifras y lo que se ha hecho), añade tu lectura y envíalo.',
-  herramienta: 'informe',
-})
+const informe = (s: Semana, lunes?: string): PasoDelCiclo => {
+  // Con el lunes, el tipo de la semana del año; sin él (pruebas de antes), el de la semana del ciclo
+  const t = lunes ? tipoDeInformeDeLaSemana(lunes) : s === 4 ? 'mensual' : s === 2 ? 'quincenal' : 'semanal'
+  return {
+    id: `informe-${t}`,
+    area: 'informe',
+    titulo: t === 'mensual' ? 'Informe mensual al cliente' : t === 'quincenal' ? 'Informe quincenal al cliente' : 'Informe semanal al cliente',
+    detalle:
+      t === 'mensual'
+        ? 'Informes Clientes: revisa el borrador del mes anterior (negocio, publicidad, mercado y competencia), ajusta los textos y publícalo.'
+        : t === 'quincenal'
+          ? 'Informes Clientes: revisa el borrador de los 14 días, ajusta los textos y publícalo.'
+          : 'Informes Clientes: revisa el resumen de la semana y envía el correo.',
+    herramienta: 'informe',
+  }
+}
 const FICHA_DE_CUENTA: PasoDelCiclo = {
   id: 'ficha-de-cuenta',
   area: 'cuenta',
@@ -89,11 +114,11 @@ const FICHA_DE_CUENTA: PasoDelCiclo = {
 }
 
 /** Los pasos de una semana del ciclo, en el orden en que se hacen */
-export function pasosDeSemana(s: Semana): PasoDelCiclo[] {
-  if (s === 1) return [CUMPLIMIENTO, NEGATIVAS, informe(1)]
-  if (s === 2) return [CUMPLIMIENTO, AUDITORIA, PUJAS, informe(2)]
-  if (s === 3) return [CUMPLIMIENTO, FICHA, NEGATIVAS, informe(3)]
-  return [CUMPLIMIENTO, AUDITORIA, PUJAS, FICHA_DE_CUENTA, informe(4)]
+export function pasosDeSemana(s: Semana, lunes?: string): PasoDelCiclo[] {
+  if (s === 1) return [CUMPLIMIENTO, NEGATIVAS, informe(1, lunes)]
+  if (s === 2) return [CUMPLIMIENTO, AUDITORIA, PUJAS, informe(2, lunes)]
+  if (s === 3) return [CUMPLIMIENTO, FICHA, NEGATIVAS, informe(3, lunes)]
+  return [CUMPLIMIENTO, AUDITORIA, PUJAS, FICHA_DE_CUENTA, informe(4, lunes)]
 }
 
 const DIA = 86_400_000

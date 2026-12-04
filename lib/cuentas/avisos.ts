@@ -74,7 +74,7 @@ export async function avisarResponsables(dia: string, cual: 'lunes' | 'jueves'):
       nombre: c.nombre,
       dia: cual,
       semana: s?.semana ?? null,
-      pendientes: s ? pasosDeSemana(s.semana).filter((p) => !hecho.has(p.id)).map((p) => p.titulo) : [],
+      pendientes: s ? pasosDeSemana(s.semana, s.lunes).filter((p) => !hecho.has(p.id)).map((p) => p.titulo) : [],
       propuestas: ppc.cuentas.reduce((a, x) => a + x.pendientes, 0),
       recuperable: ppc.cuentas.reduce((a, x) => a + x.recuperable, 0),
       moneda: ppc.cuentas[0]?.moneda ?? null,

@@ -1,5 +1,5 @@
 /** Pruebas de lo puro de Informes Clientes: calendario, periodos y ediciones. `npx tsx lib/informes-cliente/informes.prueba.ts` */
-import { citasDelMes, diasDeLaRejilla, periodoPropuesto } from './calendario'
+import { citasDelMes, diasDeLaRejilla, periodoPropuesto, planDelAnio, semanaDelAnio, tipoDeInformeDeLaSemana } from './calendario'
 import { aplicarEdiciones, esMesNatural, limpiarEdiciones, type InformeCliente } from './tipos'
 
 let fallos = 0
@@ -15,14 +15,20 @@ ok('febrero de 2028 (bisiesto) acaba el 29', esMesNatural('2028-02-01', '2028-02
 const rejilla = diasDeLaRejilla('2026-12')
 ok('la rejilla de diciembre 2026 va del lunes 30 nov al domingo 3 ene', rejilla[0] === '2026-11-30' && rejilla[rejilla.length - 1] === '2027-01-03' && rejilla.length % 7 === 0)
 
-const citas = citasDelMes([{ amazonClientId: 'a', nombre: 'Opinas', cicloInicio: '2026-11-04' }, { amazonClientId: 'b', nombre: 'Sin ciclo', cicloInicio: null }], '2026-12')
-ok('un cliente sin ciclo no tiene citas', citas.every((c) => c.amazonClientId === 'a'))
-ok('cinco lunes, cinco citas', citas.length === 5)
-ok('el ciclo S1–S4 da semanal, quincenal, semanal, mensual, semanal', citas.map((c) => c.tipo).join(',') === 'semanal,quincenal,semanal,mensual,semanal')
-const mensual = citas.find((c) => c.tipo === 'mensual')!
-ok('el mensual del ciclo son 30 días que acaban el domingo anterior', mensual.dia === '2026-12-21' && mensual.hasta === '2026-12-20' && mensual.desde === '2026-11-21')
-const quincenal = citas.find((c) => c.tipo === 'quincenal')!
-ok('el quincenal son 14 días', quincenal.desde === '2026-11-23' && quincenal.hasta === '2026-12-06')
+const citas = citasDelMes([{ amazonClientId: 'a', nombre: 'Opinas' }, { amazonClientId: 'b', nombre: 'ShoesF' }], '2026-12')
+ok('cinco lunes en la rejilla de diciembre, dos clientes: diez citas', citas.length === 10)
+const tipoDe = (dia: string) => citas.find((c) => c.dia === dia)?.tipo
+ok('lunes 30 nov: semanal (la semana del 1 de diciembre no empieza en diciembre)', tipoDe('2026-11-30') === 'semanal')
+ok('primer lunes de diciembre (7): el MENSUAL de noviembre entero', tipoDe('2026-12-07') === 'mensual' && citas.find((c) => c.dia === '2026-12-07')!.desde === '2026-11-01' && citas.find((c) => c.dia === '2026-12-07')!.hasta === '2026-11-30')
+ok('lunes 14 dic (semana del 15): el QUINCENAL de 14 días', tipoDe('2026-12-14') === 'quincenal' && citas.find((c) => c.dia === '2026-12-14')!.desde === '2026-11-30' && citas.find((c) => c.dia === '2026-12-14')!.hasta === '2026-12-13')
+ok('lunes 21 y 28 dic: semanales', tipoDe('2026-12-21') === 'semanal' && tipoDe('2026-12-28') === 'semanal')
+ok('todos los clientes, el mismo tipo cada semana', ['2026-11-30', '2026-12-07', '2026-12-14'].every((d) => new Set(citas.filter((c) => c.dia === d).map((c) => c.tipo)).size === 1))
+ok('números de semana ISO: 7 dic 2026 es la 50, 4 ene 2027 la 1, 28 dic 2026 la 53', semanaDelAnio('2026-12-07') === 50 && semanaDelAnio('2027-01-04') === 1 && semanaDelAnio('2026-12-28') === 53)
+const plan = planDelAnio(2026)
+ok('2026 tiene 53 semanas ISO', plan.length === 53 && plan[0].lunes === '2025-12-29')
+ok('cada mes de 2026: un mensual y un quincenal', Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`).every((m) => plan.filter((w) => w.lunes.slice(0, 7) === m && w.tipo === 'mensual').length === 1 && plan.filter((w) => w.lunes.slice(0, 7) === m && w.tipo === 'quincenal').length === 1))
+ok('el quincenal siempre cae en la semana que tiene el 15', plan.filter((w) => w.tipo === 'quincenal').every((w) => { const d = Number(w.lunes.slice(8, 10)); return d <= 15 && d + 6 >= 15 }))
+ok('un lunes 1 es mensual y el lunes 8 siguiente, semanal (no tiene el 15)', tipoDeInformeDeLaSemana('2027-03-01') === 'mensual' && tipoDeInformeDeLaSemana('2027-03-08') === 'semanal' && tipoDeInformeDeLaSemana('2027-03-15') === 'quincenal')
 
 ok('mensual a mano = el mes natural cerrado', JSON.stringify(periodoPropuesto('mensual', '2026-12-04')) === JSON.stringify({ desde: '2026-11-01', hasta: '2026-11-30' }))
 ok('semanal a mano = lunes a domingo de la semana pasada', JSON.stringify(periodoPropuesto('semanal', '2026-12-04')) === JSON.stringify({ desde: '2026-11-23', hasta: '2026-11-29' }))
