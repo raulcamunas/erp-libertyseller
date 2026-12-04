@@ -656,7 +656,7 @@ export function PantallaLiquidacion({
               />
 
               {perfil?.restaEnvio && (
-                <FilaFichero rotulo="Sellerboard (envío)" fichero={estado.ficheroEnvio} />
+                <FilaFichero rotulo="Sellerboard sin Amazon.es (envío)" fichero={estado.ficheroEnvio} />
               )}
 
               {perfil?.dosFicheros && (

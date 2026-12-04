@@ -297,8 +297,9 @@ export async function leerEstadoDelMes(
     if (!ficheroEnvio) {
       faltaEnvio = true
       faltan.push(
-        `Falta el Sellerboard de ${mesEnLetra(informe.anio, informe.mes)} (el «Tablero de productos» en Excel), del que sale el envío que se ` +
-          'resta antes de los 3.500 €. Se cuelga en Tax Reports, en la misma casilla del mes, debajo del tax report.'
+        `Falta el Sellerboard de ${mesEnLetra(informe.anio, informe.mes)} (el «Tablero de productos», bajado SIN Amazon.es), del que sale el ` +
+          'envío de los pedidos de fuera de España que se resta antes de los 3.500 €. Se cuelga en Tax Reports, en la misma casilla del mes, ' +
+          'debajo del tax report.'
       )
     } else if (ficheroEnvio.purgado) {
       faltaEnvio = true

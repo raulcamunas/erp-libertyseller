@@ -5,7 +5,7 @@ import { parseCSV, parseNum, getVal } from '@/lib/utils/csv-parser'
 import { CommissionCalculationData, CommissionRow } from '@/lib/types/commissions'
 import * as XLSX from 'xlsx'
 import { comprobarTamañoPeticion, comprobarTamañoFichero } from '@/lib/subidas-limite'
-import { envioDeSellerboard } from '@/lib/comisiones-puente/envio-sellerboard'
+import { envioDeSellerboard, sellerboardConEspana, unidadesDelTaxReport } from '@/lib/comisiones-puente/envio-sellerboard'
 
 export async function POST(request: NextRequest) {
   try {
@@ -584,11 +584,29 @@ export async function POST(request: NextRequest) {
      */
     let shoplampShipping: number | undefined
     if (isShoplamp && fileShipping && fileShipping.size > 0) {
+      let envio: ReturnType<typeof envioDeSellerboard>
       try {
-        shoplampShipping = envioDeSellerboard(await fileShipping.arrayBuffer()).total
+        envio = envioDeSellerboard(await fileShipping.arrayBuffer())
       } catch (e) {
         return NextResponse.json({ error: e instanceof Error ? e.message : 'No se ha podido leer el envío del Sellerboard' }, { status: 400 })
       }
+      /**
+       * SOLO EL ENVÍO DE FUERA DE ESPAÑA (Raúl, 4 dic 2026): el Sellerboard tiene que venir filtrado sin Amazon.es. Si sus unidades se
+       * parecen al total del tax report y no a las de fuera de España, es el de todos los mercados y restaría también el envío español.
+       */
+      const uds = unidadesDelTaxReport(rows)
+      if (sellerboardConEspana(envio.unidades, uds)) {
+        return NextResponse.json(
+          {
+            error:
+              `Este Sellerboard lleva también los pedidos de Amazon.es (${envio.unidades} unidades; el tax report tiene ${uds.total} en total y ` +
+              `${uds.total - uds.espana} fuera de España). El envío de España no se resta: vuelve a bajar el «Tablero de productos» quitando ` +
+              'Amazon.es en el filtro de mercados y súbelo otra vez.',
+          },
+          { status: 400 }
+        )
+      }
+      shoplampShipping = envio.total
     }
     if (isShoplamp) {
       shoplampExcess = Math.max(0, netBase - (shoplampShipping ?? 0) - shoplampBaseline)
@@ -643,7 +661,7 @@ export async function POST(request: NextRequest) {
         ...(isShoplamp && {
           baselineAmount: shoplampBaseline,
           excessAmount: shoplampExcess,
-          ...(shoplampShipping !== undefined && { shippingDeducted: shoplampShipping }),
+          ...(shoplampShipping !== undefined && { shippingDeducted: shoplampShipping, shippingScope: 'fuera_de_espana' as const }),
         }),
       },
       // Guardamos el CSV original para poder descargarlo tal cual en el reporte

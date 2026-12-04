@@ -186,6 +186,8 @@ interface Resumen {
   excessAmount?: number
   /** Shoplamp: el envío del mes (Sellerboard) que se resta de la base neta antes de la base acordada */
   shippingDeducted?: number
+  /** 'fuera_de_espana': solo el envío de los pedidos de fuera de España (desde el 4 dic 2026). Sin poner: el de todos */
+  shippingScope?: string
   previousYearNetBase?: number
   currentYearNetBase?: number
   /** Moneda del informe (migración 374): Portico LLC, USD. Sin poner = EUR */
@@ -623,6 +625,9 @@ function informeBaseline(cliente: string, periodo: string, s: Resumen, filas: Fi
   const exceso = num(s.excessAmount)
   const hayEnvio = s.shippingDeducted !== undefined
   const envio = num(s.shippingDeducted)
+  // Desde el 4 dic 2026 se resta solo el envío de los pedidos de fuera de España: los informes de antes dicen lo que se hizo entonces
+  const soloFuera = s.shippingScope === 'fuera_de_espana'
+  const rotuloEnvio = soloFuera ? 'Envío de los pedidos fuera de España' : 'Envío del mes'
   const comision = num(s.totalCommission)
   // La tasa sale de los propios números, no de un 5 % escrito a mano
   const tasa = exceso > 0 && !cuadra(exceso * num(s.averageCommissionRate), comision) ? comision / exceso : num(s.averageCommissionRate)
@@ -654,7 +659,9 @@ function informeBaseline(cliente: string, periodo: string, s: Resumen, filas: Fi
     principal: { rotulo: rotuloComision, valor: dinero(comision), detalle: `${porcentaje(tasa)} sobre el excedente de la base acordada` },
     cifras: [
       { rotulo: 'Base neta del mes (sin IVA)', valor: dinero(base) },
-      ...(hayEnvio ? [{ rotulo: 'Envío del mes', valor: menos(envio), nota: 'Coste de envío según Sellerboard' }] : []),
+      ...(hayEnvio
+        ? [{ rotulo: rotuloEnvio, valor: menos(envio), nota: soloFuera ? 'Coste según Sellerboard. El de España no se resta: lo paga el cliente' : 'Coste de envío según Sellerboard' }]
+        : []),
       { rotulo: 'Base mensual acordada', valor: dinero(baseline), nota: 'Promedio mensual pactado' },
       { rotulo: 'Excedente', valor: dinero(exceso), nota: hayEnvio ? 'Base neta, menos el envío y la base acordada' : 'Base neta menos la base acordada' },
       { rotulo: 'Pedidos', valor: entero(s.totalOrders ?? filas.length) },
@@ -663,7 +670,7 @@ function informeBaseline(cliente: string, periodo: string, s: Resumen, filas: Fi
       titulo: 'Cómo se calcula',
       pasos: [
         { texto: 'Base neta del mes (sin IVA)', valor: dinero(base) },
-        ...(hayEnvio ? [{ texto: 'Envío del mes (Sellerboard)', valor: menos(envio), tipo: 'resta' as const }] : []),
+        ...(hayEnvio ? [{ texto: `${rotuloEnvio} (Sellerboard)`, valor: menos(envio), tipo: 'resta' as const }] : []),
         { texto: 'Base mensual acordada', valor: menos(baseline), tipo: 'resta' },
         { texto: 'Excedente', valor: dinero(exceso), tipo: 'resultado' },
         { texto: 'Tasa de comisión', valor: porcentaje(tasa) },
@@ -675,7 +682,9 @@ function informeBaseline(cliente: string, periodo: string, s: Resumen, filas: Fi
     detalle,
     lectura: [
       hayEnvio
-        ? 'Del mes se descuenta primero lo que ha costado el envío y solo se cobra comisión por lo que el resto supera la base mensual acordada; hasta esa base no hay comisión.'
+        ? soloFuera
+          ? 'Del mes se descuenta primero lo que ha costado el envío de los pedidos de fuera de España (en España el envío lo paga el cliente aparte) y solo se cobra comisión por lo que el resto supera la base mensual acordada; hasta esa base no hay comisión.'
+          : 'Del mes se descuenta primero lo que ha costado el envío y solo se cobra comisión por lo que el resto supera la base mensual acordada; hasta esa base no hay comisión.'
         : 'Solo se cobra comisión por lo que el mes supera la base mensual acordada; hasta esa base no hay comisión.',
       'Cada línea del detalle es una venta o una devolución de Amazon; la comisión se calcula una vez sobre el excedente, no línea a línea.',
     ],

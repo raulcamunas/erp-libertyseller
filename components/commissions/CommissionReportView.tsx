@@ -538,7 +538,9 @@ export function CommissionReportView({ report }: CommissionReportViewProps) {
               </div>
               {summary.shippingDeducted !== undefined && (
                 <div className="flex justify-between">
-                  <span className="text-white/60">Envío del mes (Sellerboard)</span>
+                  <span className="text-white/60">
+                    {summary.shippingScope === 'fuera_de_espana' ? 'Envío de los pedidos fuera de España (Sellerboard)' : 'Envío del mes (Sellerboard)'}
+                  </span>
                   <span className="text-white/70">− {formatMoney(summary.shippingDeducted, 'EUR')}</span>
                 </div>
               )}

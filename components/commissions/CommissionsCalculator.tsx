@@ -405,7 +405,7 @@ export function CommissionsCalculator({ clients }: CommissionsCalculatorProps) {
                       )}
                       {isShoplamp && (
                         <div className="text-xs text-[#FF6600] mt-1">
-                          ⚠ Comisión sobre excedente mensual. Baseline acordado: €3.500 netos/mes. Se calcula el 5% sobre (base neta del mes − envío del mes − €3.500). El envío sale del Sellerboard del mismo mes (columna «Shipping»). Si no llega a €3.500, la comisión es €0.
+                          ⚠ Comisión sobre excedente mensual. Baseline acordado: €3.500 netos/mes. Se calcula el 5% sobre (base neta del mes − envío de los pedidos fuera de España − €3.500). El envío sale del Sellerboard del mismo mes (columna «Shipping»), bajado SIN Amazon.es: el envío de España no se resta. Si no llega a €3.500, la comisión es €0.
                         </div>
                       )}
                       {isSAUSI && (
@@ -802,7 +802,7 @@ export function CommissionsCalculator({ clients }: CommissionsCalculatorProps) {
                   </div>
                   <div className="text-xs text-white/50 mt-1">
                     {result.summary.shippingDeducted !== undefined
-                      ? `Base neta − envío (€${result.summary.shippingDeducted.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) − €3.500`
+                      ? `Base neta − envío fuera de España (€${result.summary.shippingDeducted.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) − €3.500`
                       : 'Base neta − €3.500 (sin descontar envío)'}
                   </div>
                 </CardContent>
