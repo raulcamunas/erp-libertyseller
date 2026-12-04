@@ -5,6 +5,7 @@ import { motion } from 'framer-motion'
 import { Check, ChevronDown, Plus, Search } from 'lucide-react'
 import type { CuentaDelPanel } from '@/lib/ventas/panel-servidor'
 import { bandera } from './piezas'
+import { VELO } from './demo'
 
 /**
  * VENTAS · EL CLIENTE QUE SE MIRA: un desplegable propio (no el del navegador) con los clientes vinculados al panel, sus países y cómo va su lectura
@@ -29,8 +30,8 @@ export function SelectorDeCuenta({ cuentas, valor, onCambio, onAnadir, className
       <button type="button" onClick={() => setAbierto((x) => !x)} className="flex h-11 w-full min-w-0 items-center sm:min-w-[260px] gap-3 rounded-[13px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] pl-[6px] pr-3 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] transition-colors hover:border-[color-mix(in_srgb,var(--ls-t1)_18%,var(--ls-linea))]" aria-expanded={abierto}>
         {actual && <Inicial texto={nombre(actual)} emoji={actual.emoji} />}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13.5px] font-semibold text-[var(--ls-t1)]">{actual ? nombre(actual) : 'Elegir cliente'}</span>
-          {actual && actual.cliente && actual.cliente !== actual.nombre && <span className="block truncate text-[11px] text-[var(--ls-t4)]">{actual.nombre}</span>}
+          <span className={`block truncate text-[13.5px] font-semibold text-[var(--ls-t1)] ${actual ? VELO : ''}`}>{actual ? nombre(actual) : 'Elegir cliente'}</span>
+          {actual && actual.cliente && actual.cliente !== actual.nombre && <span className={`block truncate text-[11px] text-[var(--ls-t4)] ${VELO}`}>{actual.nombre}</span>}
         </span>
         {actual && <Estado c={actual} />}
         <ChevronDown className={`h-[15px] w-[15px] text-[var(--ls-t4)] transition-transform ${abierto ? 'rotate-180' : ''}`} />
@@ -49,10 +50,10 @@ export function SelectorDeCuenta({ cuentas, valor, onCambio, onAnadir, className
               <button key={c.id} type="button" onClick={() => (onCambio(c.id), setAbierto(false), setQ(''))} className="flex w-full items-center gap-3 rounded-[11px] px-2 py-[7px] text-left transition-colors hover:bg-[var(--ls-sup2)]" style={c.id === valor ? { background: 'color-mix(in srgb, #F26212 9%, transparent)' } : undefined}>
                 <Inicial texto={nombre(c)} emoji={c.emoji} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-medium text-[var(--ls-t1)]">{nombre(c)}</span>
+                  <span className={`block truncate text-[13px] font-medium text-[var(--ls-t1)] ${VELO}`}>{nombre(c)}</span>
                   <span className="block truncate text-[11px] text-[var(--ls-t4)]">
                     {c.mercados.slice(0, 8).map((m) => bandera(m)).join(' ')}
-                    {c.cliente && c.cliente !== c.nombre ? ` · ${c.nombre}` : ''}
+                    {c.cliente && c.cliente !== c.nombre ? <span className={VELO}>{` · ${c.nombre}`}</span> : ''}
                   </span>
                 </span>
                 <Estado c={c} />
@@ -75,14 +76,14 @@ export function Inicial({ texto, emoji }: { texto: string; emoji?: string | null
   if (emoji) {
     return (
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[18px] leading-none" style={{ background: 'linear-gradient(135deg, color-mix(in srgb, #F26212 22%, var(--ls-sup2)), var(--ls-sup2))', boxShadow: 'inset 0 0 0 1px color-mix(in srgb, #F26212 28%, transparent)' }} aria-hidden>
-        {emoji}
+        <span className={VELO}>{emoji}</span>
       </span>
     )
   }
   const letras = texto.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('')
   return (
     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[12px] font-bold text-[#141414]" style={{ background: 'linear-gradient(135deg, #F26212, #FFB27A)' }}>
-      {letras}
+      <span className={VELO}>{letras}</span>
     </span>
   )
 }

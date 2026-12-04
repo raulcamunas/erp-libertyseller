@@ -12,6 +12,7 @@ import { ivaDeLaCuenta, ivaDeVentas, ivaSinPais, totalizar, variacion, type Fila
 import type { BsrDelProducto, InventarioDelProducto, LineaDelPanel, PedidoDelPanel } from '@/lib/ventas/panel-servidor'
 import { PanelLateral } from '@/components/ui-ls'
 import { rutaVentas } from './api'
+import { VELO, oculto } from './demo'
 
 /** Lo que acompaña a cada producto como en Sellerboard: inventario FBA, BSR y sesiones del periodo (por «país|ASIN») */
 export interface ExtrasProductos {
@@ -35,19 +36,28 @@ export const VERDE = COLOR_ESTADO.verde
 export const ROJO = COLOR_ESTADO.rojo
 
 // SIEMPRE con dos decimales y punto de miles también en las de 4 cifras (en es-ES, 1322 € saldría sin punto). `_dec` se ignora: Raúl quiere los céntimos en todas partes
-const formato = (moneda: string) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: moneda, minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' } as Intl.NumberFormatOptions)
-// «Habilitar el cambio de moneda en el panel» (Configuración): todas las cifras están en euros y se enseñan en la moneda elegida con el cambio del día.
-// Lo pone el tablero mientras está abierto (`ponerMonedaDelPanel`) y lo quita al salir: el resto de pantallas siguen en euros
-let monedaPanel = { codigo: 'EUR', factor: 1, fmt: formato('EUR') }
-export function ponerMonedaDelPanel(codigo: string, factor: number) {
-  if (monedaPanel.codigo === codigo && monedaPanel.factor === factor) return
-  monedaPanel = { codigo, factor: factor > 0 ? factor : 1, fmt: formato(codigo) }
+const formato = (moneda: string, locale = 'es-ES') =>
+  new Intl.NumberFormat(locale, { style: 'currency', currency: moneda, currencyDisplay: locale === 'es-MX' ? 'narrowSymbol' : 'symbol', minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' } as Intl.NumberFormatOptions)
+// «Habilitar el cambio de moneda en el panel» (Configuración) y el modo «Demostración MX» (components/ventas/demo.tsx): todas las cifras están en euros y se
+// enseñan en la moneda elegida con el cambio del día. Lo pone la pantalla mientras está abierta (`ponerMonedaDelPanel`) y lo quita al salir: el resto de
+// pantallas siguen en euros. `locale` = cómo se escriben los números: «es-MX» para la demostración de México ($1,234.50 · 12,345 · 27.1 %)
+let monedaPanel = { codigo: 'EUR', factor: 1, locale: 'es-ES', fmt: formato('EUR') }
+export function ponerMonedaDelPanel(codigo: string, factor: number, locale = 'es-ES') {
+  if (monedaPanel.codigo === codigo && monedaPanel.factor === factor && monedaPanel.locale === locale) return
+  monedaPanel = { codigo, factor: factor > 0 ? factor : 1, locale, fmt: formato(codigo, locale) }
 }
 export const monedaDelPanel = () => monedaPanel.codigo
+/** El símbolo de la moneda del panel (€, $, £…) para ejes y etiquetas */
+export const simboloDelPanel = () => monedaPanel.fmt.formatToParts(1).find((x) => x.type === 'currency')?.value ?? '€'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export const euros = (n: number | null | undefined, _dec = 2) => (n == null || !Number.isFinite(n) ? '—' : monedaPanel.fmt.format(Math.abs(n * monedaPanel.factor) < 0.005 ? 0 : n * monedaPanel.factor))
-export const entero = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? '—' : Math.round(n).toLocaleString('es-ES'))
-export const pct = (n: number | null | undefined, dec = 1) => (n == null || !Number.isFinite(n) ? '—' : `${(n * 100).toLocaleString('es-ES', { minimumFractionDigits: dec, maximumFractionDigits: dec })} %`)
+export const entero = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? '—' : Math.round(n).toLocaleString(monedaPanel.locale))
+export const pct = (n: number | null | undefined, dec = 1) => (n == null || !Number.isFinite(n) ? '—' : `${(n * 100).toLocaleString(monedaPanel.locale, { minimumFractionDigits: dec, maximumFractionDigits: dec })} %`)
+/** Una cifra de dinero corta para el eje de una gráfica (en la moneda del panel): «1,2k», «850» */
+export const cifraEje = (v: number) => {
+  const x = v * monedaPanel.factor
+  return Math.abs(x) >= 1000 ? `${(x / 1000).toLocaleString(monedaPanel.locale, { maximumFractionDigits: 1 })}k` : `${Math.round(x)}`
+}
 export const fechaCorta = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' })
 
 export function bandera(mkt: string): string {
@@ -67,9 +77,9 @@ export const dominio = (mkt: string) => {
  *  No abre el detalle de la fila: el clic se queda en el enlace */
 export function EnlaceAmazon({ asin, mkt, children, className }: { asin: string | null | undefined; mkt: string; children: ReactNode; className?: string }) {
   const url = urlProducto(mkt, asin ?? null)
-  if (!url) return <span className={className}>{children}</span>
+  if (!url) return <span className={`${className ?? ''} ${VELO}`}>{children}</span>
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} title={`Abrir en ${dominio(mkt)}`} className={`${className ?? ''} hover:underline`}>
+    <a href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} title={`Abrir en ${dominio(mkt)}`} className={`${className ?? ''} ${VELO} hover:underline`}>
       {children}
     </a>
   )
@@ -85,7 +95,7 @@ export function Chip({ actual, anterior, inverso = false }: { actual: number; an
   return (
     <span className="inline-flex items-center gap-[1px] text-[11.5px] font-medium tabular-nums" style={{ color }}>
       <Flecha className="h-[13px] w-[13px]" strokeWidth={2.4} />
-      {Math.abs(v * 100).toLocaleString('es-ES', { maximumFractionDigits: 1, minimumFractionDigits: Math.abs(v) < 0.1 ? 1 : 0 })} %
+      {Math.abs(v * 100).toLocaleString(monedaPanel.locale, { maximumFractionDigits: 1, minimumFractionDigits: Math.abs(v) < 0.1 ? 1 : 0 })} %
     </span>
   )
 }
@@ -264,7 +274,7 @@ export function GraficaVentas({ filas, dias, ivaPct, costes, resaltado, series =
           </defs>
           {r.length > 0 && <ReferenceArea x1={r[0].etiqueta} x2={r[r.length - 1].etiqueta} fill="var(--ls-t1)" fillOpacity={0.035} stroke="none" ifOverflow="extendDomain" />}
           <XAxis dataKey="etiqueta" tick={{ fontSize: 11, fill: 'var(--ls-t4)' }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={28} dy={6} />
-          <YAxis tick={{ fontSize: 11, fill: 'var(--ls-t4)' }} axisLine={false} tickLine={false} width={48} tickFormatter={(v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })}k` : `${Math.round(v)}`)} />
+          <YAxis tick={{ fontSize: 11, fill: 'var(--ls-t4)' }} axisLine={false} tickLine={false} width={48} tickFormatter={cifraEje} />
           <Tooltip content={<Burbuja />} cursor={{ stroke: 'var(--ls-t4)', strokeWidth: 1, strokeDasharray: '3 3' }} />
           {series.has('ventas') && <Area type="monotone" dataKey="ventas" name="Ventas" stroke={NARANJA2} strokeWidth={2.2} fill="url(#vg-ventas)" dot={false} activeDot={{ r: 4, strokeWidth: 0, fill: NARANJA2 }} animationDuration={1000} />}
           {series.has('organico') && <Area type="monotone" dataKey="organico" name="Orgánicas" stroke="#FCD34D" strokeWidth={2} fill="url(#vg-org)" dot={false} activeDot={{ r: 4, strokeWidth: 0, fill: '#FCD34D' }} animationDuration={1000} />}
@@ -452,7 +462,7 @@ export function TablaProductos({ filas, ivaPct, costes, titulos, buscar, agrupar
                       <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] bg-[var(--ls-sup2)] text-[20px]">{bandera(p.mkt)}</span>
                     ) : (
                       <EnlaceAmazon asin={p.asin} mkt={p.mkt} className="shrink-0 rounded-[8px] transition-transform group-hover:scale-[1.06]">
-                        <ImagenDeProducto asin={p.asin} mkt={p.mkt} lado={34} redondeo={6} titulo={p.titulo ?? p.sku} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
+                        <ImagenDeProducto asin={p.asin} mkt={p.mkt} lado={34} redondeo={6} titulo={oculto(p.titulo ?? p.sku)} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
                       </EnlaceAmazon>
                     )}
                     <div className="min-w-0 max-w-[132px] overflow-hidden leading-[1.3] sm:max-w-[460px]">
@@ -467,11 +477,11 @@ export function TablaProductos({ filas, ivaPct, costes, titulos, buscar, agrupar
                             </span>
                             <EnlaceAmazon asin={p.asin} mkt={p.mkt} className="tabular-nums">{p.asin ?? '—'}</EnlaceAmazon>
                             <span>·</span>
-                            <span className="truncate">SKU {p.sku}{agrupar === 'asin' && p.skus > 1 ? ` y ${p.skus - 1} más` : ''}</span>
+                            <span className="truncate">SKU <span className={VELO}>{p.sku}</span>{agrupar === 'asin' && p.skus > 1 ? ` y ${p.skus - 1} más` : ''}</span>
                           </>
                         )}
                       </div>
-                      <div className="truncate text-[12.5px] font-medium text-[var(--ls-t1)]" title={p.titulo ?? p.sku}>
+                      <div className={`truncate text-[12.5px] font-medium text-[var(--ls-t1)] ${agrupar === 'mercado' ? '' : VELO}`} title={oculto(p.titulo ?? p.sku)}>
                         {p.titulo ?? p.sku}
                       </div>
                       {agrupar !== 'mercado' && (
@@ -595,7 +605,7 @@ function PanelMas({ p, boton, agrupar, onCerrar }: { p: { k: string; mkt: string
             <span className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[10px] bg-[var(--ls-sup2)] text-[22px]">{bandera(p.mkt)}</span>
           ) : (
             <EnlaceAmazon asin={p.asin} mkt={p.mkt} className="shrink-0 rounded-[8px]">
-              <ImagenDeProducto asin={p.asin} mkt={p.mkt} lado={40} redondeo={6} titulo={p.titulo ?? p.sku} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
+              <ImagenDeProducto asin={p.asin} mkt={p.mkt} lado={40} redondeo={6} titulo={oculto(p.titulo ?? p.sku)} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
             </EnlaceAmazon>
           )}
           <div className="min-w-0 flex-1">
@@ -605,11 +615,13 @@ function PanelMas({ p, boton, agrupar, onCerrar }: { p: { k: string; mkt: string
               ) : (
                 <>
                   <EnlaceAmazon asin={p.asin} mkt={p.mkt}>{p.asin ?? '—'}</EnlaceAmazon>
-                  {` · ${p.sku}${agrupar === 'asin' && p.skus > 1 ? ` y ${p.skus - 1} más` : ''}`}
+                  {' · '}
+                  <span className={VELO}>{p.sku}</span>
+                  {agrupar === 'asin' && p.skus > 1 ? ` y ${p.skus - 1} más` : ''}
                 </>
               )}
             </div>
-            <div className="line-clamp-2 text-[12.5px] font-medium leading-[1.3] text-[var(--ls-t1)]">{p.titulo ?? p.sku}</div>
+            <div className={`line-clamp-2 text-[12.5px] font-medium leading-[1.3] text-[var(--ls-t1)] ${agrupar === 'mercado' ? '' : VELO}`}>{p.titulo ?? p.sku}</div>
             {p.stock != null && <div className="mt-[2px] text-[11px] text-[var(--ls-t3)]">Inventario FBA: {entero(p.stock)}</div>}
           </div>
           <button type="button" onClick={onCerrar} className="rounded-[6px] p-1 text-[var(--ls-t4)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]" aria-label="Cerrar">
@@ -665,7 +677,7 @@ function DesglosePedido({ cuenta, pedido, ivaPct, costes, titulos, onCerrar }: {
     ? [`${bandera(primera.mkt)} ${dominio(primera.mkt)}`, primera.fecha ? new Date(primera.fecha).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null, primera.estado ? (ESTADO[primera.estado.toLowerCase()]?.texto ?? primera.estado) : null, primera.fbm ? 'FBM' : 'FBA', primera.paisEnvio && primera.paisEnvio !== marketplaceById(primera.mkt)?.countryCode ? `enviado a ${primera.paisEnvio}` : null].filter(Boolean).join(' · ')
     : 'Leyendo el pedido…'
   return (
-    <PanelLateral abierto onCambio={(a) => !a && onCerrar()} titulo={`Pedido ${pedido}`} descripcion={descripcion} acento="marca" ancho={460}>
+    <PanelLateral abierto onCambio={(a) => !a && onCerrar()} titulo={`Pedido ${oculto(pedido)}`} descripcion={descripcion} acento="marca" ancho={460}>
       <div className="flex flex-col gap-4">
         {error && <p className="rounded-[10px] border border-[var(--ls-linea)] px-3 py-3 text-[12.5px] text-[var(--ls-t3)]">{error}</p>}
         {!datos && !error && <div className="ventas-brillo h-[320px] rounded-[14px]" role="status" aria-label="Leyendo el pedido" />}
@@ -680,9 +692,9 @@ function DesglosePedido({ cuenta, pedido, ivaPct, costes, titulos, onCerrar }: {
                   </EnlaceAmazon>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[11px] text-[var(--ls-t4)]">
-                      <EnlaceAmazon asin={l.asin ?? ti?.asin ?? null} mkt={l.mkt}>{l.asin ?? ti?.asin ?? '—'}</EnlaceAmazon> · SKU {l.sku}
+                      <EnlaceAmazon asin={l.asin ?? ti?.asin ?? null} mkt={l.mkt}>{l.asin ?? ti?.asin ?? '—'}</EnlaceAmazon> · SKU <span className={VELO}>{l.sku}</span>
                     </div>
-                    <div className="line-clamp-2 text-[12.5px] leading-[1.3] text-[var(--ls-t1)]">{ti?.titulo ?? l.sku}</div>
+                    <div className={`line-clamp-2 text-[12.5px] leading-[1.3] text-[var(--ls-t1)] ${VELO}`}>{ti?.titulo ?? l.sku}</div>
                   </div>
                   <span className="shrink-0 text-[12px] tabular-nums text-[var(--ls-t3)]">{l.unidades} ud</span>
                 </div>
@@ -758,7 +770,7 @@ export function TablaPedidos({ lineas, titulos, ivaPct, costes, buscar, cuenta =
                 style={{ animation: `ventas-entra 420ms ${Math.min(i, 20) * 25}ms both cubic-bezier(.2,.8,.2,1)` }}
               >
                 <td className="px-3 py-[9px] align-top">
-                  <div className="font-medium tabular-nums text-[var(--ls-t1)]">{l.pedido}</div>
+                  <div className={`font-medium tabular-nums text-[var(--ls-t1)] ${VELO}`}>{l.pedido}</div>
                   <div className="mt-[2px] flex items-center gap-2 text-[11px] text-[var(--ls-t4)]">
                     <span>{bandera(l.mkt)} {dominio(l.mkt)}</span>
                     <span>{new Date(l.fecha).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
@@ -773,8 +785,8 @@ export function TablaPedidos({ lineas, titulos, ivaPct, costes, buscar, cuenta =
                       <ImagenDeProducto asin={l.asin ?? t?.asin ?? null} mkt={l.mkt} lado={38} redondeo={6} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
                     </EnlaceAmazon>
                     <div className="min-w-0 max-w-[380px]">
-                      <div className="truncate text-[11px] text-[var(--ls-t4)]">SKU {l.sku}</div>
-                      <div className="truncate text-[12.5px] text-[var(--ls-t1)]">{t?.titulo ?? l.sku}</div>
+                      <div className="truncate text-[11px] text-[var(--ls-t4)]">SKU <span className={VELO}>{l.sku}</span></div>
+                      <div className={`truncate text-[12.5px] text-[var(--ls-t1)] ${VELO}`}>{t?.titulo ?? l.sku}</div>
                     </div>
                   </div>
                 </td>
@@ -968,7 +980,7 @@ export function MotivosDeReembolso({ cuenta, desde, hasta, skus, mercados }: { c
               {abierto && (
                 <div className="flex flex-col gap-[6px] pb-3 pl-[40px] pr-2">
                   {g.comentarios.map((c) => (
-                    <p key={c} className="rounded-[10px] bg-[var(--ls-sup2)] px-3 py-2 text-[12px] italic leading-[1.45] text-[var(--ls-t3)]">
+                    <p key={c} className={`rounded-[10px] bg-[var(--ls-sup2)] px-3 py-2 text-[12px] italic leading-[1.45] text-[var(--ls-t3)] ${VELO}`}>
                       «{c}»
                     </p>
                   ))}

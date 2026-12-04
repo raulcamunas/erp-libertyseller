@@ -5068,7 +5068,7 @@ kbd { border-radius: 6px; border: 1px solid var(--ls-linea2); background: var(--
 
 /* Arrastrar archivos al chat: el aviso grande que tapa el canal (o el hilo) */
 .chat-principal, .chat-hilo { position: relative; }
-.chat-zona-soltar { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 14px; background: color-mix(in srgb, var(--ls-fondo) 78%, transparent); backdrop-filter: blur(5px); pointer-events: none; }
+.chat-zona-soltar { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 14px; background: color-mix(in srgb, var(--ls-fondo) 78%, transparent); backdrop-filter: blur(6px); pointer-events: none; }
 .chat-zona-soltar > div { display: flex; height: 100%; width: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border-radius: 22px; border: 2.5px dashed var(--c-acc, var(--ls-acc)); background: color-mix(in srgb, var(--c-acc, var(--ls-acc)) 9%, transparent); text-align: center; color: var(--c-acc, var(--ls-acc)); }
 .chat-zona-soltar b { font-size: 17px; font-weight: 750; letter-spacing: -.01em; color: var(--ls-t1); }
 .chat-zona-soltar span { font-size: 13px; color: var(--ls-t3); }
@@ -6122,3 +6122,13 @@ html.light {
 .im-editor-auto { display: flex; align-items: center; gap: 10px; margin: 12px 2px 8px; font-size: 13px; color: var(--ls-t2); }
 .im-editor-auto input { width: 18px; height: 18px; accent-color: var(--ls-acc); }
 .im-editor .im-edicion-ayuda { margin: 0 2px; }
+
+/* SELLERBOARD · MODO DEMOSTRACIÓN (components/ventas/demo.tsx): nombres de cuentas y productos, SKU, ASIN, pedidos y fotos, difuminados.
+   El atributo solo está puesto mientras el Sellerboard está abierto y en demostración; las cifras no llevan la clase y se ven tal cual */
+html[data-ventas-demo] .ls-velo {
+  filter: blur(6px);
+  user-select: none;
+}
+html[data-ventas-demo] [data-imagen-producto] {
+  filter: blur(7px);
+}

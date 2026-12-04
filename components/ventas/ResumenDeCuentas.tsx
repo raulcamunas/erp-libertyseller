@@ -8,7 +8,8 @@ import { CifraAnimada, Segmentado } from '@/components/ui-ls'
 import { hoyEnMadrid, sumarDias, sumarTotales, type Totales } from '@/lib/ventas/panel'
 import type { CuentaDelPanel, ResumenDeCuenta } from '@/lib/ventas/panel-servidor'
 import { ACENTOS, Marco, MiniArea, TARJETA } from './TableroVentas'
-import { Chip, entero, euros, pct, ROJO, VERDE } from './piezas'
+import { Chip, entero, euros, pct, ponerMonedaDelPanel, ROJO, VERDE } from './piezas'
+import { SelectorDemo, useModoDemo, VELO } from './demo'
 
 /**
  * VENTAS · TODAS LAS CUENTAS (la vista de pájaro). Cada cliente del panel con lo que ha vendido en el periodo elegido, sus reembolsos, su gasto en
@@ -83,6 +84,19 @@ export function ResumenDeCuentas() {
   const [reloj, setReloj] = useState(0)
   const peticion = useRef(0)
   const r = useMemo(() => rangoDe(periodo, hoy, libre), [periodo, hoy, libre])
+  // MODO DEMOSTRACIÓN (components/ventas/demo.tsx): nombres difuminados y, en «Demostración MX», el dinero en pesos con el cambio del día
+  const demo = useModoDemo()
+  const [porEuro, setPorEuro] = useState<Record<string, number> | null>(null)
+  useEffect(() => {
+    if (demo !== 'mx' || porEuro) return
+    fetch('/api/ventas?que=cambios', { cache: 'no-store' })
+      .then((x) => (x.ok ? x.json() : null))
+      .then((j: { porEuro?: Record<string, number> } | null) => j?.porEuro && setPorEuro(j.porEuro))
+      .catch(() => undefined)
+  }, [demo, porEuro])
+  const mxn = demo === 'mx' ? (porEuro?.MXN ?? null) : null
+  ponerMonedaDelPanel(mxn ? 'MXN' : 'EUR', mxn ?? 1, mxn ? 'es-MX' : 'es-ES')
+  useEffect(() => () => ponerMonedaDelPanel('EUR', 1), [])
 
   useEffect(() => {
     try {
@@ -162,6 +176,7 @@ export function ResumenDeCuentas() {
       }
       acciones={
         <div className="flex w-full flex-nowrap items-center gap-2 sm:w-auto sm:flex-wrap">
+          <SelectorDemo modo={demo} className="hidden sm:inline-flex" />
           <label className="inline-flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-3 text-[12.5px] text-[var(--ls-t2)] sm:h-11 sm:flex-none sm:rounded-[13px]">
             <ArrowUpDown className="h-[14px] w-[14px] shrink-0 text-[var(--ls-t4)]" />
             <select value={orden} onChange={(e) => setOrden(e.target.value as Orden)} aria-label="Ordenar las cuentas" className="min-w-0 flex-1 bg-transparent outline-none">
@@ -268,7 +283,7 @@ export function Emoji({ c, lado = 40 }: { c: Pick<CuentaDelPanel, 'emoji' | 'cli
       style={{ width: lado, height: lado, fontSize: c.emoji ? lado * 0.52 : lado * 0.34, color: '#141414', background: c.emoji ? 'linear-gradient(135deg, color-mix(in srgb, #F26212 22%, var(--ls-sup2)), var(--ls-sup2))' : 'linear-gradient(135deg, #F26212, #FFB27A)', boxShadow: 'inset 0 0 0 1px color-mix(in srgb, #F26212 28%, transparent)' }}
       aria-hidden
     >
-      {c.emoji ?? letras}
+      <span className={VELO}>{c.emoji ?? letras}</span>
     </span>
   )
 }
@@ -283,8 +298,8 @@ function TarjetaCuenta({ c, r, i }: { c: CuentaDelPanel; r: ResumenDeCuenta | nu
         <div className="flex items-center gap-3">
           <Emoji c={c} />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[14px] font-semibold text-[var(--ls-t1)]">{c.cliente ?? c.nombre}</div>
-            <div className="truncate text-[11.5px] text-[var(--ls-t4)]">{c.cliente && c.cliente !== c.nombre ? c.nombre : `${c.mercados.length} países`}</div>
+            <div className={`truncate text-[14px] font-semibold text-[var(--ls-t1)] ${VELO}`}>{c.cliente ?? c.nombre}</div>
+            <div className={`truncate text-[11.5px] text-[var(--ls-t4)] ${c.cliente && c.cliente !== c.nombre ? VELO : ''}`}>{c.cliente && c.cliente !== c.nombre ? c.nombre : `${c.mercados.length} países`}</div>
           </div>
           {c.estado.error && <span className="h-2 w-2 shrink-0 rounded-full bg-[#F87171]" title={c.estado.error} />}
         </div>
@@ -344,7 +359,7 @@ function TablaCuentas({ filas }: { filas: Array<{ c: CuentaDelPanel; r: ResumenD
                 <td className="px-3 py-[7px]">
                   <Link href={`/dashboard/ventas?cuenta=${c.id}`} className="flex items-center gap-3">
                     <Emoji c={c} lado={30} />
-                    <span className="font-medium text-[var(--ls-t1)]">{c.cliente ?? c.nombre}</span>
+                    <span className={`font-medium text-[var(--ls-t1)] ${VELO}`}>{c.cliente ?? c.nombre}</span>
                   </Link>
                 </td>
                 <td className="px-3 text-right font-semibold tabular-nums text-[var(--ls-t1)]">

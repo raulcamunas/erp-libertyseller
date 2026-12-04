@@ -9,7 +9,8 @@ import { PanelLateral, Segmentado } from '@/components/ui-ls'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { sumarDias, totalizar, type FilaPanel, type Totales } from '@/lib/ventas/panel'
 import type { BsrDelProducto, CuentaDelPanel, LineaDelPanel } from '@/lib/ventas/panel-servidor'
-import { AltoEstable, bandera, Buscador, Desglose, EnlaceAmazon, entero, euros, fechaCorta, pais, pct, TablaPedidos, TablaProductos, type Agrupar } from './piezas'
+import { AltoEstable, bandera, Buscador, cifraEje, Desglose, EnlaceAmazon, entero, euros, fechaCorta, pais, pct, simboloDelPanel, TablaPedidos, TablaProductos, type Agrupar } from './piezas'
+import { oculto } from './demo'
 import { rutaVentas } from './api'
 
 /**
@@ -295,7 +296,7 @@ export function VistaGrafico({ cuenta, hoy, skus }: { cuenta: CuentaDelPanel; ho
                         {on && <Check className="h-[11px] w-[11px] text-[#141414]" strokeWidth={3} />}
                       </span>
                       <span className={on ? 'text-[var(--ls-t1)]' : 'text-[var(--ls-t3)]'}>{m.texto}</span>
-                      <span className="ml-auto text-[10.5px] text-[var(--ls-t4)]">{m.unidad === 'euros' ? '€' : m.unidad === 'porcentaje' ? '%' : 'nº'}</span>
+                      <span className="ml-auto text-[10.5px] text-[var(--ls-t4)]">{m.unidad === 'euros' ? simboloDelPanel() : m.unidad === 'porcentaje' ? '%' : 'nº'}</span>
                     </button>
                   )
                 })}
@@ -342,7 +343,7 @@ export function VistaGrafico({ cuenta, hoy, skus }: { cuenta: CuentaDelPanel; ho
               </defs>
               <CartesianGrid stroke="var(--ls-linea)" strokeDasharray="2 6" vertical={false} />
               <XAxis dataKey="etiqueta" tick={{ fontSize: 11, fill: 'var(--ls-t4)' }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={10} dy={6} />
-              <YAxis yAxisId="e" tick={{ fontSize: 11, fill: 'var(--ls-t4)' }} axisLine={false} tickLine={false} width={54} tickFormatter={(v: number) => `${Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })}k` : Math.round(v)} €`} />
+              <YAxis yAxisId="e" tick={{ fontSize: 11, fill: 'var(--ls-t4)' }} axisLine={false} tickLine={false} width={54} tickFormatter={(v: number) => `${cifraEje(v)} ${simboloDelPanel()}`} />
               {hayNumero && <YAxis yAxisId="n" orientation="right" tick={{ fontSize: 11, fill: 'var(--ls-t4)' }} axisLine={false} tickLine={false} width={36} allowDecimals={false} />}
               {hayPct && <YAxis yAxisId="p" orientation="right" hide={hayNumero} tick={{ fontSize: 11, fill: 'var(--ls-t4)' }} axisLine={false} tickLine={false} width={42} tickFormatter={(v: number) => `${Math.round(v * 100)} %`} />}
               <Tooltip content={<Burbuja metricas={activas} comparar={comparar} formato={formato} />} cursor={{ fill: 'color-mix(in srgb, var(--ls-t1) 5%, transparent)', radius: 8 } as never} />
@@ -418,7 +419,7 @@ export function VistaGrafico({ cuenta, hoy, skus }: { cuenta: CuentaDelPanel; ho
         </AltoEstable>
       </section>
 
-      <PanelLateral abierto={producto != null} onCambio={(a) => !a && setProducto(null)} titulo={producto?.titulo ?? ''} descripcion={producto?.sub ?? ''} acento="marca" ancho={460}>
+      <PanelLateral abierto={producto != null} onCambio={(a) => !a && setProducto(null)} titulo={oculto(producto?.titulo ?? '')} descripcion={oculto(producto?.sub ?? '')} acento="marca" ancho={460}>
         {producto && (
           <div className="flex flex-col gap-4">
             <div className="flex items-center gap-3">

@@ -83,6 +83,8 @@ export function ImagenDeProducto({ asin, mkt, lado = 48, redondeo = 10, classNam
       className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden bg-white ${className}`}
       style={{ width: lado, height: lado, borderRadius: redondeo, boxShadow: borde ? 'inset 0 0 0 1px var(--ls-linea)' : undefined }}
       title={titulo}
+      // Para el modo demostración del Sellerboard (components/ventas/demo.tsx): con `data-ventas-demo` en <html>, la foto se difumina
+      data-imagen-producto=""
     >
       {(!listo || (src && !cargada)) && <span className="absolute inset-0 animate-pulse bg-[var(--ls-sup2)]" />}
       {listo && !src && <Package className="text-[var(--ls-t4)]" style={{ width: lado * 0.42, height: lado * 0.42 }} />}

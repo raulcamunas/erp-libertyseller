@@ -18,6 +18,7 @@ import { VistaGrafico } from './VistaGrafico'
 import { VistaPyG } from './VistaPyG'
 import { AltoEstable, SERIES_GRAFICA, type SerieGrafica, Buscador, Chip, CuentaDeResultados, Desglose, MotivosDeReembolso, entero, euros, ponerMonedaDelPanel, fechaCorta, GraficaVentas, pais, bandera, pct, RepartoDelDinero, RepartoPorCanal, ROJO, TablaPedidos, TablaProductos, VERDE } from './piezas'
 import { ponerApiDeVentas, rutaVentas } from './api'
+import { SelectorDemo, useModoDemo } from './demo'
 import { useRecordarCuenta } from '@/lib/ventas/cuenta-actual'
 
 /**
@@ -258,6 +259,8 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
   const extras = useMemo(() => ({ stock: datos?.productos?.stock, bsr: datos?.productos?.bsr, sesiones: datos?.sesiones, inventario: datos?.productos?.inventario, onCoste }), [datos, onCoste])
   const iva = useMemo(() => ({ ...cuenta?.ajustes, pct: cuenta?.iva ?? 21, porPais: cuenta?.ivaPorPais ?? false }), [cuenta?.iva, cuenta?.ivaPorPais, cuenta?.ajustes])
 
+  // MODO DEMOSTRACIÓN (components/ventas/demo.tsx): nombres difuminados y, en «Demostración MX», el dinero en pesos. No en el enlace del cliente
+  const demo = useModoDemo(!cliente)
   // «Habilitar el cambio de moneda en el panel» (Configuración): las cifras se enseñan en la moneda elegida, con el cambio del día
   const conCambio = Boolean(cuenta?.ajustes?.cambioMoneda)
   const [moneda, setMoneda] = useState('EUR')
@@ -271,14 +274,16 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
     }
   }, [])
   useEffect(() => {
-    if (!conCambio || porEuro) return
+    if ((!conCambio && demo !== 'mx') || porEuro) return
     fetch(rutaVentas('?que=cambios'), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { porEuro?: Record<string, number> } | null) => j?.porEuro && setPorEuro(j.porEuro))
       .catch(() => undefined)
-  }, [conCambio, porEuro])
+  }, [conCambio, demo, porEuro])
   const monedaVista = conCambio && porEuro && (moneda === 'EUR' || porEuro[moneda]) ? moneda : 'EUR'
-  ponerMonedaDelPanel(monedaVista, monedaVista === 'EUR' ? 1 : (porEuro?.[monedaVista] ?? 1))
+  const mxn = demo === 'mx' ? (porEuro?.MXN ?? null) : null
+  if (mxn) ponerMonedaDelPanel('MXN', mxn, 'es-MX')
+  else ponerMonedaDelPanel(monedaVista, monedaVista === 'EUR' ? 1 : (porEuro?.[monedaVista] ?? 1))
   useEffect(() => () => ponerMonedaDelPanel('EUR', 1), [])
 
   const totales: Totales[] = useMemo(() => periodos.map((p) => totalizar(filas.filter((f) => enRango(f.dia, p)), iva, costes, p.escala ?? 1)), [periodos, filas, iva, costes])
@@ -392,7 +397,8 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
             <ArrowLeft className="h-[14px] w-[14px]" />
             <span className="hidden sm:inline">Todas las cuentas</span>
           </Link>}
-          {conCambio && (
+          {!cliente && <SelectorDemo modo={demo} className="hidden sm:inline-flex" />}
+          {conCambio && demo !== 'mx' && (
             <select
               value={monedaVista}
               onChange={(e) => {

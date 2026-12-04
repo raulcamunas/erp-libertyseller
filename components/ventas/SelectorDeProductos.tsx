@@ -5,6 +5,7 @@ import { motion } from 'framer-motion'
 import { Check, Search, X } from 'lucide-react'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { bandera, pais } from './piezas'
+import { VELO } from './demo'
 
 /**
  * VENTAS · «SELECCIONAR» PRODUCTOS (la barra de arriba de Sellerboard): elegir uno o varios productos y que TODAS las vistas (Baldosas, Gráfico y P&L) se
@@ -58,7 +59,7 @@ export function SelectorDeProductos({ productos, seleccion, onCambio, className 
             <span className="rounded-[5px] bg-white p-[1px]">
               <ImagenDeProducto asin={p.asin} mkt={p.mkt} lado={20} redondeo={4} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
             </span>
-            <span className="truncate">{p.sku}</span>
+            <span className={`truncate ${VELO}`}>{p.sku}</span>
             <button type="button" onClick={(e) => (e.stopPropagation(), alternar(p.sku))} aria-label={`Quitar ${p.sku}`} className="text-[var(--ls-t4)] hover:text-[var(--ls-t1)]">
               <X className="h-[12px] w-[12px]" />
             </button>
@@ -97,9 +98,9 @@ export function SelectorDeProductos({ productos, seleccion, onCambio, className 
                     <ImagenDeProducto asin={p.asin} mkt={p.mkt} lado={34} redondeo={5} borde={false} className="shadow-[0_1px_4px_rgba(0,0,0,0.35)]" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[12.5px] text-[var(--ls-t1)]">{p.titulo ?? p.sku}</span>
+                    <span className={`block truncate text-[12.5px] text-[var(--ls-t1)] ${VELO}`}>{p.titulo ?? p.sku}</span>
                     <span className="block text-[11px] text-[var(--ls-t4)]">
-                      <span title={pais(p.mkt)}>{bandera(p.mkt)}</span> {p.asin ?? '—'} · SKU {p.sku}
+                      <span title={pais(p.mkt)}>{bandera(p.mkt)}</span> <span className={VELO}>{p.asin ?? '—'} · SKU {p.sku}</span>
                     </span>
                   </span>
                 </button>
