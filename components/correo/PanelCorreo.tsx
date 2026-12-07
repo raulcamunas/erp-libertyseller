@@ -69,6 +69,8 @@ const PantallaDeSecuencias = dynamic(() => import('./secuencias/PantallaDeSecuen
 })
 
 const MAX_BUZONES_POR_PERSONA = 3
+// Los administradores conectan los buzones de la agencia: el mismo tope que la ruta (app/api/correo/buzones)
+const MAX_BUZONES_ADMIN = 15
 
 type Ancho = 'movil' | 'tableta' | 'escritorio'
 type NivelMovil = 'carpetas' | 'lista' | 'hilo'
@@ -270,8 +272,9 @@ export function PanelCorreo({ yo, puedeSupervisar, esAdmin, buzonInicial, hiloIn
 
   const conectar = () => {
     const propios = buzones?.filter((b) => b.esMio).length ?? 0
-    if (propios >= MAX_BUZONES_POR_PERSONA) {
-      toast.info(`Cada persona puede conectar hasta ${MAX_BUZONES_POR_PERSONA} buzones.`)
+    const maximo = esAdmin ? MAX_BUZONES_ADMIN : MAX_BUZONES_POR_PERSONA
+    if (propios >= maximo) {
+      toast.info(`Cada persona puede conectar hasta ${maximo} buzones.`)
       return
     }
     c.cerrarHilo()

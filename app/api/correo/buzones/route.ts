@@ -31,6 +31,8 @@ export const maxDuration = 60
 
 const MAX_BYTES_CUERPO = 8 * 1024
 const MAX_BUZONES_POR_PERSONA = 3
+// Un administrador conecta los buzones de la AGENCIA (marketing@, soportetecnico@, stock@, informes@…): con 3 se quedaba sin sitio (7 dic 2026)
+const MAX_BUZONES_ADMIN = 15
 const PRESUPUESTO_PRIMERA_LECTURA_MS = 20_000
 
 export async function GET() {
@@ -110,7 +112,8 @@ export async function POST(request: NextRequest) {
     if (!previo) {
       const { count, error } = await service.from('correo_buzones').select('id', { count: 'exact', head: true }).eq('user_id', sesion.userId)
       if (error) throw new Error('No se han podido contar tus buzones.', { cause: error })
-      if ((count ?? 0) >= MAX_BUZONES_POR_PERSONA) return fail(409, `Ya tienes ${MAX_BUZONES_POR_PERSONA} buzones conectados, que es el máximo.`)
+      const maximo = sesion.role === 'admin' ? MAX_BUZONES_ADMIN : MAX_BUZONES_POR_PERSONA
+      if ((count ?? 0) >= maximo) return fail(409, `Ya tienes ${maximo} buzones conectados, que es el máximo.`)
     }
 
     const servidores = await resolverServidores(json, direccion, sesion.role)
