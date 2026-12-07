@@ -124,7 +124,7 @@ export function PestanaFlujo({ perfilId, moneda, irA }: { perfilId: string; mone
               setSeleccion(null)
               setConPropuestas(e.target.checked)
             }} className="h-4 w-4 accent-[var(--ls-acc)]" />
-          Ver también lo propuesto
+          Ver también los próximos cambios
         </label>
         <Boton variante="fantasma" tamano="sm" icono={RefreshCw} soloIcono aria-label="Actualizar" cargando={cargando && Boolean(datos)} onClick={() => void cargar()} />
       </Tarjeta>
@@ -142,7 +142,7 @@ export function PestanaFlujo({ perfilId, moneda, irA }: { perfilId: string; mone
           acento="marketing"
           titulo={`En los últimos ${dias} días no se ha tocado ningún producto`}
           descripcion="Cuando el agente, el motor o alguien del equipo cambie pujas, negativice o coseche términos, aquí se verá cómo fluyen entre las campañas."
-          accion={irA ? { texto: 'Ver las propuestas', onClick: () => irA('propuestas') } : undefined}
+          accion={irA ? { texto: 'Ver los próximos cambios', onClick: () => irA('propuestas') } : undefined}
         />
       ) : (
         <>

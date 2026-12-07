@@ -33,7 +33,7 @@ const PESTANAS = [
   { id: 'resultados', nombre: 'Resultados', icono: TrendingUp },
   { id: 'campanas', nombre: 'Campañas', icono: ListTree },
   { id: 'flujo', nombre: 'Flujo', icono: Workflow },
-  { id: 'propuestas', nombre: 'Propuestas', icono: Sparkles },
+  { id: 'propuestas', nombre: 'Próximos cambios', icono: Sparkles },
   { id: 'ficha', nombre: 'Ficha de cuenta', icono: ClipboardSignature },
   { id: 'productos', nombre: 'Productos', icono: Package },
   { id: 'crear', nombre: 'Crear campañas', icono: Rocket },

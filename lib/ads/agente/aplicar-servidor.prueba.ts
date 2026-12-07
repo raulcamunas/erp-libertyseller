@@ -27,6 +27,7 @@ import {
   r1QueFinancia,
   donanteHuerfano,
   esperaPorTerminosViejos,
+  destinoDeRetenida,
 } from './aplicar-servidor'
 import { datosViejos } from './guardarrailes-calculo'
 import { cvrComoFraccion, cvrDeMetricas } from './efectos-servidor'
@@ -323,11 +324,11 @@ console.log('\n=== raras ===')
     ok('bajada con 6 pedidos → se aplica entera (−25 %), sin el −10 % de las raras', esAplicar(baja) && baja.valorNuevo === null && !baja.raraAplicada, JSON.stringify(baja))
   } else {
     ok('rara sin decisión de la IA y < 30 h → esperar', decidirPropuesta(pausa(), CUENTA, PROD, SIN).accion === 'esperar')
-    ok('rara sin decisión y > 30 h → retener', decidirPropuesta(pausa({ creadaAt: hace(31) }), CUENTA, PROD, SIN).accion === 'retener')
-    ok('rara que la IA retiene → retener', decidirPropuesta(pausa({ iaDecision: 'retener', iaMotivo: 'vende' }), CUENTA, PROD, SIN).accion === 'retener')
+    ok('rara sin decisión y > 30 h → caducar (sin personas)', decidirPropuesta(pausa({ creadaAt: hace(31) }), CUENTA, PROD, SIN).accion === 'caducar')
+    ok('rara que la IA retiene → caducar (no se aplica)', decidirPropuesta(pausa({ iaDecision: 'retener', iaMotivo: 'vende' }), CUENTA, PROD, SIN).accion === 'caducar')
     const f = decidirPropuesta(pausa({ iaDecision: 'aplicar' }), CUENTA, PROD, { ...SIN, pujaLeida: 0.8 })
     ok('pausa aprobada → bajada de puja del 25 % (0,80 → 0,60)', esAplicar(f) && f.tipoNuevo === 'puja' && f.valorNuevo === 0.6 && f.raraAplicada && f.clase.startsWith('puja_bajar'), JSON.stringify(f))
-    ok('sin poder leer la puja → retener', decidirPropuesta(pausa({ iaDecision: 'aplicar' }), CUENTA, PROD, SIN).accion === 'retener')
+    ok('sin poder leer la puja → caducar', decidirPropuesta(pausa({ iaDecision: 'aplicar' }), CUENTA, PROD, SIN).accion === 'caducar')
     const ya = decidirPropuesta(prop({ valorActual: 0.8, valorNuevo: 0.6, motivo: 'x · Forma reducida: en vez de pausar…', metricas: { clics: 60, gasto: 100, pedidos: 6, ventas: 100 } }), CUENTA, PROD, SIN)
     ok('una forma reducida ya hecha no se vuelve a reducir', esAplicar(ya) && ya.valorNuevo === null, JSON.stringify(ya))
     const baja = decidirPropuesta(prop({ valorActual: 1, valorNuevo: 0.75, metricas: { clics: 60, gasto: 30, pedidos: 6, ventas: 150 }, iaDecision: 'aplicar' }), CUENTA, PROD, SIN)
@@ -550,6 +551,18 @@ console.log('\n=== stock sin leer o viejo: las subidas esperan; lo demás sigue 
   ok('stock viejo → la subida espera', b.accion === 'esperar' && /stock se leyó/.test(b.motivo), JSON.stringify(b))
   ok('stock viejo → una bajada se aplica', decidirPropuesta(prop({ valorNuevo: 0.9 }), CUENTA, { ...PROD, stockViejo: true }, SIN).accion === 'aplicar')
   ok('postura «recortar» guardada con el stock sin leer → la subida se caduca igual', decidirPropuesta(prop(), sinLeer, { ...PROD, postura: 'recortar', stock: null }, SIN).accion === 'caducar')
+}
+
+console.log('\n=== sin personas (7 dic 2026): ubicaciones al agente y nada apartado para siempre ===')
+{
+  const ub = decidirPropuesta(prop({ tipo: 'ubicacion', valorActual: 20, valorNuevo: 15, metricas: { clics: 40, gasto: 30, pedidos: 2, ventas: 60 } }), CUENTA, PROD, SIN)
+  ok('una bajada por ubicación ya no se retiene: se aplica', ub.accion === 'aplicar', JSON.stringify(ub))
+  const ahora = Date.parse('2026-12-07T12:00:00Z')
+  const hace = (h: number) => new Date(ahora - h * 3_600_000).toISOString()
+  ok('ubicación apartada → vuelve a la cola', destinoDeRetenida({ tipo: 'ubicacion', retenida_motivo: 'Ajuste por ubicación: de momento lo revisa y aplica una persona desde «Propuestas».', retenida_at: hace(5) }, ahora) === 'liberar')
+  ok('rara apartada → caducar', destinoDeRetenida({ tipo: 'pausar', retenida_motivo: 'Rara (gasto alto): la IA la retiene.', retenida_at: hace(1) }, ahora) === 'caducar')
+  ok('fallo de red de hace 10 h → se queda', destinoDeRetenida({ tipo: 'negativizar', retenida_motivo: 'Falló por la red al aplicarla… Revísala.', retenida_at: hace(10) }, ahora) === null)
+  ok('… y a las 49 h → caducar', destinoDeRetenida({ tipo: 'negativizar', retenida_motivo: 'Falló por la red al aplicarla… Revísala.', retenida_at: hace(49) }, ahora) === 'caducar')
 }
 
 if (fallos) {

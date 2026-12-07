@@ -1,10 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { Brain, CheckCircle2, CircleAlert, Sparkles } from 'lucide-react'
+import { Brain, CheckCircle2, Sparkles } from 'lucide-react'
 import { BarraDeProgreso, Boton, Confirmacion, haceCuanto, Insignia, TablaAdaptable, Tarjeta, type Columna } from '@/components/ui-ls'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
-import { AGENTE, type ClaseDeCambio, type PanelDelAgente } from '@/lib/ads/agente/tipos'
+import type { ClaseDeCambio, PanelDelAgente } from '@/lib/ads/agente/tipos'
 import { Aviso, NOMBRE_DE_CLASE, type Accion } from './TarjetaDeEstado'
 
 type FilaDeVeredictos = { clase: ClaseDeCambio; mejoro: number; empeoro: number; neutro: number; sinMuestra: number; mezclado: number }
@@ -12,7 +12,7 @@ type FilaDeVeredictos = { clase: ClaseDeCambio; mejoro: number; empeoro: number;
 const usd = (n: number) => `${n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`
 
 /**
- * LA IA DEL AGENTE: cuánto lleva gastado este mes frente a su tope, su último informe, si sus etiquetas de términos ya están validadas por personas (hasta entonces no negativiza sola)
+ * LA IA DEL AGENTE: cuánto lleva gastado este mes frente a su tope, su último informe y cómo decide las negativas (con sus etiquetas seguras, sin personas desde el 21 nov 2026)
  * y los resultados medidos de los cambios por clase. Un administrador puede pedirle que piense ya.
  */
 export function TarjetaDeIa({ panel, accion }: { panel: PanelDelAgente; accion: Accion }) {
@@ -59,15 +59,11 @@ export function TarjetaDeIa({ panel, accion }: { panel: PanelDelAgente; accion: 
           {ia.ultimoError && <p className="mt-1 text-[12px]" style={{ color: COLOR_ESTADO.rojo }}>Último fallo: {ia.ultimoError}</p>}
         </div>
 
-        {/* ---- validación de las etiquetas: hasta que no esté, la IA no negativiza sola ---- */}
-        <Aviso
-          tono={v.ok ? 'verde' : 'ambar'}
-          icono={v.ok ? CheckCircle2 : CircleAlert}
-          titulo={v.ok ? 'Sus etiquetas de términos están validadas: ya puede negativizar sola' : 'Sus etiquetas de términos aún no están validadas: no negativiza sola'}
-        >
+        {/* ---- las etiquetas de términos: desde el 21 nov 2026 (B1) decide la etiqueta segura de la IA, sin esperar a que una persona valide una muestra ---- */}
+        <Aviso tono="verde" icono={CheckCircle2} titulo="Negativiza sola con las etiquetas seguras de la IA">
           <p>
-            {v.resueltas.toLocaleString('es-ES')} de {AGENTE.IA_VALIDACION_MUESTRA} revisadas por una persona{acuerdo != null ? `; acuerdo ${acuerdo} %` : ''}. Hacen falta {AGENTE.IA_VALIDACION_MUESTRA} y un acuerdo del {Math.round(AGENTE.IA_VALIDACION_ACUERDO * 100)} % o más.
-            {!v.ok && ' Mientras, retiene las que marcaría y las verás en Propuestas: revisarlas le enseña.'}
+            Lo que la IA marca con confianza como «otro producto» o «intención mala» se excluye; lo que ha vendido nunca. Lo dudoso no se toca: caduca y se vuelve a mirar con datos nuevos.
+            {v.resueltas > 0 && ` Revisadas a mano hasta ahora: ${v.resueltas.toLocaleString('es-ES')}${acuerdo != null ? ` (acuerdo ${acuerdo} %)` : ''}.`}
           </p>
         </Aviso>
 

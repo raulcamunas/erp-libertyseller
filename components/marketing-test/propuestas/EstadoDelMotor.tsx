@@ -75,7 +75,7 @@ export function EstadoDelMotor({
           <p className="flex min-w-0 items-start gap-2 text-[12.5px] leading-[1.45] text-[var(--ls-t2)]">
             <Bot className="mt-[2px] h-4 w-4 shrink-0" style={{ color: COLOR_ESTADO.verde }} aria-hidden />
             <span>
-              <strong className="text-[var(--ls-t1)]">Modo agente: lo gobierna la pestaña Agente.</strong> El agente aplica él mismo estas propuestas; las que retiene esperan a una persona. Para cambiar de modo, apágalo desde allí.
+              <strong className="text-[var(--ls-t1)]">Modo agente: lo gobierna la pestaña Agente.</strong> El agente ejecuta él mismo estos cambios en cada pasada (cada 10 minutos), con sus topes y su freno; lo que no ve claro no lo aplica y lo vuelve a mirar con datos nuevos. Para cambiar de modo, apágalo desde allí.
             </span>
           </p>
           <Boton variante="secundario" tamano="sm" icono={Bot} onClick={() => irA('agente')}>

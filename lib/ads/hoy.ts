@@ -74,9 +74,9 @@ export function resumenDeHoy(propuestas: readonly PropuestaParaHoy[], e: EstadoP
     return { tareas: [{ id: 'apagado', prioridad: 'info', titulo: 'El motor está apagado en esta cuenta', detalle: 'Ponlo en «Solo sugiere» para que lea los términos y proponga cambios sin tocar nada en Amazon.' }], gastoSinVentaRecuperable: 0, pendientes: 0 }
   }
 
-  // En modo agente las propuestas las aplica el agente PPC solo: lo que queda aquí pendiente es lo que retuvo para una persona
+  // En modo agente los cambios los ejecuta el agente PPC solo (sin personas desde el 7 dic 2026): lo que hay aquí es lo que hará en sus próximas pasadas
   if (e.modo === 'agente') {
-    tareas.push({ id: 'agente', prioridad: 'info', titulo: 'El agente PPC aplica solo', detalle: 'El agente aplica solo: aquí solo quedan las retenidas (lo que prefiere que decida una persona) y lo que aún no ha mirado. Su día a día está en la pestaña «Agente».' })
+    tareas.push({ id: 'agente', prioridad: 'info', titulo: 'El agente PPC ejecuta solo', detalle: 'Esta lista son los cambios que el agente va a ejecutar en sus próximas pasadas (cada 10 minutos, con sus topes del día). Lo que no ve claro no lo aplica. Su día a día está en la pestaña «Agente».' })
   }
 
   // ---- lo que impide al motor ver la cuenta entera ----

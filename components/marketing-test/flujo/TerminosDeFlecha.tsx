@@ -56,7 +56,7 @@ function estadoActual(t: TerminoDeFlujo, flujo: Flujo, moneda: string | null): s
     case 'fallido':
       return 'Amazon no lo aceptó: no se ha hecho'
     case 'pendiente':
-      return 'Propuesto, esperando a que alguien lo apruebe (o al agente)'
+      return 'Por ejecutar: el agente lo aplica en su siguiente pasada'
     case 'caducada':
       return `Caducado sin aplicar${t.motivo ? `: ${t.motivo}` : ''}`
     case 'descartada':

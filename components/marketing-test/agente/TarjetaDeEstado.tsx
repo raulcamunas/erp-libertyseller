@@ -294,9 +294,9 @@ export function TarjetaDeEstado({ panel, accion, irA }: { panel: PanelDelAgente;
                   {panel.retenidas} {panel.retenidas === 1 ? 'retenida' : 'retenidas'}
                 </Insignia>
                 <span>
-                  {panel.retenidas === 1 ? 'Una propuesta espera' : 'Propuestas que esperan'} a una persona.{' '}
+                  {panel.retenidas === 1 ? 'Un cambio apartado' : 'Cambios apartados'} tras un fallo de red: el agente los vuelve a mirar solo.{' '}
                   <button type="button" className={`underline underline-offset-2 ${TACTIL}`} onClick={() => irA('propuestas')}>
-                    Verlas en Propuestas
+                    Verlos en Próximos cambios
                   </button>
                 </span>
               </div>

@@ -327,7 +327,7 @@ function Leyenda({ conPropuestas }: { conPropuestas: boolean }) {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[12px] text-[var(--ls-t3)]">
       <span className="inline-flex items-center gap-[6px]">{muestra(COLOR_DE_FLECHA.cosecha)}Cosecha (pasa a otra campaña)</span>
       <span className="inline-flex items-center gap-[6px]">{muestra(COLOR_DE_FLECHA.negativa)}Negativa (se excluye)</span>
-      {conPropuestas && <span className="inline-flex items-center gap-[6px]">{muestra('var(--ls-t3)', '7 6')}Propuesto, sin aplicar</span>}
+      {conPropuestas && <span className="inline-flex items-center gap-[6px]">{muestra('var(--ls-t3)', '7 6')}Próximo cambio, aún sin ejecutar</span>}
       <span className="inline-flex items-center gap-[6px]">{muestra(COLOR_DE_FLECHA.deshecho)}Deshecho</span>
       <span className="inline-flex items-center gap-[6px]">{muestra(COLOR_DE_FLECHA.fallido, '2 4', 1.5)}Falló en Amazon</span>
       <span className="text-[var(--ls-t4)]">Más gruesa = más términos. Pulsa una flecha o una campaña.</span>

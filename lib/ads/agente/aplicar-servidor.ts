@@ -287,8 +287,8 @@ export function decidirPropuesta(
     return { accion: 'caducar', motivo: `Producto congelado por la Buy Box: ${producto.sinBuyBox}` }
   }
 
-  // ---- 3a. Ajuste por UBICACIÓN (lib/ads/ubicaciones.ts, 28 nov 2026): de momento lo aprueba una persona (no tiene medición de efecto ni topes propios) ----
-  if (p.tipo === 'ubicacion') return { accion: 'retener', motivo: 'Ajuste por ubicación: de momento lo revisa y aplica una persona desde «Propuestas».' }
+  // ---- 3a. Ajuste por UBICACIÓN (lib/ads/ubicaciones.ts, 28 nov 2026): desde el 7 dic 2026 lo aplica el agente como una puja (Raúl: «sin necesidad de un humano»). Lleva sus
+  //      topes propios (200 % arriba de la búsqueda, 100 % en el resto), cuenta en los topes del día de las pujas y, si sube, pasa los mismos frenos que una subida ----
 
   // ---- 3b. Subidas que no pasaron los frenos del agente o son de otro día: se caducan (nunca se aplican) ----
   const sube = finito(p.valorActual) && finito(p.valorNuevo) && (p.valorNuevo as number) > (p.valorActual as number)
@@ -373,16 +373,17 @@ export function decidirPropuesta(
     )
     if (r.rara) {
       const porque = r.porque ?? 'cambio poco habitual'
-      if (p.iaDecision === 'retener') return { accion: 'retener', motivo: `Rara (${porque}): la IA la retiene${p.iaMotivo ? ` — ${p.iaMotivo}` : ''}.` }
+      // Sin personas de por medio (7 dic 2026, Raúl): lo que la IA no ve claro NO se aplica y se caduca; si sigue haciendo falta, se vuelve a proponer con datos nuevos
+      if (p.iaDecision === 'retener') return { accion: 'caducar', motivo: `Rara (${porque}): la IA no la ve clara${p.iaMotivo ? ` — ${p.iaMotivo}` : ''}. No se aplica.` }
       if (p.iaDecision !== 'aplicar') {
-        if (horas > AGENTE.IA_HORAS_ESPERA) return { accion: 'retener', motivo: `Rara (${porque}): la IA no ha decidido en ${AGENTE.IA_HORAS_ESPERA} h. Lo decide una persona.` }
+        if (horas > AGENTE.IA_HORAS_ESPERA) return { accion: 'caducar', motivo: `Rara (${porque}): la IA no ha decidido en ${AGENTE.IA_HORAS_ESPERA} h. No se aplica.` }
         return { accion: 'esperar', motivo: `Rara (${porque}): espera a la IA` }
       }
       // La IA aprueba: forma reducida
       const base = p.tipo === 'pausar' && !finito(p.valorActual) ? extra.pujaLeida : p.valorActual
       const fr = formaReducida({ tipo: p.tipo, valorActual: base, valorNuevo: p.valorNuevo, metricas: { pedidos } })
       if (fr) {
-        if (fr.valorNuevo == null || !(fr.valorNuevo > 0)) return { accion: 'retener', motivo: `Rara (${porque}): la IA la aprueba, pero no he podido leer la puja de ahora para bajarla un 25 % en vez de pausar.` }
+        if (fr.valorNuevo == null || !(fr.valorNuevo > 0)) return { accion: 'caducar', motivo: `Rara (${porque}): la IA la aprueba, pero no he podido leer la puja de ahora para bajarla un 25 % en vez de pausar.` }
         if (p.tipo === 'pausar' && fr.tipo === 'puja') {
           tipo = 'puja'
           tipoNuevo = 'puja'
@@ -750,6 +751,44 @@ async function liberarRetenidasDeLaIa(perfilId: string): Promise<void> {
   }
 }
 
+/** Lo apartado que ya no tiene que esperar a nadie (7 dic 2026, Raúl: «sin necesidad de un humano») */
+export function destinoDeRetenida(f: { tipo: string; retenida_motivo: string | null; retenida_at: string | null }, ahora: number): 'liberar' | 'caducar' | null {
+  const motivo = f.retenida_motivo ?? ''
+  // Los ajustes por ubicación ya los aplica el agente: vuelven a la cola
+  if (f.tipo === 'ubicacion' && /^Ajuste por ubicación/.test(motivo)) return 'liberar'
+  // Las raras que la IA no veía claras (o sin decisión): ahora se caducan en vez de esperar
+  if (/^Rara \(/.test(motivo)) return 'caducar'
+  // Lo apartado tras un fallo de red, a las 48 h: el motor lo vuelve a calcular con lo que haya entonces en Amazon (un duplicado se reconoce al aplicar)
+  const at = f.retenida_at ? Date.parse(f.retenida_at) : NaN
+  if (Number.isFinite(at) && ahora - at > 48 * HORA_MS) return 'caducar'
+  return null
+}
+
+/** Aplica `destinoDeRetenida` a las retenidas pendientes de la cuenta. Nunca lanza */
+async function resolverRetenidasSinPersona(perfilId: string, ahora: number): Promise<void> {
+  try {
+    const db = createServiceClient()
+    const { data, error } = await db.from('ads_propuestas').select('id, tipo, retenida_motivo, retenida_at').eq('perfil_id', perfilId).eq('estado', 'pendiente').not('retenida_at', 'is', null).limit(1000)
+    if (error) throw new Error(error.message)
+    let liberadas = 0
+    let caducadas = 0
+    for (const f of (data ?? []) as Array<{ id: string; tipo: string; retenida_motivo: string | null; retenida_at: string | null }>) {
+      const d = destinoDeRetenida(f, ahora)
+      if (d === 'liberar') {
+        const { error: e } = await db.from('ads_propuestas').update({ retenida_at: null, retenida_motivo: null }).eq('perfil_id', perfilId).eq('id', f.id).eq('estado', 'pendiente')
+        if (e) throw new Error(e.message)
+        liberadas += 1
+      } else if (d === 'caducar') {
+        await caducarComoAgente(perfilId, f.id, `estaba apartada (${(f.retenida_motivo ?? '').slice(0, 160)}) y ya no espera a una persona: si sigue haciendo falta, se vuelve a proponer`)
+        caducadas += 1
+      }
+    }
+    if (liberadas + caducadas > 0) console.log(`[agente] ${perfilId}: retenidas sin persona: ${liberadas} vuelven a la cola, ${caducadas} caducadas`)
+  } catch (err) {
+    console.error(`[agente] resolver las retenidas (${perfilId}):`, err instanceof Error ? err.message : err)
+  }
+}
+
 /**
  * Promover o negativizar que falló por tiempo agotado, red o 5xx: la keyword o la negativa PUEDE estar creada en Amazon. No se reintenta a ciegas (daría DUPLICATE
  * y quedaría viva sin propuesta «aplicada» que la deshaga): vuelve a pendiente RETENIDA para una persona. Solo si sigue en error
@@ -1080,6 +1119,8 @@ export async function aplicarComoAgente(cuenta: CuentaParaSincronizar, config: C
 
   // Las negativas REVISAR que se apartaron «para una persona» antes de B1 (21 nov 2026): vuelven a ser libres y las decide la etiqueta de la IA como las demás
   await liberarRetenidasDeLaIa(perfilId)
+  // Y lo demás apartado (ubicaciones, raras, fallos de red viejos): sin personas, vuelve a la cola o se caduca
+  await resolverRetenidasSinPersona(perfilId, ahora)
 
   // ---- 2. pendientes libres ----
   const pendientes = await pendientesLibres(perfilId, PENDIENTES_A_MIRAR)

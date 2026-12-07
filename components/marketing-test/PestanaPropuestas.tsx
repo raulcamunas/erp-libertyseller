@@ -378,8 +378,8 @@ export function PestanaPropuestas({ perfilId, amazonClientId = null, moneda, irA
       ) : (
         <>
           <FilaDeKpis minimo={200}>
-            <Kpi indice={0} acento="marketing" icono={ListChecks} etiqueta="Propuestas pendientes" valor={pendientes.length} serie={series.creadas} nota="creadas por día, 14 días" onClick={() => lista.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />
-            <Kpi indice={1} acento={COLOR_ESTADO.rojo} icono={CircleDollarSign} etiqueta="Gasto sin pedidos en juego" valor={datos.hoy.gastoSinVentaRecuperable} formato={(n) => dinero(n, moneda, 0)} serie={series.gasto} nota="lo que se deja de tirar si se aprueba" />
+            <Kpi indice={0} acento="marketing" icono={ListChecks} etiqueta={modo === 'agente' ? 'Próximos cambios a ejecutar' : 'Propuestas pendientes'} valor={pendientes.length} serie={series.creadas} nota={modo === 'agente' ? 'el agente los aplica en su siguiente pasada' : 'creadas por día, 14 días'} onClick={() => lista.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />
+            <Kpi indice={1} acento={COLOR_ESTADO.rojo} icono={CircleDollarSign} etiqueta="Gasto sin pedidos en juego" valor={datos.hoy.gastoSinVentaRecuperable} formato={(n) => dinero(n, moneda, 0)} serie={series.gasto} nota={modo === 'agente' ? 'lo que deja de gastarse al aplicarlos' : 'lo que se deja de tirar si se aprueba'} />
             <Kpi indice={2} acento={COLOR_ESTADO.verde} icono={Check} etiqueta="Aplicadas hoy" valor={datos.aplicadasHoy} formato={(n) => `${formatoEntero(n)} de ${datos.topeManual}`} nota="tope diario por cuenta" />
             <Kpi indice={3} acento={COLOR_ESTADO.azul} icono={History} etiqueta="Aplicadas en 30 días" valor={aplicadas30} serie={series.aplicadas} nota="por día, 14 días" onClick={() => setVerHistorial(true)} />
           </FilaDeKpis>
@@ -389,7 +389,7 @@ export function PestanaPropuestas({ perfilId, amazonClientId = null, moneda, irA
           {/* ------- la lista ------- */}
           <div ref={lista} className="flex scroll-mt-28 flex-col gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[var(--ls-t1)]">Propuestas</h3>
+              <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[var(--ls-t1)]">{modo === 'agente' ? 'Próximos cambios a ejecutar' : 'Propuestas'}</h3>
               {marcablesVisibles.length > 0 && (
                 <label className="ml-auto inline-flex min-h-[36px] cursor-pointer items-center gap-2 rounded-[10px] px-2 text-[12.5px] text-[var(--ls-t2)] hover:bg-[var(--ls-sup2)] [@media(pointer:coarse)]:min-h-[44px]">
                   <input
@@ -429,7 +429,7 @@ export function PestanaPropuestas({ perfilId, amazonClientId = null, moneda, irA
               <EstadoVacio
                 icono={CheckCircle2}
                 acento="marketing"
-                titulo={terminos.filas === 0 ? 'Todavía no hay propuestas' : 'Nada que proponer ahora mismo'}
+                titulo={terminos.filas === 0 ? (modo === 'agente' ? 'Todavía no hay cambios por ejecutar' : 'Todavía no hay propuestas') : modo === 'agente' ? 'Nada por ejecutar ahora mismo' : 'Nada que proponer ahora mismo'}
                 descripcion={terminos.filas === 0 ? 'Cuando lleguen los términos de búsqueda, el proceso de fondo genera las propuestas y aparecen aquí.' : 'Ningún término ni segmentación cumple una regla con muestra suficiente. Lo que ya se propuso o se resolvió hace poco no se repite (un cambio cada vez).'}
                 accion={terminos.filas === 0 ? { texto: 'Pedir términos ahora', onClick: () => void accionGeneral('terminos') } : { texto: 'Revisar ahora', onClick: () => void accionGeneral('generar') }}
               />
