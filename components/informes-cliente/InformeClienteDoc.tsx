@@ -289,7 +289,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
             <th className="lsi-num">Uds.</th>
             {col.bsr && <th className="lsi-num" title="Puesto del producto en su categoría de Amazon (cuanto más bajo, mejor)">Ranking</th>}
             {col.conv && <th className="lsi-num">Conversión</th>}
-            {col.pub && <th className="lsi-num">Publicidad / 100 €</th>}
+            {col.pub && <th className="lsi-num" title="Lo gastado en anuncios sobre lo que el producto vende con anuncio">ACoS</th>}
             {col.nota && <th className="lsi-num">Nota</th>}
             {col.margen && <th className="lsi-num">Margen / ud.</th>}
             {col.bb && <th className="lsi-num">Buy Box</th>}
@@ -319,7 +319,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                 </td>
               )}
               {col.conv && <td className="lsi-num">{p.conversion != null ? porcentaje(p.conversion) : '—'}</td>}
-              {col.pub && <td className="lsi-num">{p.acos != null ? euros(p.acos * 100) : '—'}</td>}
+              {col.pub && <td className="lsi-num">{p.acos != null ? porcentaje(p.acos, p.acos < 0.1 ? 1 : 0) : '—'}</td>}
               {col.nota && (
                 <td className="lsi-num">
                   {p.valoracion != null ? `${p.valoracion.toFixed(1).replace('.', ',')} ★` : '—'}
@@ -385,7 +385,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
             tablaProductos(lista, enfoque === 'reventa' || (enfoque === 'mixto' && !propias.length) ? 'reventa' : 'propia')
           )}
           <p className="lsi-pie">
-            {enfoque !== 'reventa' ? '«Publicidad / 100 €»: lo invertido en anuncios por cada 100 € que la referencia vende con anuncio. ' : ''}
+            {enfoque !== 'reventa' ? '«ACoS»: lo invertido en anuncios sobre lo que la referencia vende con anuncio (un 40 % son 40 € de publicidad por cada 100 € vendidos con anuncio). ' : ''}
             {enfoque !== 'marca_propia' ? '«Margen / ud.»: lo que deja cada unidad tras el coste del producto, las tarifas de Amazon, la publicidad y el IVA. «Días de stock»: lo que dura lo que hay en Amazon al ritmo de venta de los últimos 30 días.' : ''}
           </p>
         </Seccion>
