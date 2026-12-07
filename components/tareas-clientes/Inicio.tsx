@@ -126,7 +126,7 @@ export function Inicio({ esAdmin, inicial = null }: { esAdmin: boolean; inicial?
 
   const visibles = useMemo(() => {
     const q = sinAcentos(filtro.trim())
-    return (datos?.clientes ?? []).filter((c) => (!q || sinAcentos(c.nombre).includes(q)) && (!soloVencidas || (datos?.estadisticas[c.id]?.vencidas ?? 0) > 0))
+    return (datos?.clientes ?? []).filter((c) => (!q || sinAcentos(c.nombre).includes(q)) && (!soloVencidas || (datos?.estadisticas[c.id]?.mio?.vencidas ?? 0) > 0))
   }, [datos?.clientes, datos?.estadisticas, filtro, soloVencidas])
   const filtrando = filtro.trim() !== '' || soloVencidas
 
@@ -296,8 +296,8 @@ function GrupoDeTarjetas({ viendoPorCliente, grupo, clientes, ordenable, estadis
 function Tarjeta({ viendo, cliente: c, e, casos, personas, favorito, indice, ordenable, onAbrir, onFavorito }: { viendo: Conectado[]; cliente: ClienteTC; e: EstadisticasDeCliente | undefined; casos: number; personas: DatosDeInicio['personas']; favorito: boolean; indice: number; ordenable: boolean; onAbrir: (id: string) => void; onFavorito: (id: string) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: c.id, disabled: !ordenable })
   const total = e?.total ?? 0
-  // El % y la barra son de QUIEN MIRA (sus tareas en este cliente), no del equipo: lo pidió Raúl el 7 dic 2026. Sin tareas suyas, «—»
-  const mio = e?.mio ?? { total: 0, hechas: 0, enCurso: 0, pendientes: 0 }
+  // El %, la barra y los números (en curso, pendientes, vencidas) son de QUIEN MIRA (sus tareas en este cliente), no del equipo: lo pidió Raúl el 7 dic 2026. Sin tareas suyas, «—»
+  const mio = e?.mio ?? { total: 0, hechas: 0, enCurso: 0, pendientes: 0, vencidas: 0 }
   const pct = mio.total > 0 ? Math.round((mio.hechas / mio.total) * 100) : null
   const portada = estiloDePortada(c.portada)
   const parte = (n: number) => `${mio.total > 0 ? (n / mio.total) * 100 : 0}%`
@@ -336,9 +336,9 @@ function Tarjeta({ viendo, cliente: c, e, casos, personas, favorito, indice, ord
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] tabular-nums">
-          <span className="tc-ini-dato"><i style={{ background: 'var(--tc-blue)' }} /><b>{e?.enCurso ?? 0}</b> en curso</span>
-          <span className="tc-ini-dato"><i style={{ background: 'var(--tc-yellow)' }} /><b>{e?.pendientes ?? 0}</b> pendientes</span>
-          {(e?.vencidas ?? 0) > 0 && <span className="tc-ini-vencidas"><Flame className="h-3 w-3" /> {e?.vencidas} vencidas</span>}
+          <span className="tc-ini-dato"><i style={{ background: 'var(--tc-blue)' }} /><b>{mio.enCurso}</b> en curso</span>
+          <span className="tc-ini-dato"><i style={{ background: 'var(--tc-yellow)' }} /><b>{mio.pendientes}</b> pendientes</span>
+          {mio.vencidas > 0 && <span className="tc-ini-vencidas" title="Tus tareas vencidas en este cliente"><Flame className="h-3 w-3" /> {mio.vencidas} vencidas</span>}
           {casos > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full px-2 py-px text-[11.5px] font-semibold text-[var(--tc-yellow)]" style={{ background: 'color-mix(in srgb, var(--tc-yellow) 14%, transparent)' }} title="Casos de cumplimiento normativo sin resolver">
               <ShieldCheck className="h-3 w-3" /> {casos} {casos === 1 ? 'caso' : 'casos'}
