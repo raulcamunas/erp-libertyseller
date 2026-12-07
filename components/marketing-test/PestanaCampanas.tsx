@@ -6,12 +6,15 @@ import { AVISO, BOTON, CAMPO, COLOR_ESTADO, TABLA, TEXTO, TIPO } from '@/lib/est
 import { diasDelRango, porCampana, tipoDeCampana, totalesDe, type CampanaConCifras } from '@/lib/ads/rendimiento-calculo'
 import { agruparPorProducto } from '@/lib/ads/productos-agrupar'
 import { SIN_VENDEDOR } from '@/lib/ads/tacos'
+import { tipoSbSd, type ProductoDeAnuncio } from '@/lib/ads/sbsd-calculo'
 import { COLOR_DE_TIPO, EtiquetaDeTipo, InterruptorDeCampana, PuntoDeEstado, Segmentado, SelectorDePeriodo, textoDeEstado, TiraDeCifras, type Periodo } from './piezas'
 import { useProductosConocidos } from './useProductosConocidos'
 import { TarjetaDeProducto, type FilaDeCampana } from './TarjetaDeProducto'
 import { dinero, decimal, entero, porcentaje } from './formato'
 import { useRendimiento } from './useRendimiento'
 import { DetalleDeCampana } from './DetalleDeCampana'
+import { DetalleSbSd } from './DetalleSbSd'
+import { useSbSd } from './useSbSd'
 import { AvisosDeCuenta } from './AvisosDeCuenta'
 import { useEsEscritorio } from './useEsEscritorio'
 import { mktDePais } from '@/lib/productos/imagenes'
@@ -20,6 +23,7 @@ type Fila = FilaDeCampana
 type Orden = 'nombre' | 'presupuesto' | 'gasto' | 'ventas' | 'acos' | 'roas' | 'pedidos' | 'clics' | 'cpc' | 'ctr'
 type Filtro = 'ENABLED' | 'PAUSED' | 'ARCHIVED' | 'TODAS'
 type Vista = 'producto' | 'lista'
+type FiltroDeAnuncio = 'todos' | ProductoDeAnuncio
 
 const COLUMNAS: Array<{ id: Orden; nombre: string; derecha: boolean }> = [
   { id: 'presupuesto', nombre: 'Presupuesto / día', derecha: true },
@@ -42,6 +46,7 @@ const valorDe = (f: Fila, o: Orden): number | string => (o === 'nombre' ? f.nomb
 export function PestanaCampanas({ perfilId, moneda, irA, pais = null }: { perfilId: string; moneda: string | null; irA: (pestana: string) => void; pais?: string | null }) {
   const [dias, setDias] = useState<Periodo>(14)
   const [filtro, setFiltro] = useState<Filtro>('ENABLED')
+  const [anuncio, setAnuncio] = useState<FiltroDeAnuncio>('todos')
   const [busqueda, setBusqueda] = useState('')
   const [orden, setOrden] = useState<{ por: Orden; desc: boolean }>({ por: 'gasto', desc: true })
   const [vista, setVista] = useState<Vista>('producto')
@@ -50,6 +55,8 @@ export function PestanaCampanas({ perfilId, moneda, irA, pais = null }: { perfil
   // En el móvil, de 40 en 40 (una cuenta grande tiene cientos de campañas)
   const [cuantasMovil, setCuantasMovil] = useState(40)
   const { campanas, informe, actualizar, cambiarEstado } = useRendimiento(perfilId, dias)
+  // Brands y Display (solo lectura), aparte: si fallan o falta la 379, Products se ve igual
+  const { sbsd, actualizarSbSd } = useSbSd(perfilId, dias)
   const conocidos = useProductosConocidos(perfilId)
   // En «Lista» se monta solo la versión que se ve: con las dos, la campaña abierta montaba DOS veces su detalle (dos lecturas a Amazon y el doble de nodos) en el móvil
   const escritorio = useEsEscritorio()
@@ -62,25 +69,40 @@ export function PestanaCampanas({ perfilId, moneda, irA, pais = null }: { perfil
       const c = cifras.get(v.campaignId)
       cifras.delete(v.campaignId)
       const { campaignId: _i, nombre: _n, ...t } = c ?? { campaignId: '', nombre: '', ...vacio }
-      return { ...t, campaignId: v.campaignId, nombre: v.nombre, estado: v.estado, presupuesto: v.presupuesto, segmentacion: v.segmentacion, tipo: tipoDeCampana(v.nombre) }
+      return { ...t, campaignId: v.campaignId, nombre: v.nombre, estado: v.estado, presupuesto: v.presupuesto, segmentacion: v.segmentacion, tipo: tipoDeCampana(v.nombre), producto: 'sp' as const }
     })
     // Las que tienen gasto en el informe y no están en la lista en vivo
-    for (const c of cifras.values()) salida.push({ ...c, estado: null, presupuesto: null, segmentacion: null, tipo: tipoDeCampana(c.nombre) })
+    for (const c of cifras.values()) salida.push({ ...c, estado: null, presupuesto: null, segmentacion: null, tipo: tipoDeCampana(c.nombre), producto: 'sp' })
+    // Brands y Display: la lista ya trae las de los informes que no están en vivo
+    if (sbsd.fase === 'listo') {
+      const cifrasSbSd = new Map<string, CampanaConCifras>(porCampana(sbsd.datos.actual).map((c) => [c.campaignId, c]))
+      for (const v of sbsd.datos.campanas) {
+        const c = cifrasSbSd.get(v.campaignId)
+        const { campaignId: _i, nombre: _n, ...t } = c ?? { campaignId: '', nombre: '', ...vacio }
+        const nombre = v.nombre || c?.nombre || ''
+        salida.push({ ...t, campaignId: v.campaignId, nombre, estado: v.estado, presupuesto: v.presupuesto, segmentacion: null, tipo: tipoSbSd(nombre, v.producto), producto: v.producto })
+      }
+    }
     return salida
-  }, [campanas, informe])
+  }, [campanas, informe, sbsd])
+  const hayBrandsODisplay = filas.some((f) => f.producto !== 'sp')
 
   const cuentas = useMemo(() => ({ ENABLED: filas.filter((f) => f.estado === 'ENABLED').length, PAUSED: filas.filter((f) => f.estado === 'PAUSED').length, ARCHIVED: filas.filter((f) => f.estado === 'ARCHIVED').length, TODAS: filas.length }), [filas])
+  const cuentasDeAnuncio = useMemo(() => {
+    const conEstado = filas.filter((f) => filtro === 'TODAS' || f.estado === filtro)
+    return { todos: conEstado.length, sp: conEstado.filter((f) => f.producto === 'sp').length, sb: conEstado.filter((f) => f.producto === 'sb').length, sd: conEstado.filter((f) => f.producto === 'sd').length }
+  }, [filas, filtro])
 
   const visibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
-    const lista = filas.filter((f) => (filtro === 'TODAS' || f.estado === filtro) && (!q || f.nombre.toLowerCase().includes(q)))
+    const lista = filas.filter((f) => (filtro === 'TODAS' || f.estado === filtro) && (anuncio === 'todos' || f.producto === anuncio) && (!q || f.nombre.toLowerCase().includes(q)))
     const dir = orden.desc ? -1 : 1
     return lista.sort((a, b) => {
       const x = valorDe(a, orden.por)
       const y = valorDe(b, orden.por)
       return (x < y ? -1 : x > y ? 1 : 0) * dir
     })
-  }, [filas, filtro, busqueda, orden])
+  }, [filas, filtro, anuncio, busqueda, orden])
 
   const total = useMemo(() => totalesDe(visibles), [visibles])
 
@@ -111,18 +133,31 @@ export function PestanaCampanas({ perfilId, moneda, irA, pais = null }: { perfil
   const filasDiariasDe = (ids: readonly string[]) => {
     if (informe.fase !== 'listo') return []
     const conjunto = new Set(ids)
-    return informe.datos.actual.filter((f) => conjunto.has(f.campaignId))
+    const deSbSd = sbsd.fase === 'listo' ? sbsd.datos.actual.filter((f) => conjunto.has(f.campaignId)) : []
+    return [...informe.datos.actual.filter((f) => conjunto.has(f.campaignId)), ...deSbSd]
   }
+  const detalleDe = (f: Fila) =>
+    f.producto === 'sp' ? (
+      <DetalleDeCampana perfilId={perfilId} campaignId={f.campaignId} nombreCampana={f.nombre} presupuesto={f.presupuesto} dias={dias} moneda={moneda} acosObjetivo={null} />
+    ) : (
+      <DetalleSbSd perfilId={perfilId} campaignId={f.campaignId} producto={f.producto} dias={dias} moneda={moneda} />
+    )
 
   /** Una fila de campaña. `sangria` 1 = dentro de un producto. Al pulsarla se abren sus segmentaciones debajo */
   function filaDeCampana(f: Fila, sangria: 0 | 1) {
     const abierta = campanaAbierta === f.campaignId
     return (
       <Fragment key={f.campaignId}>
-      <tr className={`${TABLA.fila} cursor-pointer`} onClick={() => setCampanaAbierta(abierta ? null : f.campaignId)} title={abierta ? 'Cerrar' : 'Ver sus segmentaciones y cambiar pujas'}>
+      <tr className={`${TABLA.fila} cursor-pointer`} onClick={() => setCampanaAbierta(abierta ? null : f.campaignId)} title={abierta ? 'Cerrar' : f.producto === 'sp' ? 'Ver sus segmentaciones y cambiar pujas' : 'Ver sus palabras clave y segmentaciones'}>
         <td className={`${TABLA.celda} h-[38px]`} style={sangria ? { paddingLeft: 30 } : undefined}>
           <div className="flex items-center gap-2">
-            <InterruptorDeCampana perfilId={perfilId} campaignId={f.campaignId} nombre={f.nombre} estado={f.estado} alCambiar={(e) => cambiarEstado(f.campaignId, e)} />
+            {f.producto === 'sp' ? (
+              <InterruptorDeCampana perfilId={perfilId} campaignId={f.campaignId} nombre={f.nombre} estado={f.estado} alCambiar={(e) => cambiarEstado(f.campaignId, e)} />
+            ) : (
+              <span className="inline-flex w-[32px] shrink-0 justify-center">
+                <PuntoDeEstado estado={f.estado} />
+              </span>
+            )}
             <div className="min-w-0">
               <div className={`${TEXTO.t1} ${TABLA.corta} max-w-[420px]`} title={`${f.nombre} · ${textoDeEstado(f.estado)}`}>{f.nombre}</div>
               <div className="mt-[1px] flex items-center gap-[5px]">
@@ -156,7 +191,7 @@ export function PestanaCampanas({ perfilId, moneda, irA, pais = null }: { perfil
       {abierta && (
         <tr>
           <td colSpan={COLUMNAS.length + 1} className="p-0">
-            <DetalleDeCampana perfilId={perfilId} campaignId={f.campaignId} nombreCampana={f.nombre} presupuesto={f.presupuesto} dias={dias} moneda={moneda} acosObjetivo={null} />
+            {detalleDe(f)}
           </td>
         </tr>
       )}
@@ -173,7 +208,10 @@ export function PestanaCampanas({ perfilId, moneda, irA, pais = null }: { perfil
       <AvisosDeCuenta perfilId={perfilId} verCampana={(id) => { setVista('lista'); setFiltro('TODAS'); setCampanaAbierta(id) }} />
       {/* ---- fila 1: el periodo (izquierda) y la búsqueda (derecha) ---- */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <SelectorDePeriodo dias={dias} cambiar={setDias} conRango primerDia={informe.fase === 'listo' ? informe.datos.primerDia : null} en={informe.fase === 'listo' ? informe.en : undefined} actualizar={actualizar} cargando={informe.fase === 'cargando' || campanas.fase === 'cargando' || (informe.fase === 'listo' && informe.datos.sincronizando)} />
+        <SelectorDePeriodo dias={dias} cambiar={setDias} conRango primerDia={informe.fase === 'listo' ? informe.datos.primerDia : null} en={informe.fase === 'listo' ? informe.en : undefined} actualizar={() => {
+            void actualizar()
+            void actualizarSbSd()
+          }} cargando={informe.fase === 'cargando' || campanas.fase === 'cargando' || (informe.fase === 'listo' && informe.datos.sincronizando)} />
         <label className="relative w-full sm:w-auto">
           <span className="sr-only">Buscar una campaña</span>
           <Search className="pointer-events-none absolute left-[10px] top-[9px] h-[13px] w-[13px] text-[var(--ls-t4)]" />
@@ -203,12 +241,26 @@ export function PestanaCampanas({ perfilId, moneda, irA, pais = null }: { perfil
           valor={vista}
           cambiar={(v) => setVista(v as Vista)}
         />
+        {hayBrandsODisplay && (
+          <Segmentado
+            etiqueta="Tipo de anuncio"
+            opciones={[
+              { id: 'todos', texto: 'Todos', cuenta: cuentasDeAnuncio.todos },
+              { id: 'sp', texto: 'Products', cuenta: cuentasDeAnuncio.sp },
+              { id: 'sb', texto: 'Brands', cuenta: cuentasDeAnuncio.sb },
+              { id: 'sd', texto: 'Display', cuenta: cuentasDeAnuncio.sd },
+            ]}
+            valor={anuncio}
+            cambiar={(v) => setAnuncio(v as FiltroDeAnuncio)}
+          />
+        )}
         {vista === 'producto' && grupos.length > 1 && (
           <button type="button" onClick={() => setAbiertos(abiertos.size > 0 ? new Set() : new Set(grupos.map((g) => g.clave)))} className="ml-auto inline-flex h-[30px] items-center rounded-[9px] px-[10px] text-[12px] font-medium text-[var(--ls-t3)] transition-colors hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]">
             {abiertos.size > 0 ? 'Contraer todo' : 'Expandir todo'}
           </button>
         )}
         {informe.fase === 'cargando' && <span className={`${TIPO.xs} ${TEXTO.t4}`}>{informe.nota ?? 'Cargando las cifras…'}</span>}
+        {sbsd.fase === 'nada' && sbsd.motivo && <span className={`${TIPO.xs} ${TEXTO.t4}`}>{sbsd.motivo}</span>}
       </div>
 
       {campanas.fase === 'error' && (
@@ -298,9 +350,7 @@ export function PestanaCampanas({ perfilId, moneda, irA, pais = null }: { perfil
                 </span>
               </button>
               {abierta && (
-                <div className="border-t border-[var(--ls-linea)]">
-                  <DetalleDeCampana perfilId={perfilId} campaignId={f.campaignId} nombreCampana={f.nombre} presupuesto={f.presupuesto} dias={dias} moneda={moneda} acosObjetivo={null} />
-                </div>
+                <div className="border-t border-[var(--ls-linea)]">{detalleDe(f)}</div>
               )}
             </li>
           )
@@ -364,7 +414,9 @@ export function PestanaCampanas({ perfilId, moneda, irA, pais = null }: { perfil
       </>
       )}
 
-      <p className={`${TIPO.xs} ${TEXTO.t4}`}>Ventas y pedidos atribuidos a 7 días, como en la consola de Amazon Ads. Las cifras de hoy no están: el periodo acaba ayer.</p>
+      <p className={`${TIPO.xs} ${TEXTO.t4}`}>
+        {hayBrandsODisplay ? 'Ventas y pedidos atribuidos a 7 días en Products y a 14 en Brands y Display, como en la consola de Amazon Ads (en Display, solo las ventas tras un clic).' : 'Ventas y pedidos atribuidos a 7 días, como en la consola de Amazon Ads.'} Las cifras de hoy no están: el periodo acaba ayer.
+      </p>
     </div>
   )
 }

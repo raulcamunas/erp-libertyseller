@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { conRegistro, lanzadoPorDe, tocaAhora } from '@/lib/sistema/cron'
 import { avanzar, cuentasASincronizar, cuentasConTrabajo } from '@/lib/ads/sincronizar'
 import { avanzarVentas, ventasConTrabajo } from '@/lib/ads/ventas-totales'
+import { avanzarSbSd, cuentasConTrabajoSbSd } from '@/lib/ads/sbsd-sincronizar'
 import { esSinMigracion } from '@/lib/ads/cuenta'
 import { textoDeError } from '@/lib/sistema/error-texto'
 import { cuentasDelMotorConTrabajo, pasoDelMotor, type CuentaDelMotor } from '@/lib/ads/motor-cron'
@@ -105,10 +106,17 @@ async function pasada(request: NextRequest) {
   } catch (error) {
     if (!esSinMigracion(error)) throw error
   }
-  if (pendientes.length === 0 && delMotor.length === 0 && conVentas.length === 0) return NextResponse.json({ ok: true, saltado: 'nada que recoger ni que pedir' })
+  // Brands y Display (migración 379; sin ella, ninguna). Un fallo aquí no para lo de Products
+  let conSbSd: Awaited<ReturnType<typeof cuentasConTrabajoSbSd>> = []
+  try {
+    conSbSd = await cuentasConTrabajoSbSd()
+  } catch (error) {
+    console.error('[ads] Brands y Display: no se han podido mirar las cuentas con trabajo:', textoDeError(error, 120))
+  }
+  if (pendientes.length === 0 && delMotor.length === 0 && conVentas.length === 0 && conSbSd.length === 0) return NextResponse.json({ ok: true, saltado: 'nada que recoger ni que pedir' })
 
   // Solo el motor (lo normal mientras Amazon prepara el informe de términos): se da el paso SIN abrir fila y solo se registra si ha hecho algo
-  if (pendientes.length === 0 && conVentas.length === 0) {
+  if (pendientes.length === 0 && conVentas.length === 0 && conSbSd.length === 0) {
     const r = await correrMotor(delMotor, Date.now())
     if (!r.hizoAlgo) return NextResponse.json({ ok: true, saltado: 'motor: esperando a Amazon, nada nuevo' })
     const salida = await conRegistro('ads-rendimiento', lanzadoPorDe(request.headers), async () => ({
@@ -166,14 +174,33 @@ async function pasada(request: NextRequest) {
         errores.push(`ventas: ${textoDeError(e, 90)}`)
       }
     }
+    // ---- Brands y Display (solo lectura) ----
+    const sbsd = { pedido: 0, guardado: 0, error: 0 }
+    for (const c of conSbSd) {
+      if (Date.now() - arranque > PRESUPUESTO_MS) {
+        cuenta.sinTiempo += 1
+        continue
+      }
+      try {
+        const r = await avanzarSbSd(c)
+        if (r.accion === 'pedido') sbsd.pedido += 1
+        else if (r.accion === 'guardado') sbsd.guardado += 1
+        else if (r.accion === 'error') sbsd.error += 1
+      } catch (e) {
+        sbsd.error += 1
+        errores.push(`brands/display: ${textoDeError(e, 90)}`)
+      }
+    }
     return {
       ...cuenta,
       motor,
       ventas,
+      sbsd,
       resumen:
         `${pendientes.length} cuentas con trabajo: ${cuenta.pedido} informes pedidos, ${cuenta.guardado} guardadas, ${cuenta.esperando} esperando a Amazon` +
         (delMotor.length > 0 ? `; motor: ${motor.cuentas} cuentas, ${motor.nuevas} propuestas nuevas, ${motor.aplicadas} aplicadas${motor.fallidas > 0 ? `, ${motor.fallidas} fallidas` : ''}` : '') +
         (conVentas.length > 0 ? `; ventas totales: ${ventas.pedido} pedidas, ${ventas.guardado} guardadas${ventas.error ? `, ${ventas.error} con error` : ''}` : '') +
+        (conSbSd.length > 0 ? `; Brands y Display: ${sbsd.pedido} pedidas, ${sbsd.guardado} guardadas${sbsd.error ? `, ${sbsd.error} con error` : ''}` : '') +
         (cuenta.error > 0 ? `, ${cuenta.error} con error (${errores.slice(0, 2).join(' · ')})` : '') +
         (cuenta.sinTiempo > 0 ? `; ${cuenta.sinTiempo} sin tiempo (van en la pasada siguiente)` : ''),
     }

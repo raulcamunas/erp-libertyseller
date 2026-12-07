@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { llamar } from './llamar'
 import { BOTON, COLOR_ESTADO, TEXTO, TIPO } from '@/lib/estilo/denso'
 import { variacion } from '@/lib/ads/rendimiento-calculo'
+import { nombreDeTipoSbSd, ROLES_SB, ROLES_SD } from '@/lib/ads/sbsd-calculo'
 import { haceCuanto } from './formato'
 
 /** Las piezas visuales compartidas por las pestañas de Marketing Test */
@@ -285,7 +286,7 @@ export const textoDeEstado = (estado: string | null): string => ESTILOS_DE_ESTAD
 
 /** El tipo de campaña como una etiqueta pequeña */
 export function EtiquetaDeTipo({ tipo }: { tipo: string }) {
-  return <span className="inline-flex h-[17px] items-center rounded-[4px] border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-[5px] text-[10.5px] font-medium text-[var(--ls-t3)]">{tipo === 'Otras' ? 'Sin nomenclatura' : tipo.replace('MANUAL ', '').replace('MANUAL EXACTA / ', 'EXACTA · ')}</span>
+  return <span className="inline-flex h-[17px] items-center rounded-[4px] border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-[5px] text-[10.5px] font-medium text-[var(--ls-t3)]">{tipo === 'Otras' ? 'Sin nomenclatura' : (nombreDeTipoSbSd(tipo) ?? tipo.replace('MANUAL ', '').replace('MANUAL EXACTA / ', 'EXACTA · '))}</span>
 }
 
 /** Los colores de cada tipo de campaña en los gráficos */
@@ -296,6 +297,13 @@ export const COLOR_DE_TIPO: Record<string, string> = {
   'MANUAL EXACTA / ESTABILIDAD': COLOR_ESTADO.magenta,
   'ATAQUE ASIN': COLOR_ESTADO.naranja,
   Otras: COLOR_ESTADO.gris,
+  // Brands, en ámbar; Display, en verde (todas sus estrategias del mismo color: lo que importa a simple vista es el tipo de anuncio)
+  Brands: COLOR_ESTADO.ambar,
+  Display: COLOR_ESTADO.verde,
+  SB: COLOR_ESTADO.ambar,
+  SD: COLOR_ESTADO.verde,
+  ...Object.fromEntries(ROLES_SB.map((r) => [r, COLOR_ESTADO.ambar])),
+  ...Object.fromEntries(ROLES_SD.map((r) => [r, COLOR_ESTADO.verde])),
 }
 
 /**

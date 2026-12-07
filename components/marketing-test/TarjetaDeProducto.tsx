@@ -3,15 +3,25 @@
 import { Fragment, useState } from 'react'
 import { ChevronRight, Target } from 'lucide-react'
 import { DetalleDeCampana } from './DetalleDeCampana'
+import { DetalleSbSd } from './DetalleSbSd'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { COLOR_ESTADO, TEXTO, TIPO } from '@/lib/estilo/denso'
 import type { GrupoDeProducto } from '@/lib/ads/productos-agrupar'
-import { serieDiaria, tipoDeCampana, type FilaDiaria, type Totales } from '@/lib/ads/rendimiento-calculo'
-import { COLOR_DE_TIPO, InterruptorDeCampana, textoDeEstado, type Periodo } from './piezas'
+import { serieDiaria, totalesDe, type FilaDiaria, type Totales } from '@/lib/ads/rendimiento-calculo'
+import { NOMBRE_DE_PRODUCTO, nombreDeTipoSbSd, type ProductoDeAnuncio } from '@/lib/ads/sbsd-calculo'
+import { COLOR_DE_TIPO, InterruptorDeCampana, PuntoDeEstado, textoDeEstado, type Periodo } from './piezas'
 import { decimal, dinero, entero, porcentaje } from './formato'
 import type { CampanaViva } from './useRendimiento'
 
-export type FilaDeCampana = Totales & { campaignId: string; nombre: string; estado: CampanaViva['estado'] | null; presupuesto: number | null; segmentacion: CampanaViva['segmentacion']; tipo: string }
+/** `producto`: Sponsored Products ('sp'), Brands ('sb') o Display ('sd'). Las de Brands y Display son de solo lectura (fase 1): ni interruptor ni pujas */
+export type FilaDeCampana = Totales & { campaignId: string; nombre: string; estado: CampanaViva['estado'] | null; presupuesto: number | null; segmentacion: CampanaViva['segmentacion']; tipo: string; producto: ProductoDeAnuncio }
+
+/** El orden de los grupos dentro de un producto y el color de cada uno (Brands y Display, los de su reparto del gasto) */
+const ORDEN_DE_PRODUCTO: readonly ProductoDeAnuncio[] = ['sp', 'sb', 'sd']
+const COLOR_DE_PRODUCTO: Record<ProductoDeAnuncio, string> = { sp: 'var(--ls-t3)', sb: COLOR_DE_TIPO.Brands, sd: COLOR_DE_TIPO.Display }
+/** La clave de una campaña en el reparto del gasto: el tipo en Products; en Brands y Display, el tipo de anuncio entero */
+const claveDeReparto = (c: FilaDeCampana) => (c.producto === 'sb' ? 'Brands' : c.producto === 'sd' ? 'Display' : c.tipo)
+const nombreDeTipo = (f: FilaDeCampana) => (f.producto === 'sp' ? (f.nombre.startsWith('[ProductAI]') ? 'ProductAI (la crea Amazon)' : (NOMBRE_DE_TIPO[f.tipo] ?? f.tipo)) : (nombreDeTipoSbSd(f.tipo) ?? f.tipo))
 
 /** Cómo se llama cada tipo de campaña en la tarjeta: lo que hace, no el código del SOP */
 const NOMBRE_DE_TIPO: Record<string, string> = {
@@ -21,6 +31,8 @@ const NOMBRE_DE_TIPO: Record<string, string> = {
   'MANUAL EXACTA / ESTABILIDAD': 'Exacta · estabilidad',
   'ATAQUE ASIN': 'Ataque a ASIN',
   Otras: 'Sin nomenclatura',
+  Brands: 'Brands',
+  Display: 'Display',
 }
 
 /** El gasto y las ventas de cada día, en dos líneas sobre la misma escala; las ventas con un degradado debajo */
@@ -119,10 +131,68 @@ export function TarjetaDeProducto({
   // Cómo se reparte el gasto entre los tipos de campaña del producto
   const mezcla = (() => {
     const por = new Map<string, number>()
-    for (const c of grupo.campanas) por.set(c.tipo, (por.get(c.tipo) ?? 0) + c.gasto)
+    for (const c of grupo.campanas) por.set(claveDeReparto(c), (por.get(claveDeReparto(c)) ?? 0) + c.gasto)
     const total = [...por.values()].reduce((a, b) => a + b, 0)
     return total > 0 ? [...por.entries()].sort((a, b) => b[1] - a[1]).map(([tipo, gasto]) => ({ tipo, parte: gasto / total })) : []
   })()
+
+  // Desplegado, las campañas van en grupos por tipo de anuncio: Products, Brands, Display
+  const secciones = ORDEN_DE_PRODUCTO.map((producto) => ({ producto, campanas: grupo.campanas.filter((c) => c.producto === producto) })).filter((x) => x.campanas.length > 0)
+
+  /** Una campaña dentro de su grupo. Al pulsarla se abren sus segmentaciones debajo (en Brands y Display, en solo lectura) */
+  function filaDeCampana(f: FilaDeCampana) {
+    const sinGastar = conCifras && f.gasto === 0
+    const abierta = campanaAbierta === f.campaignId
+    const editable = f.producto === 'sp'
+    return (
+      <Fragment key={f.campaignId}>
+        <tr
+          onClick={() => setCampanaAbierta(abierta ? null : f.campaignId)}
+          className={`cursor-pointer hover:[&>td]:bg-[var(--ls-sup)] ${abierta ? '[&>td]:bg-[var(--ls-sup)]' : ''} ${sinGastar && !abierta ? 'opacity-55' : ''}`}
+          title={abierta ? 'Cerrar' : editable ? 'Ver sus segmentaciones y cambiar pujas' : 'Ver sus palabras clave y segmentaciones'}
+        >
+          <td className="relative border-t border-[var(--ls-linea)] py-[9px] pl-4 pr-3 md:pl-[60px]">
+            <ChevronRight className={`absolute left-[38px] hidden md:block top-1/2 h-3 w-3 -translate-y-1/2 text-[var(--ls-t4)] transition-transform ${abierta ? 'rotate-90' : ''}`} />
+            <div className="flex items-center gap-2">
+              {editable ? (
+                <InterruptorDeCampana perfilId={perfilId} campaignId={f.campaignId} nombre={f.nombre} estado={f.estado} alCambiar={(e) => alCambiarEstado(f.campaignId, e)} />
+              ) : (
+                <span className="inline-flex w-[32px] shrink-0 justify-center">
+                  <PuntoDeEstado estado={f.estado} />
+                </span>
+              )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-[6px]">
+                  <span className="h-[8px] w-[3px] rounded-full" style={{ background: COLOR_DE_TIPO[f.tipo] ?? COLOR_ESTADO.gris }} />
+                  <span className={`${TEXTO.t1} font-medium`}>{nombreDeTipo(f)}</span>
+                  {f.estado !== 'ENABLED' && <span className={`${TIPO.xs} ${TEXTO.t4}`}>· {textoDeEstado(f.estado).toLowerCase()}</span>}
+                </div>
+                <div className={`max-w-[150px] truncate sm:max-w-[460px] ${TIPO.xs} ${TEXTO.t4}`} title={f.nombre}>{f.nombre}</div>
+              </div>
+            </div>
+          </td>
+          <td className="hidden border-t border-[var(--ls-linea)] px-3 py-[7px] text-right tabular-nums text-[var(--ls-t2)] md:table-cell">{f.presupuesto == null ? '—' : dinero(f.presupuesto, moneda)}</td>
+          <td className="border-t border-[var(--ls-linea)] px-3 py-[7px] text-right tabular-nums text-[var(--ls-t1)]">{conCifras ? dinero(f.gasto, moneda) : '—'}</td>
+          <td className="border-t border-[var(--ls-linea)] px-3 py-[7px] text-right tabular-nums text-[var(--ls-t1)]">{conCifras ? dinero(f.ventas, moneda) : '—'}</td>
+          <td className="border-t border-[var(--ls-linea)] px-3 py-[7px] text-right tabular-nums text-[var(--ls-t1)]">{conCifras ? porcentaje(f.acos) : '—'}</td>
+          <td className="hidden border-t border-[var(--ls-linea)] px-3 py-[7px] text-right tabular-nums text-[var(--ls-t1)] sm:table-cell">{conCifras ? entero(f.pedidos) : '—'}</td>
+          <td className="hidden border-t border-[var(--ls-linea)] px-3 py-[7px] text-right tabular-nums text-[var(--ls-t2)] lg:table-cell">{conCifras ? entero(f.clics) : '—'}</td>
+          <td className="hidden border-t border-[var(--ls-linea)] px-4 py-[7px] text-right tabular-nums text-[var(--ls-t2)] lg:table-cell">{conCifras ? dinero(f.cpc, moneda) : '—'}</td>
+        </tr>
+        {abierta && (
+          <tr>
+            <td colSpan={8} className="p-0">
+              {f.producto === 'sp' ? (
+                <DetalleDeCampana perfilId={perfilId} campaignId={f.campaignId} nombreCampana={f.nombre} presupuesto={f.presupuesto} dias={diasDelPeriodo} moneda={moneda} acosObjetivo={objetivo} />
+              ) : (
+                <DetalleSbSd perfilId={perfilId} campaignId={f.campaignId} producto={f.producto} dias={diasDelPeriodo} moneda={moneda} />
+              )}
+            </td>
+          </tr>
+        )}
+      </Fragment>
+    )
+  }
 
   return (
     <article className={`overflow-hidden rounded-[14px] border bg-[var(--ls-sup)] transition-[border-color,box-shadow] duration-150 ${abierto ? 'border-[var(--ls-linea2)] shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)]' : 'border-[var(--ls-linea)] hover:border-[var(--ls-linea2)]'}`}>
@@ -246,45 +316,23 @@ export function TarjetaDeProducto({
               </tr>
             </thead>
             <tbody>
-              {grupo.campanas.map((f) => {
-                const sinGastar = conCifras && f.gasto === 0
-                const abierta = campanaAbierta === f.campaignId
+              {secciones.map(({ producto, campanas }) => {
+                const st = totalesDe(campanas)
                 return (
-                  <Fragment key={f.campaignId}>
-                  <tr
-                    onClick={() => setCampanaAbierta(abierta ? null : f.campaignId)}
-                    className={`cursor-pointer hover:[&>td]:bg-[var(--ls-sup)] ${abierta ? '[&>td]:bg-[var(--ls-sup)]' : ''} ${sinGastar && !abierta ? 'opacity-55' : ''}`}
-                    title={abierta ? 'Cerrar' : 'Ver sus segmentaciones y cambiar pujas'}
-                  >
-                    <td className="relative border-t border-[var(--ls-linea)] py-[9px] pl-4 pr-3 md:pl-[60px]">
-                      <ChevronRight className={`absolute left-[38px] hidden md:block top-1/2 h-3 w-3 -translate-y-1/2 text-[var(--ls-t4)] transition-transform ${abierta ? 'rotate-90' : ''}`} />
-                      <div className="flex items-center gap-2">
-                        <InterruptorDeCampana perfilId={perfilId} campaignId={f.campaignId} nombre={f.nombre} estado={f.estado} alCambiar={(e) => alCambiarEstado(f.campaignId, e)} />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-[6px]">
-                            <span className="h-[8px] w-[3px] rounded-full" style={{ background: COLOR_DE_TIPO[tipoDeCampana(f.nombre)] ?? COLOR_ESTADO.gris }} />
-                            <span className={`${TEXTO.t1} font-medium`}>{f.nombre.startsWith('[ProductAI]') ? 'ProductAI (la crea Amazon)' : (NOMBRE_DE_TIPO[f.tipo] ?? f.tipo)}</span>
-                            {f.estado !== 'ENABLED' && <span className={`${TIPO.xs} ${TEXTO.t4}`}>· {textoDeEstado(f.estado).toLowerCase()}</span>}
-                          </div>
-                          <div className={`max-w-[150px] truncate sm:max-w-[460px] ${TIPO.xs} ${TEXTO.t4}`} title={f.nombre}>{f.nombre}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="hidden border-t border-[var(--ls-linea)] px-3 py-[7px] text-right tabular-nums text-[var(--ls-t2)] md:table-cell">{f.presupuesto == null ? '—' : dinero(f.presupuesto, moneda)}</td>
-                    <td className="border-t border-[var(--ls-linea)] px-3 py-[7px] text-right tabular-nums text-[var(--ls-t1)]">{conCifras ? dinero(f.gasto, moneda) : '—'}</td>
-                    <td className="border-t border-[var(--ls-linea)] px-3 py-[7px] text-right tabular-nums text-[var(--ls-t1)]">{conCifras ? dinero(f.ventas, moneda) : '—'}</td>
-                    <td className="border-t border-[var(--ls-linea)] px-3 py-[7px] text-right tabular-nums text-[var(--ls-t1)]">{conCifras ? porcentaje(f.acos) : '—'}</td>
-                    <td className="hidden border-t border-[var(--ls-linea)] px-3 py-[7px] text-right tabular-nums text-[var(--ls-t1)] sm:table-cell">{conCifras ? entero(f.pedidos) : '—'}</td>
-                    <td className="hidden border-t border-[var(--ls-linea)] px-3 py-[7px] text-right tabular-nums text-[var(--ls-t2)] lg:table-cell">{conCifras ? entero(f.clics) : '—'}</td>
-                    <td className="hidden border-t border-[var(--ls-linea)] px-4 py-[7px] text-right tabular-nums text-[var(--ls-t2)] lg:table-cell">{conCifras ? dinero(f.cpc, moneda) : '—'}</td>
-                  </tr>
-                  {abierta && (
+                  <Fragment key={producto}>
                     <tr>
-                      <td colSpan={8} className="p-0">
-                        <DetalleDeCampana perfilId={perfilId} campaignId={f.campaignId} nombreCampana={f.nombre} presupuesto={f.presupuesto} dias={diasDelPeriodo} moneda={moneda} acosObjetivo={objetivo} />
+                      <td colSpan={8} className="border-t border-[var(--ls-linea)] bg-[color-mix(in_srgb,var(--ls-sup2)_70%,transparent)] py-[6px] pl-4 pr-4 md:pl-[60px]">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-[2px]">
+                          <span className="h-[8px] w-[8px] rounded-[2px]" style={{ background: COLOR_DE_PRODUCTO[producto] }} />
+                          <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--ls-t2)]">{NOMBRE_DE_PRODUCTO[producto]}</span>
+                          <span className={`${TIPO.xs} ${TEXTO.t4}`}>
+                            · {campanas.length} {campanas.length === 1 ? 'campaña' : 'campañas'}
+                            {conCifras && ` · ${dinero(st.gasto, moneda)} de gasto · ACoS ${porcentaje(st.acos)}`}
+                          </span>
+                        </div>
                       </td>
                     </tr>
-                  )}
+                    {campanas.map((f) => filaDeCampana(f))}
                   </Fragment>
                 )
               })}
