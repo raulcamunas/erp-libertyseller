@@ -3,7 +3,6 @@
 import { Fragment, useState } from 'react'
 import { ChevronRight, Target } from 'lucide-react'
 import { DetalleDeCampana } from './DetalleDeCampana'
-import { PalabrasDesdeSeo } from './PalabrasDesdeSeo'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { COLOR_ESTADO, TEXTO, TIPO } from '@/lib/estilo/denso'
 import type { GrupoDeProducto } from '@/lib/ads/productos-agrupar'
@@ -231,7 +230,6 @@ export function TarjetaDeProducto({
         )}
       </button>
 
-      {abierto && grupo.asin && <PalabrasDesdeSeo perfilId={perfilId} asin={grupo.asin} />}
       {abierto && (
         <div className="overflow-x-auto border-t border-[var(--ls-linea)] bg-[color-mix(in_srgb,var(--ls-bg)_60%,var(--ls-sup))]">
           <table className="w-full border-separate border-spacing-0 text-[12.5px]">

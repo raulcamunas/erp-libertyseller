@@ -2,7 +2,7 @@
  * PRUEBAS DE LA COSECHA DESDE SEO Y HELIUM 10 (lib/ads/cosecha-seo.ts).
  *   npx tsx lib/ads/cosecha-seo.prueba.ts
  */
-import { cosechaDesdeSeo, type PalabraHelium } from './cosecha-seo'
+import { comoKeyword, cosechaDesdeSeo, type PalabraHelium } from './cosecha-seo'
 import type { PalabraDesdeSeo } from './desde-seo'
 
 let fallos = 0
@@ -37,6 +37,8 @@ ok('Helium ya en una campaña (cualquier concordancia, sin tildes): no', !t('pan
 ok('la misma palabra no entra dos veces (SEO y Helium)', r.filter((c) => c.termino === 'zapatillas casa hombre').length === 1)
 
 ok('la keyword conserva sus tildes', !!t('zapatillas felpa cálida hombre'), r.map((c) => c.termino).join(', '))
+ok('sin comas ni signos que Amazon rechaza', comoKeyword('Juego de mesa Dios, Hitler y Gandhi entran en un bar') === 'juego de mesa dios hitler y gandhi entran en un bar' && comoKeyword('¿juegos  (adultos)?') === 'juegos adultos')
+ok('los signos que sí acepta se quedan (guion, apóstrofo, punto, &)', comoKeyword("it's a dog's life 2.0 - r&b") === "it's a dog's life 2.0 - r&b")
 
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTodo bien')
 process.exit(fallos ? 1 : 0)

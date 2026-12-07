@@ -20,6 +20,19 @@
 import type { Rol } from './estructura'
 import type { PalabraDesdeSeo } from './desde-seo'
 
+/**
+ * El texto tal y como se crea la keyword en Amazon: en minúsculas, con sus tildes, y SIN signos de puntuación (comas, puntos y coma, interrogaciones,
+ * comillas, paréntesis…), que Amazon rechaza con «malformedValue» (28 nov 2026: «juego de mesa dios, hitler y gandhi entran en un bar»). Se quitan como
+ * los quita el comprador al buscar: la coma no cambia la búsqueda.
+ */
+export function comoKeyword(t: string): string {
+  return t
+    .replace(/[,;:!?¿¡"“”«»()\[\]{}]/g, ' ')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+}
+
 export const MAX_SEO = 5
 export const MAX_HELIUM = 5
 export const VOLUMEN_MINIMO = 300
@@ -78,7 +91,7 @@ export function cosechaDesdeSeo(e: {
     const k = vale(p.consulta)
     if (!k || e.exactas.has(k)) continue
     vistas.add(k)
-    seo.push({ termino: p.consulta.trim().toLowerCase().replace(/\s+/g, ' '), rol: 'MANUAL EXACTA / DOMINIO', fuente: 'seo', volumen: p.volumen, motivo: `Desde SEO (Brand Analytics): ${p.porque}` })
+    seo.push({ termino: comoKeyword(p.consulta), rol: 'MANUAL EXACTA / DOMINIO', fuente: 'seo', volumen: p.volumen, motivo: `Desde SEO (Brand Analytics): ${p.porque}` })
     if (seo.length >= MAX_SEO) break
   }
 
@@ -88,7 +101,7 @@ export function cosechaDesdeSeo(e: {
     const k = vale(h.keyword)
     if (!k || e.cualquiera.has(k)) continue
     vistas.add(k)
-    helium.push({ termino: h.keyword.trim().toLowerCase().replace(/\s+/g, ' '), rol: 'MANUAL AMPLIA', fuente: 'helium', volumen: h.volumen, motivo: `Desde Helium 10: ${(h.volumen ?? 0).toLocaleString('es-ES')} búsquedas al mes${h.rangoOrganico ? ` y el producto está en la posición orgánica ${h.rangoOrganico}` : ' y el producto no aparece en el orgánico'}; no está en ninguna campaña del producto` })
+    helium.push({ termino: comoKeyword(h.keyword), rol: 'MANUAL AMPLIA', fuente: 'helium', volumen: h.volumen, motivo: `Desde Helium 10: ${(h.volumen ?? 0).toLocaleString('es-ES')} búsquedas al mes${h.rangoOrganico ? ` y el producto está en la posición orgánica ${h.rangoOrganico}` : ' y el producto no aparece en el orgánico'}; no está en ninguna campaña del producto` })
     if (helium.length >= MAX_HELIUM) break
   }
   return [...seo, ...helium]
