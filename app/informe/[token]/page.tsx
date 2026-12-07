@@ -17,12 +17,12 @@ export default async function PaginaDelInforme({ params }: { params: { token: st
   const d = nuevo ? informeEditado(nuevo) : null
   if (d) {
     return (
-      <main style={{ background: '#E7E2DA', minHeight: '100vh', padding: '24px 12px 48px' }}>
+      <main className="lsi-fondo" style={{ background: '#E7E2DA', minHeight: '100vh', padding: '24px 12px 48px' }}>
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@400;600;700&display=swap" />
         <div className="no-imprimir" style={{ maxWidth: 900, margin: '0 auto 12px', display: 'flex', justifyContent: 'flex-end' }}>
           <BotonImprimir />
         </div>
-        <InformeClienteDoc d={d} />
+        <InformeClienteDoc d={d} excelHref={`/informe/${params.token}/acciones`} />
       </main>
     )
   }

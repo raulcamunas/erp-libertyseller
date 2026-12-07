@@ -1,6 +1,7 @@
 /** Pruebas de lo puro de Informes Clientes: calendario, periodos y ediciones. `npx tsx lib/informes-cliente/informes.prueba.ts` */
 import { citasDelMes, diasDeLaRejilla, periodoPropuesto, planDelAnio, semanaDelAnio, tipoDeInformeDeLaSemana } from './calendario'
-import { aplicarEdiciones, esMesNatural, limpiarEdiciones, type InformeCliente } from './tipos'
+import { aplicarEdiciones, esMesNatural, limpiarEdiciones, limpiarModulos, modulosPorDefecto, seccionAplica, type InformeCliente } from './tipos'
+import { clasificarAccion, desgloseDe, motivoParaElCliente, type FilaDelRegistro } from './acciones'
 
 let fallos = 0
 const ok = (que: string, v: boolean) => {
@@ -55,6 +56,35 @@ ok('aplicar: la tarjeta quitada no sale y la extra sí', d.trabajo.hecho.map((h)
 ok('aplicar: título editado (también en singular) y resultado quitado', d.trabajo.hecho[0].titulo === 'Excluidas' && d.trabajo.hecho[0].singular === 'Excluidas' && d.trabajo.hecho[0].resultado === null)
 ok('aplicar: el total cuenta lo que se enseña', d.trabajo.total === 24)
 ok('aplicar: sin ediciones, el mismo objeto', aplicarEdiciones(base, null) === base)
+
+/* ---------- módulos por cliente (378) ---------- */
+ok('marca propia: sin Buy Box ni rentabilidad por defecto', !modulosPorDefecto('marca_propia').includes('buybox') && !modulosPorDefecto('marca_propia').includes('rentabilidad'))
+ok('reventa: sin visibilidad, competencia ni desglose de acciones por defecto', ['mercado', 'competencia', 'acciones'].every((m) => !modulosPorDefecto('reventa').includes(m as never)))
+ok('mixto: lo lleva todo', modulosPorDefecto('mixto').length === 11)
+ok('la serie de 12 meses solo en el mensual', seccionAplica('serie', 'mensual', 'mixto') && !seccionAplica('serie', 'quincenal', 'mixto'))
+ok('el stock de una marca propia, solo en el mensual; el de reventa también en el quincenal', !seccionAplica('stock', 'quincenal', 'marca_propia') && seccionAplica('stock', 'quincenal', 'reventa') && seccionAplica('stock', 'mensual', 'marca_propia'))
+ok('el desglose de acciones va en todos los tipos', seccionAplica('acciones', 'semanal', 'marca_propia') && seccionAplica('acciones', 'mensual', 'mixto'))
+ok('limpiar módulos: fuera lo que no existe y repetidos', JSON.stringify(limpiarModulos(['productos', 'inventado', 'productos', 3, 'buybox'])) === '["productos","buybox"]' && limpiarModulos('x') === null)
+
+/* ---------- desglose de acciones de PPC ---------- */
+const fila = (x: Partial<FilaDelRegistro>): FilaDelRegistro => ({ creado_at: '2026-11-10T08:00:00Z', accion: 'cambiar', entidad: 'keyword', campo: null, valor_anterior: null, valor_nuevo: null, motivo: null, nombre_campana: 'SP | EXACTA | SERRANO SCHINKEN', origen: 'agente', ...x })
+const neg = clasificarAccion(fila({ accion: 'negativizar', entidad: 'negativa', valor_nuevo: 'jamon gratis', motivo: '12,40 € gastados en 9 clics sin ningún pedido' }), 'ES')
+ok('negativizar una búsqueda: «búsqueda excluida» con el motivo en claro', neg?.tipo === 'negativa' && neg.objeto === '«jamon gratis»' && neg.motivo.includes('9 clics sin ninguna venta') && neg.pais === 'ES')
+ok('negativizar un ASIN: producto excluido', clasificarAccion(fila({ accion: 'negativizar', entidad: 'negativa', valor_nuevo: 'B0ABCDEF12' }))?.tipo === 'negativa-producto')
+ok('«para que no compita»: ordenar, no se enseña como exclusión', clasificarAccion(fila({ accion: 'negativizar', valor_nuevo: 'x', motivo: 'Para que no compita con la exacta' }))?.tipo === 'negativa-orden')
+const sube = clasificarAccion(fila({ campo: 'Puja · serrano', valor_anterior: '0.63', valor_nuevo: '0.83' }))
+ok('puja que sube: con antes y después en euros', sube?.tipo === 'puja-sube' && sube.antes === '0,63 €' && sube.despues === '0,83 €')
+ok('puja que baja', clasificarAccion(fila({ campo: 'puja', valor_anterior: '1.2', valor_nuevo: '0.9' }))?.tipo === 'puja-baja')
+ok('puja igual: no es un cambio', clasificarAccion(fila({ campo: 'puja', valor_anterior: '0.5', valor_nuevo: '0.50' })) === null)
+const pres = clasificarAccion(fila({ entidad: 'campaña', campo: 'Presupuesto diario', valor_anterior: '20', valor_nuevo: '12', motivo: 'Presupuesto sobredimensionado: gasta 4 €' }))
+ok('presupuesto que baja: «al día» y motivo traducido', pres?.tipo === 'presupuesto-baja' && pres.despues === '12,00 € al día' && pres.motivo.startsWith('La campaña usaba mucho menos'))
+ok('ensayos, descartes, firmas y cambios del motor no salen', [fila({ origen: 'ensayo', campo: 'puja', valor_anterior: '1', valor_nuevo: '2' }), fila({ accion: 'descartar' }), fila({ accion: 'firmar' }), fila({ entidad: 'motor', campo: 'modo' }), fila({ campo: 'tacosObjetivo', valor_anterior: '1', valor_nuevo: '2' })].every((f) => clasificarAccion(f) === null))
+ok('quién: el agente es «Sistema de optimización», una persona «Gestor de la cuenta»', sube?.quien === 'Sistema de optimización' && clasificarAccion(fila({ origen: 'manual', campo: 'puja', valor_anterior: '1', valor_nuevo: '2' }))?.quien === 'Gestor de la cuenta')
+ok('motivo interno desconocido: nunca se enseña tal cual', motivoParaElCliente('puja-baja', 'regla R7 umbral tacos 0.31 lote 44') !== 'regla R7 umbral tacos 0.31 lote 44' && !/R7|lote/.test(motivoParaElCliente('puja-baja', 'regla R7 umbral tacos 0.31 lote 44')))
+const muchas = [...Array.from({ length: 5 }, (_, i) => clasificarAccion(fila({ accion: 'negativizar', valor_nuevo: `b${i}` }))!), sube!, clasificarAccion(fila({ campo: 'puja', valor_anterior: '1.2', valor_nuevo: '0.9' }))!]
+const des = desgloseDe(muchas, 3)
+ok('desglose: total, por tipo ordenado y con hasta 3 ejemplos', des.total === 7 && des.porTipo[0].tipo === 'negativa' && des.porTipo[0].cantidad === 5 && des.porTipo[0].ejemplos.length <= 3)
+ok('desglose: la muestra respeta el tope', des.muestra.length <= 3 && des.muestra.length > 0)
 
 if (fallos) {
   console.error(`${fallos} fallos`)

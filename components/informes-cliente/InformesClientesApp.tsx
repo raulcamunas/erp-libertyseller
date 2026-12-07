@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, FileChartColumn, ListChecks, Loader2, Mail, Plus, Search, Settings2, UsersRound } from 'lucide-react'
+import { CalendarDays, Check, ChevronLeft, ChevronRight, CircleAlert, FileChartColumn, LayoutGrid, ListChecks, Loader2, Mail, Plus, Search, Settings2, Tag, UsersRound } from 'lucide-react'
 import { Boton, CabeceraDeModulo, EstadoVacio, Insignia, PanelLateral, Pestanas, Segmentado } from '@/components/ui-ls'
 import { periodoPropuesto, planDelAnio, semanaDelAnio, tipoDeInformeDeLaSemana, type Cita } from '@/lib/informes-cliente/calendario'
 import type { FichaInforme } from '@/lib/informes-cliente/servidor'
-import { EXPLICA_ENFOQUE, NOMBRE_ENFOQUE, type Enfoque, type TipoInforme } from '@/lib/informes-cliente/tipos'
+import { EXPLICA_ENFOQUE, NOMBRE_ENFOQUE, SECCIONES, modulosPorDefecto, type Enfoque, type Seccion, type TipoInforme } from '@/lib/informes-cliente/tipos'
 import { ESTADO_CITA, fechaCorta, haceRato, NOMBRE_TIPO, nombreMes, pedir, periodoCorto, TONO_TIPO, type EstadoCita } from './comun'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { lunesDe } from '@/lib/cuentas/ciclo'
@@ -600,7 +600,7 @@ interface ConfigFila {
   amazonClientId: string
   nombre: string
   correoInformes: string
-  config: { enfoque: Enfoque | null; enfoqueEfectivo: Enfoque; enfoqueDeLaCuenta: Enfoque; activo: boolean; semanal: boolean; quincenal: boolean; mensual: boolean }
+  config: { enfoque: Enfoque | null; enfoqueEfectivo: Enfoque; enfoqueDeLaCuenta: Enfoque; activo: boolean; semanal: boolean; quincenal: boolean; mensual: boolean; modulos: Seccion[] | null; modulosEfectivos: Seccion[] }
 }
 
 /**
@@ -608,7 +608,8 @@ interface ConfigFila {
  * mixto), qué informes recibe y a quién se mandan. Cada cambio se guarda al momento.
  */
 function Configuracion({ onCambio }: { onCambio: () => void }) {
-  const [d, setD] = useState<{ clientes: ConfigFila[]; remitente: string | null; buzones: Array<{ id: string; direccion: string }>; falta377: boolean; esAdmin: boolean } | null>(null)
+  const [d, setD] = useState<{ clientes: ConfigFila[]; remitente: string | null; buzones: Array<{ id: string; direccion: string }>; falta377: boolean; falta378?: boolean; esAdmin: boolean } | null>(null)
+  const [panel, setPanel] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [buscar, setBuscar] = useState('')
   const cargar = useCallback(() => {
@@ -647,6 +648,7 @@ function Configuracion({ onCambio }: { onCambio: () => void }) {
   return (
     <div className="flex flex-col gap-4">
       {d.falta377 && <Aviso>Falta lanzar la <b>migración 377</b> en Supabase: hasta entonces no se guarda la configuración y todos los clientes reciben los tres informes.</Aviso>}
+      {!d.falta377 && d.falta378 && <Aviso>Falta lanzar la <b>migración 378</b> en Supabase: hasta entonces cada cliente lleva los módulos de su enfoque y no se pueden elegir.</Aviso>}
 
       {/* El buzón de los informes */}
       <section className="flex flex-wrap items-center gap-3 rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-4">
@@ -681,7 +683,7 @@ function Configuracion({ onCambio }: { onCambio: () => void }) {
         {(['marca_propia', 'reventa', 'mixto'] as Enfoque[]).map((e) => (
           <div key={e} className="rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-4 py-3">
             <div className="text-[13px] font-semibold text-[var(--ls-t1)]">{NOMBRE_ENFOQUE[e]}</div>
-            <div className="text-[12px] leading-[1.45] text-[var(--ls-t3)]">{EXPLICA_ENFOQUE[e]}. {e === 'reventa' ? 'Sin cuota de mercado ni competencia: el producto no es suyo.' : e === 'marca_propia' ? 'Con el ranking (BSR) de cada producto.' : 'Para quien revende y tiene marca.'}</div>
+            <div className="text-[12px] leading-[1.45] text-[var(--ls-t3)]">{EXPLICA_ENFOQUE[e]}. {e === 'reventa' ? 'Sin cuota de mercado ni competencia: el producto no es suyo.' : e === 'marca_propia' ? 'Con el ranking (BSR) de cada producto.' : 'Para quien revende y tiene marca: se eligen sus marcas propias y cada producto va con lo suyo.'}</div>
           </div>
         ))}
       </div>
@@ -723,6 +725,18 @@ function Configuracion({ onCambio }: { onCambio: () => void }) {
                   ))}
                 </div>
               </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[var(--ls-t4)]">Qué lleva</span>
+                <button
+                  type="button"
+                  onClick={() => setPanel(c.amazonClientId)}
+                  className="inline-flex h-9 items-center gap-2 rounded-[11px] border border-[var(--ls-linea)] bg-[var(--ls-fondo)] px-3 text-[12.5px] font-medium text-[var(--ls-t1)] hover:border-[var(--ls-linea2)]"
+                >
+                  <LayoutGrid className="h-[14px] w-[14px] text-[var(--ls-t3)]" />
+                  {cf.modulosEfectivos.length} módulos{cf.modulos ? '' : ' · los de su enfoque'}
+                  {cf.enfoqueEfectivo === 'mixto' && <span className="text-[var(--ls-t4)]">· marcas</span>}
+                </button>
+              </div>
               <label className="flex min-w-[220px] flex-1 flex-col gap-1">
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[var(--ls-t4)]">Para (correos del cliente)</span>
                 <input
@@ -736,7 +750,194 @@ function Configuracion({ onCambio }: { onCambio: () => void }) {
           )
         })}
       </div>
+
+      {(() => {
+        const c = d.clientes.find((x) => x.amazonClientId === panel)
+        return (
+          <PanelLateral abierto={Boolean(c)} onCambio={(a) => !a && setPanel(null)} titulo={c ? `Informe de ${c.nombre}` : ''} descripcion={c ? `Enfoque: ${NOMBRE_ENFOQUE[c.config.enfoqueEfectivo]}` : undefined} icono={LayoutGrid} ancho={560}>
+            {c && <PanelModulos c={c} esAdmin={d.esAdmin} bloqueado={Boolean(d.falta377 || d.falta378)} onGuardar={(modulos) => poner(c, { modulos, modulosEfectivos: modulos ?? modulosPorDefecto(c.config.enfoqueEfectivo) })} />}
+          </PanelLateral>
+        )
+      })()}
     </div>
+  )
+}
+
+const TIPOS_CORTOS: Record<TipoInforme, string> = { semanal: 'semanal', quincenal: 'quincenal', mensual: 'mensual' }
+
+/** Los módulos del informe de un cliente y, si es mixto, cuáles de sus marcas son propias */
+function PanelModulos({ c, esAdmin, bloqueado, onGuardar }: { c: ConfigFila; esAdmin: boolean; bloqueado: boolean; onGuardar: (m: Seccion[] | null) => void }) {
+  const enfoque = c.config.enfoqueEfectivo
+  const activos = new Set(c.config.modulosEfectivos)
+  const porDefecto = modulosPorDefecto(enfoque)
+  const cambiar = (id: Seccion) => {
+    const sig = new Set(activos)
+    if (sig.has(id)) sig.delete(id)
+    else sig.add(id)
+    // En el orden de siempre; si queda igual que los del enfoque, se guarda «los de su enfoque» (null) y sigue al enfoque si cambia
+    const lista = SECCIONES.map((s) => s.id).filter((x) => sig.has(x))
+    const igual = lista.length === porDefecto.length && lista.every((x) => porDefecto.includes(x))
+    onGuardar(igual ? null : lista)
+  }
+  return (
+    <div className="flex flex-col gap-5">
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <h3 className="text-[13.5px] font-semibold text-[var(--ls-t1)]">Módulos del informe</h3>
+          {c.config.modulos ? (
+            <button type="button" onClick={() => onGuardar(null)} disabled={bloqueado} className="ml-auto text-[12px] font-medium text-[#F26212] hover:underline disabled:opacity-40">
+              Volver a los de su enfoque
+            </button>
+          ) : (
+            <span className="ml-auto text-[12px] text-[var(--ls-t4)]">Los de su enfoque</span>
+          )}
+        </div>
+        <p className="text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">La primera página (las cifras y «Cómo ha ido») y el cierre van siempre. Cada módulo sale en los informes que le tocan y solo si tiene datos.</p>
+        <div className="overflow-hidden rounded-[14px] border border-[var(--ls-linea)]">
+          {SECCIONES.map((s) => {
+            const on = activos.has(s.id)
+            const tipos = s.tipos.filter((t) => !(s.soloMensualEn?.includes(enfoque) && t !== 'mensual'))
+            return (
+              <button
+                key={s.id}
+                type="button"
+                disabled={bloqueado}
+                onClick={() => cambiar(s.id)}
+                aria-pressed={on}
+                className="flex w-full items-start gap-3 border-b border-[var(--ls-linea)] px-3 py-[10px] text-left last:border-b-0 hover:bg-[var(--ls-fondo)] disabled:opacity-50"
+              >
+                <span
+                  className="mt-[2px] flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] border"
+                  style={on ? { background: '#F26212', borderColor: '#F26212', color: '#fff' } : { borderColor: 'var(--ls-linea2)' }}
+                >
+                  {on && <Check className="h-3 w-3" strokeWidth={3} />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-medium text-[var(--ls-t1)]">
+                    {s.nombre}
+                    {!s.porDefecto.includes(enfoque) && <span className="ml-2 text-[11px] font-normal text-[var(--ls-t4)]">no suele ir en {NOMBRE_ENFOQUE[enfoque].toLowerCase()}</span>}
+                  </span>
+                  <span className="block text-[12px] leading-[1.45] text-[var(--ls-t3)]">{s.explica}</span>
+                  <span className="mt-[2px] block text-[11px] text-[var(--ls-t4)]">En el {tipos.map((t) => TIPOS_CORTOS[t]).join(', ').replace(/, ([^,]*)$/, ' y $1')}</span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+      {enfoque === 'mixto' && <MarcasPropias clienteId={c.amazonClientId} esAdmin={esAdmin} />}
+    </div>
+  )
+}
+
+interface MarcaFila {
+  marca: string
+  skus: number
+  activos: number
+  esPropia: boolean
+  enCatalogo: boolean
+}
+
+/**
+ * LAS MARCAS PROPIAS DE UN CLIENTE MIXTO (Raúl, 7 dic 2026: «que pueda elegir de las marcas con las que trabaja cuáles considerar marca privada»).
+ * Es la lista de siempre de la plataforma (/api/plataforma/marcas, solo administradores): lo marcado como propio lleva PPC, SEO y ranking en el informe;
+ * el resto, Buy Box y stock. Sin ninguna marcada, cuenta como propio lo que se anuncia.
+ */
+function MarcasPropias({ clienteId, esAdmin }: { clienteId: string; esAdmin: boolean }) {
+  const [d, setD] = useState<{ marcas: MarcaFila[]; total: number; sinMarca: number; enriquecido: boolean } | null>(null)
+  const [elegidas, setElegidas] = useState<Set<string> | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [guardando, setGuardando] = useState(false)
+  const [buscar, setBuscar] = useState('')
+  useEffect(() => {
+    if (!esAdmin) return
+    setD(null)
+    setElegidas(null)
+    pedir<{ marcas: MarcaFila[]; total: number; sinMarca: number; enriquecido: boolean }>(`/api/plataforma/marcas?clientId=${clienteId}`)
+      .then((x) => (setD(x), setElegidas(new Set(x.marcas.filter((m) => m.esPropia).map((m) => m.marca))), setError(null)))
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+  }, [clienteId, esAdmin])
+  const cambiado = d && elegidas ? d.marcas.some((m) => m.esPropia !== elegidas.has(m.marca)) : false
+  const guardar = async () => {
+    if (!elegidas) return
+    setGuardando(true)
+    try {
+      const r = await pedir<{ mensaje?: string; marcas: MarcaFila[]; total: number; sinMarca: number; enriquecido: boolean }>('/api/plataforma/marcas', { method: 'PATCH', body: JSON.stringify({ clientId: clienteId, marcas: [...elegidas] }) })
+      setD(r)
+      setElegidas(new Set(r.marcas.filter((m) => m.esPropia).map((m) => m.marca)))
+      toast.success(r.mensaje ?? 'Marcas guardadas')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se han podido guardar las marcas')
+    } finally {
+      setGuardando(false)
+    }
+  }
+  const q = buscar.trim().toLowerCase()
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <Tag className="h-[14px] w-[14px] text-[#F26212]" />
+        <h3 className="text-[13.5px] font-semibold text-[var(--ls-t1)]">Marcas propias</h3>
+      </div>
+      <p className="text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">
+        Las marcas que son del cliente: sus productos llevan en el informe publicidad, visibilidad y ranking; los demás, Buy Box y stock. Sin ninguna marcada, cuenta como propio lo que se anuncia.
+      </p>
+      {!esAdmin ? (
+        <p className="rounded-[12px] bg-[var(--ls-fondo)] px-3 py-2 text-[12.5px] text-[var(--ls-t3)]">Las marcas propias las elige un administrador.</p>
+      ) : error ? (
+        <Aviso>{error}</Aviso>
+      ) : !d || !elegidas ? (
+        <div className="flex items-center gap-2 py-3 text-[12.5px] text-[var(--ls-t3)]">
+          <Loader2 className="h-4 w-4 animate-spin" /> Leyendo las marcas del catálogo…
+        </div>
+      ) : !d.marcas.length ? (
+        <p className="rounded-[12px] bg-[var(--ls-fondo)] px-3 py-2 text-[12.5px] text-[var(--ls-t3)]">
+          {d.total ? 'El catálogo todavía no tiene las marcas: las rellena el barrido semanal y aparecerán aquí.' : 'Todavía no hay catálogo de este cliente.'}
+        </p>
+      ) : (
+        <>
+          {d.marcas.length > 8 && (
+            <label className="flex h-9 items-center gap-2 rounded-[11px] border border-[var(--ls-linea)] bg-[var(--ls-fondo)] px-3">
+              <Search className="h-[14px] w-[14px] text-[var(--ls-t4)]" />
+              <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar marca" className="w-full bg-transparent text-[13px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)]" />
+            </label>
+          )}
+          <div className="max-h-[340px] overflow-y-auto rounded-[14px] border border-[var(--ls-linea)]">
+            {d.marcas
+              .filter((m) => !q || m.marca.toLowerCase().includes(q))
+              .map((m) => {
+                const on = elegidas.has(m.marca)
+                return (
+                  <button
+                    key={m.marca}
+                    type="button"
+                    onClick={() => setElegidas((x) => {
+                      const sig = new Set(x ?? [])
+                      if (sig.has(m.marca)) sig.delete(m.marca)
+                      else sig.add(m.marca)
+                      return sig
+                    })}
+                    aria-pressed={on}
+                    className="flex w-full items-center gap-3 border-b border-[var(--ls-linea)] px-3 py-2 text-left last:border-b-0 hover:bg-[var(--ls-fondo)]"
+                  >
+                    <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] border" style={on ? { background: '#F26212', borderColor: '#F26212', color: '#fff' } : { borderColor: 'var(--ls-linea2)' }}>
+                      {on && <Check className="h-3 w-3" strokeWidth={3} />}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--ls-t1)]">{m.marca}</span>
+                    <span className="shrink-0 text-[11.5px] text-[var(--ls-t4)]">{m.enCatalogo ? `${m.skus} ref. · ${m.activos} a la venta` : 'ya no está en el catálogo'}</span>
+                  </button>
+                )
+              })}
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[12px] text-[var(--ls-t4)]">{elegidas.size === 0 ? 'Ninguna marcada' : `${elegidas.size} ${elegidas.size === 1 ? 'marca propia' : 'marcas propias'}`}</span>
+            <Boton className="ml-auto" variante="primario" onClick={guardar} disabled={!cambiado || guardando}>
+              {guardando ? 'Guardando…' : 'Guardar marcas'}
+            </Boton>
+          </div>
+        </>
+      )}
+    </section>
   )
 }
 

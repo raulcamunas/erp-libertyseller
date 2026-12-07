@@ -10,6 +10,8 @@
  * y el registro de cambios). La lectura son frases construidas con esas cifras: nunca un número que no esté aquí.
  */
 
+import type { DesgloseAcciones } from './acciones'
+
 export type TipoInforme = 'semanal' | 'quincenal' | 'mensual'
 
 /**
@@ -76,6 +78,12 @@ export interface CifrasNegocio {
   tacos: number | null
   sesiones: number | null
   conversion: number | null
+  /** Beneficio neto (Sellerboard propio, con costes, tarifas, publicidad e IVA). Null si faltan costes de producto en más del 5 % de las unidades */
+  beneficio?: number | null
+  /** Beneficio entre ventas */
+  margen?: number | null
+  /** Beneficio entre el coste del producto; solo con TODOS los costes puestos */
+  roi?: number | null
 }
 
 export interface Mercado {
@@ -105,6 +113,35 @@ export interface ProductoInforme {
   /** Ranking en su categoría (BSR) ahora y hace unos días; solo en marca propia */
   bsr?: number | null
   bsrAntes?: number | null
+  /** Mixto: true = de una marca propia del cliente (PPC, SEO, ranking), false = reventa (Buy Box, stock) */
+  propia?: boolean | null
+  /** Beneficio del producto en el periodo y por unidad (null sin su coste) */
+  beneficio?: number | null
+  margenUnidad?: number | null
+  margen?: number | null
+  roi?: number | null
+  /** Buy Box: si la tenemos ahora, nuestro precio y el de la Buy Box (null si no se vigila) */
+  buybox?: boolean | null
+  precioNuestro?: number | null
+  precioBuybox?: number | null
+  /** Unidades en Amazon y días que cubren al ritmo de los últimos 30 días */
+  stock?: number | null
+  diasStock?: number | null
+  /** Reseñas (Keepa, una foto al día): nota, cuántas y cuántas nuevas en el periodo */
+  valoracion?: number | null
+  numResenas?: number | null
+  resenasNuevas?: number | null
+  /** Precio medio de venta en el periodo */
+  precioMedio?: number | null
+}
+
+/** Reseñas de los productos (mensual) */
+export interface ResenasInforme {
+  /** Nota media ponderada por reseñas */
+  nota: number | null
+  resenas: number
+  nuevas: number
+  productos: Array<{ nombre: string; asin: string; mercado: string; nota: number | null; resenas: number | null; nuevas: number | null }>
 }
 
 /** Publicidad: lo que da Amazon Ads (las ventas que Amazon atribuye a un clic en 7 días) */
@@ -148,6 +185,10 @@ export interface TrabajoHecho {
   resultado: string | null
   /** Exclusiones: lo que esas búsquedas gastaban sin vender en las dos semanas anteriores */
   ahorro: number | null
+  /** Las cifras de dentro del bloque: «312 búsquedas excluidas», «45 pujas bajadas» */
+  desglose?: string[]
+  /** El impacto en euros del bloque (lo que se deja de gastar, lo que han vendido las campañas reforzadas o nuevas); null si no se puede medir */
+  impacto?: number | null
 }
 
 export interface CambioDeFicha {
@@ -155,6 +196,8 @@ export interface CambioDeFicha {
   producto: string
   fecha: string
   campos: string[]
+  /** Mensual: cómo ha ido a las tres semanas, solo si ha mejorado */
+  resultado?: string | null
 }
 
 /** Una búsqueda de Brand Analytics: cuánto del mercado es nuestro */
@@ -186,6 +229,8 @@ export interface Rival {
   ranking: number | null
   categoria: string | null
   frente: string
+  /** Nuestro precio medio de venta del producto al que se enfrenta */
+  precioFrente?: number | null
 }
 
 export interface MovimientoRival {
@@ -202,6 +247,12 @@ export interface InformeCliente {
   enfoque?: Enfoque
   /** Buy Box, precios y stock (reventa y mixto) */
   reventa?: DatosReventa | null
+  /** Los módulos que lleva (configuración del cliente al generarlo). Sin él (informes de antes del 7 dic), todos */
+  modulos?: Seccion[]
+  /** El desglose de las acciones de publicidad: resumen por tipo y una muestra (todas, en el Excel) */
+  acciones?: DesgloseAcciones | null
+  /** Reseñas (mensual) */
+  resenas?: ResenasInforme | null
   tipo: TipoInforme
   cliente: string
   desde: string
@@ -241,6 +292,8 @@ export interface InformeCliente {
     total: number
     hecho: TrabajoHecho[]
     fichas: CambioDeFicha[]
+    /** Mensual: las fichas cambiadas en las semanas de antes que ya se pueden medir y han mejorado */
+    resultadosFichas?: Array<{ producto: string; fecha: string; texto: string }>
   }
 
   /** Brand Analytics. Null en el semanal o si no hay datos */
@@ -285,18 +338,60 @@ export interface InformeCliente {
 /* Lo que el gestor cambia antes de publicar                           */
 /* ------------------------------------------------------------------ */
 
-/** Las secciones del informe que se pueden quitar (el resumen de la primera página y el cierre van siempre) */
-export type Seccion = 'serie' | 'productos' | 'trabajo' | 'buybox' | 'stock' | 'publicidad' | 'mercado' | 'competencia'
-export const SECCIONES: ReadonlyArray<{ id: Seccion; nombre: string; soloMensual?: boolean; noSemanal?: boolean; reventa?: boolean }> = [
-  { id: 'serie', nombre: 'Cómo viene la cuenta mes a mes', soloMensual: true },
-  { id: 'productos', nombre: 'Producto a producto', noSemanal: true },
-  { id: 'trabajo', nombre: 'El trabajo del periodo' },
-  { id: 'buybox', nombre: 'Buy Box y precios', reventa: true },
-  { id: 'stock', nombre: 'Stock y reposición', reventa: true },
-  { id: 'publicidad', nombre: 'Publicidad', noSemanal: true },
-  { id: 'mercado', nombre: 'Posición en el mercado', noSemanal: true },
-  { id: 'competencia', nombre: 'Competencia', noSemanal: true },
+/**
+ * LOS MÓDULOS DEL INFORME (Raúl, 7 dic 2026: «hazlo como por módulos»). Cada cliente elige los suyos en Configuración (migración 378,
+ * `informes_config.modulos`); sin elegir, los de su enfoque. La primera página (las cifras y «Cómo ha ido») y el cierre van siempre.
+ * Cada módulo sale solo en los informes que le tocan (`tipos`) y solo si tiene datos: lo que no tiene datos no se enseña.
+ * El gestor, además, puede quitar cualquiera en un informe concreto (`Ediciones.ocultas`).
+ */
+export type Seccion = 'serie' | 'productos' | 'trabajo' | 'acciones' | 'publicidad' | 'mercado' | 'resenas' | 'competencia' | 'buybox' | 'stock' | 'rentabilidad'
+
+const TODOS_LOS_TIPOS: readonly TipoInforme[] = ['semanal', 'quincenal', 'mensual']
+const TODOS_LOS_ENFOQUES: readonly Enfoque[] = ['marca_propia', 'reventa', 'mixto']
+
+export interface DefSeccion {
+  id: Seccion
+  nombre: string
+  explica: string
+  /** En qué informes sale */
+  tipos: readonly TipoInforme[]
+  /** En qué enfoques va puesto por defecto */
+  porDefecto: readonly Enfoque[]
+  /** Enfoques en los que solo va en el mensual (el stock de una marca propia) */
+  soloMensualEn?: readonly Enfoque[]
+}
+
+export const SECCIONES: ReadonlyArray<DefSeccion> = [
+  { id: 'serie', nombre: 'Los últimos 12 meses', explica: 'Ventas e inversión mes a mes y el día a día del mes', tipos: ['mensual'], porDefecto: TODOS_LOS_ENFOQUES },
+  { id: 'productos', nombre: 'Producto a producto', explica: 'Las referencias que más venden: 3 en el semanal, 5 en el quincenal y 10 en el mensual', tipos: TODOS_LOS_TIPOS, porDefecto: TODOS_LOS_ENFOQUES },
+  { id: 'trabajo', nombre: 'Lo que hemos hecho', explica: 'El trabajo agrupado en bloques, con su impacto en euros', tipos: TODOS_LOS_TIPOS, porDefecto: TODOS_LOS_ENFOQUES },
+  { id: 'acciones', nombre: 'Desglose de acciones de PPC', explica: 'Negativas, pujas y presupuestos uno a uno, con el Excel de todas', tipos: TODOS_LOS_TIPOS, porDefecto: ['marca_propia', 'mixto'] },
+  { id: 'publicidad', nombre: 'Publicidad', explica: 'Inversión frente a ventas, las búsquedas que más venden y el reparto por tipo de campaña', tipos: ['quincenal', 'mensual'], porDefecto: TODOS_LOS_ENFOQUES },
+  { id: 'mercado', nombre: 'Visibilidad en las búsquedas', explica: 'Brand Analytics: el embudo, las búsquedas ganadas y las que tienen recorrido', tipos: ['quincenal', 'mensual'], porDefecto: ['marca_propia', 'mixto'] },
+  { id: 'resenas', nombre: 'Reseñas', explica: 'La nota y las reseñas nuevas de cada producto', tipos: ['mensual'], porDefecto: ['marca_propia', 'mixto'] },
+  { id: 'competencia', nombre: 'Competencia', explica: 'Los rivales que se siguen: su precio frente al nuestro', tipos: ['mensual'], porDefecto: ['marca_propia', 'mixto'] },
+  { id: 'buybox', nombre: 'Buy Box y precios', explica: 'Cuánta Buy Box es nuestra, ganadas y perdidas, nuestro precio frente al de la Buy Box', tipos: TODOS_LOS_TIPOS, porDefecto: ['reventa', 'mixto'] },
+  { id: 'stock', nombre: 'Stock y reposición', explica: 'Cobertura, lo que va de camino y lo que conviene enviar', tipos: ['quincenal', 'mensual'], porDefecto: TODOS_LOS_ENFOQUES, soloMensualEn: ['marca_propia'] },
+  { id: 'rentabilidad', nombre: 'Rentabilidad', explica: 'Margen y ROI por producto y reembolsos (con los costes de producto puestos)', tipos: ['mensual'], porDefecto: ['reventa', 'mixto'] },
 ]
+
+/** PURO. Los módulos de un enfoque cuando el cliente no ha elegido */
+export const modulosPorDefecto = (enfoque: Enfoque): Seccion[] => SECCIONES.filter((s) => s.porDefecto.includes(enfoque)).map((s) => s.id)
+
+/** PURO. ¿Sale este módulo en este tipo de informe con este enfoque? (lo de tener datos lo decide cada sección) */
+export function seccionAplica(id: Seccion, tipo: TipoInforme, enfoque: Enfoque): boolean {
+  const def = SECCIONES.find((s) => s.id === id)
+  if (!def || !def.tipos.includes(tipo)) return false
+  if (def.soloMensualEn?.includes(enfoque) && tipo !== 'mensual') return false
+  return true
+}
+
+/** PURO. Lo que llega del navegador o de la base, limpio (null = los del enfoque) */
+export function limpiarModulos(x: unknown): Seccion[] | null {
+  if (!Array.isArray(x)) return null
+  const ids = new Set(SECCIONES.map((s) => s.id))
+  return [...new Set(x.filter((v): v is Seccion => typeof v === 'string' && ids.has(v as Seccion)))]
+}
 
 /** Lo hecho fuera del ERP que añade el gestor (lo mismo que `extra` de los informes de antes) */
 export interface TrabajoExtra {

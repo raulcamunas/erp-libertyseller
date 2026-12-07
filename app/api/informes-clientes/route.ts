@@ -10,7 +10,7 @@ import { citasDelMes, diasDeLaRejilla, periodoPropuesto, tipoDeInformeDeLaSemana
 import { textosPorDefecto } from '@/lib/informes-cliente/correo'
 import { buzonDeEnvio, configuraciones, guardarConfig, ponerBuzonDeEnvio, recibe } from '@/lib/informes-cliente/config-servidor'
 import { buzonesVisibles } from '@/lib/correo/servidor'
-import type { InformeCliente, TextosDelCorreo, TipoInforme } from '@/lib/informes-cliente/tipos'
+import { limpiarModulos, type InformeCliente, type TextosDelCorreo, type TipoInforme } from '@/lib/informes-cliente/tipos'
 import {
   borrarInforme,
   crearInforme,
@@ -37,7 +37,7 @@ import {
  *   POST {accion:'recalcular', id}                                    → vuelve a sacar las cifras (solo en borrador); lo editado se conserva
  *   POST {accion:'publicar'|'despublicar', id}                        → el cliente lo ve (o deja de verlo) en «Mis informes» y en su enlace
  *   POST {accion:'enviar', id, correo}                                → lo manda (desde el buzón de los informes o el tuyo) con el enlace y lo publica
- *   POST {accion:'config', amazonClientId, enfoque?, activo?, semanal?, quincenal?, mensual?} → la configuración de informes del cliente (377)
+ *   POST {accion:'config', amazonClientId, enfoque?, activo?, semanal?, quincenal?, mensual?, modulos?} → la configuración de informes del cliente (377; módulos, 378)
  *   POST {accion:'remitente', buzonId|null}                           → el buzón desde el que salen todos los informes (solo administradores)
  *   GET  ?que=config             → la configuración de cada cliente, el buzón de los informes y los buzones que se pueden elegir
  *   DELETE ?id=…                 → borra un borrador
@@ -51,7 +51,11 @@ const FECHA = /^\d{4}-\d{2}-\d{2}$/
 const hoyIso = () => new Date().toISOString().slice(0, 10)
 
 function errorDe(error: unknown, contexto: string): NextResponse {
-  if (isMissingSchema(error)) return fail(409, /informes_config|informes_ajustes/.test(JSON.stringify(error)) ? 'Falta lanzar la migración 377 (configuración de informes) en Supabase.' : FALTA_375)
+  if (isMissingSchema(error)) {
+    const t = JSON.stringify(error)
+    if (/modulos/.test(t)) return fail(409, 'Falta lanzar la migración 378 (módulos de los informes) en Supabase.')
+    return fail(409, /informes_config|informes_ajustes/.test(t) ? 'Falta lanzar la migración 377 (configuración de informes) en Supabase.' : FALTA_375)
+  }
   console.error(`Informes clientes: ${contexto}:`, error)
   return fail(500, 'No se ha podido completar. Vuelve a intentarlo y avisa si sigue fallando.')
 }
@@ -91,7 +95,7 @@ export async function GET(request: NextRequest) {
     if (q.get('que') === 'config') {
       const clientes = (await clientesGrowth()).filter((c) => c.amazonClientId && c.activo)
       const { porCliente: gestion } = await leerGestion()
-      const { porCliente, falta377 } = await configuraciones(clientes.map((c) => c.amazonClientId as string))
+      const { porCliente, falta377, falta378 } = await configuraciones(clientes.map((c) => c.amazonClientId as string))
       const service = createServiceClient()
       const buzones = sesion.role === 'admin' ? (await buzonesVisibles(service, sesion)).map((b) => ({ id: b.id, direccion: b.direccion })) : []
       return NextResponse.json({
@@ -99,6 +103,7 @@ export async function GET(request: NextRequest) {
         remitente: await buzonDeEnvio(),
         buzones,
         falta377,
+        falta378,
         esAdmin: sesion.role === 'admin',
       })
     }
@@ -163,6 +168,7 @@ export async function POST(request: NextRequest) {
       const cambios: Parameters<typeof guardarConfig>[1] = {}
       if ('enfoque' in b) cambios.enfoque = (b.enfoque as never) ?? null
       for (const k of ['activo', 'semanal', 'quincenal', 'mensual'] as const) if (typeof b[k] === 'boolean') cambios[k] = b[k] as boolean
+      if ('modulos' in b) cambios.modulos = b.modulos === null ? null : limpiarModulos(b.modulos)
       await guardarConfig(amazonClientId, cambios, sesion.userId)
       if (typeof b.correoInformes === 'string') await guardarGestion(amazonClientId, { correoInformes: b.correoInformes.trim().slice(0, 500) || null }, sesion.userId)
       return NextResponse.json({ ok: true })

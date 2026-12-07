@@ -60,7 +60,7 @@ export function MisInformes() {
         </div>
         <div className="rounded-[18px] p-2 sm:p-5" style={{ background: '#E7E2DA' }}>
           <div id="mi-informe">
-            <InformeClienteDoc d={abierto.d} />
+            <InformeClienteDoc d={abierto.d} excelHref={`/api/informes-clientes/acciones?id=${abierto.ficha.id}`} />
           </div>
         </div>
       </div>

@@ -8,7 +8,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, Check, Download, Eye, EyeOff, Link2, Loa
 import { Boton, Insignia, Pestanas, Segmentado } from '@/components/ui-ls'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { correoDelInforme } from '@/lib/informes-cliente/correo'
-import { aplicarEdiciones, periodoEnTexto, SECCIONES, TITULO, type Ediciones, type InformeCliente, type Seccion, type TextosDelCorreo, type TrabajoExtra } from '@/lib/informes-cliente/tipos'
+import { aplicarEdiciones, periodoEnTexto, SECCIONES, seccionAplica, TITULO, type Ediciones, type InformeCliente, type Seccion, type TextosDelCorreo, type TrabajoExtra } from '@/lib/informes-cliente/tipos'
 import type { InformeCompleto } from '@/lib/informes-cliente/servidor'
 import { InformeClienteDoc } from './InformeClienteDoc'
 import { ESTADO_CITA, haceRato, imprimirInforme, pedir, TONO_TIPO } from './comun'
@@ -133,11 +133,9 @@ export function EditorInformeCliente({ id }: { id: string }) {
 
   const inf = r.informe
   const publicado = inf.estado === 'publicado'
-  // Solo las secciones de su enfoque: Buy Box y stock en reventa y mixto; mercado y competencia, no en reventa
+  // Solo los módulos que lleva (los del cliente en Configuración, ya filtrados por tipo al generarlo); en los informes de antes, los de su enfoque
   const enfoque = original.enfoque ?? 'marca_propia'
-  const secciones = SECCIONES.filter(
-    (s) => (!s.soloMensual || inf.tipo === 'mensual') && (!s.noSemanal || inf.tipo !== 'semanal') && (!s.reventa || enfoque !== 'marca_propia') && !(enfoque === 'reventa' && (s.id === 'mercado' || s.id === 'competencia')),
-  )
+  const secciones = SECCIONES.filter((s) => (original.modulos ? original.modulos.includes(s.id) : seccionAplica(s.id, inf.tipo, enfoque) && s.porDefecto.includes(enfoque)))
   const ocultas = new Set(ediciones.ocultas ?? [])
   const puntos = ediciones.puntos ?? original.lectura.puntos
   const ponerPuntos = (p: string[]) => editar((e) => ({ ...e, puntos: p }))
@@ -393,10 +391,15 @@ export function EditorInformeCliente({ id }: { id: string }) {
             />
             <span className="text-[12px] text-[var(--ls-t4)]">Así lo verá el cliente</span>
           </div>
+          {!(d.negocio.actual.ventas > 0) && (
+            <p className="mb-3 rounded-[12px] border border-[#F26212]/30 bg-[#FEF3EC] px-3 py-2 text-[12.5px] text-[#8A3A0B]">
+              Este informe no tiene ventas del periodo. Revisa que la cuenta de Amazon del cliente esté conectada y con datos antes de publicarlo.
+            </p>
+          )}
           <div className="rounded-[18px] p-3 sm:p-5" style={{ background: '#E7E2DA' }}>
             <div id="informe-vista-caja" hidden={vista !== 'informe'}>
               <div id="informe-vista">
-                <InformeClienteDoc d={d} />
+                <InformeClienteDoc d={d} excelHref={`/api/informes-clientes/acciones?id=${inf.id}`} />
               </div>
             </div>
             {vista === 'correo' && <iframe title="Vista previa del correo" srcDoc={htmlCorreo} className="mx-auto block h-[1100px] w-full max-w-[680px] rounded-[14px] border-0 bg-[#F3F1EE]" />}

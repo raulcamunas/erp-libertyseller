@@ -11,10 +11,17 @@ import type { DatosReventa } from './tipos'
  *     propuesto (fba_envios_propuestos).
  * Si un módulo no tiene datos de ese cliente (Buy Box sin vigilar, Remesas sin plan), su parte sale null y el informe no la enseña.
  */
-export async function datosReventa(p: { amazonClientId: string; conexiones: string[]; desde: string; hasta: string; titulos: Record<string, string> }): Promise<DatosReventa> {
+/** La Buy Box de cada oferta ahora mismo, por «marketplace|sku» (para la columna de cada producto) */
+export type BuyBoxPorSku = Map<string, { nuestra: boolean; precioNuestro: number | null; precioBuybox: number | null }>
+
+/**
+ * `excluirSkus`: en un cliente mixto, los SKU de sus marcas propias (la Buy Box de su propia marca no se disputa: no cuenta en el porcentaje).
+ */
+export async function datosReventa(p: { amazonClientId: string; conexiones: string[]; desde: string; hasta: string; titulos: Record<string, string>; excluirSkus?: ReadonlySet<string> }): Promise<{ datos: DatosReventa; porSku: BuyBoxPorSku }> {
   const s = createServiceClient()
-  const [buybox, stock] = await Promise.all([buyBox(s, p).catch(() => null), stockYReposicion(s, p.amazonClientId).catch(() => null)])
-  return { buybox, stock }
+  const porSku: BuyBoxPorSku = new Map()
+  const [buybox, stock] = await Promise.all([buyBox(s, p, porSku).catch(() => null), stockYReposicion(s, p.amazonClientId).catch(() => null)])
+  return { datos: { buybox, stock }, porSku }
 }
 
 type Servicio = ReturnType<typeof createServiceClient>
@@ -31,10 +38,13 @@ async function todas<T>(f: (d: number) => PromiseLike<{ data: unknown; error: { 
   return out
 }
 
-async function buyBox(s: Servicio, p: { conexiones: string[]; desde: string; hasta: string; titulos: Record<string, string> }): Promise<DatosReventa['buybox']> {
+async function buyBox(s: Servicio, p: { conexiones: string[]; desde: string; hasta: string; titulos: Record<string, string>; excluirSkus?: ReadonlySet<string> }, porSku: BuyBoxPorSku): Promise<DatosReventa['buybox']> {
   if (!p.conexiones.length) return null
-  const [estados, eventos] = await Promise.all([
-    todas<{ buybox: string | null; leido_at: string | null }>((d) => s.from('bb_estado').select('buybox, leido_at').in('connection_id', p.conexiones).not('leido_at', 'is', null).order('connection_id').order('sku').range(d, d + 999)),
+  const fuera = (sku: string) => Boolean(p.excluirSkus?.has(sku))
+  const [todosEstados, todosEventos] = await Promise.all([
+    todas<{ sku: string; marketplace_id: string | null; buybox: string | null; leido_at: string | null; precio_nuestro: number | null; precio_buybox: number | null }>((d) =>
+      s.from('bb_estado').select('sku, marketplace_id, buybox, leido_at, precio_nuestro, precio_buybox').in('connection_id', p.conexiones).not('leido_at', 'is', null).order('connection_id').order('sku').range(d, d + 999),
+    ),
     todas<{ tipo: string; sku: string; asin: string | null; precio_antes: number | null; precio_despues: number | null }>((d) =>
       s
         .from('bb_eventos')
@@ -47,6 +57,10 @@ async function buyBox(s: Servicio, p: { conexiones: string[]; desde: string; has
         .range(d, d + 999),
     ),
   ])
+  const estados = todosEstados.filter((e) => !fuera(e.sku))
+  const eventos = todosEventos.filter((e) => !fuera(e.sku))
+  for (const e of estados)
+    porSku.set(`${e.marketplace_id ?? ''}|${e.sku}`, { nuestra: e.buybox === 'nuestra', precioNuestro: e.precio_nuestro != null ? Number(e.precio_nuestro) : null, precioBuybox: e.precio_buybox != null ? Number(e.precio_buybox) : null })
   if (!estados.length && !eventos.length) return null
   const nuestras = estados.filter((e) => e.buybox === 'nuestra').length
   const precios = eventos.filter((e) => e.tipo === 'precio' && e.precio_antes != null && e.precio_despues != null)

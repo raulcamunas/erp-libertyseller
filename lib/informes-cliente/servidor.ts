@@ -18,7 +18,7 @@ import { urlBaseApp } from '@/lib/url-app'
 import { elegirMiBuzon } from '@/lib/correo/mi-buzon'
 import { leerLista } from '@/lib/correo/direcciones'
 import { autorizarBuzon, buzonesVisibles, cargarBuzon, contarEnviosRecientes, enviarDesdeBuzon } from '@/lib/correo/servidor'
-import { buzonDeEnvio } from './config-servidor'
+import { buzonDeEnvio, configDeInforme } from './config-servidor'
 import { MAX_ENVIOS_POR_MINUTO } from '@/lib/correo/enviar'
 import type { DatosDelInforme } from '@/lib/cuentas/informe'
 import { informeCliente } from './datos-servidor'
@@ -122,7 +122,9 @@ export const urlDelInforme = (token: string) => `${urlBaseApp()}/informe/${token
 export const informeEditado = (inf: InformeCompleto): InformeCliente | null => (inf.version === 2 ? aplicarEdiciones(inf.datos as InformeCliente, inf.ediciones) : null)
 
 export async function crearInforme(e: { amazonClientId: string; nombre: string; tipo: TipoInforme; desde: string; hasta: string; userId: string; firmante: string | null; para: string; enfoque?: Enfoque }): Promise<string> {
-  const datos = await informeCliente({ amazonClientId: e.amazonClientId, nombre: e.nombre }, e.tipo, e.hasta, e.desde, e.enfoque ?? 'marca_propia')
+  // El enfoque y los módulos de la configuración del cliente (Informes Clientes › Configuración)
+  const cfg = await configDeInforme(e.amazonClientId)
+  const datos = await informeCliente({ amazonClientId: e.amazonClientId, nombre: e.nombre }, e.tipo, e.hasta, e.desde, { enfoque: e.enfoque ?? cfg.enfoque, modulos: cfg.modulos })
   const { data, error } = await createServiceClient()
     .from('cuentas_informes')
     .insert({
@@ -169,8 +171,9 @@ export async function guardarInforme(id: string, cambios: { ediciones?: unknown;
 
 /** Vuelve a sacar las cifras del mismo periodo. Lo editado se conserva (el titular del motor nuevo solo sale si el gestor no había escrito el suyo) */
 export async function recalcularInforme(inf: InformeCompleto, enfoque?: Enfoque): Promise<void> {
-  // Con el enfoque con el que se hizo (o el que se le pase, si la configuración ha cambiado)
-  const datos = await informeCliente({ amazonClientId: inf.amazonClientId, nombre: inf.cliente }, inf.tipo, inf.hasta, inf.desde, enfoque ?? (inf.datos as InformeCliente).enfoque ?? 'marca_propia')
+  // Con la configuración de hoy del cliente: su enfoque (o el que se le pase) y sus módulos
+  const cfg = await configDeInforme(inf.amazonClientId)
+  const datos = await informeCliente({ amazonClientId: inf.amazonClientId, nombre: inf.cliente }, inf.tipo, inf.hasta, inf.desde, { enfoque: enfoque ?? cfg.enfoque, modulos: cfg.modulos })
   const { error } = await createServiceClient().from('cuentas_informes').update({ datos, lectura: datos.lectura.titular, actualizado_at: new Date().toISOString() }).eq('id', inf.id)
   if (error) throw error
 }

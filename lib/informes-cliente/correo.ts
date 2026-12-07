@@ -56,7 +56,8 @@ export function correoDelInforme(d: InformeCliente, enlace: string | null, t: Pi
   const semanal = d.tipo === 'semanal'
   const periodo = periodoEnTexto(d.desde, d.hasta)
   const ac = (p: typeof pa) => (acosDe(p) != null ? acosDe(p)! * 100 : null)
-  const org = (x: number | null) => (x != null ? 1 - x : null)
+  // La parte de la venta que NO llega por un clic de anuncio (sin anuncios no se cuenta: sería un 100 % que no dice nada)
+  const org = (x: typeof a) => (x.ventas > 0 && x.ventasPublicidad > 0 ? 1 - x.ventasPublicidad / x.ventas : null)
   // Las ventas siempre; las otras tres, primero las que mejoran (de más a menos) y luego las de siempre, en este orden
   const pool: Array<{ k: string; valor: string; a: number | null; b: number | null; f: (n: number) => string; menor?: boolean }> = [
     { k: 'Unidades', valor: entero(a.unidades), a: a.unidades, b: b.unidades, f: entero },
@@ -65,7 +66,8 @@ export function correoDelInforme(d: InformeCliente, enlace: string | null, t: Pi
     { k: 'Inversión en publicidad', valor: euros(pa.gasto), a: pa.gasto, b: pb.gasto, f: (x) => euros(x), menor: true },
     { k: 'Pedidos', valor: entero(a.pedidos), a: a.pedidos, b: b.pedidos, f: entero },
     { k: 'Ticket medio', valor: euros(a.ticketMedio, 2), a: a.ticketMedio, b: b.ticketMedio, f: (x) => euros(x, 2) },
-    { k: 'Venta orgánica, sin anuncio', valor: porcentaje(org(a.tacos)), a: org(a.tacos), b: org(b.tacos), f: (x) => porcentaje(x) },
+    { k: 'Venta sin anuncio', valor: porcentaje(org(a), 0), a: org(a), b: org(b), f: (x) => porcentaje(x, 0) },
+    ...(a.beneficio != null && a.beneficio > 0 ? [{ k: 'Beneficio neto', valor: euros(a.beneficio), a: a.beneficio, b: b.beneficio ?? null, f: (x: number) => euros(x) }] : []),
   ]
   const mejora = (x: (typeof pool)[number]) => {
     const v = variacion(x.a, x.b)
