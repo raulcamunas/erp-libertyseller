@@ -181,6 +181,20 @@ export function DockDelChat() {
   }, [guardarTamano])
 
   // La campana enseña las tarjetas encima de la pastilla solo mientras la pastilla está a la vista
+  // Con un panel lateral o un diálogo abierto (Radix), la página cancela la rueda y el dedo fuera de él (react-remove-scroll escucha en `document`) y el chat no
+  // se podía desplazar (Raúl, 7 dic 2026). La rueda y el dedo que nacen en el chat no salen de él: así nadie de fuera los cancela. Nada del chat usa onWheel ni onTouch*
+  useEffect(() => {
+    const el = caja.current
+    if (!el) return
+    const parar = (e: Event) => e.stopPropagation()
+    el.addEventListener('wheel', parar, { passive: true })
+    el.addEventListener('touchmove', parar, { passive: true })
+    return () => {
+      el.removeEventListener('wheel', parar)
+      el.removeEventListener('touchmove', parar)
+    }
+  }, [montado])
+
   const pastillaVisible = ofrecido && efectivo === 'cerrado'
   useEffect(() => {
     ponerPastillaDelChatVisible(pastillaVisible)
