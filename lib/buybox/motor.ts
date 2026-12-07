@@ -11,6 +11,8 @@
  *            − tarifa FBA                  si lo envía Amazon
  *            − otras tarifas
  *            − envío propio                si lo envía el cliente (FBM) y se ha puesto cuánto cuesta
+ *   + el envío que paga el comprador (FBM: el de la plantilla de envío de la cuenta, leído en nuestra oferta), que lleva su IVA y su comisión
+ *     como el precio (Raúl, 7 dic 2026: un producto a 6,90 € + 3,50 € de envío salía en pérdidas porque solo se restaba el envío)
  *   (las comisiones se dividen por 1 + IVA solo si la cuenta dice que llevan IVA dentro)
  *
  * SIN COSTE O SIN COMISIONES NO HAY MARGEN NI SUELO: el motor no toca un precio que no sabe si pierde dinero.
@@ -188,21 +190,28 @@ export interface Margen { importe: number; pct: number }
 export type Escenario = 'actual' | 'fba' | 'fbm'
 
 /** El margen a un precio. null si falta el coste o la comisión: sin dato no hay número */
-export function margenA(precio: number | null, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm' | 'tasaDigital'>, canal: Canal, escenario: Escenario = 'actual'): Margen | null {
+/** El envío que paga el comprador y cuenta en el margen: solo cuando lo envía el vendedor (en FBA el envío es de Amazon) */
+const envioQuePaga = (envioCobrado: number | null | undefined, enviaElVendedor: boolean) => (enviaElVendedor && envioCobrado != null && envioCobrado > 0 ? envioCobrado : 0)
+
+/** El margen a un precio. null si falta el coste o la comisión: sin dato no hay número. `envioCobrado`: lo que paga el comprador de envío (nuestra oferta) */
+export function margenA(precio: number | null, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm' | 'tasaDigital'>, canal: Canal, escenario: Escenario = 'actual', envioCobrado: number | null = null): Margen | null {
   if (precio == null || !(precio > 0) || coste == null || com.refPct == null) return null
   const k = 1 / (1 + reglas.ivaPct / 100)
   // La tasa digital va encima de las tarifas de Amazon (comisión y logística): la cobra en cada pedido
   const f = (reglas.comisionesConIva ? k : 1) * (1 + (reglas.tasaDigital ?? 0))
-  const base = precio * k
+  const enviaElVendedor = escenario === 'fbm' || (escenario === 'actual' && (canal === 'FBM' || canal === 'SFP'))
+  // Lo que paga el comprador: el precio y, si lo envía el vendedor, su envío. Los dos llevan IVA y comisión
+  const total = precio + envioQuePaga(envioCobrado, enviaElVendedor)
+  const base = total * k
   const fba = escenario === 'fba' ? com.fbaSiFba : escenario === 'fbm' ? 0 : canal === 'FBA' ? com.fba : 0
   if (fba == null) return null
-  const envio = escenario === 'fbm' || (escenario === 'actual' && (canal === 'FBM' || canal === 'SFP')) ? (reglas.envioFbm ?? 0) : 0
-  const importe = base - coste - com.refPct * precio * f - fba * f - (com.otras ?? 0) * f - envio
+  const envio = enviaElVendedor ? (reglas.envioFbm ?? 0) : 0
+  const importe = base - coste - com.refPct * total * f - fba * f - (com.otras ?? 0) * f - envio
   return { importe: redondear(importe), pct: Math.round((importe / base) * 1000) / 10 }
 }
 
 /** El precio al que el margen es exactamente `margenPct`. null si no se puede (falta un dato o las comisiones se lo comen todo) */
-export function precioParaMargen(margenPct: number, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm' | 'tasaDigital'>, canal: Canal): number | null {
+export function precioParaMargen(margenPct: number, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm' | 'tasaDigital'>, canal: Canal, envioCobrado: number | null = null): number | null {
   if (coste == null || com.refPct == null) return null
   const k = 1 / (1 + reglas.ivaPct / 100)
   const f = (reglas.comisionesConIva ? k : 1) * (1 + (reglas.tasaDigital ?? 0))
@@ -212,11 +221,12 @@ export function precioParaMargen(margenPct: number, coste: number | null, com: C
   const fijos = coste + fba * f + (com.otras ?? 0) * f + envio
   const den = k * (1 - margenPct / 100) - com.refPct * f
   if (!(den > 0)) return null
-  return arribaCent(fijos / den)
+  // (precio + envío que paga el comprador) × den = fijos: el precio es lo que falta tras su envío
+  return arribaCent(fijos / den - envioQuePaga(envioCobrado, canal === 'FBM' || canal === 'SFP'))
 }
 
 /** El precio al que cada unidad deja exactamente `ganancia` (en dinero, no en %). null si falta un dato o las comisiones se lo comen todo */
-export function precioParaGanancia(ganancia: number, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm' | 'tasaDigital'>, canal: Canal): number | null {
+export function precioParaGanancia(ganancia: number, coste: number | null, com: Comisiones, reglas: Pick<Reglas, 'ivaPct' | 'comisionesConIva' | 'envioFbm' | 'tasaDigital'>, canal: Canal, envioCobrado: number | null = null): number | null {
   if (coste == null || com.refPct == null) return null
   const k = 1 / (1 + reglas.ivaPct / 100)
   const f = (reglas.comisionesConIva ? k : 1) * (1 + (reglas.tasaDigital ?? 0))
@@ -225,7 +235,7 @@ export function precioParaGanancia(ganancia: number, coste: number | null, com: 
   const envio = canal === 'FBM' || canal === 'SFP' ? (reglas.envioFbm ?? 0) : 0
   const den = k - com.refPct * f
   if (!(den > 0)) return null
-  return arribaCent((ganancia + coste + fba * f + (com.otras ?? 0) * f + envio) / den)
+  return arribaCent((ganancia + coste + fba * f + (com.otras ?? 0) * f + envio) / den - envioQuePaga(envioCobrado, canal === 'FBM' || canal === 'SFP'))
 }
 
 /**
@@ -254,8 +264,8 @@ export function limites(pIn: Producto, l: Lectura, com: Comisiones, reglas: Regl
   let suelo: number | null = !p.sueloAuto
     ? p.suelo
     : min.tipo === 'eur'
-      ? precioParaGanancia(min.valor * doble, p.coste, com, reglas, l.canalNuestro)
-      : precioParaMargen(min.valor * doble, p.coste, com, reglas, l.canalNuestro)
+      ? precioParaGanancia(min.valor * doble, p.coste, com, reglas, l.canalNuestro, l.envioNuestro)
+      : precioParaMargen(min.valor * doble, p.coste, com, reglas, l.canalNuestro, l.envioNuestro)
   let sueloMotivo: string | null = null
   if (p.sueloAuto && suelo == null) sueloMotivo = pIn.coste != null && !(pIn.coste > 0) ? 'el coste está a cero (revísalo en Productos)' : p.coste == null ? 'falta el coste del producto' : com.refPct == null ? 'faltan las comisiones de Amazon' : 'las comisiones no dejan margen a ningún precio'
   // Un suelo a mano nunca puede quedar por debajo de perder dinero si se sabe el coste: se avisa, pero manda la persona
@@ -460,7 +470,8 @@ export interface ComparacionCanal {
 export function compararCanales(l: Lectura, ganar: PrecioGanar, p: Producto, com: Comisiones, reglas: Reglas): ComparacionCanal {
   const precio = ganar.precio ?? l.precioBuybox ?? l.precioNuestro
   const fba = margenA(precio, p.coste, com, reglas, 'FBA', 'fba')
-  const fbm = margenA(precio, p.coste, com, { ...reglas, envioFbm: reglas.envioFbm ?? 0 }, 'FBM', 'fbm')
+  // En FBM, el envío que paga el comprador es el de nuestra oferta si ya vamos por FBM (si vamos por FBA no se sabe cuál cobraría la plantilla)
+  const fbm = margenA(precio, p.coste, com, { ...reglas, envioFbm: reglas.envioFbm ?? 0 }, 'FBM', 'fbm', l.canalNuestro === 'FBA' ? null : l.envioNuestro)
   const rs = rivales(l, reglas)
   const fbmPuedeGanar = (l.canalBuybox != null && !esPrime(l.canalBuybox)) || !rs.some((o) => esPrime(o.c))
   let mejor: ComparacionCanal['mejor'] = null

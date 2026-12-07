@@ -181,5 +181,24 @@ console.log('\nSuelo como ganancia mínima en euros (2 dic 2026, Enrique: 7 € 
   ok('con la estrategia «margen», el doble (14 €)', lim2.suelo === precioParaGanancia(14, 46.8, com, r, 'FBM'), lim2)
 }
 
+console.log('\nEl envío que paga el comprador (7 dic 2026, Shoplamp RADIUM: 6,90 € + 3,50 € de envío)')
+{
+  const com: Comisiones = { refPct: 0.13, fba: null, fbaSiFba: 3, otras: 0 }
+  const r = { ...R, ivaPct: 21, comisionesConIva: false, envioFbm: 3.6, tasaDigital: 0.03 }
+  const antes = margenA(6.9, 2.07, com, r, 'FBM')!
+  ok('sin el envío del comprador: −0,89 € (lo que salía)', antes.importe === -0.89, antes)
+  // 10,40 / 1,21 = 8,60 − 2,07 − 0,13 × 10,40 × 1,03 − 3,60 = 1,53
+  const con = margenA(6.9, 2.07, com, r, 'FBM', 'actual', 3.5)!
+  ok('con los 3,50 que paga el comprador (IVA y comisión incluidos): 1,53 €', con.importe === 1.53, con)
+  ok('en FBA el envío del comprador no cuenta', margenA(20, 8, COM, R, 'FBA', 'actual', 3.5)!.importe === margenA(20, 8, COM, R, 'FBA')!.importe)
+  const s10 = precioParaMargen(10, 2.07, com, r, 'FBM', 3.5)!
+  ok('el suelo baja lo que paga el comprador', s10 < precioParaMargen(10, 2.07, com, r, 'FBM')!, s10)
+  ok('y al precio del suelo el margen es el pedido', margenA(s10, 2.07, com, r, 'FBM', 'actual', 3.5)!.pct >= 10 && margenA(s10 - 0.01, 2.07, com, r, 'FBM', 'actual', 3.5)!.pct < 10)
+  const g5 = precioParaGanancia(5, 2.07, com, r, 'FBM', 3.5)!
+  ok('ganancia en euros con el envío del comprador', margenA(g5, 2.07, com, r, 'FBM', 'actual', 3.5)!.importe >= 5 && margenA(g5 - 0.05, 2.07, com, r, 'FBM', 'actual', 3.5)!.importe < 5, g5)
+  const lim = limites(P({ coste: 2.07 }), L({ canalNuestro: 'FBM', envioNuestro: 3.5 }), com, { ...r, margenMinPct: 10 })
+  ok('limites() usa el envío de nuestra oferta', lim.suelo === s10, lim)
+}
+
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTodo bien')
 if (fallos) process.exit(1)

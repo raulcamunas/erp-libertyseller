@@ -164,7 +164,7 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
       dinamico: producto.dinamico, estrategia: producto.estrategia, margenMinPct: producto.margenMinPct, margenMinEur: producto.margenMinEur ?? null, gananciaMinima: gananciaMinima(producto, reglas),
       coste, costeOrigen: costeManual != null ? 'manual' : costeSb != null ? 'sellerboard' : null,
       feeRefPct: com.refPct, feeFba: com.fba, feeFbaSiFba: com.fbaSiFba,
-      calc: { ivaPct: reglas.ivaPct, comisionesConIva: reglas.comisionesConIva, envioFbm: reglas.envioFbm, tasaDigital: reglas.tasaDigital ?? 0, otras: num(e.fee_otras), costeLocal: producto.coste },
+      calc: { ivaPct: reglas.ivaPct, comisionesConIva: reglas.comisionesConIva, envioFbm: reglas.envioFbm, envioCobrado: lect.envioNuestro, tasaDigital: reglas.tasaDigital ?? 0, otras: num(e.fee_otras), costeLocal: producto.coste },
       prioridad: num(e.prioridad), precioOrigen: (e.precio_origen as string | null) ?? null, bajadasHoy: e.dia === hoyMadrid ? Number(e.dia_bajadas ?? 0) : 0, precioEnviado: num(e.precio_enviado),
       diaLecturas: Number(e.dia_lecturas ?? 0), diaGanadas: Number(e.dia_ganadas ?? 0),
       margenFba: cmp?.fba?.importe ?? null, margenFbm: cmp?.fbm?.importe ?? null, mejorCanal: cmp?.mejor ?? null, fbmPuedeGanar: cmp?.fbmPuedeGanar ?? false, canalTexto: cmp?.texto ?? null,

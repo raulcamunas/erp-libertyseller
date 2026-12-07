@@ -470,8 +470,8 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         const precioMaxHoy = nuevoDia ? null : num(est.dia_precio_max)
 
         const d = decidir(producto, lect, com, reglas, { ahora, cambiadoAt: est.cambiado_at ? Date.parse(est.cambiado_at) : null, subidoAt: est.subido_at ? Date.parse(est.subido_at) : null, bajadasHoy, precioMaxHoy })
-        const mActual = margenA(lect.precioNuestro, producto.coste, com, reglas, canal)
-        const mGanar = margenA(d.ganar.precio, producto.coste, com, reglas, canal)
+        const mActual = margenA(lect.precioNuestro, producto.coste, com, reglas, canal, 'actual', lect.envioNuestro)
+        const mGanar = margenA(d.ganar.precio, producto.coste, com, reglas, canal, 'actual', lect.envioNuestro)
         let precioNuevo = lect.precioNuestro
         let cambiadoAt = est.cambiado_at
         let subidoAt = est.subido_at
