@@ -7,6 +7,7 @@ import { esSinMigracion } from '@/lib/ads/cuenta'
 import { textoDeError } from '@/lib/sistema/error-texto'
 import { cuentasDelMotorConTrabajo, pasoDelMotor, type CuentaDelMotor } from '@/lib/ads/motor-cron'
 import { pasoHizoAlgo } from '@/lib/ads/motor-calculo'
+import { vigilarAnunciosSuspendidos } from '@/lib/ads/anuncios-suspendidos'
 
 /**
  * Un paso del motor en cada cuenta con trabajo, dentro del presupuesto de tiempo. `hizoAlgo` = algo que merezca una fila en el registro.
@@ -83,6 +84,9 @@ async function pasada(request: NextRequest) {
     const veredicto = await tocaAhora('ads-rendimiento')
     if (!veredicto.toca) return NextResponse.json({ ok: true, saltado: veredicto.motivo })
   }
+
+  // Anuncios suspendidos por Amazon → la campana (lib/ads/anuncios-suspendidos.ts): dos cuentas por pasada, cada una cada 3 h, sin fila en el registro. Nunca lanza
+  await vigilarAnunciosSuspendidos()
 
   let pendientes
   try {

@@ -323,6 +323,12 @@ export function NotificationsBell({ colapsado = false, conTareas = false }: { co
       return typeof id === 'string' && /^\d+$/.test(id) ? `/dashboard/facturacion?recordar=${id}` : '/dashboard/facturacion?pestana=cobros'
     }
 
+    // Un aviso del PPC (anuncio suspendido por Amazon, freno del agente…): se abre la cuenta en Marketing Test
+    if (notification.type === 'cuenta_aviso' && (notification.datos as { app?: unknown } | null | undefined)?.app === 'marketing-test') {
+      const url = (notification.datos as { url?: unknown }).url
+      return typeof url === 'string' && /^\/dashboard\/marketing-test(\?[\w=&%.-]*)?$/.test(url) ? url : '/dashboard/marketing-test'
+    }
+
     // Lo que toca en una cuenta de cliente: se abre su panel en Cuentas de clientes
     if (notification.type === 'cuenta_aviso') {
       const slug = (notification.datos as { slug?: unknown } | null | undefined)?.slug
