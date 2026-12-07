@@ -1,6 +1,7 @@
 /** Pruebas de lo puro de Informes Clientes: calendario, periodos y ediciones. `npx tsx lib/informes-cliente/informes.prueba.ts` */
 import { citasDelMes, diasDeLaRejilla, periodoPropuesto, planDelAnio, semanaDelAnio, tipoDeInformeDeLaSemana } from './calendario'
-import { aplicarEdiciones, esMesNatural, limpiarEdiciones, limpiarModulos, modulosPorDefecto, seccionAplica, type InformeCliente } from './tipos'
+import { aplicarEdiciones, esMesNatural, limpiarEdiciones, limpiarModulos, modulosPorDefecto, motorDePrecios, seccionAplica, type InformeCliente } from './tipos'
+import { dentroDelPeriodo, mismoCliente, ordenarCandidatas, type TareaCandidata } from './tareas'
 import { clasificarAccion, desgloseDe, motivoParaElCliente, type FilaDelRegistro } from './acciones'
 
 let fallos = 0
@@ -85,6 +86,29 @@ const muchas = [...Array.from({ length: 5 }, (_, i) => clasificarAccion(fila({ a
 const des = desgloseDe(muchas, 3)
 ok('desglose: total, por tipo ordenado y con hasta 3 ejemplos', des.total === 7 && des.porTipo[0].tipo === 'negativa' && des.porTipo[0].cantidad === 5 && des.porTipo[0].ejemplos.length <= 3)
 ok('desglose: la muestra respeta el tope', des.muestra.length <= 3 && des.muestra.length > 0)
+
+/* ---------- tareas de Tareas Clientes en el informe (7 dic 2026) ---------- */
+ok('mismo cliente: igual sin tildes ni mayúsculas', mismoCliente('ShoesF', 'SHOESF') && mismoCliente('Farmacia Garrachón', 'farmacia garrachon'))
+ok('mismo cliente: uno empieza por el otro', mismoCliente('YO by Yolanda', 'YO by YOLANDA HERNÁNDEZ'))
+ok('mismo cliente: un nombre corto no casa con todo', !mismoCliente('Yo', 'YO by Yolanda') && !mismoCliente('', 'ShoesF'))
+ok('mismo cliente: dos distintos no casan', !mismoCliente('Entrais', 'ShoesF'))
+const cand = (id: string, x: Partial<TareaCandidata>): TareaCandidata => ({ id, titulo: id, area: null, estado: 'En curso', hecha: false, enPeriodo: false, tocada: null, ...x })
+const orden = ordenarCandidatas([cand('a', {}), cand('b', { hecha: true, tocada: '2026-11-02' }), cand('c', { hecha: true, enPeriodo: true, tocada: '2026-11-03' }), cand('d', { hecha: true, tocada: '2026-11-20' })])
+ok('candidatas: las cerradas en el periodo primero, luego las hechas recientes, y al final las abiertas', orden.map((t) => t.id).join() === 'c,d,b,a')
+ok('dentro del periodo: días incluidos', dentroDelPeriodo('2026-11-30T22:00:00Z', '2026-11-01', '2026-11-30') && !dentroDelPeriodo('2026-12-01T00:00:00Z', '2026-11-01', '2026-11-30') && !dentroDelPeriodo(null, '2026-11-01', '2026-11-30'))
+const et = limpiarEdiciones({ tareas: [{ id: 't1', texto: '  Títulos de 12 fichas revisados ', area: 'SEO' }, { id: 't1', texto: 'repetida' }, { id: 't2', texto: '' }, { texto: 'sin id' }] })
+ok('limpiar tareas: sin repetidas ni sin id', et.tareas?.length === 2 && et.tareas[0].id === 't1')
+const dt = aplicarEdiciones(base, et)
+ok('aplicar tareas: las vacías no salen', dt.trabajo.tareas?.length === 1 && dt.trabajo.tareas[0].texto.trim() === 'Títulos de 12 fichas revisados')
+ok('aplicar tareas: una línea en «Cómo ha ido» si no se han tocado los puntos', dt.lectura.puntos.some((p) => p.startsWith('El equipo de Liberty Seller ha completado 1 tarea en la cuenta en el periodo: títulos de 12 fichas revisados')))
+ok('aplicar tareas: con los puntos editados, no se añade nada', aplicarEdiciones(base, { ...et, puntos: ['x'] }).lectura.puntos.join() === 'x')
+ok('aplicar tareas: sin tareas, «Cómo ha ido» igual', aplicarEdiciones(base, { titular: 'T' }).lectura.puntos.join() === 'a,b')
+
+/* ---------- el motor de precios: solo si es nuestro ---------- */
+const bb = { ofertas: 10, nuestras: 4, pct: 0.4, ganadas: 756, perdidas: 700, cambiosPrecio: 30, subidas: 10, bajadas: 20, ejemplos: [], leidoAt: null }
+ok('motor en simulación: no es nuestro aunque haya cambios de precio', !motorDePrecios({ ...bb, motorActivo: false }))
+ok('motor activo: sí', motorDePrecios({ ...bb, motorActivo: true }))
+ok('informes de antes (sin el dato): cuenta si hubo cambios', motorDePrecios(bb) && !motorDePrecios({ ...bb, cambiosPrecio: 0 }) && !motorDePrecios(null))
 
 if (fallos) {
   console.error(`${fallos} fallos`)

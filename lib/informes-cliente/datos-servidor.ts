@@ -42,6 +42,7 @@ import {
   entero,
   euros,
   modulosPorDefecto,
+  motorDePrecios,
   seccionAplica,
 } from './tipos'
 
@@ -833,7 +834,8 @@ export async function informeCliente(
     })
   // Los cambios de precio del motor son trabajo del periodo, como los de la publicidad
   const bbx = reventa?.buybox
-  if (bbx && bbx.cambiosPrecio > 0 && quiere('trabajo')) {
+  // Solo si los pone NUESTRO motor (activo y con productos en dinámico): si no, esos cambios los ha hecho otro (el repricer de Amazon, a mano…)
+  if (bbx && motorDePrecios(bbx) && bbx.cambiosPrecio > 0 && quiere('trabajo')) {
     hecho.unshift({
       clave: 'precios',
       titulo: 'Precios ajustados',

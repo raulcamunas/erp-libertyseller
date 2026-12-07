@@ -57,6 +57,12 @@ async function buyBox(s: Servicio, p: { conexiones: string[]; desde: string; has
         .range(d, d + 999),
     ),
   ])
+  // ¿Pone precios nuestro motor? Vigilando, en modo activo y con algún producto en dinámico (si no, la Buy Box la mueve otro: el repricer de Amazon, a mano…)
+  const [{ data: configs }, { count: dinamicos }] = await Promise.all([
+    s.from('bb_config').select('vigilar, modo').in('connection_id', p.conexiones),
+    s.from('bb_productos').select('sku', { count: 'exact', head: true }).in('connection_id', p.conexiones).eq('dinamico', true),
+  ])
+  const motorActivo = ((configs ?? []) as Array<{ vigilar: boolean; modo: string }>).some((c) => c.vigilar && c.modo === 'activo') && (dinamicos ?? 0) > 0
   const estados = todosEstados.filter((e) => !fuera(e.sku))
   const eventos = todosEventos.filter((e) => !fuera(e.sku))
   for (const e of estados)
@@ -84,6 +90,7 @@ async function buyBox(s: Servicio, p: { conexiones: string[]; desde: string; has
     bajadas: bajadas.length,
     ejemplos,
     leidoAt: ultima,
+    motorActivo,
   }
 }
 

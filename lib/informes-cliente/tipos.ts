@@ -43,6 +43,12 @@ export interface DatosReventa {
     bajadas: number
     ejemplos: Array<{ producto: string; antes: number; despues: number }>
     leidoAt: string | null
+    /**
+     * ¿Pone precios NUESTRO motor? (bb_config en modo «activo», vigilando, con productos en dinámico). Si no —ShoesF el 7 dic 2026: en simulación y con el
+     * repricer de Amazon puesto—, la Buy Box que se gana o se pierde no es trabajo nuestro y el informe no la enseña (Raúl: «la 3 no la entiendo»).
+     * Los informes de antes no lo traen: se toma por activo si cambió algún precio.
+     */
+    motorActivo?: boolean
   } | null
   stock: {
     referencias: number
@@ -294,6 +300,8 @@ export interface InformeCliente {
     fichas: CambioDeFicha[]
     /** Mensual: las fichas cambiadas en las semanas de antes que ya se pueden medir y han mejorado */
     resultadosFichas?: Array<{ producto: string; fecha: string; texto: string }>
+    /** Las tareas de Tareas Clientes que el gestor ha añadido al editar (con su texto para el cliente). Nunca salen solas: los títulos son internos */
+    tareas?: TareaDelInforme[]
   }
 
   /** Brand Analytics. Null en el semanal o si no hay datos */
@@ -394,6 +402,15 @@ export function limpiarModulos(x: unknown): Seccion[] | null {
 }
 
 /** Lo hecho fuera del ERP que añade el gestor (lo mismo que `extra` de los informes de antes) */
+/** Una tarea del equipo que sale en el informe, con el texto que ha escrito el gestor */
+export interface TareaDelInforme {
+  /** El id en Tareas Clientes (para no añadirla dos veces) */
+  id: string
+  texto: string
+  /** Su departamento (OPERATIVA, STOCK…), como etiqueta. Opcional */
+  area?: string | null
+}
+
 export interface TrabajoExtra {
   titulo: string
   cantidad: number
@@ -412,6 +429,8 @@ export interface Ediciones {
   /** Por clave de cada tarjeta de «El trabajo del periodo» */
   trabajo?: Record<string, { titulo?: string; porque?: string; resultado?: string | null; oculto?: boolean }>
   extra?: TrabajoExtra[]
+  /** Tareas de Tareas Clientes que el gestor ha añadido (las elige él: los títulos de las tareas son internos) */
+  tareas?: TareaDelInforme[]
   nota?: { titulo: string; texto: string } | null
 }
 
@@ -450,6 +469,14 @@ export function limpiarEdiciones(e: unknown): Ediciones {
       .map((l) => ({ titulo: recorta(l?.titulo, 120).trim(), cantidad: Math.max(0, Math.min(9999, Math.round(Number(l?.cantidad) || 0))), porque: recorta(l?.porque, 300).trim() }))
       .filter((l) => l.titulo)
       .slice(0, 12)
+  if (Array.isArray(x.tareas)) {
+    const vistas = new Set<string>()
+    out.tareas = (x.tareas as Array<Record<string, unknown>>)
+      .map((t) => ({ id: recorta(t?.id, 60).trim(), texto: recorta(t?.texto, 200).trim(), area: typeof t?.area === 'string' && t.area.trim() ? recorta(t.area, 40).trim() : null }))
+      // Se guardan también las de texto vacío (el gestor puede estar reescribiéndolo): no salen en el informe (aplicarEdiciones las quita)
+      .filter((t) => t.id && !vistas.has(t.id) && Boolean(vistas.add(t.id)))
+      .slice(0, 30)
+  }
   if (x.nota && typeof x.nota === 'object') {
     const n = x.nota as Record<string, unknown>
     const texto = recorta(n.texto, 2000).trim()
@@ -469,14 +496,25 @@ export function aplicarEdiciones(d: InformeCliente, e: Ediciones | null | undefi
     })
   const extra = (e.extra ?? []).map((l, i) => ({ clave: `extra-${i}`, titulo: l.titulo, singular: l.titulo, porque: l.porque, cantidad: l.cantidad, ejemplos: [], resultado: null, ahorro: null }))
   const todo = [...hecho, ...extra]
+  const tareas = (e.tareas ?? []).filter((t) => t.texto.trim())
+  // Con tareas añadidas y «Cómo ha ido» sin tocar, se cuenta en una línea, después de lo del trabajo (lo primero si no hay)
+  let puntos = e.puntos ?? d.lectura.puntos
+  if (!e.puntos && tareas.length) {
+    const linea = `El equipo de Liberty Seller ha completado ${tareas.length === 1 ? '1 tarea' : `${tareas.length} tareas`} en la cuenta en el periodo${tareas.length <= 2 ? `: ${tareas.map((t) => primeraEnMinuscula(t.texto.replace(/\.$/, ''))).join(' y ')}` : ''}.`
+    const tras = puntos.findIndex((p) => /^(Liberty Seller ha|Ha salido|Han salido)/.test(p))
+    puntos = tras < 0 ? [linea, ...puntos] : [...puntos.slice(0, tras + 1), linea, ...puntos.slice(tras + 1)]
+  }
   return {
     ...d,
-    lectura: { ...d.lectura, titular: e.titular?.trim() || d.lectura.titular, puntos: e.puntos ?? d.lectura.puntos },
-    trabajo: { ...d.trabajo, hecho: todo, total: todo.reduce((a, h) => a + h.cantidad, 0) },
+    lectura: { ...d.lectura, titular: e.titular?.trim() || d.lectura.titular, puntos },
+    trabajo: { ...d.trabajo, hecho: todo, total: todo.reduce((a, h) => a + h.cantidad, 0), tareas },
     ocultas: e.ocultas ?? [],
     nota: e.nota ?? null,
   }
 }
+
+/** «Revisar el catálogo» → «revisar el catálogo», sin tocar siglas ni nombres («FBA», «Amazon») */
+const primeraEnMinuscula = (t: string) => (/^[A-ZÁÉÍÓÚÑ][a-záéíóúñü]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)
 
 /** PURO. ¿Del 1 al último día de un mismo mes? */
 export function esMesNatural(desde: string, hasta: string): boolean {
@@ -488,6 +526,9 @@ export function esMesNatural(desde: string, hasta: string): boolean {
 /* ------------------------------------------------------------------ */
 /* Cálculos pequeños, iguales en la web, el PDF y el correo            */
 /* ------------------------------------------------------------------ */
+
+/** ¿La Buy Box de esta cuenta la mueve nuestro motor de precios? Los informes de antes no traen `motorActivo`: activo si cambió algún precio */
+export const motorDePrecios = (bb: DatosReventa['buybox'] | null | undefined): boolean => Boolean(bb && (bb.motorActivo ?? bb.cambiosPrecio > 0))
 
 export const acosDe = (p: Pick<CifrasPublicidad, 'gasto' | 'ventas'>) => (p.ventas > 0 ? p.gasto / p.ventas : null)
 export const roasDe = (p: Pick<CifrasPublicidad, 'gasto' | 'ventas'>) => (p.gasto > 0 ? p.ventas / p.gasto : null)

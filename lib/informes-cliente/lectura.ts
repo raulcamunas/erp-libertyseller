@@ -8,7 +8,7 @@
  *   · Nada que abra preguntas innecesarias: sin «lo que señalan los datos» ni avisos (se quitaron el 4 dic 2026).
  *   · Sin jerga: ni ACoS, ni TACOS, ni «negativizar», ni nombres de campaña internos.
  */
-import { acosDe, entero, euros, porcentaje, variacion, mesLargo, type InformeCliente } from './tipos'
+import { acosDe, entero, euros, motorDePrecios, porcentaje, variacion, mesLargo, type InformeCliente } from './tipos'
 
 const pctAbs = (v: number | null) => (v == null ? '—' : porcentaje(Math.abs(v), 0))
 const lista = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`)
@@ -77,15 +77,8 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
     puntos.push(
       `Liberty Seller ha ${reventa ? 'vigilado la cuenta' : 'analizado la publicidad'} a diario y ha aplicado ${n} ${n === 1 ? 'optimización' : 'optimizaciones'}${partes.length ? `: ${lista(partes)}` : ''}${d.trabajo.fichas.length ? `, además de actualizar ${d.trabajo.fichas.length} ${d.trabajo.fichas.length === 1 ? 'ficha' : 'fichas'}` : ''}.${ahorro ? ` Solo con las búsquedas excluidas se dejan de gastar unos ${euros(ahorro)} cada dos semanas en clics que no vendían.` : ''}`,
     )
-  } else {
-    // Solo lo que de verdad se sigue en esta cuenta (si no hay Buy Box vigilada ni plan de stock, no se nombran)
-    const seguido = [d.reventa?.buybox ? 'precios y Buy Box' : null, d.reventa?.stock ? 'stock' : null].filter((x): x is string => Boolean(x))
-    puntos.push(
-      reventa
-        ? `Liberty Seller ha revisado la cuenta a diario${seguido.length ? `: ${lista(seguido)}` : ''}; en el periodo no ha hecho falta aplicar cambios.`
-        : 'Liberty Seller ha revisado la cuenta a diario; la publicidad no ha necesitado cambios en el periodo.',
-    )
   }
+  // Sin optimizaciones no se dice nada: «no ha hecho falta aplicar cambios» suena a que no se ha hecho nada (Raúl, 7 dic 2026: «la 1 no la ponemos»)
   if (envios && envios.cantidad > 0)
     puntos.push(`${envios.cantidad === 1 ? 'Ha salido 1 envío' : `Han salido ${envios.cantidad} envíos`} a los almacenes de Amazon${envios.desglose?.length ? ` (${envios.desglose[0]})` : ''}.`)
 
@@ -122,13 +115,20 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
     const v = variacion(m.actual.ventas, m.anterior.ventas)
     if (v != null && v >= 0.05 && m.actual.ventas >= 100 && d.negocio.mercados.length > 1) logros.push({ peso: 55, texto: `${m.nombre} crece un ${pctAbs(v)}, hasta ${euros(m.actual.ventas)}.` })
   }
-  // Reventa: Buy Box y stock, lo que de verdad decide la venta en una cuenta así
+  // Reventa: la Buy Box, SOLO si la mueve nuestro motor de precios (si no, lo que se gana o se pierde no es trabajo nuestro: ShoesF, 7 dic 2026).
+  // Del stock no se dice nada: lo que falta se lee como un problema (Raúl, 7 dic 2026: «no poner que hay cosas sin stock»)
   const bb = d.reventa?.buybox
-  if (bb?.pct != null && bb.pct >= 0.5) logros.push({ peso: 92, texto: `La cuenta tiene la Buy Box en el ${porcentaje(bb.pct, 0)} de sus ofertas (${entero(bb.nuestras)} de ${entero(bb.ofertas)}).` })
-  if (bb && bb.ganadas > 0) logros.push({ peso: 86, texto: `El motor de precios recuperó la Buy Box ${bb.ganadas} ${bb.ganadas === 1 ? 'vez' : 'veces'} en el periodo, ajustando ${bb.cambiosPrecio} ${bb.cambiosPrecio === 1 ? 'precio' : 'precios'}.` })
-  const st = d.reventa?.stock
-  if (st?.coberturaDias != null && st.coberturaDias >= 20) logros.push({ peso: 72, texto: `Hay stock en Amazon para unos ${entero(st.coberturaDias)} días de venta (la mitad de las referencias, más).` })
-  if (st && st.deCamino > 0) logros.push({ peso: 62, texto: `${entero(st.deCamino)} unidades van de camino a los almacenes de Amazon.` })
+  if (motorDePrecios(bb) && bb) {
+    if (bb.pct != null && bb.pct >= 0.5) logros.push({ peso: 92, texto: `La cuenta tiene la Buy Box en el ${porcentaje(bb.pct, 0)} de sus ofertas (${entero(bb.nuestras)} de ${entero(bb.ofertas)}).` })
+    if (bb.cambiosPrecio > 0)
+      logros.push({
+        peso: 86,
+        texto: `El motor de precios de Liberty Seller ha ajustado ${entero(bb.cambiosPrecio)} ${bb.cambiosPrecio === 1 ? 'precio' : 'precios'} en el periodo${bb.subidas > 0 && bb.bajadas > 0 ? ` (${entero(bb.subidas)} ${bb.subidas === 1 ? 'subida' : 'subidas'} donde había margen y ${entero(bb.bajadas)} ${bb.bajadas === 1 ? 'bajada' : 'bajadas'} para recuperar la Buy Box)` : ''}.`,
+      })
+  }
+  // El beneficio, cuando sube (lo que baja no se destaca)
+  const vBen = a.beneficio != null && a.beneficio > 0 && b.beneficio != null && b.beneficio > 0 ? variacion(a.beneficio, b.beneficio) : null
+  if (vBen != null && vBen >= 0.05 && a.beneficio != null) logros.push({ peso: 88, texto: `El beneficio neto sube un ${pctAbs(vBen)}, hasta ${euros(a.beneficio)}.` })
   const organica = a.ventas > 0 && a.ventasPublicidad > 0 ? 1 - a.ventasPublicidad / a.ventas : null
   if (!reventa && organica != null && organica >= 0.5) logros.push({ peso: 50, texto: `El ${porcentaje(organica, 0)} de la venta llega sin anuncio, de forma orgánica.` })
   const vGasto = variacion(pa.gasto, pb.gasto)

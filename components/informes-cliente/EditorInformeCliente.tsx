@@ -11,6 +11,7 @@ import { correoDelInforme } from '@/lib/informes-cliente/correo'
 import { aplicarEdiciones, periodoEnTexto, SECCIONES, seccionAplica, TITULO, type Ediciones, type InformeCliente, type Seccion, type TextosDelCorreo, type TrabajoExtra } from '@/lib/informes-cliente/tipos'
 import type { InformeCompleto } from '@/lib/informes-cliente/servidor'
 import { InformeClienteDoc } from './InformeClienteDoc'
+import { TareasDelInforme } from './TareasDelInforme'
 import { ESTADO_CITA, haceRato, imprimirInforme, pedir, TONO_TIPO } from './comun'
 
 /**
@@ -296,6 +297,8 @@ export function EditorInformeCliente({ id }: { id: string }) {
                     <Boton tamano="sm" variante="fantasma" icono={Plus} onClick={() => ponerExtra([...extra, { titulo: '', cantidad: 1, porque: '' }])}>
                       Añadir trabajo hecho fuera del ERP
                     </Boton>
+
+                    <TareasDelInforme informeId={inf.id} tareas={ediciones.tareas ?? []} cambiar={(t) => editar((e) => ({ ...e, tareas: t }))} />
                   </div>
                 </Bloque>
               )}
