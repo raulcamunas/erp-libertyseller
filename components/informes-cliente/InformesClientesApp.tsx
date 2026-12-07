@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, FileChartColumn, ListChecks, Loader2, Plus, Search, UsersRound } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, FileChartColumn, ListChecks, Loader2, Mail, Plus, Search, Settings2, UsersRound } from 'lucide-react'
 import { Boton, CabeceraDeModulo, EstadoVacio, Insignia, PanelLateral, Pestanas, Segmentado } from '@/components/ui-ls'
 import { periodoPropuesto, planDelAnio, semanaDelAnio, tipoDeInformeDeLaSemana, type Cita } from '@/lib/informes-cliente/calendario'
 import type { FichaInforme } from '@/lib/informes-cliente/servidor'
-import type { TipoInforme } from '@/lib/informes-cliente/tipos'
+import { EXPLICA_ENFOQUE, NOMBRE_ENFOQUE, type Enfoque, type TipoInforme } from '@/lib/informes-cliente/tipos'
 import { ESTADO_CITA, fechaCorta, haceRato, NOMBRE_TIPO, nombreMes, pedir, periodoCorto, TONO_TIPO, type EstadoCita } from './comun'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { lunesDe } from '@/lib/cuentas/ciclo'
@@ -26,6 +26,7 @@ interface ClienteFila {
   cicloInicio: string | null
   responsable: string | null
   correoInformes: string | null
+  enfoque?: Enfoque | null
 }
 interface Inicio {
   mes: string
@@ -38,7 +39,7 @@ interface Inicio {
   esAdmin: boolean
   hoy: string
 }
-type Pestana = 'calendario' | 'informes' | 'accesos'
+type Pestana = 'calendario' | 'informes' | 'config' | 'accesos'
 
 const DIA = 86_400_000
 const masDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * DIA).toISOString().slice(0, 10)
@@ -125,6 +126,7 @@ export function InformesClientesApp() {
             opciones={[
               { id: 'calendario', texto: 'Calendario', icono: CalendarDays },
               { id: 'informes', texto: 'Informes', icono: ListChecks, cuenta: datos?.informes.filter((i) => i.estado === 'borrador').length || undefined },
+              { id: 'config', texto: 'Configuración', icono: Settings2 },
               { id: 'accesos', texto: 'Accesos de clientes', icono: UsersRound },
             ]}
           />
@@ -147,6 +149,8 @@ export function InformesClientesApp() {
         <Calendario datos={datos} mes={mes ?? datos.mes} cargando={cargando} onMes={(m) => void cargar(m)} preparando={preparando} onPreparar={preparar} onAbrir={(i) => router.push(rutaDelInforme(i))} />
       ) : pestana === 'informes' ? (
         <ListaDeInformes informes={datos.informes} clientes={datos.clientes} onNuevo={abrirNuevo} />
+      ) : pestana === 'config' ? (
+        <Configuracion onCambio={() => void cargar(mes)} />
       ) : (
         <Accesos clientes={datos.clientes} />
       )}
@@ -221,12 +225,13 @@ function Aviso({ children }: { children: React.ReactNode }) {
 /* Calendario                                                          */
 /* ------------------------------------------------------------------ */
 
-type Celda = { clave: string; cliente: string; tipo: TipoInforme; estado: EstadoCita; periodo: string; responsable: string | null; accion: () => void }
+type Celda = { clave: string; cliente: string; tipo: TipoInforme; estado: EstadoCita; periodo: string; responsable: string | null; enfoque?: Enfoque | null; accion: () => void }
 const ORDEN_ESTADO: Record<EstadoCita, number> = { atrasado: 0, pendiente: 1, borrador: 2, publicado: 3, programado: 4 }
 
 function Calendario({ datos, mes, cargando, onMes, preparando, onPreparar, onAbrir }: { datos: Inicio; mes: string; cargando: boolean; onMes: (m: string) => void; preparando: string | null; onPreparar: (p: { amazonClientId: string; tipo: TipoInforme; desde: string; hasta: string }, clave: string) => void; onAbrir: (i: FichaInforme) => void }) {
   const [buscar, setBuscar] = useState('')
   const responsableDe = useMemo(() => new Map(datos.clientes.map((c) => [c.amazonClientId, c.responsable])), [datos.clientes])
+  const enfoqueDe = useMemo(() => new Map(datos.clientes.map((c) => [c.amazonClientId, c.enfoque ?? null])), [datos.clientes])
   const q = buscar.trim().toLowerCase()
 
   // Cada día de la rejilla con lo que toca: las citas del ciclo (con su informe si ya existe) y los informes hechos a mano, el día después de su `hasta`
@@ -247,6 +252,7 @@ function Calendario({ datos, mes, cargando, onMes, preparando, onPreparar, onAbr
         estado,
         periodo: periodoCorto(c.desde, c.hasta),
         responsable: responsableDe.get(c.amazonClientId) ?? null,
+        enfoque: enfoqueDe.get(c.amazonClientId) ?? null,
         accion: () => (inf ? onAbrir(inf) : estado === 'programado' ? toast.info(`Se podrá preparar a partir del ${fechaCorta(c.dia)}: el periodo acaba el ${fechaCorta(c.hasta)}.`) : onPreparar({ amazonClientId: c.amazonClientId, tipo: c.tipo, desde: c.desde, hasta: c.hasta }, clave)),
       })
     }
@@ -257,7 +263,7 @@ function Calendario({ datos, mes, cargando, onMes, preparando, onPreparar, onAbr
       poner(dia, { clave: i.id, cliente: i.cliente, tipo: i.tipo, estado: i.estado === 'publicado' ? 'publicado' : 'borrador', periodo: periodoCorto(i.desde, i.hasta), responsable: responsableDe.get(i.amazonClientId) ?? null, accion: () => onAbrir(i) })
     }
     return m
-  }, [datos, q, responsableDe, onAbrir, onPreparar])
+  }, [datos, q, responsableDe, enfoqueDe, onAbrir, onPreparar])
 
   const semanas = datos.rejilla.filter((_, i) => i % 7 === 0)
   const porSemana = useMemo(() => {
@@ -407,6 +413,7 @@ function ChipDeInforme({ c, cargando }: { c: Celda; cargando: boolean }) {
         <span className="block truncate text-[13.5px] font-semibold text-[var(--ls-t1)]">{c.cliente}</span>
         <span className="block truncate text-[12px] text-[var(--ls-t3)]">
           <span style={{ color: tono }}>{NOMBRE_TIPO[c.tipo]}</span> · {c.periodo}
+          {c.enfoque ? ` · ${c.enfoque === 'reventa' ? 'Reventa' : c.enfoque === 'marca_propia' ? 'Marca propia' : 'Mixto'}` : ''}
           {c.responsable ? ` · ${c.responsable.split(' ')[0]}` : ''}
         </span>
       </span>
@@ -582,5 +589,169 @@ function Accesos({ clientes }: { clientes: ClienteFila[] }) {
         </div>
       </PanelLateral>
     </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Configuración                                                       */
+/* ------------------------------------------------------------------ */
+
+interface ConfigFila {
+  amazonClientId: string
+  nombre: string
+  correoInformes: string
+  config: { enfoque: Enfoque | null; enfoqueEfectivo: Enfoque; enfoqueDeLaCuenta: Enfoque; activo: boolean; semanal: boolean; quincenal: boolean; mensual: boolean }
+}
+
+/**
+ * LA CONFIGURACIÓN DE INFORMES (7 dic 2026, migración 377): desde qué buzón salen los correos y, cliente a cliente, el enfoque (marca propia, reventa o
+ * mixto), qué informes recibe y a quién se mandan. Cada cambio se guarda al momento.
+ */
+function Configuracion({ onCambio }: { onCambio: () => void }) {
+  const [d, setD] = useState<{ clientes: ConfigFila[]; remitente: string | null; buzones: Array<{ id: string; direccion: string }>; falta377: boolean; esAdmin: boolean } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [buscar, setBuscar] = useState('')
+  const cargar = useCallback(() => {
+    pedir<NonNullable<typeof d>>('/api/informes-clientes?que=config')
+      .then((x) => (setD(x), setError(null)))
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+  }, [])
+  useEffect(cargar, [cargar])
+
+  const guardar = async (cuerpo: Record<string, unknown>, ok = 'Guardado') => {
+    try {
+      await pedir('/api/informes-clientes', { method: 'POST', body: JSON.stringify(cuerpo) })
+      toast.success(ok)
+      cargar()
+      onCambio()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se ha podido guardar')
+    }
+  }
+  const poner = (c: ConfigFila, cambio: Partial<ConfigFila['config']>) => {
+    setD((x) => (x ? { ...x, clientes: x.clientes.map((y) => (y.amazonClientId === c.amazonClientId ? { ...y, config: { ...y.config, ...cambio } } : y)) } : x))
+    void guardar({ accion: 'config', amazonClientId: c.amazonClientId, ...cambio })
+  }
+
+  if (error) return <Aviso>{error}</Aviso>
+  if (!d)
+    return (
+      <div className="flex items-center gap-2 py-10 text-[13px] text-[var(--ls-t3)]">
+        <Loader2 className="h-4 w-4 animate-spin" /> Cargando la configuración…
+      </div>
+    )
+  const q = buscar.trim().toLowerCase()
+  const lista = d.clientes.filter((c) => !q || c.nombre.toLowerCase().includes(q))
+  const remitente = d.buzones.find((b) => b.id === d.remitente)
+
+  return (
+    <div className="flex flex-col gap-4">
+      {d.falta377 && <Aviso>Falta lanzar la <b>migración 377</b> en Supabase: hasta entonces no se guarda la configuración y todos los clientes reciben los tres informes.</Aviso>}
+
+      {/* El buzón de los informes */}
+      <section className="flex flex-wrap items-center gap-3 rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-4">
+        <span className="flex h-9 w-9 items-center justify-center rounded-[10px]" style={{ background: 'color-mix(in srgb, #F26212 14%, transparent)', color: '#F26212' }}>
+          <Mail className="h-4 w-4" />
+        </span>
+        <div className="min-w-[220px] flex-1">
+          <div className="text-[13.5px] font-semibold text-[var(--ls-t1)]">Buzón de los informes</div>
+          <div className="text-[12.5px] text-[var(--ls-t3)]">Desde aquí salen todos los correos de los informes, los envíe quien los envíe. Sin elegir, sale desde el buzón de quien lo envía.</div>
+        </div>
+        {d.esAdmin ? (
+          <select
+            value={d.remitente ?? ''}
+            onChange={(e) => void guardar({ accion: 'remitente', buzonId: e.target.value || null }, e.target.value ? 'Los informes saldrán desde ese buzón' : 'Los informes saldrán desde el buzón de quien los envía')}
+            className={`${CAMPO} w-auto min-w-[260px]`}
+          >
+            <option value="">El de quien envía cada informe</option>
+            {d.buzones.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.direccion}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="text-[13px] font-medium text-[var(--ls-t1)]">{remitente?.direccion ?? 'El de quien envía cada informe'}</span>
+        )}
+        {d.esAdmin && !d.buzones.some((b) => /^informes@/i.test(b.direccion)) && <p className="w-full text-[12px] text-[var(--ls-t4)]">¿Aún no está informes@libertyseller.es? Conéctalo en Correo › Conectar buzón y luego elígelo aquí.</p>}
+      </section>
+
+      {/* Qué lleva cada enfoque */}
+      <div className="grid gap-2 sm:grid-cols-3">
+        {(['marca_propia', 'reventa', 'mixto'] as Enfoque[]).map((e) => (
+          <div key={e} className="rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-4 py-3">
+            <div className="text-[13px] font-semibold text-[var(--ls-t1)]">{NOMBRE_ENFOQUE[e]}</div>
+            <div className="text-[12px] leading-[1.45] text-[var(--ls-t3)]">{EXPLICA_ENFOQUE[e]}. {e === 'reventa' ? 'Sin cuota de mercado ni competencia: el producto no es suyo.' : e === 'marca_propia' ? 'Con el ranking (BSR) de cada producto.' : 'Para quien revende y tiene marca.'}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex items-center">
+        <label className="ml-auto flex h-9 items-center gap-2 rounded-[11px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-3">
+          <Search className="h-[14px] w-[14px] text-[var(--ls-t4)]" />
+          <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar cliente" className="w-[160px] bg-transparent text-[13px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)]" />
+        </label>
+      </div>
+
+      {/* Cliente a cliente */}
+      <div className="overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]">
+        {lista.map((c) => {
+          const cf = c.config
+          return (
+            <div key={c.amazonClientId} className={`flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--ls-linea)] px-4 py-3 last:border-b-0 ${cf.activo ? '' : 'opacity-60'}`}>
+              <div className="w-[170px] min-w-0">
+                <div className="truncate text-[13.5px] font-semibold text-[var(--ls-t1)]">{c.nombre}</div>
+                <div className="text-[11.5px] text-[var(--ls-t4)]">{cf.activo ? 'Recibe informes' : 'No recibe informes'}</div>
+              </div>
+              <label className="flex flex-col gap-1">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[var(--ls-t4)]">Enfoque</span>
+                <select value={cf.enfoque ?? ''} onChange={(e) => poner(c, { enfoque: (e.target.value || null) as Enfoque | null })} className={`${CAMPO} h-9 w-[230px]`} disabled={d.falta377}>
+                  <option value="">Según la cuenta ({NOMBRE_ENFOQUE[cf.enfoqueDeLaCuenta]})</option>
+                  {(['marca_propia', 'reventa', 'mixto'] as Enfoque[]).map((e) => (
+                    <option key={e} value={e}>
+                      {NOMBRE_ENFOQUE[e]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex flex-col gap-1">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[var(--ls-t4)]">Recibe</span>
+                <div className="flex flex-wrap gap-[6px]">
+                  <Interruptor texto="Informes" on={cf.activo} onClick={() => poner(c, { activo: !cf.activo })} desactivado={d.falta377} />
+                  {(['semanal', 'quincenal', 'mensual'] as const).map((t) => (
+                    <Interruptor key={t} texto={NOMBRE_TIPO[t]} on={cf[t]} onClick={() => poner(c, { [t]: !cf[t] })} desactivado={d.falta377 || !cf.activo} />
+                  ))}
+                </div>
+              </div>
+              <label className="flex min-w-[220px] flex-1 flex-col gap-1">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[var(--ls-t4)]">Para (correos del cliente)</span>
+                <input
+                  defaultValue={c.correoInformes}
+                  placeholder="cliente@empresa.com, otro@empresa.com"
+                  onBlur={(e) => e.target.value.trim() !== (c.correoInformes ?? '').trim() && void guardar({ accion: 'config', amazonClientId: c.amazonClientId, correoInformes: e.target.value }, 'Destinatarios guardados')}
+                  className={`${CAMPO} h-9`}
+                />
+              </label>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function Interruptor({ texto, on, onClick, desactivado }: { texto: string; on: boolean; onClick: () => void; desactivado?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={desactivado}
+      aria-pressed={on}
+      className="inline-flex h-8 items-center gap-[6px] rounded-full border px-3 text-[12.5px] font-medium transition-colors disabled:opacity-40"
+      style={on ? { borderColor: 'color-mix(in srgb, #F26212 55%, var(--ls-linea))', background: 'color-mix(in srgb, #F26212 14%, transparent)', color: 'var(--ls-t1)' } : { borderColor: 'var(--ls-linea)', color: 'var(--ls-t3)' }}
+    >
+      <span className="h-[7px] w-[7px] rounded-full" style={{ background: on ? '#F26212' : 'var(--ls-t4)' }} />
+      {texto}
+    </button>
   )
 }

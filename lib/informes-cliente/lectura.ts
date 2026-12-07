@@ -43,7 +43,9 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
 
   /* ---------- titular: siempre con lo que suma ---------- */
   const n = d.trabajo.total
-  const trabajoTxt = n > 0 ? `${n} ${n === 1 ? 'optimización aplicada' : 'optimizaciones aplicadas'} en la publicidad` : null
+  const reventa = d.enfoque === 'reventa' || d.enfoque === 'mixto'
+  const donde = reventa ? 'en la cuenta' : 'en la publicidad'
+  const trabajoTxt = n > 0 ? `${n} ${n === 1 ? 'optimización aplicada' : 'optimizaciones aplicadas'} ${donde}` : null
   let titular: string
   if (vVentas != null && vVentas >= 0.02) titular = `${sujeto} con ${euros(a.ventas)} vendidos, un ${pctAbs(vVentas)} más que ${anteriorCorto}${destacadoMes ? `: ${destacadoMes}` : ''}.`
   else if (vVentas != null && vVentas > -0.02) titular = `${sujeto} con ${euros(a.ventas)} vendidos, en línea con ${anteriorCorto}${trabajoTxt ? `, y ${trabajoTxt}` : ''}.`
@@ -61,10 +63,10 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
       .map((h) => (h.cantidad === 1 ? `1 ${h.singular}` : `${h.cantidad} ${h.titulo.charAt(0).toLowerCase()}${h.titulo.slice(1)}`))
     const ahorro = d.trabajo.hecho.find((h) => h.ahorro != null)?.ahorro ?? null
     puntos.push(
-      `Liberty Seller ha analizado la publicidad a diario y ha aplicado ${n} ${n === 1 ? 'optimización' : 'optimizaciones'}${partes.length ? `: ${lista(partes)}` : ''}${d.trabajo.fichas.length ? `, además de actualizar ${d.trabajo.fichas.length} ${d.trabajo.fichas.length === 1 ? 'ficha' : 'fichas'}` : ''}.${ahorro ? ` Solo con las búsquedas excluidas se dejan de gastar unos ${euros(ahorro)} cada dos semanas en clics que no vendían.` : ''}`,
+      `Liberty Seller ha ${reventa ? 'vigilado la cuenta' : 'analizado la publicidad'} a diario y ha aplicado ${n} ${n === 1 ? 'optimización' : 'optimizaciones'}${partes.length ? `: ${lista(partes)}` : ''}${d.trabajo.fichas.length ? `, además de actualizar ${d.trabajo.fichas.length} ${d.trabajo.fichas.length === 1 ? 'ficha' : 'fichas'}` : ''}.${ahorro ? ` Solo con las búsquedas excluidas se dejan de gastar unos ${euros(ahorro)} cada dos semanas en clics que no vendían.` : ''}`,
     )
   } else {
-    puntos.push('Liberty Seller ha revisado la cuenta a diario; la publicidad no ha necesitado cambios en el periodo.')
+    puntos.push(reventa ? 'Liberty Seller ha revisado la cuenta a diario: precios, Buy Box y stock; no ha hecho falta cambiar nada en el periodo.' : 'Liberty Seller ha revisado la cuenta a diario; la publicidad no ha necesitado cambios en el periodo.')
   }
 
   // 2 · Lo que ha ido bien, ordenado por lo que pesa
@@ -94,7 +96,14 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
     const v = variacion(m.actual.ventas, m.anterior.ventas)
     if (v != null && v >= 0.05 && m.actual.ventas >= 100 && d.negocio.mercados.length > 1) logros.push({ peso: 55, texto: `${m.nombre} crece un ${pctAbs(v)}, hasta ${euros(m.actual.ventas)}.` })
   }
-  if (a.tacos != null && a.tacos < 0.3 && a.ventas > 0) logros.push({ peso: 50, texto: `El ${porcentaje(1 - a.tacos, 0)} de la venta llega de forma orgánica, sin anuncio.` })
+  // Reventa: Buy Box y stock, lo que de verdad decide la venta en una cuenta así
+  const bb = d.reventa?.buybox
+  if (bb?.pct != null && bb.pct >= 0.5) logros.push({ peso: 92, texto: `La cuenta tiene la Buy Box en el ${porcentaje(bb.pct, 0)} de sus ofertas (${entero(bb.nuestras)} de ${entero(bb.ofertas)}).` })
+  if (bb && bb.ganadas > 0) logros.push({ peso: 86, texto: `El motor de precios recuperó la Buy Box ${bb.ganadas} ${bb.ganadas === 1 ? 'vez' : 'veces'} en el periodo, ajustando ${bb.cambiosPrecio} ${bb.cambiosPrecio === 1 ? 'precio' : 'precios'}.` })
+  const st = d.reventa?.stock
+  if (st?.coberturaDias != null && st.coberturaDias >= 20) logros.push({ peso: 72, texto: `Hay stock en Amazon para unos ${entero(st.coberturaDias)} días de venta (la mitad de las referencias, más).` })
+  if (st && st.deCamino > 0) logros.push({ peso: 62, texto: `${entero(st.deCamino)} unidades van de camino a los almacenes de Amazon.` })
+  if (!reventa && a.tacos != null && a.tacos < 0.3 && a.ventas > 0) logros.push({ peso: 50, texto: `El ${porcentaje(1 - a.tacos, 0)} de la venta llega de forma orgánica, sin anuncio.` })
   const vGasto = variacion(pa.gasto, pb.gasto)
   if (vGasto != null && vGasto <= -0.05) logros.push({ peso: 45, texto: `La inversión en publicidad se ha ajustado a ${euros(pa.gasto)}, un ${pctAbs(vGasto)} menos que ${anteriorTxt}, concentrada en lo que vende.` })
   const vTicket = variacion(a.ticketMedio, b.ticketMedio)

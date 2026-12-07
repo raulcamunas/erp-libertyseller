@@ -133,7 +133,11 @@ export function EditorInformeCliente({ id }: { id: string }) {
 
   const inf = r.informe
   const publicado = inf.estado === 'publicado'
-  const secciones = SECCIONES.filter((s) => (!s.soloMensual || inf.tipo === 'mensual') && (!s.noSemanal || inf.tipo !== 'semanal'))
+  // Solo las secciones de su enfoque: Buy Box y stock en reventa y mixto; mercado y competencia, no en reventa
+  const enfoque = original.enfoque ?? 'marca_propia'
+  const secciones = SECCIONES.filter(
+    (s) => (!s.soloMensual || inf.tipo === 'mensual') && (!s.noSemanal || inf.tipo !== 'semanal') && (!s.reventa || enfoque !== 'marca_propia') && !(enfoque === 'reventa' && (s.id === 'mercado' || s.id === 'competencia')),
+  )
   const ocultas = new Set(ediciones.ocultas ?? [])
   const puntos = ediciones.puntos ?? original.lectura.puntos
   const ponerPuntos = (p: string[]) => editar((e) => ({ ...e, puntos: p }))

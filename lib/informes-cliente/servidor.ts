@@ -17,12 +17,13 @@ import { isMissingSchema } from '@/lib/plataforma/eventos'
 import { urlBaseApp } from '@/lib/url-app'
 import { elegirMiBuzon } from '@/lib/correo/mi-buzon'
 import { leerLista } from '@/lib/correo/direcciones'
-import { autorizarBuzon, buzonesVisibles, contarEnviosRecientes, enviarDesdeBuzon } from '@/lib/correo/servidor'
+import { autorizarBuzon, buzonesVisibles, cargarBuzon, contarEnviosRecientes, enviarDesdeBuzon } from '@/lib/correo/servidor'
+import { buzonDeEnvio } from './config-servidor'
 import { MAX_ENVIOS_POR_MINUTO } from '@/lib/correo/enviar'
 import type { DatosDelInforme } from '@/lib/cuentas/informe'
 import { informeCliente } from './datos-servidor'
 import { correoDelInforme, textosPorDefecto } from './correo'
-import { aplicarEdiciones, limpiarEdiciones, type Ediciones, type InformeCliente, type TextosDelCorreo, type TipoInforme } from './tipos'
+import { aplicarEdiciones, limpiarEdiciones, type Ediciones, type Enfoque, type InformeCliente, type TextosDelCorreo, type TipoInforme } from './tipos'
 
 export const FALTA_375 = 'Falta lanzar la migración 375 (Informes Clientes) en Supabase. Sin ella no se pueden guardar los informes nuevos.'
 
@@ -120,8 +121,8 @@ export const urlDelInforme = (token: string) => `${urlBaseApp()}/informe/${token
 /** El informe tal como lo verá el cliente (solo version 2) */
 export const informeEditado = (inf: InformeCompleto): InformeCliente | null => (inf.version === 2 ? aplicarEdiciones(inf.datos as InformeCliente, inf.ediciones) : null)
 
-export async function crearInforme(e: { amazonClientId: string; nombre: string; tipo: TipoInforme; desde: string; hasta: string; userId: string; firmante: string | null; para: string }): Promise<string> {
-  const datos = await informeCliente({ amazonClientId: e.amazonClientId, nombre: e.nombre }, e.tipo, e.hasta, e.desde)
+export async function crearInforme(e: { amazonClientId: string; nombre: string; tipo: TipoInforme; desde: string; hasta: string; userId: string; firmante: string | null; para: string; enfoque?: Enfoque }): Promise<string> {
+  const datos = await informeCliente({ amazonClientId: e.amazonClientId, nombre: e.nombre }, e.tipo, e.hasta, e.desde, e.enfoque ?? 'marca_propia')
   const { data, error } = await createServiceClient()
     .from('cuentas_informes')
     .insert({
@@ -167,8 +168,9 @@ export async function guardarInforme(id: string, cambios: { ediciones?: unknown;
 }
 
 /** Vuelve a sacar las cifras del mismo periodo. Lo editado se conserva (el titular del motor nuevo solo sale si el gestor no había escrito el suyo) */
-export async function recalcularInforme(inf: InformeCompleto): Promise<void> {
-  const datos = await informeCliente({ amazonClientId: inf.amazonClientId, nombre: inf.cliente }, inf.tipo, inf.hasta, inf.desde)
+export async function recalcularInforme(inf: InformeCompleto, enfoque?: Enfoque): Promise<void> {
+  // Con el enfoque con el que se hizo (o el que se le pase, si la configuración ha cambiado)
+  const datos = await informeCliente({ amazonClientId: inf.amazonClientId, nombre: inf.cliente }, inf.tipo, inf.hasta, inf.desde, enfoque ?? (inf.datos as InformeCliente).enfoque ?? 'marca_propia')
   const { error } = await createServiceClient().from('cuentas_informes').update({ datos, lectura: datos.lectura.titular, actualizado_at: new Date().toISOString() }).eq('id', inf.id)
   if (error) throw error
 }
@@ -197,15 +199,24 @@ export async function enviarCorreoDelInforme(sesion: AmazonSession, inf: Informe
   if (!asunto) return { ok: false, estado: 400, error: 'Falta el asunto.' }
 
   const service = createServiceClient()
-  const mio = elegirMiBuzon(await buzonesVisibles(service, sesion))
-  if (mio.tipo === 'sin-buzon') return { ok: false, estado: 409, error: 'No tienes tu correo conectado al ERP. Conéctalo en Correo y vuelve a probar.' }
-  if (mio.tipo === 'credenciales') return { ok: false, estado: 409, error: `El servidor ha rechazado la contraseña de ${mio.direccion}. Vuelve a ponerla en Correo.` }
-  const auth = await autorizarBuzon(service, sesion, mio.buzon.id, 'escribir')
-  if (!auth.ok) return { ok: false, estado: auth.estado, error: auth.mensaje }
-  if ((await contarEnviosRecientes(service, auth.buzon.id, Date.now() - 60_000)) >= MAX_ENVIOS_POR_MINUTO) return { ok: false, estado: 429, error: 'Estás enviando demasiado rápido. Espera un minuto.' }
+  // El BUZÓN DE LOS INFORMES (Informes Clientes › Configuración, migración 377): si hay uno puesto (informes@libertyseller.es), todos los informes
+  // salen desde él, los envíe quien los envíe. Es la única excepción a «nadie envía desde un buzón ajeno», y solo para el correo del informe.
+  // Sin él, desde el buzón de quien envía, como siempre
+  const deLosInformes = await buzonDeEnvio()
+  let buzon = deLosInformes ? await cargarBuzon(service, deLosInformes) : null
+  if (deLosInformes && !buzon) return { ok: false, estado: 409, error: 'El buzón de los informes ya no está conectado. Elige otro en Informes Clientes › Configuración.' }
+  if (!buzon) {
+    const mio = elegirMiBuzon(await buzonesVisibles(service, sesion))
+    if (mio.tipo === 'sin-buzon') return { ok: false, estado: 409, error: 'No tienes tu correo conectado al ERP. Conéctalo en Correo o pon el buzón de los informes en Configuración.' }
+    if (mio.tipo === 'credenciales') return { ok: false, estado: 409, error: `El servidor ha rechazado la contraseña de ${mio.direccion}. Vuelve a ponerla en Correo.` }
+    const auth = await autorizarBuzon(service, sesion, mio.buzon.id, 'escribir')
+    if (!auth.ok) return { ok: false, estado: auth.estado, error: auth.mensaje }
+    buzon = auth.buzon
+  }
+  if ((await contarEnviosRecientes(service, buzon.id, Date.now() - 60_000)) >= MAX_ENVIOS_POR_MINUTO) return { ok: false, estado: 429, error: 'Se están enviando demasiados correos desde ese buzón. Espera un minuto.' }
 
   const c = correoDelInforme(d, urlDelInforme(inf.token), t)
-  const r = await enviarDesdeBuzon(service, auth.buzon, { para: lista.personas, cc: [], asunto, texto: c.texto, html: c.html })
+  const r = await enviarDesdeBuzon(service, buzon, { para: lista.personas, cc: [], asunto, texto: c.texto, html: c.html })
   if (r.tipo === 'error') return { ok: false, estado: r.estado, error: r.mensaje }
 
   const para = lista.personas.map((x) => x.direccion).join(', ')

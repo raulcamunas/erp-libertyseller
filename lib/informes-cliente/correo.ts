@@ -72,7 +72,10 @@ export function correoDelInforme(d: InformeCliente, enlace: string | null, t: Pi
     return v == null ? 0 : x.menor ? -v : v
   }
   const buenas = pool.filter((x) => mejora(x) > 0.02).sort((x, y) => mejora(y) - mejora(x))
-  const elegidas = [...buenas, ...pool.filter((x) => !buenas.includes(x))].slice(0, 3)
+  // En reventa, la Buy Box va siempre la segunda: es la cifra que más importa en esas cuentas
+  const bbPct = d.reventa?.buybox?.pct
+  const buyBox: typeof pool = bbPct != null ? [{ k: 'Buy Box ganada', valor: porcentaje(bbPct, 0), a: null, b: null, f: (x: number) => porcentaje(x, 0) }] : []
+  const elegidas = [...buyBox, ...buenas, ...pool.filter((x) => !buenas.includes(x))].slice(0, 3)
   const cifras: Array<[string, string, string]> = [['Ventas totales', euros(a.ventas), flecha(a.ventas, b.ventas, (x) => euros(x), vs)], ...elegidas.map((x): [string, string, string] => [x.k, x.valor, flecha(x.a, x.b, x.f, vs, x.menor)])]
   const celda = (c: [string, string, string], i: number) =>
     `<td width="50%" style="padding:6px;vertical-align:top"><div style="background:${i === 0 ? '#141414' : '#F7F5F2'};border-radius:12px;padding:14px 16px"><div style="font-size:12px;color:${i === 0 ? '#B8AE9F' : '#5E5852'}">${c[0]}</div><div style="font-family:Sora,Arial,sans-serif;font-size:22px;font-weight:700;color:${i === 0 ? '#F26212' : '#141414'};margin-top:4px">${c[1]}</div><div style="font-size:12px;margin-top:4px">${c[2]}</div></div></td>`

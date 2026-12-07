@@ -202,6 +202,10 @@ export function InformeClienteDoc({ d }: { d: InformeCliente }) {
   const titulo = mesNatural ? capital(mesLargo(d.hasta.slice(0, 7))) : capital(periodoEnTexto(d.desde, d.hasta))
   // Lo que el gestor ha quitado al editar (lib/informes-cliente/tipos.ts · aplicarEdiciones)
   const ve = (s: Seccion) => !d.ocultas?.includes(s)
+  // El ranking (BSR) es el termómetro de una marca propia; en reventa el producto no es suyo y no se enseña
+  const conBsr = d.enfoque !== 'reventa' && d.negocio.productos.some((p) => p.bsr)
+  const bb = d.reventa?.buybox ?? null
+  const st = d.reventa?.stock ?? null
   const mercadosTxt = d.negocio.mercados.filter((m) => m.actual.ventas > 0).map((m) => m.nombre).join(', ').replace(/, ([^,]*)$/, ' y $1')
   let n = 0
   const sig = () => String(++n).padStart(2, '0')
@@ -312,6 +316,7 @@ export function InformeClienteDoc({ d }: { d: InformeCliente }) {
                   <th className="lsi-num">Uds.</th>
                   <th className="lsi-num">Con anuncio</th>
                   <th className="lsi-num" title="Lo invertido en publicidad de cada 100 € que se venden con anuncio">Coste del anuncio</th>
+                  {conBsr && <th className="lsi-num" title="Puesto del producto en su categoría de Amazon (cuanto más bajo, mejor)">Ranking</th>}
                 </tr>
               </thead>
               <tbody>
@@ -332,6 +337,12 @@ export function InformeClienteDoc({ d }: { d: InformeCliente }) {
                     <td className="lsi-num">{entero(p.unidades)}</td>
                     <td className="lsi-num">{p.ventasPublicidad > 0 ? porcentaje(p.pesoPublicidad, 0) : '—'}</td>
                     <td className="lsi-num">{p.acos != null ? `${euros(p.acos * 100)} / 100 €` : '—'}</td>
+                    {conBsr && (
+                      <td className="lsi-num">
+                        {p.bsr ? `n.º ${entero(p.bsr)}` : '—'}
+                        {p.bsr && p.bsrAntes && p.bsr < p.bsrAntes ? <div className="lsi-prod-sub" style={{ color: '#F26212' }}>▲ sube {entero(p.bsrAntes - p.bsr)} puestos</div> : null}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -390,6 +401,53 @@ export function InformeClienteDoc({ d }: { d: InformeCliente }) {
             )}
           </div>
         </Seccion>
+        )}
+
+        {/* ---------------- Buy Box y precios (reventa y mixto) ---------------- */}
+        {bb && ve('buybox') && (
+          <Seccion n={sig()} kicker="Buy Box" titulo="La Buy Box y los precios" entradilla="En una cuenta que vende productos de otras marcas, lo que decide la venta es tener la Buy Box. El motor de precios la vigila y ajusta el precio de cada oferta, sin bajar nunca del mínimo rentable.">
+            <div className="lsi-kpis">
+              <Kpi hero etiqueta="Buy Box ahora" valor={bb.pct != null ? porcentaje(bb.pct, 0) : '—'} nota={`${entero(bb.nuestras)} de ${entero(bb.ofertas)} ofertas`} />
+              <Kpi etiqueta="Veces recuperada" valor={entero(bb.ganadas)} nota="en el periodo" />
+              <Kpi etiqueta="Precios ajustados" valor={entero(bb.cambiosPrecio)} nota={`${entero(bb.subidas)} subidas · ${entero(bb.bajadas)} bajadas`} />
+              <Kpi etiqueta="Subidas de precio" valor={entero(bb.subidas)} nota="donde había margen para ganar más" />
+            </div>
+            {bb.ejemplos.length > 0 && (
+              <>
+                <h3 className="lsi-h2">Algunos de los ajustes</h3>
+                <table className="lsi-tabla">
+                  <thead>
+                    <tr>
+                      <th>Producto</th>
+                      <th className="lsi-num">Antes</th>
+                      <th className="lsi-num">Ahora</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bb.ejemplos.map((e, i) => (
+                      <tr key={i}>
+                        <td className="lsi-fuerte">{corto(e.producto, 70)}</td>
+                        <td className="lsi-num lsi-gris">{euros(e.antes, 2)}</td>
+                        <td className="lsi-num lsi-fuerte">{euros(e.despues, 2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </Seccion>
+        )}
+
+        {/* ---------------- Stock y reposición (reventa y mixto) ---------------- */}
+        {st && ve('stock') && (
+          <Seccion n={sig()} kicker="Stock" titulo="Stock y reposición" entradilla="Lo que hay en los almacenes de Amazon y lo que va de camino, según el último plan de reposición de la cuenta.">
+            <div className="lsi-kpis">
+              <Kpi hero etiqueta="Unidades en Amazon" valor={entero(st.vendibles)} nota="listas para vender" />
+              <Kpi etiqueta="De camino" valor={entero(st.deCamino)} nota="unidades hacia Amazon" />
+              <Kpi etiqueta="Cobertura" valor={st.coberturaDias != null ? `${entero(st.coberturaDias)} días` : '—'} nota="de venta, la mitad de las referencias" />
+              <Kpi etiqueta="Referencias vigiladas" valor={entero(st.referencias)} nota="con su ritmo de venta" />
+            </div>
+          </Seccion>
         )}
 
         {/* ---------------- Publicidad ---------------- */}

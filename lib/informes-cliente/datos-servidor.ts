@@ -17,6 +17,7 @@ import { claseDeLog } from '@/lib/cuentas/informe'
 import { costesDelPanel, cuentasDelPanel, filasDelPanel, productosDelPanel, sesionesDelPanel } from '@/lib/ventas/panel-servidor'
 import { totalizar, type FilaPanel } from '@/lib/ventas/panel'
 import { construirLectura } from './lectura'
+import { datosReventa } from './reventa-servidor'
 import {
   DIAS,
   esMesNatural,
@@ -33,6 +34,7 @@ import {
   type Rival,
   type TipoDeCampana,
   type TipoInforme,
+  type Enfoque,
   type TrabajoHecho,
   euros,
 } from './tipos'
@@ -197,7 +199,7 @@ function resultadoDe(clase: string, efectos: readonly EfectoFila[]): string | nu
  * Sin él, el mensual es el mes natural de `hasta` y el resto, los días que tocan hasta `hasta`. Un mes natural se compara con el mes natural anterior;
  * cualquier otro periodo, con los mismos días justo antes.
  */
-export async function informeCliente(c: { amazonClientId: string; nombre: string }, tipo: TipoInforme, hasta: string, desdeElegido?: string | null): Promise<InformeCliente> {
+export async function informeCliente(c: { amazonClientId: string; nombre: string }, tipo: TipoInforme, hasta: string, desdeElegido?: string | null, enfoque: Enfoque = 'marca_propia'): Promise<InformeCliente> {
   const s = createServiceClient()
   const mensual = tipo === 'mensual'
   const desde = desdeElegido && /^\d{4}-\d{2}-\d{2}$/.test(desdeElegido) && desdeElegido <= hasta ? desdeElegido : mensual ? `${hasta.slice(0, 7)}-01` : masDias(hasta, -(DIAS[tipo] - 1))
@@ -219,6 +221,7 @@ export async function informeCliente(c: { amazonClientId: string; nombre: string
   let sesionesActual: Record<string, number> | null = null
   let sesionesAnterior: Record<string, number> | null = null
   const inicioSerie = `${masDias(hasta, -365).slice(0, 7)}-01`
+  const titulosPorSku: Record<string, string> = {}
   for (const cu of cuentasVentas) {
     ivaCuenta = { ...cu.ajustes, pct: cu.iva, porPais: cu.ivaPorPais }
     const [filas, cst, catalogo, sa, sb] = await Promise.all([
@@ -231,6 +234,7 @@ export async function informeCliente(c: { amazonClientId: string; nombre: string
     costes = { ...costes, ...cst }
     sesionesActual = sa ? { ...(sesionesActual ?? {}), ...sa } : sesionesActual
     sesionesAnterior = sb ? { ...(sesionesAnterior ?? {}), ...sb } : sesionesAnterior
+    for (const [sku, t] of Object.entries(catalogo.titulos)) if (t?.titulo) titulosPorSku[sku] = t.titulo
     for (const f of filas) {
       const mes = f.dia.slice(0, 7)
       const m = serieMeses.get(mes) ?? { ventas: 0, publicidad: 0 }
@@ -257,6 +261,8 @@ export async function informeCliente(c: { amazonClientId: string; nombre: string
         ({
           asin,
           nombre: catalogo.titulos[f.sku]?.titulo ?? asin,
+          bsr: catalogo.bsr?.[f.sku]?.rank ?? null,
+          bsrAntes: catalogo.bsr?.[f.sku]?.antes ?? null,
           imagen: null,
           mercado: NOMBRE_MERCADO[f.mkt] ?? f.mkt,
           ventas: 0,
@@ -420,9 +426,9 @@ export async function informeCliente(c: { amazonClientId: string; nombre: string
     }
   }
 
-  /* ---------- mercado (Brand Analytics) ---------- */
+  /* ---------- mercado (Brand Analytics): no en reventa (el producto no es suyo) ---------- */
   let mercado: InformeCliente['mercado'] = null
-  if (tipo !== 'semanal') {
+  if (tipo !== 'semanal' && enfoque !== 'reventa') {
     const seo = ((await cuentasSeoDeClientes([c.amazonClientId])).get(c.amazonClientId) ?? []).find((x) => x.marketplaceId === ES) ?? ((await cuentasSeoDeClientes([c.amazonClientId])).get(c.amazonClientId) ?? [])[0]
     if (seo) {
       const filas = await consultasGuardadas(seo.connectionId, seo.marketplaceId, tipo === 'mensual' ? 'MONTH' : 'WEEK')
@@ -504,7 +510,7 @@ export async function informeCliente(c: { amazonClientId: string; nombre: string
 
   /* ---------- competencia ---------- */
   let competencia: InformeCliente['competencia'] = null
-  if (tipo !== 'semanal' && conexiones.length) {
+  if (tipo !== 'semanal' && conexiones.length && enfoque !== 'reventa') {
     const { data: comp } = await s.from('seo_competidores').select('id, asin_rival, asin_propio, nombre, marketplace_id, activo').in('connection_id', conexiones.map((x) => x.id)).eq('activo', true)
     const lista = (comp ?? []) as Array<{ id: string; asin_rival: string; asin_propio: string | null; nombre: string | null; marketplace_id: string }>
     if (lista.length) {
@@ -589,9 +595,28 @@ export async function informeCliente(c: { amazonClientId: string; nombre: string
     productos: [...productos.values()].filter((p) => p.ventas > 0 || p.ventasAntes > 0).sort((a, b) => b.ventas - a.ventas),
   }
 
+  /* ---------- reventa: Buy Box, precios y stock (también en mixto) ---------- */
+  const reventa = enfoque !== 'marca_propia' ? await datosReventa({ amazonClientId: c.amazonClientId, conexiones: conexiones.map((x) => x.id), desde, hasta, titulos: titulosPorSku }) : null
+  // Los cambios de precio del motor son trabajo del periodo, como los de la publicidad
+  const bbx = reventa?.buybox
+  if (bbx && bbx.cambiosPrecio > 0) {
+    hecho.unshift({
+      clave: 'precios',
+      titulo: 'Precios ajustados',
+      singular: 'precio ajustado',
+      porque: `El motor de precios sigue la Buy Box: sube cuando hay margen (${bbx.subidas}) y baja para recuperarla (${bbx.bajadas}), sin pasar nunca del precio mínimo rentable`,
+      cantidad: bbx.cambiosPrecio,
+      ejemplos: bbx.ejemplos.slice(0, 3).map((e) => `${e.producto.length > 40 ? `${e.producto.slice(0, 38).trim()}…` : e.producto}: de ${euros(e.antes, 2)} a ${euros(e.despues, 2)}`),
+      resultado: bbx.ganadas > 0 ? `La Buy Box se recuperó ${bbx.ganadas} ${bbx.ganadas === 1 ? 'vez' : 'veces'} en el periodo.` : null,
+      ahorro: null,
+    })
+  }
+
   const base: Omit<InformeCliente, 'lectura'> = {
     version: 2,
     mesNatural,
+    enfoque,
+    reventa,
     tipo,
     cliente: c.nombre,
     desde,

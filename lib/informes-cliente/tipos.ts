@@ -12,6 +12,50 @@
 
 export type TipoInforme = 'semanal' | 'quincenal' | 'mensual'
 
+/**
+ * EL ENFOQUE DEL INFORME (7 dic 2026, configuración por cliente, migración 377). No es lo mismo una marca propia que una reventa:
+ *   · marca_propia → SEO, PPC, BSR, mercado (Brand Analytics) y competencia
+ *   · reventa      → Buy Box, precios (el motor sube y baja), stock y reposición; sin mercado ni competencia
+ *   · mixto        → todo
+ */
+export type Enfoque = 'marca_propia' | 'reventa' | 'mixto'
+export const NOMBRE_ENFOQUE: Record<Enfoque, string> = { marca_propia: 'Marca propia', reventa: 'Reventa / arbitraje', mixto: 'Mixto' }
+export const EXPLICA_ENFOQUE: Record<Enfoque, string> = {
+  marca_propia: 'SEO, PPC, BSR, cuota de mercado y competencia',
+  reventa: 'Buy Box, precios, stock y reposición',
+  mixto: 'Todo: lo de marca propia y lo de reventa',
+}
+
+/** Buy Box, precios y stock: lo que importa en una cuenta de reventa (lib/informes-cliente/reventa-servidor.ts) */
+export interface DatosReventa {
+  buybox: {
+    ofertas: number
+    nuestras: number
+    /** Ofertas con la Buy Box ahora mismo */
+    pct: number | null
+    /** En el periodo: veces que se ganó y se perdió, y cambios de precio del motor */
+    ganadas: number
+    perdidas: number
+    cambiosPrecio: number
+    subidas: number
+    bajadas: number
+    ejemplos: Array<{ producto: string; antes: number; despues: number }>
+    leidoAt: string | null
+  } | null
+  stock: {
+    referencias: number
+    vendibles: number
+    deCamino: number
+    coberturaDias: number | null
+    roturas14: number
+    roturas30: number
+    agotadosConVentas: number
+    unidadesPropuestas: number
+    proximoEnvio: { salirAntesDe: string; unidades: number } | null
+    calculadoAt: string | null
+  } | null
+}
+
 export const DIAS: Record<TipoInforme, number> = { semanal: 7, quincenal: 14, mensual: 30 }
 export const TITULO: Record<TipoInforme, string> = { semanal: 'Resumen semanal', quincenal: 'Informe quincenal', mensual: 'Informe mensual' }
 
@@ -58,6 +102,9 @@ export interface ProductoInforme {
   /** % de lo que vende este producto que llega por publicidad */
   pesoPublicidad: number | null
   devueltas: number
+  /** Ranking en su categoría (BSR) ahora y hace unos días; solo en marca propia */
+  bsr?: number | null
+  bsrAntes?: number | null
 }
 
 /** Publicidad: lo que da Amazon Ads (las ventas que Amazon atribuye a un clic en 7 días) */
@@ -151,6 +198,10 @@ export interface InformeCliente {
   version: 2
   /** El periodo es un mes natural entero (del 1 al último día): se titula «Noviembre 2026» y se compara con el mes anterior. Si no, con los mismos días de antes */
   mesNatural?: boolean
+  /** Marca propia, reventa o mixto (configuración del cliente). Sin él (informes de antes del 7 dic), marca propia */
+  enfoque?: Enfoque
+  /** Buy Box, precios y stock (reventa y mixto) */
+  reventa?: DatosReventa | null
   tipo: TipoInforme
   cliente: string
   desde: string
@@ -235,11 +286,13 @@ export interface InformeCliente {
 /* ------------------------------------------------------------------ */
 
 /** Las secciones del informe que se pueden quitar (el resumen de la primera página y el cierre van siempre) */
-export type Seccion = 'serie' | 'productos' | 'trabajo' | 'publicidad' | 'mercado' | 'competencia'
-export const SECCIONES: ReadonlyArray<{ id: Seccion; nombre: string; soloMensual?: boolean; noSemanal?: boolean }> = [
+export type Seccion = 'serie' | 'productos' | 'trabajo' | 'buybox' | 'stock' | 'publicidad' | 'mercado' | 'competencia'
+export const SECCIONES: ReadonlyArray<{ id: Seccion; nombre: string; soloMensual?: boolean; noSemanal?: boolean; reventa?: boolean }> = [
   { id: 'serie', nombre: 'Cómo viene la cuenta mes a mes', soloMensual: true },
   { id: 'productos', nombre: 'Producto a producto', noSemanal: true },
   { id: 'trabajo', nombre: 'El trabajo del periodo' },
+  { id: 'buybox', nombre: 'Buy Box y precios', reventa: true },
+  { id: 'stock', nombre: 'Stock y reposición', reventa: true },
   { id: 'publicidad', nombre: 'Publicidad', noSemanal: true },
   { id: 'mercado', nombre: 'Posición en el mercado', noSemanal: true },
   { id: 'competencia', nombre: 'Competencia', noSemanal: true },

@@ -8,6 +8,8 @@ import { guardarGestion, leerGestion, marcarPaso } from '@/lib/cuentas/datos'
 import { lunesDe, semanaDelCiclo } from '@/lib/cuentas/ciclo'
 import { citasDelMes, diasDeLaRejilla, periodoPropuesto, tipoDeInformeDeLaSemana } from '@/lib/informes-cliente/calendario'
 import { textosPorDefecto } from '@/lib/informes-cliente/correo'
+import { buzonDeEnvio, configuraciones, guardarConfig, ponerBuzonDeEnvio, recibe } from '@/lib/informes-cliente/config-servidor'
+import { buzonesVisibles } from '@/lib/correo/servidor'
 import type { InformeCliente, TextosDelCorreo, TipoInforme } from '@/lib/informes-cliente/tipos'
 import {
   borrarInforme,
@@ -34,7 +36,10 @@ import {
  *   POST {accion:'guardar', id, ediciones?, correo?}                  → guarda lo editado (también publicado: para corregir una errata)
  *   POST {accion:'recalcular', id}                                    → vuelve a sacar las cifras (solo en borrador); lo editado se conserva
  *   POST {accion:'publicar'|'despublicar', id}                        → el cliente lo ve (o deja de verlo) en «Mis informes» y en su enlace
- *   POST {accion:'enviar', id, correo}                                → lo manda desde tu buzón con el enlace y lo publica
+ *   POST {accion:'enviar', id, correo}                                → lo manda (desde el buzón de los informes o el tuyo) con el enlace y lo publica
+ *   POST {accion:'config', amazonClientId, enfoque?, activo?, semanal?, quincenal?, mensual?} → la configuración de informes del cliente (377)
+ *   POST {accion:'remitente', buzonId|null}                           → el buzón desde el que salen todos los informes (solo administradores)
+ *   GET  ?que=config             → la configuración de cada cliente, el buzón de los informes y los buzones que se pueden elegir
  *   DELETE ?id=…                 → borra un borrador
  */
 export const dynamic = 'force-dynamic'
@@ -46,7 +51,7 @@ const FECHA = /^\d{4}-\d{2}-\d{2}$/
 const hoyIso = () => new Date().toISOString().slice(0, 10)
 
 function errorDe(error: unknown, contexto: string): NextResponse {
-  if (isMissingSchema(error)) return fail(409, FALTA_375)
+  if (isMissingSchema(error)) return fail(409, /informes_config|informes_ajustes/.test(JSON.stringify(error)) ? 'Falta lanzar la migración 377 (configuración de informes) en Supabase.' : FALTA_375)
   console.error(`Informes clientes: ${contexto}:`, error)
   return fail(500, 'No se ha podido completar. Vuelve a intentarlo y avisa si sigue fallando.')
 }
@@ -83,6 +88,21 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ informe: inf, correo, url: urlDelInforme(inf.token), esAdmin: sesion.role === 'admin' })
     }
 
+    if (q.get('que') === 'config') {
+      const clientes = (await clientesGrowth()).filter((c) => c.amazonClientId && c.activo)
+      const { porCliente: gestion } = await leerGestion()
+      const { porCliente, falta377 } = await configuraciones(clientes.map((c) => c.amazonClientId as string))
+      const service = createServiceClient()
+      const buzones = sesion.role === 'admin' ? (await buzonesVisibles(service, sesion)).map((b) => ({ id: b.id, direccion: b.direccion })) : []
+      return NextResponse.json({
+        clientes: clientes.map((c) => ({ amazonClientId: c.amazonClientId, nombre: c.nombre, correoInformes: gestion.get(c.amazonClientId as string)?.correoInformes ?? '', config: porCliente.get(c.amazonClientId as string) })),
+        remitente: await buzonDeEnvio(),
+        buzones,
+        falta377,
+        esAdmin: sesion.role === 'admin',
+      })
+    }
+
     const mes = /^\d{4}-\d{2}$/.test(q.get('mes') ?? '') ? (q.get('mes') as string) : hoyIso().slice(0, 7)
     const rejilla = diasDeLaRejilla(mes)
     const [clientes, { porCliente, falta307 }] = await Promise.all([clientesGrowth(), leerGestion()])
@@ -94,7 +114,9 @@ export async function GET(request: NextRequest) {
       const g = porCliente.get(c.amazonClientId as string)
       return { amazonClientId: c.amazonClientId as string, nombre: c.nombre, slug: c.slug, cicloInicio: g?.cicloInicio ?? null, responsable: g?.responsableId ? (nombre.get(g.responsableId) ?? null) : null, correoInformes: g?.correoInformes ?? null }
     })
-    const citas = citasDelMes(lista, mes)
+    // Cada cliente, solo los informes que recibe (configuración, 377): un cliente apagado o sin semanales no sale esas semanas
+    const { porCliente: config } = await configuraciones(lista.map((c) => c.amazonClientId))
+    const citas = citasDelMes(lista, mes).filter((c) => recibe(config.get(c.amazonClientId), c.tipo))
     let informes: Awaited<ReturnType<typeof listarInformes>> = []
     let falta375 = false
     try {
@@ -108,7 +130,7 @@ export async function GET(request: NextRequest) {
       if (!isMissingSchema(e)) throw e
       falta375 = true
     }
-    return NextResponse.json({ mes, rejilla, clientes: lista, citas, informes, falta307, falta375, esAdmin: sesion.role === 'admin', hoy: hoyIso() })
+    return NextResponse.json({ mes, rejilla, clientes: lista.map((c) => ({ ...c, enfoque: config.get(c.amazonClientId)?.enfoqueEfectivo ?? null })), citas, informes, falta307, falta375, esAdmin: sesion.role === 'admin', hoy: hoyIso() })
   } catch (error) {
     return errorDe(error, 'leer')
   }
@@ -130,8 +152,26 @@ export async function POST(request: NextRequest) {
       const desde = typeof b.desde === 'string' && FECHA.test(b.desde) && b.desde <= hasta ? b.desde : propuesto.desde
       if (hasta > hoyIso()) return fail(400, 'El periodo no puede acabar en el futuro.')
       const { porCliente } = await leerGestion()
-      const id = await crearInforme({ amazonClientId: amazonClientId as string, nombre: c.nombre, tipo, desde, hasta, userId: sesion.userId, firmante: await nombreDe(sesion.userId), para: porCliente.get(amazonClientId as string)?.correoInformes ?? '' })
+      const { porCliente: config } = await configuraciones([amazonClientId as string])
+      const id = await crearInforme({ amazonClientId: amazonClientId as string, nombre: c.nombre, tipo, desde, hasta, userId: sesion.userId, firmante: await nombreDe(sesion.userId), para: porCliente.get(amazonClientId as string)?.correoInformes ?? '', enfoque: config.get(amazonClientId as string)?.enfoqueEfectivo })
       return NextResponse.json({ ok: true, id })
+    }
+
+    if (b.accion === 'config') {
+      const amazonClientId = typeof b.amazonClientId === 'string' && UUID.test(b.amazonClientId) ? b.amazonClientId : null
+      if (!amazonClientId) return fail(400, 'Falta el cliente.')
+      const cambios: Parameters<typeof guardarConfig>[1] = {}
+      if ('enfoque' in b) cambios.enfoque = (b.enfoque as never) ?? null
+      for (const k of ['activo', 'semanal', 'quincenal', 'mensual'] as const) if (typeof b[k] === 'boolean') cambios[k] = b[k] as boolean
+      await guardarConfig(amazonClientId, cambios, sesion.userId)
+      if (typeof b.correoInformes === 'string') await guardarGestion(amazonClientId, { correoInformes: b.correoInformes.trim().slice(0, 500) || null }, sesion.userId)
+      return NextResponse.json({ ok: true })
+    }
+    if (b.accion === 'remitente') {
+      if (sesion.role !== 'admin') return fail(403, 'El buzón de los informes lo elige un administrador.')
+      const buzonId = typeof b.buzonId === 'string' && UUID.test(b.buzonId) ? b.buzonId : null
+      await ponerBuzonDeEnvio(buzonId, sesion.userId)
+      return NextResponse.json({ ok: true })
     }
 
     const id = typeof b.id === 'string' && UUID.test(b.id) ? b.id : null
@@ -146,7 +186,8 @@ export async function POST(request: NextRequest) {
     }
     if (b.accion === 'recalcular') {
       if (inf.estado === 'publicado') return fail(409, 'Está publicado: despublícalo antes de volver a sacar las cifras.')
-      await recalcularInforme(inf)
+      const { porCliente: config } = await configuraciones([inf.amazonClientId])
+      await recalcularInforme(inf, config.get(inf.amazonClientId)?.enfoqueEfectivo)
       return NextResponse.json({ ok: true })
     }
     if (b.accion === 'publicar' || b.accion === 'despublicar') {
