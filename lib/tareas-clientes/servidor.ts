@@ -116,6 +116,11 @@ export interface EstadisticasDeCliente {
   hechas: number
   vencidas: number
   responsables: string[]
+  /**
+   * Lo de QUIEN MIRA en este cliente (las tareas que lleva como responsable): el % y la barra de su tarjeta salen de aquí, no del total del equipo.
+   * Lo pidió Raúl el 7 dic 2026: «que sea individual, no global». Sin tareas suyas, `total` = 0 (la tarjeta enseña «—»).
+   */
+  mio: { total: number; hechas: number; enCurso: number; pendientes: number }
 }
 
 const hoyISO = () => new Date().toISOString().slice(0, 10)
@@ -123,15 +128,22 @@ const hoyISO = () => new Date().toISOString().slice(0, 10)
 /** El día de una fecha guardada, como texto: la parte de la fecha sin convertir nada */
 export const diaDe = (iso: string | null | undefined): string | null => (iso ? iso.slice(0, 10) : null)
 
-export function estadisticasDe(cliente: Pick<ClienteTC, 'opciones'>, tareas: ReadonlyArray<Pick<TareaTC, 'estado' | 'fecha_inicio' | 'fecha_fin' | 'responsables' | 'archivada'>>): EstadisticasDeCliente {
+/** `userId`: quien mira, para su parte (`mio`). Sin él, `mio` va a cero */
+export function estadisticasDe(cliente: Pick<ClienteTC, 'opciones'>, tareas: ReadonlyArray<Pick<TareaTC, 'estado' | 'fecha_inicio' | 'fecha_fin' | 'responsables' | 'archivada'>>, userId?: string): EstadisticasDeCliente {
   const estados = estadosDe(cliente)
   const hoy = hoyISO()
-  const e: EstadisticasDeCliente = { total: 0, pendientes: 0, enCurso: 0, hechas: 0, vencidas: 0, responsables: [] }
+  const e: EstadisticasDeCliente = { total: 0, pendientes: 0, enCurso: 0, hechas: 0, vencidas: 0, responsables: [], mio: { total: 0, hechas: 0, enCurso: 0, pendientes: 0 } }
   const gente = new Map<string, number>()
   for (const t of tareas) {
     if (t.archivada) continue
     e.total += 1
     const grupo = estados.find((x) => x.nombre === t.estado)?.grupo ?? 'en_curso'
+    if (userId && t.responsables.includes(userId)) {
+      e.mio.total += 1
+      if (grupo === 'hecho') e.mio.hechas += 1
+      else if (grupo === 'pendiente') e.mio.pendientes += 1
+      else e.mio.enCurso += 1
+    }
     if (grupo === 'hecho') e.hechas += 1
     else {
       if (grupo === 'pendiente') e.pendientes += 1
@@ -163,7 +175,7 @@ export async function cargarInicio(userId: string, permitidos?: Permitidos) {
     porCliente.set(t.cliente_id, l)
   }
   const estadisticas: Record<string, EstadisticasDeCliente> = {}
-  for (const c of lista) estadisticas[c.id] = estadisticasDe(c, porCliente.get(c.id) ?? [])
+  for (const c of lista) estadisticas[c.id] = estadisticasDe(c, porCliente.get(c.id) ?? [], userId)
   // Lo mío: las tareas sin terminar que lleva esta persona, y cuántas de ellas ya han vencido
   const hoy = hoyISO()
   const mias = { abiertas: 0, vencidas: 0 }

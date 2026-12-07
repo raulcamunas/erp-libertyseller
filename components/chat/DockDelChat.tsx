@@ -12,6 +12,16 @@ import { VistasPreviasDelChat } from './VistasPreviasDelChat'
 import { useEsquinaOcupada } from './useEsquinaOcupada'
 
 const PREGUNTAR_CADA_MS = 60_000
+/** Dónde dejó cada uno la pestaña del borde derecho: su centro, en tanto por uno de la altura de la ventana (7 dic 2026, Raúl: que se pueda subir y bajar arrastrándola) */
+const CLAVE_DE_LA_PESTANA = 'ls-chat-pestana-y'
+/** Lo que hay que mover el ratón para que cuente como arrastre y no como clic */
+const UMBRAL_DE_ARRASTRE = 5
+/** La pestaña nunca se acerca a menos de esto del borde de arriba o de abajo (su centro) */
+const MARGEN_DE_LA_PESTANA = 40
+const fraccionDePestana = (v: string | null): number | null => {
+  const n = v == null ? NaN : Number(v)
+  return Number.isFinite(n) && n > 0 && n < 1 ? n : null
+}
 /** Lo que tiene que quedar libre encima de la ventana flotante para que los avisos vayan encima (un aviso mide ~110 px); si no, van a su izquierda */
 const SITIO_MINIMO_PARA_AVISOS = 150
 
@@ -32,6 +42,9 @@ export function DockDelChat() {
   const [ancho, setAncho] = useState(0)
   const [tamano, setTamano] = useState<TamanoDelDock>(TAMANO_POR_DEFECTO)
   const caja = useRef<HTMLElement>(null)
+  const [alturaPestana, setAlturaPestana] = useState<number | null>(null)
+  const arrastrePestana = useRef<{ y0: number; centro0: number; movida: boolean } | null>(null)
+  const recienArrastrada = useRef(false)
 
   // Lo elegido la última vez y el ancho de la ventana
   useEffect(() => {
@@ -40,6 +53,7 @@ export function DockDelChat() {
       setModo(guardado)
       if (guardado !== 'cerrado') setMontado(true)
       setTamano(leerTamano(window.localStorage.getItem(CLAVE_DEL_TAMANO)))
+      setAlturaPestana(fraccionDePestana(window.localStorage.getItem(CLAVE_DE_LA_PESTANA)))
     } catch {
       /* sin almacenamiento: empieza cerrado */
     }
@@ -202,6 +216,45 @@ export function DockDelChat() {
     }
   }, [])
 
+  // La pestaña del borde derecho se sube y se baja arrastrándola (o con las flechas). Mientras se arrastra se toca el estilo directamente; al soltar se guarda
+  const guardarPestana = useCallback((f: number) => {
+    setAlturaPestana(f)
+    try {
+      window.localStorage.setItem(CLAVE_DE_LA_PESTANA, f.toFixed(4))
+    } catch {
+      /* se queda para esta sesión */
+    }
+  }, [])
+  const fraccionDeCentro = (centro: number) => {
+    const h = window.innerHeight
+    return Math.min(Math.max(centro, MARGEN_DE_LA_PESTANA), h - MARGEN_DE_LA_PESTANA) / h
+  }
+  const pestanaAbajo = (ev: EventoDePuntero<HTMLButtonElement>) => {
+    if (!apartada || ev.button !== 0) return
+    const r = ev.currentTarget.getBoundingClientRect()
+    arrastrePestana.current = { y0: ev.clientY, centro0: r.top + r.height / 2, movida: false }
+    ev.currentTarget.setPointerCapture?.(ev.pointerId)
+  }
+  const pestanaMueve = (ev: EventoDePuntero<HTMLButtonElement>) => {
+    const a = arrastrePestana.current
+    if (!a) return
+    const dy = ev.clientY - a.y0
+    if (!a.movida && Math.abs(dy) < UMBRAL_DE_ARRASTRE) return
+    a.movida = true
+    ev.currentTarget.dataset.arrastrando = 'true'
+    ev.currentTarget.style.setProperty('--chat-pestana-y', `${fraccionDeCentro(a.centro0 + dy) * 100}%`)
+  }
+  const pestanaSuelta = (ev: EventoDePuntero<HTMLButtonElement>) => {
+    const a = arrastrePestana.current
+    arrastrePestana.current = null
+    delete ev.currentTarget.dataset.arrastrando
+    if (!a?.movida) return
+    guardarPestana(fraccionDeCentro(a.centro0 + ev.clientY - a.y0))
+    // El clic que llega justo detrás de soltar no abre el chat
+    recienArrastrada.current = true
+    setTimeout(() => (recienArrastrada.current = false), 0)
+  }
+
   const total = sinLeer.mensajes + sinLeer.menciones
   const insignia = total > 99 ? '99+' : String(total)
   if (!ofrecido && !montado) return null
@@ -210,7 +263,26 @@ export function DockDelChat() {
     <>
       {pastillaVisible && <VistasPreviasDelChat alAbrir={abrirDesdeUnaTarjeta} />}
       {ofrecido && efectivo === 'cerrado' && (
-        <button type="button" className="chat-dock-pastilla" data-apartada={apartada ? 'true' : undefined} title={apartada ? 'Chat' : undefined} data-menciona={sinLeer.menciones > 0 ? 'true' : undefined} onClick={() => cambiar('pequeno')} aria-label={total > 0 ? `Abrir el chat (${total} sin leer)` : 'Abrir el chat'}>
+        <button
+          type="button"
+          className="chat-dock-pastilla"
+          data-apartada={apartada ? 'true' : undefined}
+          title={apartada ? 'Chat · arrástrala para subirla o bajarla' : undefined}
+          data-menciona={sinLeer.menciones > 0 ? 'true' : undefined}
+          style={apartada && alturaPestana != null ? ({ '--chat-pestana-y': `${alturaPestana * 100}%` } as CSSProperties) : undefined}
+          onPointerDown={pestanaAbajo}
+          onPointerMove={pestanaMueve}
+          onPointerUp={pestanaSuelta}
+          onPointerCancel={pestanaSuelta}
+          onKeyDown={(ev) => {
+            if (!apartada || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown')) return
+            ev.preventDefault()
+            const r = ev.currentTarget.getBoundingClientRect()
+            guardarPestana(fraccionDeCentro(r.top + r.height / 2 + (ev.key === 'ArrowUp' ? -1 : 1) * window.innerHeight * 0.05))
+          }}
+          onClick={() => !recienArrastrada.current && cambiar('pequeno')}
+          aria-label={total > 0 ? `Abrir el chat (${total} sin leer)` : 'Abrir el chat'}
+        >
           <MessagesSquare className="h-4 w-4" />
           <span>Chat</span>
           {total > 0 && <b key={total}>{insignia}</b>}

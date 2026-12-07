@@ -296,10 +296,12 @@ function GrupoDeTarjetas({ viendoPorCliente, grupo, clientes, ordenable, estadis
 function Tarjeta({ viendo, cliente: c, e, casos, personas, favorito, indice, ordenable, onAbrir, onFavorito }: { viendo: Conectado[]; cliente: ClienteTC; e: EstadisticasDeCliente | undefined; casos: number; personas: DatosDeInicio['personas']; favorito: boolean; indice: number; ordenable: boolean; onAbrir: (id: string) => void; onFavorito: (id: string) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: c.id, disabled: !ordenable })
   const total = e?.total ?? 0
-  const hechas = e?.hechas ?? 0
-  const pct = total > 0 ? Math.round((hechas / total) * 100) : 0
+  // El % y la barra son de QUIEN MIRA (sus tareas en este cliente), no del equipo: lo pidió Raúl el 7 dic 2026. Sin tareas suyas, «—»
+  const mio = e?.mio ?? { total: 0, hechas: 0, enCurso: 0, pendientes: 0 }
+  const pct = mio.total > 0 ? Math.round((mio.hechas / mio.total) * 100) : null
   const portada = estiloDePortada(c.portada)
-  const parte = (n: number) => `${total > 0 ? (n / total) * 100 : 0}%`
+  const parte = (n: number) => `${mio.total > 0 ? (n / mio.total) * 100 : 0}%`
+  const textoDePct = pct == null ? 'No llevas tareas de este cliente' : `Tus tareas: ${mio.hechas} de ${mio.total} hechas`
   return (
     <div
       ref={setNodeRef}
@@ -327,10 +329,10 @@ function Tarjeta({ viendo, cliente: c, e, casos, personas, favorito, indice, ord
           <button type="button" aria-label={favorito ? 'Quitar de favoritos' : 'Añadir a favoritos'} aria-pressed={favorito} onClick={(ev) => { ev.stopPropagation(); onFavorito(c.id) }} onPointerDown={(ev) => ev.stopPropagation()} className="tc-ini-estrella" data-puesta={favorito ? 'true' : undefined}><Star className="h-4 w-4" /></button>
         </div>
 
-        <div className="tc-ini-barra" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${pct}% hecho`}>
-          <span style={{ '--w': parte(hechas), '--c': 'var(--ls-e-verde)' } as CSSProperties} />
-          <span style={{ '--w': parte(e?.enCurso ?? 0), '--c': 'var(--tc-blue)' } as CSSProperties} />
-          <span style={{ '--w': parte(e?.pendientes ?? 0), '--c': 'var(--tc-yellow)' } as CSSProperties} />
+        <div className="tc-ini-barra" role="progressbar" aria-valuenow={pct ?? undefined} aria-valuemin={0} aria-valuemax={100} aria-label={textoDePct} title={textoDePct}>
+          <span style={{ '--w': parte(mio.hechas), '--c': 'var(--ls-e-verde)' } as CSSProperties} />
+          <span style={{ '--w': parte(mio.enCurso), '--c': 'var(--tc-blue)' } as CSSProperties} />
+          <span style={{ '--w': parte(mio.pendientes), '--c': 'var(--tc-yellow)' } as CSSProperties} />
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] tabular-nums">
@@ -342,7 +344,7 @@ function Tarjeta({ viendo, cliente: c, e, casos, personas, favorito, indice, ord
               <ShieldCheck className="h-3 w-3" /> {casos} {casos === 1 ? 'caso' : 'casos'}
             </span>
           )}
-          <span className="ml-auto flex items-center gap-2"><span className="text-[12px] font-semibold text-[var(--ls-t2)]">{pct}%</span><PilaDeAvatares ids={e?.responsables ?? []} personas={personas} maximo={3} tamano={22} /></span>
+          <span className="ml-auto flex items-center gap-2"><span className="text-[12px] font-semibold text-[var(--ls-t2)]" title={textoDePct}>{pct == null ? '—' : `${pct}%`}</span><PilaDeAvatares ids={e?.responsables ?? []} personas={personas} maximo={3} tamano={22} /></span>
         </div>
         {c.sync_error && <p className="mt-2 flex items-center gap-1 text-[11px] text-[var(--ls-e-ambar)]" title={c.sync_error}><AlertTriangle className="h-3 w-3" /> Con problemas de sincronización</p>}
       </div>

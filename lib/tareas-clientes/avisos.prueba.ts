@@ -30,6 +30,11 @@ const e = estadisticasDe(cliente, [t('Backlog', ayer, ['a']), t('En progreso', m
 igual('cuenta por situación y no cuenta las archivadas', [e.total, e.pendientes, e.enCurso, e.hechas], [4, 1, 2, 1])
 igual('vencida es lo no hecho con la fecha pasada (lo hecho no vence)', e.vencidas, 2)
 igual('los que más tareas llevan, primero', e.responsables, ['a', 'b'])
+const tareasMias = [t('Backlog', ayer, ['a']), t('En progreso', manana, ['a', 'b']), t('En progreso', ayer, ['a']), t('Completadas', ayer, ['b']), t('Completadas', ayer, ['b', 'c']), t('Backlog', null, ['b'], true)]
+igual('lo de «b»: solo sus tareas, sin las archivadas', estadisticasDe(cliente, tareasMias, 'b').mio, { total: 3, hechas: 2, enCurso: 1, pendientes: 0 })
+igual('«c» con todo hecho = 1 de 1', estadisticasDe(cliente, tareasMias, 'c').mio, { total: 1, hechas: 1, enCurso: 0, pendientes: 0 })
+igual('quien no lleva ninguna, a cero', estadisticasDe(cliente, tareasMias, 'z').mio.total, 0)
+igual('lo del equipo no cambia con quien mira', estadisticasDe(cliente, tareasMias, 'b').total, estadisticasDe(cliente, tareasMias).total)
 
 console.log(`\n${comprobaciones - fallos}/${comprobaciones} bien`)
 if (fallos > 0) process.exit(1)
