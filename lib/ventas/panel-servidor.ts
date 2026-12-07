@@ -570,7 +570,10 @@ export async function importarEnvioPedidos(connectionId: string, filas: Array<{ 
 
 export interface ProductoDelCatalogo {
   sku: string
+  /** La ficha que representa al SKU: la del país de la cuenta si está allí (título, precio y enlace salen de ella) */
   mkt: string
+  /** Todos los países donde está el SKU. El COGS es del SKU y vale para todos */
+  mkts: string[]
   asin: string | null
   titulo: string | null
   precio: number | null
@@ -598,7 +601,9 @@ export interface InventarioDelProducto {
 async function leerProductosDelPanel(connectionId: string): Promise<{ titulos: Record<string, { titulo: string | null; asin: string | null }>; costes: Record<string, number>; catalogo: ProductoDelCatalogo[]; stock: Record<string, number>; bsr: Record<string, BsrDelProducto>; inventario: Record<string, InventarioDelProducto> }> {
   const s = createServiceClient()
   const titulos: Record<string, { titulo: string | null; asin: string | null }> = {}
-  const catalogo: ProductoDelCatalogo[] = []
+  // UN SKU, UNA FILA (Raúl, 7 dic 2026: «¿por qué aparecen otros países?»). El catálogo trae la ficha de cada país (ShoesF: 9.487 SKU en 4 países) y
+  // «Productos» cogía una cualquiera, con su bandera, su título en alemán o francés y su precio. El COGS ya era del SKU; ahora la fila también
+  const porSku = new Map<string, ProductoDelCatalogo>()
   // Inventario FBA vendible por SKU: el almacén es uno (pan-europeo / EFN), así que se toma el mayor de los países
   const stock: Record<string, number> = {}
   const inventario: Record<string, InventarioDelProducto> = {}
@@ -633,9 +638,23 @@ async function leerProductosDelPanel(connectionId: string): Promise<{ titulos: R
     if (!titulos[l.sku] || (!titulos[l.sku].titulo && l.title) || (l.title && l.marketplace_id === mercadoPropio)) titulos[l.sku] = { titulo: l.title ?? titulos[l.sku]?.titulo ?? null, asin: l.asin ?? titulos[l.sku]?.asin ?? null }
     const uds = l.fba_fulfillable_quantity ?? l.fba_quantity
     if (l.is_fba && uds != null) stock[l.sku] = Math.max(stock[l.sku] ?? 0, Number(uds))
-    catalogo.push({ sku: l.sku, mkt: l.marketplace_id, asin: l.asin, titulo: l.title, precio: l.price == null ? null : Number(l.price), moneda: l.currency, fba: Boolean(l.is_fba), activo: !l.listing_status || /active|buyable|discoverable/i.test(l.listing_status) })
+    const fila: ProductoDelCatalogo = { sku: l.sku, mkt: l.marketplace_id, mkts: [l.marketplace_id], asin: l.asin, titulo: l.title, precio: l.price == null ? null : Number(l.price), moneda: l.currency, fba: Boolean(l.is_fba), activo: !l.listing_status || /active|buyable|discoverable/i.test(l.listing_status) }
+    const ya = porSku.get(l.sku)
+    if (!ya) {
+      porSku.set(l.sku, fila)
+      continue
+    }
+    if (!ya.mkts.includes(fila.mkt)) ya.mkts.push(fila.mkt)
+    // Representa al SKU la ficha del país de la cuenta; si no está allí, una activa. Activo si lo está en algún país
+    const mejor = ya.mkt !== mercadoPropio && (fila.mkt === mercadoPropio || (!ya.activo && fila.activo))
+    if (mejor) porSku.set(l.sku, { ...fila, mkts: ya.mkts, asin: fila.asin ?? ya.asin, titulo: fila.titulo ?? ya.titulo, activo: fila.activo || ya.activo })
+    else {
+      ya.activo = ya.activo || fila.activo
+      ya.asin = ya.asin ?? fila.asin
+      ya.titulo = ya.titulo ?? fila.titulo
+    }
   }
-  return { titulos, costes, catalogo, stock, bsr, inventario }
+  return { titulos, costes, catalogo: [...porSku.values()], stock, bsr, inventario }
 }
 
 /** El BSR de categoría más reciente de cada SKU (últimos 10 días) y el de unos días antes, para la tendencia. Si falla, sin BSR */

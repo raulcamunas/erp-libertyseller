@@ -9,13 +9,15 @@ import { hoyEnMadrid, ivaDeVentas, sumarDias, totalizar, type FilaPanel } from '
 import type { CuentaDelPanel, ProductoDelCatalogo } from '@/lib/ventas/panel-servidor'
 import { leerCostesCsv } from '@/lib/ventas/costes-csv'
 import { SelectorDeCuenta } from './SelectorDeCuenta'
-import { bandera, Buscador, EnlaceAmazon, euros, pais, ROJO, VERDE } from './piezas'
+import { Buscador, EnlaceAmazon, euros, pais, ROJO, VERDE } from './piezas'
 import { cuentaDeArranque, leerCuentaActual, useRecordarCuenta } from '@/lib/ventas/cuenta-actual'
 
 /**
  * VENTAS · PRODUCTOS (como la página «Productos» de Sellerboard). Cada SKU del catálogo de la cuenta con su foto, su canal (#FBA / #FBM), su COGS EDITABLE,
  * el beneficio por unidad (con lo que se ha vendido en los últimos 30 días y el COGS que se está escribiendo), la velocidad de venta (unidades al día) y el IVA.
  * Los cambios de COGS se acumulan y se guardan con «Guardar» (o al importar un CSV «SKU;COGS»). También se exporta.
+ * UN SKU, UNA FILA, SIN PAÍS: el COGS es del SKU y vale en todos los países donde se vende; la ficha que se enseña (título, precio, enlace) es la del país
+ * de la cuenta. Solo el IVA depende del país: con «IVA de cada país» la columna da el de cada uno (19–22 %).
  */
 
 type Datos = { filas: FilaPanel[]; productos: { titulos: Record<string, { titulo: string | null; asin: string | null }>; costes: Record<string, number>; catalogo: ProductoDelCatalogo[] } | null }
@@ -94,9 +96,10 @@ export function ProductosVentas() {
       else ventas.set(f.sku, [f])
     }
     const porSku = new Map<string, ProductoDelCatalogo>()
-    for (const c of datos.productos?.catalogo ?? []) if (!porSku.has(c.sku) || (!porSku.get(c.sku)?.activo && c.activo)) porSku.set(c.sku, c)
+    // El servidor ya da un SKU por fila (con `mkts`, los países donde está); `mkts` puede faltar en una respuesta de antes
+    for (const c of datos.productos?.catalogo ?? []) if (!porSku.has(c.sku) || (!porSku.get(c.sku)?.activo && c.activo)) porSku.set(c.sku, { ...c, mkts: c.mkts ?? [c.mkt] })
     // Lo que se ha vendido y no está en el catálogo leído también sale
-    for (const [sku, fs] of ventas) if (!porSku.has(sku)) porSku.set(sku, { sku, mkt: fs[0].mkt, asin: fs.find((f) => f.asin)?.asin ?? null, titulo: datos.productos?.titulos[sku]?.titulo ?? null, precio: null, moneda: null, fba: false, activo: true })
+    for (const [sku, fs] of ventas) if (!porSku.has(sku)) porSku.set(sku, { sku, mkt: fs[0].mkt, mkts: [...new Set(fs.map((f) => f.mkt))], asin: fs.find((f) => f.asin)?.asin ?? null, titulo: datos.productos?.titulos[sku]?.titulo ?? null, precio: null, moneda: null, fba: false, activo: true })
     return [...porSku.values()].map((c) => {
       const fs = ventas.get(c.sku) ?? []
       const t = totalizar(fs, { pct: ivaNum, porPais: ivaPorPais }, {})
@@ -273,7 +276,7 @@ export function ProductosVentas() {
                   const malo = n !== undefined && Number.isNaN(n)
                   const sucio = n !== undefined && !malo && (n ?? null) !== (guardados[p.sku] ?? null)
                   const valor = escritoSku !== undefined ? escritoSku : guardados[p.sku] != null ? String(guardados[p.sku]).replace('.', ',') : ''
-                  return <FilaProducto key={p.sku} p={p} i={i} valor={valor} sucio={sucio} malo={malo} b={beneficio(p)} maxVel={lista[0]?.velocidad ?? 1} iva={ivaDeVentas({ pct: ivaNum, porPais: ivaPorPais }, p.mkt)} onEscribir={escribir} onEnter={alEnter} />
+                  return <FilaProducto key={p.sku} p={p} i={i} valor={valor} sucio={sucio} malo={malo} b={beneficio(p)} maxVel={lista[0]?.velocidad ?? 1} iva={ivaDeLaFila(p.mkts, { pct: ivaNum, porPais: ivaPorPais })} onEscribir={escribir} onEnter={alEnter} />
                 })}
               </tbody>
             </table>
@@ -334,8 +337,21 @@ function Chips<T extends string>({ valor, onCambio, opciones }: { valor: T; onCa
 
 type Producto = ProductoDelCatalogo & { t: ReturnType<typeof totalizar>; velocidad: number }
 
+/** El IVA de un SKU: uno si es igual en todos sus países; con «IVA de cada país» y varios países, el tramo («19–22 %») y el de cada país al pasar el ratón */
+function ivaDeLaFila(mkts: string[], iva: { pct: number; porPais: boolean }): { texto: string; detalle: string } {
+  const porPais = mkts.map((m) => [pais(m), ivaDeVentas(iva, m)] as const)
+  const tipos = porPais.map(([, r]) => r)
+  const min = Math.min(...tipos)
+  const max = Math.max(...tipos)
+  const n = (x: number) => x.toLocaleString('es-ES')
+  return {
+    texto: min === max ? `${n(min)} %` : `${n(min)}–${n(max)} %`,
+    detalle: min === max ? '' : porPais.map(([p, r]) => `${p}: ${n(r)} %`).join(' · '),
+  }
+}
+
 /** Una fila: solo se vuelve a pintar si cambia lo suyo (escribir un COGS no repinta las otras mil) */
-const FilaProducto = memo(function FilaProducto({ p, i, valor, sucio, malo, b, maxVel, iva, onEscribir, onEnter }: { p: Producto; i: number; valor: string; sucio: boolean; malo: boolean; b: { valor: number; estimado: boolean } | null; maxVel: number; iva: number; onEscribir: (sku: string, v: string) => void; onEnter: () => void }) {
+const FilaProducto = memo(function FilaProducto({ p, i, valor, sucio, malo, b, maxVel, iva, onEscribir, onEnter }: { p: Producto; i: number; valor: string; sucio: boolean; malo: boolean; b: { valor: number; estimado: boolean } | null; maxVel: number; iva: { texto: string; detalle: string }; onEscribir: (sku: string, v: string) => void; onEnter: () => void }) {
   return (
     <tr className={`border-b border-[var(--ls-linea)] transition-colors hover:bg-[color-mix(in_srgb,var(--ls-sup2)_70%,transparent)] ${p.activo ? '' : 'opacity-55'}`} style={i < 25 ? { animation: `ventas-entra 380ms ${i * 18}ms both cubic-bezier(.2,.8,.2,1)` } : undefined}>
       <td className="px-3 py-[8px]">
@@ -345,7 +361,6 @@ const FilaProducto = memo(function FilaProducto({ p, i, valor, sucio, malo, b, m
           </EnlaceAmazon>
           <div className="min-w-0 max-w-[620px]">
             <div className="flex items-center gap-2 text-[11px] text-[var(--ls-t4)]">
-              <span title={pais(p.mkt)}>{bandera(p.mkt)}</span>
               <EnlaceAmazon asin={p.asin} mkt={p.mkt} className="tabular-nums">{p.asin ?? '—'}</EnlaceAmazon>·<span className="truncate">SKU {p.sku}</span>
             </div>
             <div className="truncate text-[var(--ls-t1)]" title={p.titulo ?? p.sku}>
@@ -394,7 +409,9 @@ const FilaProducto = memo(function FilaProducto({ p, i, valor, sucio, malo, b, m
           <span className="w-[38px] tabular-nums text-[var(--ls-t1)]">{p.velocidad.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
         </span>
       </td>
-      <td className="whitespace-nowrap px-3 text-right tabular-nums text-[var(--ls-t2)]">{iva.toLocaleString('es-ES')} %</td>
+      <td className="whitespace-nowrap px-3 text-right tabular-nums text-[var(--ls-t2)]" title={iva.detalle}>
+        {iva.texto}
+      </td>
     </tr>
   )
-}, (a, b) => a.p === b.p && a.valor === b.valor && a.sucio === b.sucio && a.malo === b.malo && a.maxVel === b.maxVel && a.iva === b.iva && a.i === b.i && a.b?.valor === b.b?.valor && a.b?.estimado === b.b?.estimado)
+}, (a, b) => a.p === b.p && a.valor === b.valor && a.sucio === b.sucio && a.malo === b.malo && a.maxVel === b.maxVel && a.iva.texto === b.iva.texto && a.iva.detalle === b.iva.detalle && a.i === b.i && a.b?.valor === b.b?.valor && a.b?.estimado === b.b?.estimado)
