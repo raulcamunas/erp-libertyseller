@@ -12,6 +12,7 @@ import type { FaltanDeProducto, ResultadoDeCampana } from '@/lib/ads/crear-estru
 import { margenDeProducto, objetivosDesdeAcos, pujaBaseSugerida } from '@/lib/ads/margen'
 import { fmt, llamar } from './llamar'
 import { PanelDeSemillas } from './PanelDeSemillas'
+import { CrearBrandsDisplay } from './CrearBrandsDisplay'
 
 type Fila = CampanaPlan & { yaExiste: boolean }
 interface Vista {
@@ -386,6 +387,8 @@ export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; mone
           </div>
         </section>
       )}
+
+      <CrearBrandsDisplay perfilId={perfilId} productos={activos} moneda={moneda} productoInicial={productoId} />
     </div>
   )
 }
