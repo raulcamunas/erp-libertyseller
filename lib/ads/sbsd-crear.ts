@@ -57,7 +57,7 @@ function idDe(elemento: Record<string, unknown>, campo: string, anidado: string)
 }
 
 /** Las respuestas de la v3 de Display y de las keywords de Brands: una lista con `code` por elemento. Devuelve el id del elemento `indice` o lanza con lo que dijo Amazon */
-function deLista(res: unknown, campo: string, indice = 0): string {
+export function deLista(res: unknown, campo: string, indice = 0): string {
   const lista = Array.isArray(res) ? (res as Array<Record<string, unknown>>) : []
   const x = lista[indice]
   if (x && (x.code === 'SUCCESS' || x.code == null) && x[campo] != null && String(x[campo]) !== '') return String(x[campo])

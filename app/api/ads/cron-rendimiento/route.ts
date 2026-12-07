@@ -3,6 +3,7 @@ import { conRegistro, lanzadoPorDe, tocaAhora } from '@/lib/sistema/cron'
 import { avanzar, cuentasASincronizar, cuentasConTrabajo } from '@/lib/ads/sincronizar'
 import { avanzarVentas, ventasConTrabajo } from '@/lib/ads/ventas-totales'
 import { avanzarSbSd, cuentasConTrabajoSbSd } from '@/lib/ads/sbsd-sincronizar'
+import { pilotarSbSd } from '@/lib/ads/sbsd-piloto'
 import { esSinMigracion } from '@/lib/ads/cuenta'
 import { textoDeError } from '@/lib/sistema/error-texto'
 import { cuentasDelMotorConTrabajo, pasoDelMotor, type CuentaDelMotor } from '@/lib/ads/motor-cron'
@@ -178,8 +179,8 @@ async function pasada(request: NextRequest) {
         errores.push(`ventas: ${textoDeError(e, 90)}`)
       }
     }
-    // ---- Brands y Display (solo lectura) ----
-    const sbsd = { pedido: 0, guardado: 0, error: 0 }
+    // ---- Brands y Display: leer y, con datos nuevos, el agente (lib/ads/sbsd-piloto.ts: solo en cuentas con el agente activo; nunca lanza) ----
+    const sbsd = { pedido: 0, guardado: 0, error: 0, cambios: 0 }
     for (const c of conSbSd) {
       if (Date.now() - arranque > PRESUPUESTO_MS) {
         cuenta.sinTiempo += 1
@@ -188,8 +189,15 @@ async function pasada(request: NextRequest) {
       try {
         const r = await avanzarSbSd(c)
         if (r.accion === 'pedido') sbsd.pedido += 1
-        else if (r.accion === 'guardado') sbsd.guardado += 1
         else if (r.accion === 'error') sbsd.error += 1
+        if (r.accion === 'guardado') {
+          sbsd.guardado += 1
+          if (Date.now() - arranque < PRESUPUESTO_MS) {
+            const p = await pilotarSbSd(c)
+            sbsd.cambios += p.cambios
+            if (p.hecho === 'error' || p.fallidos > 0) errores.push(`agente brands/display: ${p.detalle.slice(0, 90)}`)
+          }
+        }
       } catch (e) {
         sbsd.error += 1
         errores.push(`brands/display: ${textoDeError(e, 90)}`)
@@ -204,7 +212,7 @@ async function pasada(request: NextRequest) {
         `${pendientes.length} cuentas con trabajo: ${cuenta.pedido} informes pedidos, ${cuenta.guardado} guardadas, ${cuenta.esperando} esperando a Amazon` +
         (delMotor.length > 0 ? `; motor: ${motor.cuentas} cuentas, ${motor.nuevas} propuestas nuevas, ${motor.aplicadas} aplicadas${motor.fallidas > 0 ? `, ${motor.fallidas} fallidas` : ''}` : '') +
         (conVentas.length > 0 ? `; ventas totales: ${ventas.pedido} pedidas, ${ventas.guardado} guardadas${ventas.error ? `, ${ventas.error} con error` : ''}` : '') +
-        (conSbSd.length > 0 ? `; Brands y Display: ${sbsd.pedido} pedidas, ${sbsd.guardado} guardadas${sbsd.error ? `, ${sbsd.error} con error` : ''}` : '') +
+        (conSbSd.length > 0 ? `; Brands y Display: ${sbsd.pedido} pedidas, ${sbsd.guardado} guardadas${sbsd.cambios ? `, ${sbsd.cambios} cambios del agente` : ''}${sbsd.error ? `, ${sbsd.error} con error` : ''}` : '') +
         (cuenta.error > 0 ? `, ${cuenta.error} con error (${errores.slice(0, 2).join(' · ')})` : '') +
         (cuenta.sinTiempo > 0 ? `; ${cuenta.sinTiempo} sin tiempo (van en la pasada siguiente)` : ''),
     }
