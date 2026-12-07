@@ -13,6 +13,7 @@ import {
   acosDe,
   entero,
   euros,
+  fecha,
   mesCorto,
   mesLargo,
   motorDePrecios,
@@ -231,6 +232,9 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
   const tareas = d.trabajo.tareas ?? []
   // ¿Anuncia la cuenta? En ShoesF no hay publicidad y no se nombra (Raúl, 7 dic 2026: «lo de invertido no sé qué hace ahí»)
   const conPublicidad = a.publicidad > 0 || d.negocio.serie.some((x) => x.publicidad > 0)
+  // ¿Tiene la cuenta sus costes de producto? Sin ellos el beneficio no sale (el motor lo deja en null si cubren menos del 95 % de las unidades) y en su sitio va
+  // la facturación (Raúl, 7 dic 2026: «hay clientes que no vamos a tener sus COGS»)
+  const conCostes = a.beneficio != null
   const mercadosTxt = d.negocio.mercados.filter((m) => m.actual.ventas > 0).map((m) => m.nombre).join(', ').replace(/, ([^,]*)$/, ' y $1')
   const vendidos = d.negocio.productos.filter((p) => p.ventas > 0)
   const propias = vendidos.filter((p) => p.propia !== false)
@@ -297,6 +301,55 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
     .slice(0, 4)
 
   /* ---------- las secciones de cada módulo ---------- */
+  /** En lugar de la rentabilidad, en una cuenta sin costes de producto: lo facturado, su ritmo y por marca. Solo lo que suma */
+  const facturacion = () => {
+    if (!(a.ventas > 0)) return null
+    const dias = d.negocio.diario.filter((x) => x.ventas > 0)
+    const mejor = dias.reduce<(typeof dias)[number] | null>((m, x) => (!m || x.ventas > m.ventas ? x : m), null)
+    const anio = d.hasta.slice(0, 4)
+    const delAnio = d.negocio.serie.filter((x) => x.mes.startsWith(anio) && x.ventas > 0)
+    const acumulado = delAnio.reduce((t, x) => t + x.ventas, 0)
+    const marcas = (d.facturacionPorMarca ?? []).slice(0, topN)
+    return (
+      <Seccion
+        key="facturacion"
+        n={sig()}
+        kicker="Facturación"
+        titulo="Lo que factura la cuenta"
+        entradilla={`Lo vendido en Amazon en el periodo${marcas.length ? ', y cómo se reparte entre las marcas del catálogo' : ''}.`}
+      >
+        <div className="lsi-kpis">
+          <Kpi hero etiqueta="Facturación" valor={euros(a.ventas)} nota={<Delta actual={a.ventas} anterior={b.ventas} etiqueta={etiquetaAnterior} formato={(x) => euros(x)} />} />
+          {d.dias > 0 && <Kpi etiqueta="Media diaria" valor={euros(a.ventas / d.dias)} nota={`en ${entero(d.dias)} días`} />}
+          {mejor && <Kpi etiqueta="Mejor día" valor={euros(mejor.ventas)} nota={`el ${fecha(mejor.dia)}`} />}
+          {mensual && delAnio.length >= 2 && <Kpi etiqueta={`Facturado en ${anio}`} valor={euros(acumulado)} nota={`de ${mesLargo(delAnio[0].mes).split(' ')[0]} a ${mesLargo(delAnio[delAnio.length - 1].mes).split(' ')[0]}`} />}
+        </div>
+        {marcas.length >= 2 && (
+          <table className="lsi-tabla lsi-tabla-corta lsi-tabla-entera">
+            <thead>
+              <tr>
+                <th>Marca</th>
+                <th className="lsi-num">Ventas</th>
+                <th className="lsi-num">Unidades</th>
+                <th className="lsi-num">Peso</th>
+              </tr>
+            </thead>
+            <tbody>
+              {marcas.map((m) => (
+                <tr key={m.marca}>
+                  <td className="lsi-fuerte">{corto(m.marca, 40)}</td>
+                  <td className="lsi-num lsi-fuerte">{euros(m.ventas)}</td>
+                  <td className="lsi-num">{entero(m.unidades)}</td>
+                  <td className="lsi-num">{porcentaje(a.ventas ? m.ventas / a.ventas : null, 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Seccion>
+    )
+  }
+
   const tablaProductos = (lista: ProductoInforme[], tipoTabla: 'propia' | 'reventa') => {
     const filas = lista.slice(0, topN)
     if (!filas.length) return null
@@ -305,7 +358,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
       conv: tipoTabla === 'propia' && filas.some((p) => p.conversion != null),
       pub: tipoTabla === 'propia' && filas.some((p) => p.acos != null),
       nota: tipoTabla === 'propia' && mensual && filas.some((p) => p.valoracion != null),
-      margen: tipoTabla === 'reventa' && filas.some((p) => p.margenUnidad != null && p.margenUnidad > 0),
+      margen: conCostes && tipoTabla === 'reventa' && filas.some((p) => p.margenUnidad != null && p.margenUnidad > 0),
       bb: motor && tipoTabla === 'reventa' && filas.some((p) => p.buybox != null),
     }
     return (
@@ -378,8 +431,12 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
       const lista = enfoque === 'reventa' ? reventas.length ? reventas : vendidos : propias.length ? propias : vendidos
       const pieProductos = (
         <p className="lsi-pie">
-          {enfoque !== 'reventa' ? '«ACoS»: lo invertido en anuncios sobre lo que la referencia vende con anuncio (un 40 % son 40 € de publicidad por cada 100 € vendidos con anuncio). ' : ''}
-          {enfoque !== 'marca_propia' ? `«Margen / ud.»: lo que deja cada unidad tras el coste del producto, las tarifas de Amazon${conPublicidad ? ', la publicidad' : ''} y el IVA.` : ''}
+          {enfoque !== 'reventa' && (dos ? propias : lista).some((p) => p.acos != null && p.propia !== false)
+            ? '«ACoS»: lo invertido en anuncios sobre lo que la referencia vende con anuncio (un 40 % son 40 € de publicidad por cada 100 € vendidos con anuncio). '
+            : ''}
+          {enfoque !== 'marca_propia' && conCostes && vendidos.some((p) => p.margenUnidad != null && p.margenUnidad > 0)
+            ? `«Margen / ud.»: lo que deja cada unidad tras el coste del producto, las tarifas de Amazon${conPublicidad ? ', la publicidad' : ''} y el IVA.`
+            : ''}
         </p>
       )
       return (
@@ -746,6 +803,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
     },
 
     rentabilidad: () => {
+      if (!conCostes) return facturacion()
       if (a.beneficio == null || !(a.beneficio > 0)) return null
       const conBeneficio = vendidos.filter((p) => p.beneficio != null && p.beneficio > 0).sort((x, y) => (y.beneficio ?? 0) - (x.beneficio ?? 0)).slice(0, topN)
       return (
@@ -1029,6 +1087,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
       // Sin publicidad en la cuenta, la línea de ventas no la nombra
       .map((f) => (!conPublicidad && /^Ventas, unidades/.test(f.dato) ? { ...f, dato: f.dato.replace(' y publicidad sobre la venta total', '') } : f)),
     ...(tareas.length ? [{ dato: 'Tareas del equipo', fuente: 'Tablero de tareas de Liberty Seller de la cuenta' }] : []),
+    ...(!conCostes && pinta.has('rentabilidad') && (d.facturacionPorMarca?.length ?? 0) >= 2 ? [{ dato: 'Marca de cada referencia', fuente: 'Catálogo de la cuenta en Amazon' }] : []),
   ]
 
   return (

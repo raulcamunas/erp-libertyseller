@@ -257,6 +257,8 @@ export interface InformeCliente {
   modulos?: Seccion[]
   /** El desglose de las acciones de publicidad: resumen por tipo y una muestra (todas, en el Excel) */
   acciones?: DesgloseAcciones | null
+  /** Sin costes de producto (sin beneficio): la facturación por marca, que sale en lugar de la rentabilidad (mensual). null con menos de dos marcas */
+  facturacionPorMarca?: Array<{ marca: string; ventas: number; unidades: number; ventasAntes: number }> | null
   /** Reseñas (mensual) */
   resenas?: ResenasInforme | null
   tipo: TipoInforme
@@ -380,7 +382,7 @@ export const SECCIONES: ReadonlyArray<DefSeccion> = [
   { id: 'competencia', nombre: 'Competencia', explica: 'Los rivales que se siguen: su precio frente al nuestro', tipos: ['mensual'], porDefecto: ['marca_propia', 'mixto'] },
   { id: 'buybox', nombre: 'Buy Box y precios', explica: 'Cuánta Buy Box es nuestra, ganadas y perdidas, nuestro precio frente al de la Buy Box', tipos: TODOS_LOS_TIPOS, porDefecto: ['reventa', 'mixto'] },
   { id: 'stock', nombre: 'Stock y reposición', explica: 'Cobertura, lo que va de camino y lo que conviene enviar', tipos: ['quincenal', 'mensual'], porDefecto: TODOS_LOS_ENFOQUES, soloMensualEn: ['marca_propia'] },
-  { id: 'rentabilidad', nombre: 'Rentabilidad', explica: 'Margen y ROI por producto y reembolsos (con los costes de producto puestos)', tipos: ['mensual'], porDefecto: ['reventa', 'mixto'] },
+  { id: 'rentabilidad', nombre: 'Rentabilidad', explica: 'Beneficio, margen y ROI por producto (con los costes de producto puestos); sin ellos, la facturación y por marca', tipos: ['mensual'], porDefecto: ['reventa', 'mixto'] },
 ]
 
 /** PURO. Los módulos de un enfoque cuando el cliente no ha elegido */

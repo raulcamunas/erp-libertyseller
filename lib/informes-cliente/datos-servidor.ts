@@ -276,6 +276,70 @@ async function enviosDelPeriodo(s: ReturnType<typeof createServiceClient>, amazo
  * (7 dic 2026: Opinas pasó a «revocada» y el informe salía con «0 € vendidos» teniendo las ventas del mes en la base). El estado de la
  * autorización importa para llamar a Amazon, no para contar lo que ya se ha leído.
  */
+/**
+ * SIN COSTES DE PRODUCTO, LA FACTURACIÓN POR MARCA (Raúl, 7 dic 2026: «hay clientes que no vamos a tener sus COGS… que ponga la facturación en esas cuentas»).
+ * La marca de cada referencia sale del catálogo de la cuenta (`amazon_listings.marca`, por SKU y si no por ASIN). Las variantes de un mismo nombre («FLUCHOS» /
+ * «Fluchos») se juntan y se enseña la que más vende. Con menos de dos marcas no hay tabla (null): sería una fila al 100 %.
+ */
+async function facturacionPorMarcaDe(
+  s: ReturnType<typeof createServiceClient>,
+  conexiones: string[],
+  productos: ReadonlyMap<string, ProductoInforme>,
+  skusDe: (k: string) => ReadonlySet<string>,
+): Promise<NonNullable<InformeCliente['facturacionPorMarca']> | null> {
+  const conVenta = [...productos].filter(([, p]) => p.ventas > 0 || p.ventasAntes > 0)
+  const skus = [...new Set(conVenta.flatMap(([k]) => [...skusDe(k)]))]
+  const marcaSku = new Map<string, string>()
+  const marcaAsin = new Map<string, string>()
+  for (let i = 0; i < skus.length; i += 150) {
+    const { data, error } = await s.from('amazon_listings').select('sku, asin, marca').in('connection_id', conexiones).in('sku', skus.slice(i, i + 150)).not('marca', 'is', null)
+    if (error) throw new Error(error.message)
+    for (const l of (data ?? []) as Array<{ sku: string; asin: string | null; marca: string | null }>) {
+      const m = (l.marca ?? '').replace(/\s+/g, ' ').trim()
+      if (!m) continue
+      marcaSku.set(l.sku, m)
+      if (l.asin) marcaAsin.set(l.asin, m)
+    }
+  }
+  const clave = (m: string) => m.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const por = new Map<string, { nombres: Map<string, number>; ventas: number; unidades: number; ventasAntes: number }>()
+  for (const [k, p] of conVenta) {
+    const m = [...skusDe(k)].map((x) => marcaSku.get(x)).find(Boolean) ?? marcaAsin.get(p.asin)
+    if (!m) continue
+    const g = por.get(clave(m)) ?? { nombres: new Map<string, number>(), ventas: 0, unidades: 0, ventasAntes: 0 }
+    g.nombres.set(m, (g.nombres.get(m) ?? 0) + p.ventas)
+    g.ventas += p.ventas
+    g.unidades += p.unidades
+    g.ventasAntes += p.ventasAntes
+    por.set(clave(m), g)
+  }
+  // Una marca escrita a medias en el catálogo («SHOPLAM» / «SHOPLAMP», «OSRAM» / «OSRAM LIGHTING») se junta con la larga (5 letras como mínimo, para no juntar siglas)
+  const sinEspacios = (k: string) => k.replace(/[^a-z0-9]/g, '')
+  for (const k of [...por.keys()].sort((x, y) => sinEspacios(x).length - sinEspacios(y).length)) {
+    const corta = sinEspacios(k)
+    if (corta.length < 5) continue
+    const destino = [...por.keys()].find((o) => o !== k && sinEspacios(o).length > corta.length && sinEspacios(o).startsWith(corta))
+    if (!destino) continue
+    const g = por.get(k)!
+    const d = por.get(destino)!
+    // (el nombre que se enseña es el entero: los de la corta no pasan)
+    d.ventas += g.ventas
+    d.unidades += g.unidades
+    d.ventasAntes += g.ventasAntes
+    por.delete(k)
+  }
+  const filas = [...por.values()]
+    .filter((g) => g.ventas > 0)
+    .map((g) => ({
+      marca: [...g.nombres].sort((a, b) => b[1] - a[1])[0][0],
+      ventas: Math.round(g.ventas * 100) / 100,
+      unidades: g.unidades,
+      ventasAntes: Math.round(g.ventasAntes * 100) / 100,
+    }))
+    .sort((a, b) => b.ventas - a.ventas)
+  return filas.length >= 2 ? filas.slice(0, 12) : null
+}
+
 async function conexionesDelInforme(s: ReturnType<typeof createServiceClient>, amazonClientId: string): Promise<Array<{ id: string }>> {
   const { data, error } = await s.from('amazon_connections').select('id').eq('client_id', amazonClientId).eq('is_active', true)
   if (error) throw error
@@ -850,8 +914,18 @@ export async function informeCliente(
     })
   }
 
+  /* ---------- sin costes de producto (sin beneficio), la facturación por marca en lugar de la rentabilidad ---------- */
+  const facturacionPorMarca =
+    tipo === 'mensual' && quiere('rentabilidad') && negocio.actual.beneficio == null && conexiones.length
+      ? await facturacionPorMarcaDe(s, conexiones.map((x) => x.id), productos, (k) => filasDeProducto.get(k)?.skus ?? new Set<string>()).catch((e) => {
+          console.error('Informes: facturación por marca:', e instanceof Error ? e.message : e)
+          return null
+        })
+      : null
+
   const base: Omit<InformeCliente, 'lectura'> = {
     version: 2,
+    facturacionPorMarca,
     mesNatural,
     enfoque,
     reventa,
