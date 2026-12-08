@@ -5,13 +5,14 @@ import { leerOfertas, leerFoep, MAX_SKUS_OFERTAS, MAX_SKUS_FOEP } from '@/lib/pl
 import { leerLoteOfertas, leerLoteFoep } from '@/lib/plataforma/buybox/lectura'
 import { leerTarifas, MAX_SKUS_TARIFAS, type PeticionTarifa } from '@/lib/plataforma/amazon/tarifas'
 import { fijarLimitesPrecio } from '@/lib/amazon/sp-api'
+import { AmazonApiError } from '@/lib/amazon/errors'
 import { IVA_DE_PAIS } from '@/lib/ventas/panel'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { marketplaceById } from '@/lib/types/amazon'
 import { envioDeUnPedido, type PerfilEnvio } from '@/lib/ventas/envio'
 import { perfilesDeEnvioDeCuenta } from '@/lib/ventas/panel-servidor'
 import {
-  compararCanales, decidir, margenA, proximaLectura, REGLAS_POR_DEFECTO,
+  barreraEscritura, compararCanales, decidir, margenA, proximaLectura, REGLAS_POR_DEFECTO,
   type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas,
 } from './motor'
 
@@ -234,6 +235,8 @@ export interface ResultadoPasada {
   encendidos?: number
   /** Se ha echado el freno de emergencia en esta pasada */
   frenada?: boolean
+  /** Precios que la barrera final ha parado antes de mandarlos a Amazon */
+  bloqueados?: number
 }
 
 const ultimaFoep = new Map<string, number>()
@@ -407,6 +410,9 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
   const horaFreno = new Date(frenadoHasta).toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' })
   let rechazos = 0
   let primerRechazo: string | null = null
+  // Amazon no contesta (límite de peticiones, error suyo, red): no es que rechace el precio, así que no cuenta para el freno; pero no se le
+  // siguen mandando precios en esta pasada (fallarían igual): los demás quedan pendientes para la siguiente
+  let amazonNoResponde: string | null = null
 
   // ---------- a quién le toca: lo que se juega dinero primero (dinámicos sin Buy Box, dinámicos, con stock, sin stock) ----------
   // Cuántos caben: Amazon da una lectura de 20 cada 2 s por cuenta; se deja margen para el FOEP, las comisiones y las escrituras
@@ -642,7 +648,14 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
 
         // ---------- escribir ----------
         const esperandoAmazon = precioEnviado != null && enviadoAt != null && ahora - Date.parse(enviadoAt) < 20 * 60_000
-        if (d.precio != null && d.accion !== 'mantener') {
+        // BLINDAJE: la barrera final vuelve a mirar el precio que se iría a Amazon (también en simulación, para que se vea)
+        const barrera = d.precio != null && d.accion !== 'mantener' ? barreraEscritura(d, lect, reglas, { lectura: lo.moneda, pais: moneda }) : null
+        if (barrera) {
+          res.bloqueados = (res.bloqueados ?? 0) + 1
+          decisionTexto = 'revisar'
+          motivo = `Parado antes de mandarlo a Amazon: ${barrera}. El motor quería: ${d.motivo}`
+          if (dinamico && est.decision !== 'revisar') eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'aviso', precio_antes: lect.precioNuestro, precio_despues: d.precio, motivo: `Parado antes de mandarlo a Amazon (barrera final): ${barrera}`.slice(0, 600) })
+        } else if (d.precio != null && d.accion !== 'mantener') {
           if (cfg.modo === 'activo' && frenado) {
             motivo = `Freno de emergencia hasta las ${horaFreno}: no se escribe ningún precio${motivoFreno ? ` (${motivoFreno.slice(0, 160)})` : ''}. Luego: ${d.motivo}`
             decisionTexto = 'frenado'
@@ -650,6 +663,9 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
             // No se manda otro precio encima del que Amazon aún no ha aplicado: se pisarían y no sabríamos cuál quedó
             motivo = `Esperando a que Amazon aplique ${precioEnviado!.toFixed(2)} (mandado ${Math.round((ahora - Date.parse(enviadoAt!)) / 60_000)} min); luego: ${d.motivo}`
             decisionTexto = 'esperando'
+          } else if (cfg.modo === 'activo' && amazonNoResponde) {
+            motivo = `Amazon no responde ahora (${amazonNoResponde}): se manda en la próxima pasada. Luego: ${d.motivo}`
+            decisionTexto = 'pendiente'
           } else if (escritos >= cfg.maxCambiosPasada) {
             motivo = `${d.motivo} · pendiente: tope de ${cfg.maxCambiosPasada} cambios por pasada (sale en la siguiente)`
             decisionTexto = 'pendiente'
@@ -677,13 +693,23 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
                 cambiadoAt = iso
               }
             } catch (e) {
-              res.fallos++
-              rechazos++
-              primerRechazo ??= String((e as Error)?.message ?? e).slice(0, 160)
-              eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'fallo', precio_antes: lect.precioNuestro, precio_despues: d.precio, motivo: String((e as Error)?.message ?? e).slice(0, 400) })
-              decisionTexto = 'fallo'
-              motivo = `No se pudo cambiar: ${String((e as Error)?.message ?? e).slice(0, 200)}`
-              cambiadoAt = iso
+              const texto = String((e as Error)?.message ?? e)
+              if (e instanceof AmazonApiError && e.retryable) {
+                // Límite de peticiones, error de Amazon o de red: el precio no se ha rechazado. Ni fallo ni freno: se reintenta en la siguiente pasada
+                escritos--
+                amazonNoResponde = `${e.httpStatus ?? e.kind}${e.code ? ` ${e.code}` : ''}`.slice(0, 60)
+                res.errores.push(`${mkt} escribir: Amazon no responde (${texto.slice(0, 140)})`)
+                motivo = `Amazon no responde ahora (${amazonNoResponde}): se manda en la próxima pasada. Luego: ${d.motivo}`
+                decisionTexto = 'pendiente'
+              } else {
+                res.fallos++
+                rechazos++
+                primerRechazo ??= texto.slice(0, 160)
+                eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'fallo', precio_antes: lect.precioNuestro, precio_despues: d.precio, motivo: texto.slice(0, 400) })
+                decisionTexto = 'fallo'
+                motivo = `No se pudo cambiar: ${texto.slice(0, 200)}`
+                cambiadoAt = iso
+              }
             }
           } else if (cfg.modo === 'activo') {
             res.fallos++

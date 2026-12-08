@@ -29,6 +29,7 @@ export async function conexionDelCliente(s: Servicio, amazonClientId: string, co
 }
 
 const aUI = (c: ConfigBB): ConfigUI => {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { connectionId: _id, ...resto } = c
   return resto
 }

@@ -373,6 +373,51 @@ export function datoDudoso(p: Producto, l: Lectura, com: Comisiones, reglas: Pic
   return null
 }
 
+/**
+ * BARRERA FINAL ANTES DE ESCRIBIR (8 dic 2026). Independiente de `decidir`: vuelve a comprobar, con el precio que se va a mandar a Amazon, las
+ * reglas que nunca se pueden romper. Si `decidir` tuviera un fallo (hoy o en un cambio futuro), aquí se para y no llega a la tienda del cliente.
+ * Devuelve el motivo para no escribir, o null si se puede.
+ *   · precio válido (número, > 0, céntimos) y moneda de la lectura = la del país;
+ *   · con suelo y techo, el suelo por debajo del techo y el precio entre los dos;
+ *   · coherente: «bajar» baja y «subir» sube;
+ *   · dentro de los límites, ningún salto mayor que el cambio máximo de golpe (o el paso de subida, el mayor de los dos);
+ *   · una bajada nunca deja el precio puesto en casa por debajo de la mitad del de la Buy Box (un rival a 1 € o un dato roto).
+ * Las correcciones a los límites (estaba fuera del suelo o del techo) sí pueden saltar más: van a un sitio seguro.
+ */
+export function barreraEscritura(
+  d: Pick<Decision, 'accion' | 'precio' | 'limites'>,
+  l: Pick<Lectura, 'precioNuestro' | 'envioNuestro' | 'precioBuybox' | 'envioBuybox'>,
+  reglas: Pick<Reglas, 'maxCambioPct' | 'pasoSubidaPct'>,
+  monedas?: { lectura: string | null | undefined; pais: string },
+): string | null {
+  const precio = d.precio
+  if (precio == null || d.accion === 'mantener') return null
+  if (!Number.isFinite(precio) || precio <= 0) return `el precio a mandar (${precio}) no es válido`
+  if (Math.abs(precio * 100 - Math.round(precio * 100)) > 1e-6) return `el precio a mandar (${precio}) tiene más de dos decimales`
+  if (monedas?.lectura && monedas.lectura !== monedas.pais) return `Amazon ha devuelto los precios en ${monedas.lectura} y este país va en ${monedas.pais}`
+  const { suelo, techo } = d.limites
+  if (suelo == null || techo == null) return 'falta el suelo o el techo'
+  if (suelo > techo + 0.005) return `el suelo (${suelo.toFixed(2)}) está por encima del techo (${techo.toFixed(2)})`
+  if (precio < suelo - 0.005) return `${precio.toFixed(2)} está por debajo del suelo (${suelo.toFixed(2)})`
+  if (precio > techo + 0.005) return `${precio.toFixed(2)} está por encima del techo (${techo.toFixed(2)})`
+  const actual = l.precioNuestro
+  if (actual == null || !(actual > 0)) return 'no se sabe el precio de ahora'
+  if (d.accion === 'bajar' && !(precio < actual)) return `«bajar» a ${precio.toFixed(2)} no baja (está a ${actual.toFixed(2)})`
+  if (d.accion === 'subir' && !(precio > actual)) return `«subir» a ${precio.toFixed(2)} no sube (está a ${actual.toFixed(2)})`
+  const dentro = actual >= suelo - 0.005 && actual <= techo + 0.005
+  if (dentro) {
+    const salto = Math.abs(precio - actual) / actual
+    const max = Math.max(reglas.maxCambioPct, reglas.pasoSubidaPct) / 100 + 0.011
+    if (salto > max) return `salto de un ${(salto * 100).toFixed(1)} % de golpe (de ${actual.toFixed(2)} a ${precio.toFixed(2)}); el máximo es un ${Math.max(reglas.maxCambioPct, reglas.pasoSubidaPct)} %`
+  }
+  if (d.accion === 'bajar' && l.precioBuybox != null && l.precioBuybox > 0) {
+    const nuestro = precio + (l.envioNuestro ?? 0)
+    const bb = l.precioBuybox + (l.envioBuybox ?? 0)
+    if (nuestro < bb * 0.5) return `bajaría a ${nuestro.toFixed(2)} puesto en casa, menos de la mitad de la Buy Box (${bb.toFixed(2)})`
+  }
+  return null
+}
+
 const minutos = (ms: number) => Math.round(ms / 60_000)
 
 export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas, t: Tiempos): Decision {

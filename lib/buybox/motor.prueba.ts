@@ -1,4 +1,4 @@
-import { compararCanales, datoDudoso, decidir, gananciaMinima, limites, margenA, precioParaGanancia, precioParaGanar, precioParaMargen, proximaLectura, REGLAS_POR_DEFECTO, type Comisiones, type Lectura, type Producto, type Reglas } from './motor'
+import { barreraEscritura, compararCanales, datoDudoso, decidir, gananciaMinima, limites, margenA, precioParaGanancia, precioParaGanar, precioParaMargen, proximaLectura, REGLAS_POR_DEFECTO, type Comisiones, type Lectura, type Producto, type Reglas } from './motor'
 
 let fallos = 0
 const ok = (n: string, bien: boolean, d: unknown = '') => {
@@ -219,6 +219,33 @@ console.log('\nBlindaje: datos que no cuadran (8 dic 2026)')
   ok('suelo a mano: manda la persona aunque el coste sea raro', datoDudoso(P({ coste: 0.3, sueloAuto: false, suelo: 15 }), L(), COM, R, { suelo: 15, sueloAuto: false }) === null)
   const normal = decidir(P(), L(), COM, R, T)
   ok('con datos normales sigue bajando para ganar', normal.accion === 'bajar' && !normal.dudoso, normal.motivo)
+}
+
+console.log('\n=== Barrera final antes de escribir (8 dic 2026) ===')
+{
+  const R2 = { maxCambioPct: 15, pasoSubidaPct: 3 }
+  const lim: { suelo: number | null; techo: number | null; sueloAuto: boolean; techoAuto: boolean; sueloMotivo: string | null } = { suelo: 10, techo: 30, sueloAuto: true, techoAuto: true, sueloMotivo: null }
+  const lec: { precioNuestro: number | null; envioNuestro: number | null; precioBuybox: number | null; envioBuybox: number | null } = { precioNuestro: 20, envioNuestro: 0, precioBuybox: 19, envioBuybox: 0 }
+  const b = (accion: 'bajar' | 'subir' | 'mantener', precio: number | null, l = lec, li = lim, mon?: { lectura: string | null; pais: string }) => barreraEscritura({ accion, precio, limites: li }, l, R2, mon)
+  ok('una bajada normal pasa', b('bajar', 18.99) === null)
+  ok('una subida de un paso pasa', b('subir', 20.6) === null)
+  ok('mantener no se mira', b('mantener', null) === null)
+  ok('NaN, 0 o negativo: no', b('bajar', NaN) != null && b('bajar', 0) != null && b('bajar', -5) != null)
+  ok('tres decimales: no', /decimales/.test(b('bajar', 18.995) ?? ''))
+  ok('por debajo del suelo: no', /suelo/.test(b('bajar', 9.5, { ...lec, precioNuestro: 10.5 }) ?? ''))
+  ok('por encima del techo: no', /techo/.test(b('subir', 31) ?? ''))
+  ok('sin suelo: no', /suelo o el techo/.test(b('bajar', 18.99, lec, { ...lim, suelo: null }) ?? ''))
+  ok('suelo por encima del techo: no', /por encima del techo/.test(b('subir', 25, lec, { ...lim, suelo: 26, techo: 24 }) ?? ''))
+  ok('«bajar» que sube: no', /no baja/.test(b('bajar', 21) ?? ''))
+  ok('«subir» que baja: no', /no sube/.test(b('subir', 19) ?? ''))
+  ok('salto del 25 % de golpe: no', /salto/.test(b('bajar', 15) ?? ''))
+  ok('corregir al suelo desde muy abajo sí (va a sitio seguro)', b('subir', 10, { ...lec, precioNuestro: 4 }) === null)
+  ok('corregir al techo desde muy arriba sí', b('bajar', 30, { ...lec, precioNuestro: 99 }) === null)
+  ok('bajar a menos de la mitad de la Buy Box: no', /mitad/.test(b('bajar', 17, { ...lec, precioBuybox: 40 }, { ...lim, suelo: 5, techo: 60 }) ?? ''))
+  ok('la mitad se mira puesto en casa (con nuestro envío caro sí pasa)', b('bajar', 17, { ...lec, envioNuestro: 6, precioBuybox: 40 }, { ...lim, suelo: 5, techo: 60 }) === null)
+  ok('moneda distinta a la del país: no', /devuelto los precios en GBP/.test(b('bajar', 18.99, lec, lim, { lectura: 'GBP', pais: 'EUR' }) ?? ''))
+  ok('misma moneda: sí', b('bajar', 18.99, lec, lim, { lectura: 'EUR', pais: 'EUR' }) === null)
+  ok('sin precio de ahora: no', /precio de ahora/.test(b('bajar', 18.99, { ...lec, precioNuestro: null }) ?? ''))
 }
 
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTodo bien')

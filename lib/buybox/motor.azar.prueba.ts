@@ -12,7 +12,7 @@
  *   9. Con un dato que no cuadra (coste, comisión, tarifa FBA, suelo disparatado frente al mercado) no se mueve nada.
  * `npx tsx lib/buybox/motor.azar.prueba.ts`
  */
-import { decidir, REGLAS_POR_DEFECTO, SUELO_MAX_SOBRE_MERCADO, type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas } from './motor'
+import { barreraEscritura, decidir, REGLAS_POR_DEFECTO, SUELO_MAX_SOBRE_MERCADO, type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas } from './motor'
 
 // mulberry32: con la multiplicación «a pelo» en coma flotante el generador se repetía cada ~185 casos
 let semilla = 20261129
@@ -96,6 +96,10 @@ for (let n = 0; n < 20_000; n++) {
   const mercado = Math.max(l.precioNuestro ?? 0, l.precioBuybox ?? 0)
   if (mueve && p.sueloAuto && d.limites.suelo != null && mercado > 0 && d.limites.suelo > mercado * SUELO_MAX_SOBRE_MERCADO) fallo(n, '9 · se mueve con un suelo disparatado', datos)
   if (!mueve) continue
+  // 10 · La barrera final (la última antes de Amazon) no puede parar nada de lo que decide el motor: si lo para, o el motor tiene un fallo o la barrera
+  // es demasiado estricta y pararía precios buenos. Las dos cosas hay que verlas
+  const barrera = barreraEscritura(d, l, reglas)
+  if (barrera) fallo(n, `10 · la barrera para una decisión del motor (${barrera})`, datos)
   const precio = d.precio as number
   // 2
   if (!Number.isFinite(precio) || precio <= 0 || Math.abs(precio * 100 - Math.round(precio * 100)) > 1e-6) fallo(n, '2 · precio no válido', datos)

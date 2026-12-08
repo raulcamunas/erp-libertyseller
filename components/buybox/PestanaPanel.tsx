@@ -229,7 +229,12 @@ function SaludMotor({ filas, eventos, onIr }: { filas: FilaBB[]; eventos: Evento
   const fuera = avisos.filter((e) => /fuera del motor/.test(e.motivo ?? '')).length
   const noAplicados = avisos.filter((e) => /no ha aplicado/.test(e.motivo ?? '')).length
   type Punto = { n: number; t: string; d: string; ir: PestanaBB; grave?: boolean }
+  // Si el motor deja de leer (el cron parado, Amazon sin permiso), que se vea: la lectura más reciente de la cuenta
+  const ultima = filas.reduce((m, f) => (f.leidoAt && Date.parse(f.leidoAt) > m ? Date.parse(f.leidoAt) : m), 0)
+  const minSinLeer = ultima > 0 ? Math.floor((Date.now() - ultima) / 60_000) : 0
   const todos: Punto[] = [
+    { n: minSinLeer >= 20 ? 1 : 0, t: `el motor no lee esta cuenta desde hace ${minSinLeer >= 120 ? `${Math.floor(minSinLeer / 60)} h` : `${minSinLeer} min`}`, d: 'Lo normal es que lea cada minuto. Mira el proceso «buybox» en Estado de procesos o si Amazon ha quitado el permiso a la cuenta.', ir: 'registro', grave: true },
+    { n: din.filter((f) => f.decision === 'revisar' && f.dudoso == null).length, t: 'parados antes de mandarlos a Amazon (barrera final)', d: 'El precio que salía no pasó la última comprobación (fuera de límites, salto demasiado grande, moneda distinta o menos de la mitad de la Buy Box). No se ha mandado. El motivo está en cada producto.', ir: 'productos', grave: true },
     { n: din.filter((f) => f.decision === 'fallo').length, t: 'dinámicos con fallo al cambiar el precio', d: 'Amazon rechazó el precio o falta el tipo de producto. Míralos en Registro → Fallos.', ir: 'registro', grave: true },
     { n: din.filter((f) => f.coste == null).length, t: 'dinámicos sin coste', d: 'Sin coste no hay suelo: el motor no los toca. Ponlo en la ficha o en Ventas › Productos.', ir: 'productos', grave: true },
     { n: din.filter((f) => f.dudoso != null).length, t: 'dinámicos parados por un dato que no cuadra', d: 'Coste, comisión, tarifa FBA o suelo raros frente al precio de mercado: el motor no los toca hasta que se revisen. Filtro «Dato raro» en Productos.', ir: 'productos', grave: true },

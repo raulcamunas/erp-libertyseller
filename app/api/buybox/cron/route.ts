@@ -92,7 +92,9 @@ export async function POST(request: NextRequest) {
         const errores = resultados.flatMap((r) => r.errores)
         const encendidos = resultados.reduce((a, r) => a + (r.encendidos ?? 0), 0)
         const frenadas = resultados.filter((r) => r.frenada).length
+        const bloqueados = resultados.reduce((a, r) => a + (r.bloqueados ?? 0), 0)
         const extra = [
+          bloqueados ? `${bloqueados} parados por la barrera final` : '',
           encendidos ? `${encendidos} dinámicos encendidos solos` : '',
           frenadas ? `${frenadas} ${frenadas === 1 ? 'cuenta frenada' : 'cuentas frenadas'} (Amazon rechaza precios)` : '',
           nombres?.pedidos ? `${nombres.nombres} nombres de rivales` : '',

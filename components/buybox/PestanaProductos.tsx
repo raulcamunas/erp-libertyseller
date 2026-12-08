@@ -28,7 +28,7 @@ function pasa(f: FilaBB, filtro: Filtro): boolean {
     case 'sin_remedio': return (f.buybox === 'de_otro' || f.buybox === 'nadie') && f.precioGanar != null && f.suelo != null && f.precioGanar < f.suelo
     case 'dinamicos': return f.dinamico
     case 'sin_coste': return f.coste == null
-    case 'revisar': return f.dudoso != null
+    case 'revisar': return f.dudoso != null || f.decision === 'revisar'
     default: return true
   }
 }
