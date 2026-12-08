@@ -174,10 +174,37 @@ export interface Tiempos {
   precioMaxHoy?: number | null
   /** El precio más bajo que ha tenido hoy (para la subida máxima del día) */
   precioMinHoy?: number | null
+  /** Lecturas de hoy antes de esta, y en cuántas la Buy Box era nuestra (para saber si Amazon la está repartiendo) */
+  lecturasHoy?: number
+  ganadasHoy?: number
+  /** Desde cuándo está la Buy Box como en esta lectura (nuestra / de otro). Si lleva horas igual, ya no se está repartiendo */
+  buyboxEstadoDesde?: number | null
 }
 
 /** En un día, con la Buy Box, no se sube más de esto sobre el precio más bajo de hoy (8 dic 2026: sin tope, un producto sin rivales subía de 20 a 324 € en 4 días) */
 export const SUBIDA_MAX_DIA_PCT = 10
+
+/**
+ * REPARTO DE LA BUY BOX (8 dic 2026). Amazon turna la Buy Box entre ofertas parecidas: en ShoesF, con un rival un 1–2 % más barato (y con
+ * repricer), la tenía la mitad de las lecturas SIN bajar. Bajar para quedársela solo hace que el repricer del rival baje detrás (guerra), y
+ * subir mientras se reparte con alguien más barato la pierde más veces. Se mira con las lecturas de hoy, solo si hoy no ha cambiado el precio y
+ * si la Buy Box ha cambiado de manos hace menos de `horasSeguidas` (si el otro la lleva horas seguidas, ya no es reparto: la ha ganado).
+ *   · sin la Buy Box («Ganar y subir» y «Proteger margen»): no se baja si hoy ha sido nuestra en ≥ `cuotaParaNoBajarPct` % de las lecturas y
+ *     quien la tiene ahora está como mucho un `difMaxPct` % más barato (puesto en casa);
+ *   · con la Buy Box: no se sube si hoy ha sido nuestra en menos del `cuotaParaSubirPct` % y hay un rival más barato (salvo que Amazon diga,
+ *     con el FOEP, que se mantiene más arriba).
+ */
+export const REPARTO = { minLecturas: 4, cuotaParaNoBajarPct: 30, cuotaParaSubirPct: 80, difMaxPct: 3, horasSeguidas: 3 } as const
+
+/** Qué parte de las lecturas de hoy ha sido nuestra la Buy Box AL PRECIO DE AHORA. null si no hay base (pocas lecturas, el precio ha cambiado hoy o la Buy Box lleva horas sin cambiar de manos) */
+export function cuotaHoy(t: Pick<Tiempos, 'ahora' | 'lecturasHoy' | 'ganadasHoy' | 'precioMinHoy' | 'precioMaxHoy' | 'buyboxEstadoDesde'>, actual: number): number | null {
+  const n = t.lecturasHoy ?? 0
+  if (t.buyboxEstadoDesde == null || !(t.ahora - t.buyboxEstadoDesde < REPARTO.horasSeguidas * 3_600_000)) return null
+  if (!(n >= REPARTO.minLecturas)) return null
+  if (t.precioMinHoy == null || t.precioMaxHoy == null) return null
+  if (Math.abs(t.precioMinHoy - actual) >= 0.01 || Math.abs(t.precioMaxHoy - actual) >= 0.01) return null
+  return Math.max(0, Math.min(1, (t.ganadasHoy ?? 0) / n))
+}
 
 /* ------------------------------------------------------------------ */
 /* Céntimos: todo se redondea aquí                                      */
@@ -461,6 +488,14 @@ export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas
     if (p.estrategia === 'igualar') return mantener('Tenemos la Buy Box (estrategia «Igualar»: no sube)')
     // Compartida al mismo precio: subir un céntimo la deja entera al otro, y bajar para quedársela empieza una guerra de precios
     if (l.compartida) return mantener('Tenemos la Buy Box a ratos, empatados en precio con otro vendedor: subir la perdería y bajar empezaría una guerra de precios')
+    // BLINDAJE: repartida con alguien más barato (hoy no siempre ha sido nuestra): subir la perdería más veces
+    {
+      const cuota = cuotaHoy(t, actual)
+      const masBarato = rivales(l, reglas).some((o) => (o.p ?? 0) + (o.e ?? 0) < actual + (l.envioNuestro ?? 0) - 0.005)
+      if (cuota != null && cuota * 100 < REPARTO.cuotaParaSubirPct && masBarato && !(l.foep != null && l.foep > actual)) {
+        return mantener(`Tenemos la Buy Box a ratos: hoy ha sido nuestra en ${t.ganadasHoy ?? 0} de ${t.lecturasHoy} lecturas (${Math.round(cuota * 100)} %) y hay un rival más barato; subir la perdería más veces`)
+      }
+    }
     if (desdeSubida < reglas.esperaSubidaMin * 60_000) return mantener(`Tenemos la Buy Box; la próxima subida en ${reglas.esperaSubidaMin - minutos(desdeSubida)} min`)
     // El siguiente rival por encima, puesto en casa: no pasarse de él
     const envioNuestro = l.envioNuestro ?? 0
@@ -500,6 +535,16 @@ export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas
   // BLINDAJE: las últimas unidades no se malvenden, y una guerra de precios no se alimenta
   if (reglas.stockMinimo > 0 && l.stock != null && l.stock <= reglas.stockMinimo) return mantener(`Quedan ${l.stock} ${l.stock === 1 ? 'unidad' : 'unidades'}: con tan poco stock no se baja`)
   if ((t.bajadasHoy ?? 0) >= reglas.maxBajadasDia) return mantener(`Freno a la guerra de precios: ya ha bajado ${t.bajadasHoy} veces hoy (máx. ${reglas.maxBajadasDia}); mañana sigue`)
+  // BLINDAJE: Amazon ya nos la está dando a ratos a este precio y el otro está casi igual: bajar solo haría que baje él (guerra de precios)
+  if ((p.estrategia === 'ganar' || p.estrategia === 'margen') && l.buybox === 'de_otro' && l.precioBuybox != null) {
+    const cuota = cuotaHoy(t, actual)
+    const suyo = l.precioBuybox + (l.envioBuybox ?? 0)
+    const nuestro = actual + (l.envioNuestro ?? 0)
+    const dif = nuestro > 0 ? ((nuestro - suyo) / nuestro) * 100 : Infinity
+    if (cuota != null && cuota * 100 >= REPARTO.cuotaParaNoBajarPct && dif >= 0 && dif <= REPARTO.difMaxPct) {
+      return mantener(`La Buy Box se reparte: hoy ha sido nuestra en ${t.ganadasHoy ?? 0} de ${t.lecturasHoy} lecturas (${Math.round(cuota * 100)} %) a este precio, y quien la tiene ahora está solo un ${dif.toFixed(1)} % más barato. Bajar solo haría que baje él también`)
+    }
+  }
 
   let objetivo: number | null
   let motivo: string

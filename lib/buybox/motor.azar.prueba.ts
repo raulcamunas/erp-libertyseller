@@ -10,9 +10,11 @@
  *   7. Sin la Buy Box no se sube para «ganarla» (solo para volver al suelo). Salvo «Igualar», que promete ponerse al precio de la Buy Box.
  *   8. La bajada del día no pasa del tope sobre el precio más alto de hoy (salvo que el suelo esté más arriba).
  *   9. Con un dato que no cuadra (coste, comisión, tarifa FBA, suelo disparatado frente al mercado) no se mueve nada.
+ *  12. Con la Buy Box repartida hoy a este precio: sin ella y con el otro casi igual, «Ganar y subir» y «Proteger margen» no bajan; con ella a ratos
+ *      y un rival más barato, no se sube (salvo que el FOEP diga que se mantiene más arriba).
  * `npx tsx lib/buybox/motor.azar.prueba.ts`
  */
-import { barreraEscritura, decidir, REGLAS_POR_DEFECTO, SUBIDA_MAX_DIA_PCT, SUELO_MAX_SOBRE_MERCADO, type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas } from './motor'
+import { barreraEscritura, cuotaHoy, decidir, REGLAS_POR_DEFECTO, REPARTO, rivales, SUBIDA_MAX_DIA_PCT, SUELO_MAX_SOBRE_MERCADO, type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas } from './motor'
 
 // mulberry32: con la multiplicación «a pelo» en coma flotante el generador se repetía cada ~185 casos
 let semilla = 20261129
@@ -68,8 +70,10 @@ for (let n = 0; n < 20_000; n++) {
   if (estado === 'de_otro') dueña = ofertas.filter((o) => !o.n).sort((a, b) => (a.p ?? 0) - (b.p ?? 0))[0]
   if (dueña) dueña.g = true
   const estadoReal: EstadoBuyBox = estado === 'nuestra' && !dueña ? 'nadie' : estado === 'de_otro' && !dueña ? 'nadie' : estado
-  const precioMaxHoy = azar() < 0.4 && nuestro != null ? cent(nuestro * entre(1, 1.3)) : null
-  const precioMinHoy = azar() < 0.4 && nuestro != null ? cent(nuestro * entre(0.85, 1)) : null
+  // Un cuarto de las veces el precio no ha cambiado en todo el día (así se ejercita el reparto de la Buy Box, que solo se mira entonces)
+  const estable = nuestro != null && azar() < 0.25
+  const precioMaxHoy = estable ? nuestro : azar() < 0.4 && nuestro != null ? cent(nuestro * entre(1, 1.3)) : null
+  const precioMinHoy = estable ? nuestro : azar() < 0.4 && nuestro != null ? cent(nuestro * entre(0.85, 1)) : null
   const l: Lectura = {
     precioNuestro: nuestro, envioNuestro: ofertas.find((o) => o.n)?.e ?? null, canalNuestro: canal, hayOferta: nuestro != null,
     buybox: estadoReal, precioBuybox: dueña?.p ?? null, envioBuybox: dueña?.e ?? null, canalBuybox: dueña?.c ?? null, vendedorBuybox: dueña?.v ?? null,
@@ -78,7 +82,10 @@ for (let n = 0; n < 20_000; n++) {
   }
   const ahora = Date.parse('2026-11-29T12:00:00Z')
   const bajadasHoy = Math.floor(entre(0, 12))
-  const t = { ahora, cambiadoAt: azar() < 0.3 ? ahora - entre(0, 30) * 60_000 : null, subidoAt: azar() < 0.3 ? ahora - entre(0, 90) * 60_000 : null, bajadasHoy, precioMaxHoy, precioMinHoy }
+  const lecturasHoy = azar() < 0.6 ? Math.floor(entre(0, 30)) : 0
+  const ganadasHoy = Math.min(lecturasHoy, Math.floor(entre(0, lecturasHoy + 1)))
+  const buyboxEstadoDesde = azar() < 0.8 ? ahora - entre(0, 6) * 3_600_000 : null
+  const t = { ahora, cambiadoAt: azar() < 0.3 ? ahora - entre(0, 30) * 60_000 : null, subidoAt: azar() < 0.3 ? ahora - entre(0, 90) * 60_000 : null, bajadasHoy, precioMaxHoy, precioMinHoy, lecturasHoy, ganadasHoy, buyboxEstadoDesde }
 
   let d
   try {
@@ -88,7 +95,7 @@ for (let n = 0; n < 20_000; n++) {
     continue
   }
   cuenta[d.dudoso ? 'dudoso' : d.accion] = (cuenta[d.dudoso ? 'dudoso' : d.accion] ?? 0) + 1
-  const datos = { p, l: { ...l, ofertas: l.ofertas.length }, com, d: { accion: d.accion, precio: d.precio, suelo: d.limites.suelo, techo: d.limites.techo, motivo: d.motivo }, t: { bajadasHoy, precioMaxHoy, precioMinHoy } }
+  const datos = { p, l: { ...l, ofertas: l.ofertas.length }, com, d: { accion: d.accion, precio: d.precio, suelo: d.limites.suelo, techo: d.limites.techo, motivo: d.motivo }, t: { bajadasHoy, precioMaxHoy, precioMinHoy, lecturasHoy, ganadasHoy, horasEstado: buyboxEstadoDesde == null ? null : (ahora - buyboxEstadoDesde) / 3_600_000 } }
   const mueve = d.precio != null && d.accion !== 'mantener'
   // 1
   if (!p.dinamico && mueve) fallo(n, '1 · se mueve sin el dinámico', datos)
@@ -138,6 +145,17 @@ for (let n = 0; n < 20_000; n++) {
       if (todos.length === 0) fallo(n, '11 · sube solo sin nadie con quien compararse', datos)
       else if (precio > Math.max(...todos) * (1 + reglas.techoExtraPct / 100) + 0.005) fallo(n, '11 · sube por encima del rival más caro + el extra', datos)
     }
+  }
+  // 12 · (8 dic 2026) Reparto de la Buy Box
+  const cuota = l.precioNuestro != null ? cuotaHoy(t, l.precioNuestro) : null
+  if (cuota != null && dentro && l.precioNuestro != null) {
+    const nuestroCasa = l.precioNuestro + (l.envioNuestro ?? 0)
+    if (d.accion === 'bajar' && l.buybox === 'de_otro' && (p.estrategia === 'ganar' || p.estrategia === 'margen') && l.precioBuybox != null) {
+      const dif = ((nuestroCasa - (l.precioBuybox + (l.envioBuybox ?? 0))) / nuestroCasa) * 100
+      if (cuota * 100 >= REPARTO.cuotaParaNoBajarPct && dif >= 0 && dif <= REPARTO.difMaxPct) fallo(n, '12 · baja con la Buy Box repartida y el otro casi igual', { ...datos, cuota, dif })
+    }
+    const masBarato = rivales(l, reglas).some((o) => (o.p ?? 0) + (o.e ?? 0) < nuestroCasa - 0.005)
+    if (d.accion === 'subir' && l.buybox === 'nuestra' && cuota * 100 < REPARTO.cuotaParaSubirPct && masBarato && !(l.foep != null && l.foep > l.precioNuestro)) fallo(n, '12 · sube con la Buy Box a ratos y un rival más barato', { ...datos, cuota })
   }
   // 7b · «Igualar» sube, pero nunca por encima del precio de la Buy Box (con su envío)
   if (d.accion === 'subir' && l.buybox !== 'nuestra' && dentro && p.estrategia === 'igualar' && l.precioBuybox != null && precio > l.precioBuybox + (l.envioBuybox ?? 0) + 0.005) fallo(n, '7b · «Igualar» sube por encima de la Buy Box', datos)

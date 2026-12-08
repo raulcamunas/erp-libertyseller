@@ -252,6 +252,31 @@ console.log('\n=== Con la Buy Box, tres semanas seguidas: la subida tiene fin (8
   ok('… y ningún día sube más de un 10 % sobre su mínimo', aMano.peorSubidaDia <= 0.1 + 1e-9, aMano)
 }
 
+console.log('\n=== Reparto de la Buy Box (8 dic 2026: ShoesF la turnaba con un repricer un 1–2 % más barato) ===')
+{
+  // Sin ella: nosotros a 22, el que la tiene a 21,50 (un 2,3 % más barato). Hoy, a 22 todo el día, ha sido nuestra en 5 de 10 lecturas
+  const sinElla = (o: Partial<Lectura> = {}) => L({ precioBuybox: 21.5, ofertas: [{ v: 'YO', p: 22, e: 0, c: 'FBA', g: false, n: true }, { v: 'RIVAL', p: 21.5, e: 0, c: 'FBA', g: true, n: false }], stock: 30, ...o })
+  const TR = { ...T, lecturasHoy: 10, ganadasHoy: 5, precioMinHoy: 22, precioMaxHoy: 22, buyboxEstadoDesde: AHORA - 30 * 60_000 }
+  const r = decidir(P(), sinElla(), COM, R, TR)
+  ok('repartida (50 %) y el otro solo un 2,3 % más barato: no se baja', r.accion === 'mantener' && /se reparte/.test(r.motivo) && /5 de 10/.test(r.motivo), r.motivo)
+  ok('… y sin esos datos, como siempre: baja a 21,49', decidir(P(), sinElla(), COM, R, T).precio === 21.49)
+  ok('con poca cuota hoy (2 de 10): baja', decidir(P(), sinElla(), COM, R, { ...TR, ganadasHoy: 2 }).accion === 'bajar')
+  ok('si el otro está claramente más barato (20,50, un 6,8 %): baja', decidir(P(), sinElla({ precioBuybox: 20.5, ofertas: [{ v: 'YO', p: 22, e: 0, c: 'FBA', g: false, n: true }, { v: 'RIVAL', p: 20.5, e: 0, c: 'FBA', g: true, n: false }] }), COM, R, TR).accion === 'bajar')
+  ok('si hoy ha cambiado de precio, la cuota no vale: baja', decidir(P(), sinElla(), COM, R, { ...TR, precioMaxHoy: 23 }).accion === 'bajar')
+  ok('si el otro la lleva 4 h seguidas, ya no es reparto: baja', decidir(P(), sinElla(), COM, R, { ...TR, buyboxEstadoDesde: AHORA - 4 * 3_600_000 }).accion === 'bajar')
+  ok('con 3 lecturas no hay base: baja', decidir(P(), sinElla(), COM, R, { ...TR, lecturasHoy: 3, ganadasHoy: 2 }).accion === 'bajar')
+  ok('«Agresiva» quiere la Buy Box entera: baja', decidir(P({ estrategia: 'agresiva' }), sinElla(), COM, R, TR).accion === 'bajar')
+  ok('«Proteger margen» tampoco entra en la guerra', decidir(P({ estrategia: 'margen', coste: 6 }), sinElla(), COM, R, TR).accion === 'mantener')
+  // Con ella: nosotros a 22 con la Buy Box y un rival a 21,50 por debajo. Hoy, nuestra en 5 de 10
+  const conElla = (rival: number, o: Partial<Lectura> = {}) => L({ buybox: 'nuestra', precioBuybox: 22, vendedorBuybox: 'YO', ofertas: [{ v: 'YO', p: 22, e: 0, c: 'FBA', g: true, n: true }, { v: 'RIVAL', p: rival, e: 0, c: 'FBA', g: false, n: false }], stock: 30, ...o })
+  const s1 = decidir(P(), conElla(21.5), COM, R, TR)
+  ok('a ratos (50 %) con un rival más barato: no se sube', s1.accion === 'mantener' && /a ratos/.test(s1.motivo), s1.motivo)
+  ok('… sin esos datos, como siempre: sube un paso', decidir(P(), conElla(21.5), COM, R, T).accion === 'subir')
+  ok('casi siempre nuestra (9 de 10): sube', decidir(P(), conElla(21.5), COM, R, { ...TR, ganadasHoy: 9 }).accion === 'subir')
+  ok('a ratos pero nadie más barato: sube', decidir(P(), conElla(23), COM, R, TR).accion === 'subir')
+  ok('a ratos, pero Amazon dice (FOEP 23) que se mantiene más arriba: sube', decidir(P(), conElla(21.5, { foep: 23 }), COM, R, TR).accion === 'subir')
+}
+
 console.log('\n=== Varias ofertas nuestras en el mismo producto (8 dic 2026) ===')
 {
   const amb = decidir(P(), L({ propiaAmbigua: true }), COM, R, T)

@@ -629,7 +629,9 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         const precioMaxHoy = nuevoDia ? null : num(est.dia_precio_max)
         const precioMinHoy = nuevoDia ? null : num(est.dia_precio_min)
 
-        const d = decidir(producto, lect, com, reglas, { ahora, cambiadoAt: est.cambiado_at ? Date.parse(est.cambiado_at) : null, subidoAt: est.subido_at ? Date.parse(est.subido_at) : null, bajadasHoy, precioMaxHoy, precioMinHoy })
+        // Desde cuándo está la Buy Box como ahora (para saber si se reparte): si acaba de cambiar de manos, desde ya
+        const cambiaDeManos = est.buybox != null && est.buybox !== lect.buybox && (lect.buybox === 'nuestra' || est.buybox === 'nuestra')
+        const d = decidir(producto, lect, com, reglas, { ahora, cambiadoAt: est.cambiado_at ? Date.parse(est.cambiado_at) : null, subidoAt: est.subido_at ? Date.parse(est.subido_at) : null, bajadasHoy, precioMaxHoy, precioMinHoy, lecturasHoy: nuevoDia ? 0 : Number(est.dia_lecturas ?? 0), ganadasHoy: nuevoDia ? 0 : Number(est.dia_ganadas ?? 0), buyboxEstadoDesde: cambiaDeManos ? ahora : est.buybox_desde ? Date.parse(est.buybox_desde) : null })
         const mActual = margenA(lect.precioNuestro, producto.coste, com, reglas, canal, 'actual', lect.envioNuestro)
         const mGanar = margenA(d.ganar.precio, producto.coste, com, reglas, canal, 'actual', lect.envioNuestro)
         let precioNuevo = lect.precioNuestro
