@@ -19,16 +19,18 @@ import { AdsError } from './oauth'
 import { aislar } from './escritura'
 import { anotarCambio, leerFicha, productosDeCuenta } from './cuenta'
 import { leerModo } from './motor'
-import { leerUmbrales } from './umbrales-cuenta'
+import { cvrsDeCuenta, leerUmbrales } from './umbrales-cuenta'
 import { objetivosDesdeAcos } from './margen'
-import { campanasSbSdEnVivo, type CampanaSbSd } from './sbsd-sincronizar'
+import { campanasSbSdEnVivo, conTipos, TIPOS_SB_KEYWORDS, TIPOS_SB_LISTA_TARGETS, TIPOS_SB_NEGATIVAS, type CampanaSbSd } from './sbsd-sincronizar'
 import { estadoNormalizado, textoDeExpresionSd, tipoDeSegmentacion } from './sbsd-calculo'
 import { deLista } from './sbsd-crear'
-import { decidirPiloto, type AccionDelPiloto, type CampanaParaPiloto, type EconomiaDeProducto, type ObjetivoParaPiloto, type TerminoParaPiloto } from './sbsd-piloto-calculo'
+import { decidirPiloto, PEDIDOS_PARA_CVR, type AccionDelPiloto, type CampanaParaPiloto, type EconomiaDeProducto, type ObjetivoParaPiloto, type TerminoParaPiloto } from './sbsd-piloto-calculo'
 import { pujaParaAmazon } from './agente/tipos'
 import { leerConfigDelAgente, paradaGeneral } from './agente/estado-servidor'
 import { leerGuardaDeEscritura, vigilarReciente } from './agente/aplicar-servidor'
 import { leerStockPorAsin } from './agente/contexto-servidor'
+import { eventoEn } from './agente/temporada-calculo'
+import type { ConfigDelAgente } from './agente/tipos'
 import type { CuentaParaSincronizar } from './sincronizar'
 
 const MAX_CAMBIOS = 40
@@ -42,12 +44,17 @@ const texto = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const dia = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 const numero = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v && Number.isFinite(Number(v)) ? Number(v) : null)
 const euros = (n: number) => n.toFixed(2).replace('.', ',')
+const normal = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ')
+/** Días hacia atrás en el log para no repetir una negativa que ya puso el agente (aunque Amazon tarde en listarla o no se pueda leer) */
+const DIAS_NEGATIVAS_DEL_LOG = 120
 
 export interface ResultadoDelPiloto {
   hecho: 'apagado' | 'pronto' | 'nada' | 'cambios' | 'error'
   cambios: number
   fallidos: number
   detalle: string
+  /** Lo que no se ha podido leer (una lista en vivo que falla): sale en el registro del proceso para que no pase en silencio */
+  avisos?: string[]
 }
 
 /* ------------------------------------------------------------------ */
@@ -86,7 +93,7 @@ async function enVivo(c: CuentaParaSincronizar, campana: CampanaSbSd): Promise<E
   const salida: EnVivo = { objetivos: new Map(), negativas: new Set(), avisos: [] }
   const id = campana.campaignId
   if (campana.producto === 'sb') {
-    const kws = await llamarAds<unknown>(c.conexionId, `/sb/keywords?campaignIdFilter=${encodeURIComponent(id)}&count=1000`, { perfilId: c.profileId, cabeceras: { Accept: 'application/json' } })
+    const kws = await conTipos(TIPOS_SB_KEYWORDS, (accept) => llamarAds<unknown>(c.conexionId, `/sb/keywords?campaignIdFilter=${encodeURIComponent(id)}&count=1000`, { perfilId: c.profileId, cabeceras: { Accept: accept } }))
     for (const k of Array.isArray(kws) ? (kws as Array<Record<string, unknown>>) : []) {
       if (k.keywordId == null) continue
       salida.objetivos.set(String(k.keywordId), { campaignId: id, adGroupId: String(k.adGroupId ?? ''), texto: String(k.keywordText ?? ''), tipo: 'keyword', estado: estadoNormalizado(k.state), puja: numero(k.bid), clase: 'sb-keyword' })
@@ -94,12 +101,14 @@ async function enVivo(c: CuentaParaSincronizar, campana: CampanaSbSd): Promise<E
     try {
       let token: string | undefined
       for (let p = 0; p < 5; p++) {
-        const r = await llamarAds<{ targets?: Array<Record<string, unknown>>; nextToken?: string }>(c.conexionId, '/sb/targets/list', {
-          perfilId: c.profileId,
-          metodo: 'POST',
-          cabeceras: { Accept: 'application/vnd.sblisttargetsresponse.v3+json', 'Content-Type': 'application/json' },
-          cuerpo: { filters: [{ filterType: 'CAMPAIGN_ID', values: [Number(id)] }], maxResults: 100, ...(token ? { nextToken: token } : {}) },
-        })
+        const r = await conTipos(TIPOS_SB_LISTA_TARGETS, (accept) =>
+          llamarAds<{ targets?: Array<Record<string, unknown>>; nextToken?: string }>(c.conexionId, '/sb/targets/list', {
+            perfilId: c.profileId,
+            metodo: 'POST',
+            cabeceras: { Accept: accept, 'Content-Type': 'application/json' },
+            cuerpo: { filters: [{ filterType: 'CAMPAIGN_ID', values: [Number(id)] }], maxResults: 100, ...(token ? { nextToken: token } : {}) },
+          })
+        )
         for (const t of r.targets ?? []) {
           if (t.targetId == null) continue
           const expr = (t.expressions ?? t.resolvedExpressions ?? []) as Array<{ type?: string; value?: string }>
@@ -114,10 +123,13 @@ async function enVivo(c: CuentaParaSincronizar, campana: CampanaSbSd): Promise<E
       salida.avisos.push(`segmentaciones de «${campana.nombre}»: ${texto(e).slice(0, 100)}`)
     }
     try {
-      const neg = await llamarAds<unknown>(c.conexionId, `/sb/negativeKeywords?campaignIdFilter=${encodeURIComponent(id)}&count=1000`, { perfilId: c.profileId, cabeceras: { Accept: 'application/json' } })
-      for (const n of Array.isArray(neg) ? (neg as Array<Record<string, unknown>>) : []) {
+      const neg = await conTipos(TIPOS_SB_NEGATIVAS, (accept) =>
+        llamarAds<unknown>(c.conexionId, `/sb/negativeKeywords?campaignIdFilter=${encodeURIComponent(id)}&count=1000`, { perfilId: c.profileId, cabeceras: { Accept: accept } })
+      )
+      if (!Array.isArray(neg)) throw new Error(`respuesta inesperada de las negativas: ${JSON.stringify(neg).slice(0, 120)}`)
+      for (const n of neg as Array<Record<string, unknown>>) {
         if (estadoNormalizado(n.state) === 'ARCHIVED') continue
-        salida.negativas.add(`${id}|${String(n.keywordText ?? '').trim().toLowerCase().replace(/\s+/g, ' ')}`)
+        salida.negativas.add(`${id}|${normal(String(n.keywordText ?? ''))}`)
       }
     } catch (e) {
       // Sin saber qué negativas hay, en esta campaña no se niega nada (podría duplicarse)
@@ -193,17 +205,20 @@ async function negativizar(c: CuentaParaSincronizar, a: { campaignId: string; ad
 /* ------------------------------------------------------------------ */
 
 /** ¿Puede escribir el agente en esta cuenta ahora? Los mismos frenos que el de Products. null = sí; si no, por qué */
-async function frenos(c: CuentaParaSincronizar, ahora: number): Promise<string | null> {
+async function frenos(c: CuentaParaSincronizar, ahora: number): Promise<{ no: string } | { config: ConfigDelAgente }> {
   const config = await leerConfigDelAgente(c.id)
-  if (!config || config.estado !== 'activo') return 'el agente no está activo en esta cuenta'
-  if ((await leerModo(c.id)) !== 'agente') return 'la cuenta no está en modo agente'
+  if (!config || config.estado !== 'activo') return { no: 'el agente no está activo en esta cuenta' }
+  if ((await leerModo(c.id)) !== 'agente') return { no: 'la cuenta no está en modo agente' }
   const parada = await paradaGeneral()
-  if (parada.parado) return `parada general${parada.motivo ? ` (${parada.motivo})` : ''}`
-  if (!vigilarReciente(config.vigilarOkAt, ahora)) return 'sin un vigilar bueno reciente'
+  if (parada.parado) return { no: `parada general${parada.motivo ? ` (${parada.motivo})` : ''}` }
+  if (!vigilarReciente(config.vigilarOkAt, ahora)) return { no: 'sin un vigilar bueno reciente' }
   const g = await leerGuardaDeEscritura(c, ahora)
-  if ('no' in g) return `guarda de escritura: ${g.motivo}`
-  return null
+  if ('no' in g) return { no: `guarda de escritura: ${g.motivo}` }
+  return { config }
 }
+
+/** Fecha de hoy en Madrid (YYYY-MM-DD): el mes del ritmo y los eventos de temporada van por día local */
+const hoyMadrid = (ahora: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ahora))
 
 /**
  * Una pasada del agente en Brands y Display de una cuenta. Nunca lanza: devuelve lo hecho. `forzar` se salta el «no más de una cada 2 h» (no los frenos).
@@ -213,7 +228,8 @@ export async function pilotarSbSd(c: CuentaParaSincronizar, opciones: { forzar?:
   if (!opciones.forzar && ahora - (ultimaPasada.get(c.id) ?? 0) < CADA_MS) return { hecho: 'pronto', cambios: 0, fallidos: 0, detalle: 'pasó hace menos de 2 h' }
   try {
     const freno = await frenos(c, ahora)
-    if (freno) return { hecho: 'apagado', cambios: 0, fallidos: 0, detalle: freno }
+    if ('no' in freno) return { hecho: 'apagado', cambios: 0, fallidos: 0, detalle: freno.no }
+    const config = freno.config
     ultimaPasada.set(c.id, ahora)
 
     // ---- las campañas en vivo (estado y presupuesto de ahora) ----
@@ -229,11 +245,16 @@ export async function pilotarSbSd(c: CuentaParaSincronizar, opciones: { forzar?:
     const desde = dia(ahora - (umbrales.diasSinCerrar + DIAS_VENTANA - 1) * 86_400_000)
     const desde7 = dia(ahora - 7 * 86_400_000)
     const ayer = dia(ahora - 86_400_000)
-    const [objs, terms, dias, log] = await Promise.all([
+    const [objs, terms, dias, log, negLog, posturas, perfil] = await Promise.all([
       todas<Record<string, unknown>>((a, b) => s.from('ads_sbsd_objetivos_diario').select('objetivo_id, campaign_id, ad_group_id, texto, tipo, impresiones, clics, gasto, ventas, pedidos').eq('perfil_id', c.id).in('campaign_id', ids).gte('fecha', desde).lte('fecha', hasta).range(a, b)),
       todas<Record<string, unknown>>((a, b) => s.from('ads_sbsd_terminos_diario').select('campaign_id, ad_group_id, termino, clics, gasto, ventas, pedidos').eq('perfil_id', c.id).in('campaign_id', ids).gte('fecha', desde).lte('fecha', hasta).range(a, b)),
       todas<Record<string, unknown>>((a, b) => s.from('ads_sbsd_diario').select('campaign_id, fecha, gasto, ventas').eq('perfil_id', c.id).in('campaign_id', ids).gte('fecha', desde7).lte('fecha', ayer).range(a, b)),
       todas<Record<string, unknown>>((a, b) => s.from('ads_cambios_log').select('campaign_id, entidad_id, campo').eq('perfil_id', c.id).in('campaign_id', ids).gte('creado_at', new Date(ahora - DIAS_SIN_TOCAR * 86_400_000).toISOString()).range(a, b), 5000),
+      // Las negativas que ya puso (el agente o una persona) en estas campañas: nunca se repiten, aunque la lista en vivo no las traiga
+      todas<Record<string, unknown>>((a, b) => s.from('ads_cambios_log').select('campaign_id, valor_nuevo').eq('perfil_id', c.id).in('campaign_id', ids).eq('entidad', 'negativa').eq('ok', true).gte('creado_at', new Date(ahora - DIAS_NEGATIVAS_DEL_LOG * 86_400_000).toISOString()).range(a, b), 5000),
+      // La postura de cada producto (la que guarda el agente de Products): en «recortar» no se sube nada
+      todas<Record<string, unknown>>((a, b) => s.from('ads_agente_posturas').select('asin, postura').eq('perfil_id', c.id).range(a, b), 5000),
+      s.from('ads_profiles').select('pais').eq('id', c.id).maybeSingle(),
     ])
 
     // ---- en vivo, campaña a campaña ----
@@ -248,9 +269,13 @@ export async function pilotarSbSd(c: CuentaParaSincronizar, opciones: { forzar?:
         avisos.push(...v.avisos)
       } catch (e) {
         if (e instanceof AdsError && e.esDeAutorizacion) throw e
+        // Sin saber qué keywords y negativas tiene, en esta campaña no se niega nada (podría negar su propia keyword o repetir una negativa)
+        negativasYa.add(`${camp.campaignId}|*`)
         avisos.push(`«${camp.nombre}»: ${texto(e).slice(0, 100)}`)
       }
     }
+
+    for (const n of negLog) if (n.valor_nuevo) negativasYa.add(`${n.campaign_id}|${normal(String(n.valor_nuevo))}`)
 
     // ---- a la forma de las reglas ----
     const metricas = new Map<string, ObjetivoParaPiloto['metricas'] & { campaignId: string }>()
@@ -291,6 +316,15 @@ export async function pilotarSbSd(c: CuentaParaSincronizar, opciones: { forzar?:
       return { campaignId: x.campaignId, nombre: x.nombre, producto: x.producto, estado: x.estado, presupuesto: x.presupuesto, gasto7: d?.gasto ?? 0, ventas7: d?.ventas ?? 0, diasConDatos: d?.dias.size ?? 0 }
     })
 
+    // Los frenos de subida de la cuenta, los mismos que Products (aplicar-servidor.ts · cuentaDecide)
+    const hoy = hoyMadrid(ahora)
+    const frenosDeCuenta: string[] = []
+    if (config.ritmo === 'recorte' && config.ritmoFecha && config.ritmoFecha.slice(0, 7) === hoy.slice(0, 7)) frenosDeCuenta.push('el mes va en «recorte» (por encima del techo)')
+    const evento = perfil.data?.pais ? eventoEn(hoy, String(perfil.data.pais), config.eventosManuales) : null
+    if (evento?.fase === 'posterior') frenosDeCuenta.push(`los datos tocan ${evento.nombre}`)
+    if (!stock.ok) frenosDeCuenta.push('no he podido leer el stock')
+    const recortar = new Set(posturas.filter((x) => x.postura === 'recortar').map((x) => String(x.asin).trim().toUpperCase()))
+
     const economia = new Map<string, EconomiaDeProducto>()
     const productoPorAsin = new Map<string, string>()
     for (const p of productos) {
@@ -299,7 +333,8 @@ export async function pilotarSbSd(c: CuentaParaSincronizar, opciones: { forzar?:
       const o = objetivosDesdeAcos(p.precio, p.acosObjetivoPct, ficha.gastoSinVentaX)
       if (!o) continue
       const st = stock.porAsin.get(asin) as { stock: number | null } | undefined
-      economia.set(asin, { acosObjetivoPct: o.acosObjetivoPct, cpaObjetivo: o.cpaObjetivo, sinStock: stock.ok && st?.stock === 0 })
+      const noSubir = [...(recortar.has(asin) ? ['el producto está en «recortar»'] : []), ...frenosDeCuenta]
+      economia.set(asin, { acosObjetivoPct: o.acosObjetivoPct, cpaObjetivo: o.cpaObjetivo, sinStock: stock.ok && st?.stock === 0, noSubir: noSubir.length > 0 ? `No subo: ${noSubir.join('; ')}` : null })
     }
 
     const tocados = new Set<string>()
@@ -309,11 +344,32 @@ export async function pilotarSbSd(c: CuentaParaSincronizar, opciones: { forzar?:
     }
 
     const keywordsDeCampana = new Map<string, Set<string>>()
-    for (const o of clases.values()) {
-      if (o.clase !== 'sb-keyword' || o.estado === 'ARCHIVED') continue
-      const set = keywordsDeCampana.get(o.campaignId) ?? new Set<string>()
-      set.add(o.texto)
-      keywordsDeCampana.set(o.campaignId, set)
+    const anadirKeyword = (campaignId: string, t: string) => {
+      if (!t) return
+      const set = keywordsDeCampana.get(campaignId) ?? new Set<string>()
+      set.add(t)
+      keywordsDeCampana.set(campaignId, set)
+    }
+    for (const o of clases.values()) if (o.clase === 'sb-keyword' && o.estado !== 'ARCHIVED') anadirKeyword(o.campaignId, o.texto)
+    // También las de los informes: si la lista en vivo no llega, un término igual a una keyword sigue protegido
+    for (const r of objs) if (String(r.tipo ?? '') === 'keyword') anadirKeyword(String(r.campaign_id), String(r.texto ?? ''))
+
+    // La conversión de cada campaña con TODAS sus filas de la ventana (también objetivos ya archivados), como en Products
+    const conversion = new Map<string, { clics: number; pedidos: number }>()
+    for (const r of objs) {
+      const x = conversion.get(String(r.campaign_id)) ?? { clics: 0, pedidos: 0 }
+      x.clics += Number(r.clics) || 0
+      x.pedidos += Number(r.pedidos) || 0
+      conversion.set(String(r.campaign_id), x)
+    }
+    // Si la campaña aún no tiene 3 pedidos: la del producto en Products, si no la de la cuenta, si no la de partida (cvrsDeCuenta, lo mismo que usa Products)
+    const cvrs = await cvrsDeCuenta(c.id, umbrales.cvrPorDefectoPct).catch(() => null)
+    const cvrDeCampana = new Map<string, number>()
+    for (const camp of activas) {
+      const propia = conversion.get(camp.campaignId)
+      const asin = camp.nombre.split('|')[0]?.trim().toUpperCase() || null
+      const cvr = propia && propia.pedidos >= PEDIDOS_PARA_CVR && propia.clics > 0 ? Math.min(0.6, Math.max(0.01, propia.pedidos / propia.clics)) : cvrs?.de(camp.campaignId, asin).cvr
+      if (cvr) cvrDeCampana.set(camp.campaignId, cvr)
     }
 
     const decision = decidirPiloto({
@@ -324,13 +380,14 @@ export async function pilotarSbSd(c: CuentaParaSincronizar, opciones: { forzar?:
       tocados,
       negativasYa,
       keywordsDeCampana,
+      cvrDeCampana,
       muestraMinimaClics: ficha.muestraMinimaClics,
       subidaPresupuestoPct: ficha.subidaPresupuestoPct,
       umbrales,
       maxCambios: MAX_CAMBIOS,
     })
     if (decision.acciones.length === 0) {
-      return { hecho: 'nada', cambios: 0, fallidos: 0, detalle: [`${objetivos.length} segmentaciones miradas, nada que cambiar`, ...decision.saltadas, ...avisos].join(' · ').slice(0, 600) }
+      return { hecho: 'nada', cambios: 0, fallidos: 0, detalle: [`${objetivos.length} segmentaciones miradas, nada que cambiar`, ...decision.saltadas, ...avisos].join(' · ').slice(0, 600), avisos }
     }
 
     // ---- aplicar ----
@@ -351,6 +408,7 @@ export async function pilotarSbSd(c: CuentaParaSincronizar, opciones: { forzar?:
       cambios,
       fallidos,
       detalle: [`${cambios} cambios${fallidos ? `, ${fallidos} fallidos` : ''}${decision.totalAntesDelTope > decision.acciones.length ? ` (${decision.totalAntesDelTope - decision.acciones.length} esperan a la pasada siguiente)` : ''}`, ...avisos].join(' · ').slice(0, 600),
+      avisos,
     }
   } catch (e) {
     console.error(`[ads] Brands y Display ${c.id}: el agente no ha podido pasar:`, texto(e))

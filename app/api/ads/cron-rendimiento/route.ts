@@ -196,6 +196,8 @@ async function pasada(request: NextRequest) {
             const p = await pilotarSbSd(c)
             sbsd.cambios += p.cambios
             if (p.hecho === 'error' || p.fallidos > 0) errores.push(`agente brands/display: ${p.detalle.slice(0, 90)}`)
+            // Una lista en vivo que no se puede leer no para la pasada, pero tiene que verse (el 8 dic 2026 un 406 en las keywords de Brands pasó en silencio)
+            else if (p.avisos && p.avisos.length > 0) errores.push(`agente brands/display (lectura): ${p.avisos[0].slice(0, 110)}`)
           }
         }
       } catch (e) {

@@ -2,7 +2,7 @@
  * PRUEBAS DEL AGENTE EN BRANDS Y DISPLAY (lib/ads/sbsd-piloto-calculo.ts).
  *   npx tsx lib/ads/sbsd-piloto-calculo.prueba.ts
  */
-import { decidirPiloto, type CampanaParaPiloto, type EntradaDelPiloto, type ObjetivoParaPiloto } from './sbsd-piloto-calculo'
+import { cvrDeLaCampana, decidirPiloto, type CampanaParaPiloto, type EntradaDelPiloto, type ObjetivoParaPiloto } from './sbsd-piloto-calculo'
 
 let fallos = 0
 const ok = (n: string, bien: boolean, d = '') => {
@@ -52,6 +52,11 @@ ok('baja lo que se pasa del ACoS (66 % con objetivo 30 %)', r.acciones.length ==
 ok('sin puja en vivo no se toca', decidirPiloto(base({ objetivos: [obj({ ...cara, puja: null })] })).acciones.length === 0)
 ok('pausada no se toca', decidirPiloto(base({ objetivos: [obj({ ...cara, estado: 'PAUSED' })] })).acciones.length === 0)
 
+const conFreno = new Map([['B0FK5X28D6', { acosObjetivoPct: 30, cpaObjetivo: 6, sinStock: false, noSubir: 'No subo: el producto está en «recortar»' }]])
+ok('con un freno de subida (recortar, mes en recorte…) no sube la puja', decidirPiloto(base({ objetivos: [rinde], economia: conFreno })).acciones.length === 0)
+ok('con un freno de subida sí baja', decidirPiloto(base({ objetivos: [cara], economia: conFreno })).acciones.length === 1)
+ok('con un freno de subida no sube el presupuesto', decidirPiloto(base({ campanas: [{ ...SB, gasto7: 66.5, ventas7: 300 }], economia: conFreno })).acciones.length === 0)
+
 console.log('Pausas')
 const quema = obj({ id: 'k3', metricas: { impresiones: 5000, clics: 80, gasto: 30, ventas: 0, pedidos: 0 } })
 r = decidirPiloto(base({ objetivos: [quema] }))
@@ -89,6 +94,16 @@ ok('nunca el que es justo una keyword de la campaña', !neg.some((a) => a.tipo =
 ok('ya negativo: no', decidirPiloto(base({ terminos, negativasYa: new Set(['1|juegos de mesa niños']), keywordsDeCampana: new Map([['1', new Set(['Juego de mesa adultos'])]]) })).acciones.filter((a) => a.tipo === 'negativizar').length === 0)
 ok('una keyword en vivo sin datos en la ventana también protege su término', decidirPiloto(base({ terminos: terminos.slice(2, 3), keywordsDeCampana: new Map([['1', new Set(['juego de mesa adultos'])]]) })).acciones.length === 0)
 ok('Brands · ataque no niega términos', decidirPiloto(base({ campanas: [{ ...SB, nombre: 'B0FK5X28D6 | T7 | Dios | SB ATAQUE' }], terminos })).acciones.length === 0)
+
+console.log('Conversión de la campaña')
+// La de vídeo de Creative Toys (8 dic 2026): convierte al ~3 % (4 pedidos en 136 clics). Con el 10 % de partida un término se juzgaba a los 10 clics; con el 3 %, a los 34
+const unTermino = [{ campaignId: '1', adGroupId: 'g1', termino: 'juegos de mesa adulto', clics: 22, gasto: 9.5, ventas: 0, pedidos: 0 }]
+ok('con la conversión de la campaña (3 %) no se niega a los 22 clics', decidirPiloto(base({ terminos: unTermino, cvrDeCampana: new Map([['1', 4 / 136]]) })).acciones.length === 0)
+ok('con la de partida (10 %) sí', decidirPiloto(base({ terminos: unTermino })).acciones.filter((a) => a.tipo === 'negativizar').length === 1)
+const m = (clics: number, pedidos: number) => ({ metricas: { impresiones: 0, clics, gasto: 0, ventas: 0, pedidos } })
+ok('cvrDeLaCampana: con menos de 3 pedidos, la de partida', cvrDeLaCampana(undefined, [m(50, 2)], 0.1) === 0.1)
+ok('cvrDeLaCampana: con 3 o más, la de sus objetivos', Math.abs(cvrDeLaCampana(undefined, [m(60, 1), m(40, 3)], 0.1) - 0.04) < 1e-9)
+ok('cvrDeLaCampana: la que llega manda', cvrDeLaCampana(0.05, [m(40, 3)], 0.1) === 0.05)
 
 console.log('Tope por pasada')
 const muchas = Array.from({ length: 10 }, (_, i) => obj({ id: `q${i}`, metricas: { impresiones: 5000, clics: 80, gasto: 30 + i, ventas: 0, pedidos: 0 } }))

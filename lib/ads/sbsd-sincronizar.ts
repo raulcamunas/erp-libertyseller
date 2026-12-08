@@ -45,6 +45,31 @@ const desplazar = (dia: string, dias: number) => new Date(Date.parse(`${dia}T00:
 const hoyUTC = () => new Date().toISOString().slice(0, 10)
 const textoDe = (e: unknown) => (e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e))
 
+/**
+ * LO QUE AMAZON ACEPTA AL LISTAR EN BRANDS (v3). Con `application/json` contesta 406 (visto el 8 dic 2026 en la de vídeo de Creative Toys: el agente no veía ni las keywords ni
+ * las negativas). La v3.2 es la única que trae las keywords de los grupos de vídeo. Se prueban en orden con conTipos.
+ */
+export const TIPOS_SB_KEYWORDS = ['application/vnd.sbkeyword.v3.2+json', 'application/vnd.sbkeyword.v3+json', 'application/json'] as const
+export const TIPOS_SB_NEGATIVAS = ['application/vnd.sbnegativekeyword.v3.2+json', 'application/vnd.sbnegativekeyword.v3+json', 'application/json'] as const
+export const TIPOS_SB_LISTA_TARGETS = ['application/vnd.sblisttargetsresponse.v3.2+json', 'application/vnd.sblisttargetsresponse.v3+json', 'application/json'] as const
+
+/** Un error de Amazon que dice que el tipo de contenido no es el que espera (415/406): entonces se prueba con el siguiente */
+export const esDeTipo = (e: unknown) => e instanceof AdsError && (e.estado === 415 || e.estado === 406)
+
+/** Llama probando varias cabeceras Accept, por si Amazon no admite la primera (pasa con las APIs que no documentan bien su tipo) */
+export async function conTipos<T>(tipos: readonly string[], llamada: (accept: string) => Promise<T>): Promise<T> {
+  let ultimo: unknown = null
+  for (const t of tipos) {
+    try {
+      return await llamada(t)
+    } catch (e) {
+      ultimo = e
+      if (!esDeTipo(e)) throw e
+    }
+  }
+  throw ultimo
+}
+
 type InformeSbSd = { id: string; clase: ClaseDeInforme; desde: string; hasta: string; rechazado?: string; podadas?: string[] }
 
 interface FilaEstado {
@@ -510,7 +535,9 @@ async function objetivosEnVivo(conexionId: string, profileId: number, campaignId
   const numero = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
   try {
     if (producto === 'sb') {
-      const r = await llamarAds<Array<Record<string, unknown>>>(conexionId, `/sb/keywords?campaignIdFilter=${encodeURIComponent(campaignId)}&count=1000`, { perfilId: profileId, cabeceras: { Accept: 'application/json' } })
+      const r = await conTipos(TIPOS_SB_KEYWORDS, (accept) =>
+        llamarAds<Array<Record<string, unknown>>>(conexionId, `/sb/keywords?campaignIdFilter=${encodeURIComponent(campaignId)}&count=1000`, { perfilId: profileId, cabeceras: { Accept: accept } })
+      )
       return {
         objetivos: (Array.isArray(r) ? r : []).map((k) => ({
           id: String(k.keywordId ?? ''),

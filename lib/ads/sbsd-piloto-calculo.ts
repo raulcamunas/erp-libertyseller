@@ -8,6 +8,8 @@
  *                objetivo y lo que gasta sin pedidos (proponerPujas). Con el stock a cero nunca se sube.
  *   PAUSAR       una keyword o un ASIN que pasa el tope de excluir sin un solo pedido (proponerPausas). Nunca una audiencia ni una categoría: ahí se baja la puja.
  *   PRESUPUESTO  la campaña que se queda corta cumpliendo el ACoS objetivo sube el % de la ficha (proponerPresupuestos). Con el stock a cero, no.
+ *   FRENOS       ninguna subida (puja ni presupuesto) con el producto en «recortar», el mes en «recorte», los 7 días tras un evento o el stock sin leer: lo mismo que
+ *                Products. La conversión con la que se juzga es la de la campaña (≥ 3 pedidos), si no la del producto en Products, la de la cuenta o la de partida.
  *   NEGATIVAS    solo Brands con keywords: el término de búsqueda que pasa el tope de excluir sin pedidos se niega en EXACTA en su campaña. Nunca uno que es
  *                justo una keyword de la campaña (eso es pausar la keyword), ni un ASIN.
  *
@@ -68,6 +70,11 @@ export interface EconomiaDeProducto {
   cpaObjetivo: number
   /** Stock a cero (leído y fresco): nada de subir */
   sinStock: boolean
+  /**
+   * Por qué no se sube nada de este producto, con los MISMOS frenos que Products (aplicar-servidor.ts): postura «recortar», el mes en «recorte», los 7 días tras un
+   * evento de temporada, el stock sin poder leer. null = se puede subir. Bajar, pausar y negar siguen.
+   */
+  noSubir?: string | null
 }
 
 export interface EntradaDelPiloto {
@@ -82,6 +89,12 @@ export interface EntradaDelPiloto {
   negativasYa: ReadonlySet<string>
   /** Las keywords de cada campaña EN VIVO (también las que no tienen datos en la ventana): un término igual a una de ellas no se niega nunca */
   keywordsDeCampana?: ReadonlyMap<string, ReadonlySet<string>>
+  /**
+   * La conversión (pedidos ÷ clics) de cada campaña en la ventana, de TODAS sus keywords y segmentaciones (también las que ya no están en vivo). Como en Products: con ≥ 3
+   * pedidos es la de la campaña; si no, la que se saque de sus objetivos con ≥ 3 pedidos; si no, la de partida (10 %). Con la de partida una keyword de un producto que
+   * convierte al 3 % se juzgaba a los 10 clics en vez de a los 34 (pasó el 8 dic 2026 con una negativa de la de vídeo de Creative Toys).
+   */
+  cvrDeCampana?: ReadonlyMap<string, number>
   muestraMinimaClics: number
   subidaPresupuestoPct: number
   umbrales?: UmbralesEstimados
@@ -120,6 +133,17 @@ const coma = (n: number, d = 2) => n.toLocaleString('es-ES', { minimumFractionDi
 /** El tipo de las reglas: una keyword es keyword, un ASIN es producto; audiencias y categorías van como la automática (no se pausan nunca, se baja la puja) */
 const tipoParaReglas = (t: TipoDeSegmentacionSbSd): SegmentacionParaReglas['tipo'] => (t === 'keyword' ? 'keyword' : t === 'producto' ? 'producto' : 'auto')
 
+/** Pedidos mínimos para fiarse de una conversión (el mismo criterio que Products) */
+export const PEDIDOS_PARA_CVR = 3
+
+/** La conversión de una campaña: la que llega (si es válida), si no la de sus objetivos con ≥ 3 pedidos, si no la de partida */
+export function cvrDeLaCampana(dada: number | undefined, objetivos: readonly { metricas: MetricasPiloto }[], porDefecto: number): number {
+  if (dada != null && Number.isFinite(dada) && dada > 0 && dada <= 1) return dada
+  const clics = objetivos.reduce((s, o) => s + o.metricas.clics, 0)
+  const pedidos = objetivos.reduce((s, o) => s + o.metricas.pedidos, 0)
+  return pedidos >= PEDIDOS_PARA_CVR && clics > 0 ? Math.min(1, pedidos / clics) : porDefecto
+}
+
 export function decidirPiloto(e: EntradaDelPiloto): SalidaDelPiloto {
   const u = e.umbrales ?? UMBRALES_DE_PARTIDA
   const acciones: AccionDelPiloto[] = []
@@ -147,6 +171,7 @@ export function decidirPiloto(e: EntradaDelPiloto): SalidaDelPiloto {
     const base = { producto: c.producto, campaignId: c.campaignId, campaignName: c.nombre, asin, rol }
 
     // ---- pujas y pausas ----
+    const cvr = cvrDeLaCampana(e.cvrDeCampana?.get(c.campaignId), porCampana.get(c.campaignId) ?? [], u.cvrPorDefectoPct / 100)
     const objs = (porCampana.get(c.campaignId) ?? []).filter((o) => o.estado === 'ENABLED' && o.puja != null && o.puja > 0 && !e.tocados.has(o.id))
     const segs: SegmentacionParaReglas[] = objs.map((o) => ({
       id: o.id,
@@ -158,6 +183,7 @@ export function decidirPiloto(e: EntradaDelPiloto): SalidaDelPiloto {
       puja: o.puja!,
       activa: true,
       metricas: o.metricas,
+      cvr,
     }))
     const porId = new Map(objs.map((o) => [o.id, o]))
     const pausas = proponerPausas(segs, { cpaObjetivo: eco.cpaObjetivo, muestraMinimaClics: e.muestraMinimaClics, umbrales: u })
@@ -168,13 +194,13 @@ export function decidirPiloto(e: EntradaDelPiloto): SalidaDelPiloto {
     }
     for (const p of proponerPujas(segs, { acosObjetivoPct: eco.acosObjetivoPct, cpaObjetivo: eco.cpaObjetivo, muestraMinimaClics: e.muestraMinimaClics, umbrales: u })) {
       if (pausadas.has(p.objetivoId)) continue
-      if (p.direccion === 'subir' && eco.sinStock) continue
+      if (p.direccion === 'subir' && (eco.sinStock || eco.noSubir)) continue
       const o = porId.get(p.objetivoId)!
       acciones.push({ ...base, tipo: 'puja', objetivoId: o.id, objetivoTipo: o.tipo, adGroupId: o.adGroupId, texto: o.texto, antes: p.pujaActual, despues: p.pujaNueva, motivo: `${programa}: ${p.motivo}`, gasto: p.metricas.gasto })
     }
 
     // ---- presupuesto ----
-    if (!eco.sinStock && !e.tocados.has(`campana:${c.campaignId}`)) {
+    if (!eco.sinStock && !eco.noSubir && !e.tocados.has(`campana:${c.campaignId}`)) {
       for (const p of proponerPresupuestos(
         [{ campaignId: c.campaignId, campaignName: c.nombre, presupuesto: c.presupuesto, activa: true, gasto7: c.gasto7, diasConDatos: c.diasConDatos, ventas7: c.ventas7 }],
         { acosObjetivoPct: eco.acosObjetivoPct, subidaPct: e.subidaPresupuestoPct, umbrales: u }
@@ -196,7 +222,6 @@ export function decidirPiloto(e: EntradaDelPiloto): SalidaDelPiloto {
         x.pedidos += t.pedidos
         juntos.set(k, x)
       }
-      const cvr = u.cvrPorDefectoPct / 100
       const clicsTope = Math.ceil(u.negativizarClicsPorCvr / cvr - 1e-9)
       const gastoTope = eco.cpaObjetivo > 0 ? r2(eco.cpaObjetivo * u.negativizarGastoXCpa) : 0
       for (const t of juntos.values()) {

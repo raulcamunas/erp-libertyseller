@@ -20,7 +20,7 @@ import { llamarAds } from './datos'
 import { AdsError } from './oauth'
 import { aislar } from './escritura'
 import { anotarCambio, productosDeCuenta, type CuentaDeAnunciante, type ProductoDeAds } from './cuenta'
-import { campanasSbSdEnVivo } from './sbsd-sincronizar'
+import { campanasSbSdEnVivo, conTipos } from './sbsd-sincronizar'
 import { pujaParaAmazon } from './agente/tipos'
 import { hoyParaDisplay, planSb, planSd, sugerenciasDeTerminos, yaHayCampana, type OpcionesSb, type OpcionesSd, type PlanSb, type PlanSd, type Sugerencias } from './sbsd-crear-calculo'
 
@@ -33,22 +33,6 @@ const cab = (tipo: string) => ({ Accept: tipo, 'Content-Type': tipo })
 const texto = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const euros = (n: number) => n.toFixed(2).replace('.', ',')
 
-/** Un error de Amazon que dice que el tipo de contenido no es el que espera (415/406): entonces se prueba con el siguiente */
-const esDeTipo = (e: unknown) => e instanceof AdsError && (e.estado === 415 || e.estado === 406)
-
-/** Llama probando varias cabeceras Accept, por si Amazon no admite la primera (pasa con las APIs que no documentan bien su tipo) */
-async function conTipos<T>(tipos: readonly string[], llamada: (accept: string) => Promise<T>): Promise<T> {
-  let ultimo: unknown = null
-  for (const t of tipos) {
-    try {
-      return await llamada(t)
-    } catch (e) {
-      ultimo = e
-      if (!esDeTipo(e)) throw e
-    }
-  }
-  throw ultimo
-}
 
 function idDe(elemento: Record<string, unknown>, campo: string, anidado: string): string {
   const id = elemento[campo] ?? (elemento[anidado] as Record<string, unknown> | undefined)?.[campo]
