@@ -39,10 +39,10 @@ export interface Novedad {
 export const NOVEDADES: Novedad[] = [
   {
     id: 'no-es-el-precio', fecha: '2026-12-08', hora: '16:50', tipo: 'arreglo',
-    titulo: '«Ganables» ya no cuenta lo que no se gana bajando: grupo nuevo «No es el precio»',
+    titulo: '«Ganables» solo cuenta lo que se gana de verdad (con stock y bajando): grupo nuevo «No es el precio»',
     resumen: 'Si ya vamos más baratos que el precio de ganar (nadie tiene la Buy Box y somos los más baratos, o la tiene otro más caro puesto en casa), bajar no la trae y el motor no lo hace. Esos productos salían como «ganables» con el margen de un precio más alto que el nuestro: ShoesF 161 y COMERCIAL ARGI 19, con 25–35 €/ud de margen que no existe.',
     puntos: [
-      '«Ganables con margen», la curva de margen, la lista de las más rentables, los rivales, el Panel y la puesta en marcha usan ya el mismo criterio: se gana bajando (o quedándose), nunca subiendo.',
+      '«Ganables con margen», la curva de margen, la lista de las más rentables, los rivales, el Panel y la puesta en marcha usan ya el mismo criterio: con stock, y se gana bajando (o quedándose), nunca subiendo. Sin stock no hay oferta que ganar: en ShoesF eran 546 de 1.735 «ganables» y la mitad del dinero «en juego».',
       'Filtro y tarjeta nuevos «No es el precio» («Ya somos los más baratos y no la tenemos»), separados en tres: la oferta que Amazon no enseña en ese país (el precio sale del listing: oferta inactiva o plantilla de envío que no llega allí), sin Buy Box de nadie (precio de referencia o ficha) y la tiene otro más caro (Prime, valoraciones o plazo de entrega).',
       'Lo que salió al mirarlo con datos reales: en ShoesF, unas 2.000 ofertas de Italia, Francia, Alemania y también España en las que vamos más baratos que la Buy Box y Amazon no devuelve nuestra oferta. Hay que mirarlas en Seller Central.',
       'En Productos, «Para ganar» dice «no es el precio» en esas filas y no se ordenan arriba por un margen que no existe.',
@@ -445,7 +445,7 @@ export const GLOSARIO: Array<{ termino: string; def: string }> = [
   { termino: 'Suelo', def: 'El precio más bajo que puede poner el motor: el que deja exactamente el margen mínimo. Automático o a mano.' },
   { termino: 'Techo', def: 'El precio más alto que puede poner el motor. Automático (el mayor de Buy Box, nuestro precio y máximo de 30 días + un %) o a mano.' },
   { termino: 'Margen mínimo', def: 'Lo que tiene que dejar cada venta: un % sobre el precio sin IVA o una ganancia fija en € por unidad.' },
-  { termino: 'Ganable con margen', def: 'La tiene otro (o nadie) y se gana BAJANDO a «Para ganar» sin pasar del suelo, con margen positivo.' },
+  { termino: 'Ganable con margen', def: 'Con stock, la tiene otro (o nadie) y se gana BAJANDO a «Para ganar» sin pasar del suelo, con margen positivo.' },
   { termino: 'No es el precio', def: 'Sin la Buy Box y ya somos los más baratos: bajar no la traería. O Amazon no enseña nuestra oferta en ese país, o no destaca a nadie, o gana otro por Prime, valoraciones o plazo.' },
   { termino: 'Sin remedio', def: 'Para ganarla habría que bajar del suelo.' },
   { termino: 'Dinámico', def: 'El motor puede cambiar el precio de ese producto. Apagado, solo lo lee.' },

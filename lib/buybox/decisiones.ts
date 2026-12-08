@@ -87,9 +87,12 @@ export const TEXTO_POR_QUE: Record<PorQueNoEsPrecio, { corto: string; largo: str
   otro: { corto: 'La tiene otro más caro', largo: 'La tiene otro yendo más caro puesto en casa: gana por Prime, valoraciones o plazo de entrega. Revisa el plazo y la plantilla de envío, o el estudio «Mándalo a FBA».' },
 }
 
-/** La tiene otro (o nadie), se gana BAJANDO (o quedándose) a «Para ganar», sin pasar del suelo y con margen positivo */
-export const esGanable = (f: Pick<F, 'buybox' | 'precio' | 'precioGanar' | 'suelo' | 'margenGanar'>) =>
-  sinLaBuyBox(f) && f.precioGanar != null && f.suelo != null && f.precioGanar >= f.suelo && (f.margenGanar ?? -1) > 0 && !ganarPorEncima(f)
+/**
+ * Con stock, la tiene otro (o nadie) y se gana BAJANDO (o quedándose) a «Para ganar», sin pasar del suelo y con margen positivo.
+ * Sin stock no hay oferta que ganar (8 dic 2026: en ShoesF eran 546 de 1.735 y la mitad del dinero «en juego»).
+ */
+export const esGanable = (f: Pick<F, 'buybox' | 'stock' | 'precio' | 'precioGanar' | 'suelo' | 'margenGanar'>) =>
+  f.stock > 0 && sinLaBuyBox(f) && f.precioGanar != null && f.suelo != null && f.precioGanar >= f.suelo && (f.margenGanar ?? -1) > 0 && !ganarPorEncima(f)
 
 /** La tiene otro y para ganarla habría que bajar del suelo */
 export const esSinRemedio = (f: Pick<F, 'buybox' | 'precio' | 'precioGanar' | 'suelo'>) =>
@@ -367,7 +370,7 @@ export function pasaFiltro(f: F, filtro: FiltroBB): boolean {
     case 'dinamicos': return f.dinamico
     case 'sin_coste': return f.coste == null
     case 'revisar': return f.dudoso != null || f.decision === 'revisar'
-    case 'ganables_apagados': return esGanable(f) && !f.dinamico && f.stock > 0
+    case 'ganables_apagados': return esGanable(f) && !f.dinamico
     case 'hueco': return huecoSubida(f) != null
     case 'reparto': return enReparto(f)
     case 'perdiendo': return conPerdidas(f)
