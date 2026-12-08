@@ -334,6 +334,43 @@ export interface Decision {
   motivo: string
   limites: Limites
   ganar: PrecioGanar
+  /** BLINDAJE · Un dato no cuadra (coste, comisión, tarifa FBA): no se toca el precio hasta revisarlo. El texto dice cuál */
+  dudoso?: string | null
+}
+
+/* ------------------------------------------------------------------ */
+/* Blindaje: datos que no cuadran                                       */
+/* ------------------------------------------------------------------ */
+
+/** Un suelo automático más alto que esto × el precio de mercado es, casi siempre, un COGS mal puesto (por pack, con IVA de más…) */
+export const SUELO_MAX_SOBRE_MERCADO = 1.6
+/** Un coste por debajo de esta parte del precio sin IVA es, casi siempre, un COGS mal puesto (en céntimos, de otra unidad…) */
+export const COSTE_MIN_SOBRE_PRECIO = 0.03
+/** Las comisiones de referencia de Amazon van del ~5 % al ~20 % (45 % en algunas categorías). Fuera de esto, el dato está mal leído */
+export const COMISION_MIN = 0.02
+export const COMISION_MAX = 0.45
+
+/**
+ * ¿HAY UN DATO QUE NO CUADRA PARA MOVER ESTE PRECIO? (8 dic 2026, Raúl: «que el motor de Buy Box sea súper blindado»). Un COGS mal puesto,
+ * una comisión rara o una tarifa FBA a cero mueven el SUELO, y con un suelo malo el motor bajaría a perder dinero o subiría un 80 % de golpe.
+ * Si algo no cuadra, el motor no se fía y no toca el precio hasta que se revise (y lo dice). null = todo cuadra.
+ * Solo mira lo automático: un suelo puesto a mano lo ha decidido una persona.
+ */
+export function datoDudoso(p: Producto, l: Lectura, com: Comisiones, reglas: Pick<Reglas, 'ivaPct'>, lim: Pick<Limites, 'suelo' | 'sueloAuto'>): string | null {
+  if (!lim.sueloAuto) return null
+  if (com.refPct != null && (com.refPct < COMISION_MIN || com.refPct > COMISION_MAX)) {
+    return `la comisión de Amazon sale del ${(com.refPct * 100).toFixed(1)} % y no cuadra (se vuelve a leer)`
+  }
+  if (l.canalNuestro === 'FBA' && !(Number(com.fba) > 0)) return 'la oferta es FBA y falta su tarifa FBA (o vale 0): el suelo saldría más bajo de lo real'
+  const mercado = Math.max(l.precioNuestro ?? 0, l.precioBuybox ?? 0)
+  if (p.coste != null && p.coste > 0 && mercado > 0) {
+    const sinIva = mercado / (1 + reglas.ivaPct / 100)
+    if (p.coste < sinIva * COSTE_MIN_SOBRE_PRECIO) return `el coste (${p.coste.toFixed(2)}) es menos del ${Math.round(COSTE_MIN_SOBRE_PRECIO * 100)} % del precio sin IVA: parece mal puesto (¿en céntimos, de otra unidad?). Revísalo en Ventas › Productos`
+  }
+  if (lim.suelo != null && mercado > 0 && lim.suelo > mercado * SUELO_MAX_SOBRE_MERCADO) {
+    return `el suelo (${lim.suelo.toFixed(2)}) sale un ${Math.round((lim.suelo / mercado - 1) * 100)} % por encima del precio de mercado (${mercado.toFixed(2)}): o el coste está mal puesto o a ese precio no hay margen. Revisa el coste antes de que el motor lo suba`
+  }
+  return null
 }
 
 const minutos = (ms: number) => Math.round(ms / 60_000)
@@ -347,6 +384,9 @@ export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas
   if (!l.hayOferta || l.precioNuestro == null) return mantener('No tenemos oferta activa en este país')
   if (lim.suelo == null) return mantener(`Sin suelo no se toca: ${lim.sueloMotivo ?? 'falta el suelo'}`)
   if (lim.techo == null) return mantener('Sin techo no se toca')
+  // BLINDAJE: con un dato que no cuadra no se mueve nada (ni la corrección al suelo: un suelo malo subiría el precio a lo loco)
+  const dudoso = datoDudoso(p, l, com, reglas, lim)
+  if (dudoso) return { ...mantener(`No se toca hasta revisarlo: ${dudoso}`), dudoso }
 
   const actual = l.precioNuestro
   const desdeCambio = t.cambiadoAt != null ? t.ahora - t.cambiadoAt : Infinity

@@ -1,4 +1,4 @@
-import { compararCanales, decidir, gananciaMinima, limites, margenA, precioParaGanancia, precioParaGanar, precioParaMargen, proximaLectura, REGLAS_POR_DEFECTO, type Comisiones, type Lectura, type Producto, type Reglas } from './motor'
+import { compararCanales, datoDudoso, decidir, gananciaMinima, limites, margenA, precioParaGanancia, precioParaGanar, precioParaMargen, proximaLectura, REGLAS_POR_DEFECTO, type Comisiones, type Lectura, type Producto, type Reglas } from './motor'
 
 let fallos = 0
 const ok = (n: string, bien: boolean, d: unknown = '') => {
@@ -198,6 +198,27 @@ console.log('\nEl envío que paga el comprador (7 dic 2026, Shoplamp RADIUM: 6,9
   ok('ganancia en euros con el envío del comprador', margenA(g5, 2.07, com, r, 'FBM', 'actual', 3.5)!.importe >= 5 && margenA(g5 - 0.05, 2.07, com, r, 'FBM', 'actual', 3.5)!.importe < 5, g5)
   const lim = limites(P({ coste: 2.07 }), L({ canalNuestro: 'FBM', envioNuestro: 3.5 }), com, { ...r, margenMinPct: 10 })
   ok('limites() usa el envío de nuestra oferta', lim.suelo === s10, lim)
+}
+
+console.log('\nBlindaje: datos que no cuadran (8 dic 2026)')
+{
+  // COGS por pack: 48 € de coste en un producto que se vende a 22 → suelo ~60, un 170 % por encima: no se sube a lo loco
+  const caro = decidir(P({ coste: 48 }), L(), COM, R, T)
+  ok('suelo muy por encima del mercado → no se toca y lo dice', caro.accion === 'mantener' && caro.precio === null && /mercado/.test(caro.dudoso ?? ''), caro.motivo)
+  // Por debajo del suelo pero dentro de lo razonable (coste algo más alto): sí se corrige al suelo
+  const corrige = decidir(P({ coste: 10 }), L({ precioNuestro: 20, precioBuybox: 20.5 }), COM, R, T)
+  ok('suelo un poco por encima → se sube al suelo como siempre', corrige.accion === 'subir' && !corrige.dudoso, corrige.motivo)
+  const cent = decidir(P({ coste: 0.3 }), L(), COM, R, T)
+  ok('coste de 0,30 en un producto de 22 € → dudoso (¿céntimos?)', cent.precio === null && /coste/.test(cent.dudoso ?? ''), cent.motivo)
+  const com = decidir(P(), L(), { ...COM, refPct: 0.9 }, R, T)
+  ok('comisión del 90 % → dudosa', com.precio === null && (/comisión/.test(com.dudoso ?? '') || /Sin suelo/.test(com.motivo)), com.motivo)
+  const com2 = decidir(P(), L(), { ...COM, refPct: 0.01 }, R, T)
+  ok('comisión del 1 % → dudosa', com2.precio === null && /comisión/.test(com2.dudoso ?? ''), com2.motivo)
+  const fba0 = decidir(P(), L(), { ...COM, fba: 0 }, R, T)
+  ok('FBA con tarifa 0 → dudoso', fba0.precio === null && /tarifa FBA/.test(fba0.dudoso ?? ''), fba0.motivo)
+  ok('suelo a mano: manda la persona aunque el coste sea raro', datoDudoso(P({ coste: 0.3, sueloAuto: false, suelo: 15 }), L(), COM, R, { suelo: 15, sueloAuto: false }) === null)
+  const normal = decidir(P(), L(), COM, R, T)
+  ok('con datos normales sigue bajando para ganar', normal.accion === 'bajar' && !normal.dudoso, normal.motivo)
 }
 
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTodo bien')

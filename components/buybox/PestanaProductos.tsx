@@ -1,7 +1,7 @@
 'use client'
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, Calculator, CheckSquare, Download, Hourglass, Crown, ExternalLink, Minus, Pause, Play, Search, Square, Tag, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Calculator, CheckSquare, Download, Hourglass, Crown, ExternalLink, Minus, Pause, Play, Search, ShieldAlert, Square, Tag, X, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import { Boton } from '@/components/ui-ls/Boton'
 import { Confirmacion } from '@/components/ui-ls/Confirmacion'
@@ -15,7 +15,7 @@ import { bandera, cx, dinero, EstadoBuyBox, hace, Interruptor, MargenTexto, Nomb
 import { FilaEvento } from './PestanaRegistro'
 import { HistorialProducto } from './HistorialProducto'
 
-type Filtro = 'todos' | 'nuestra' | 'otro' | 'ganables' | 'sin_remedio' | 'dinamicos' | 'sin_coste'
+type Filtro = 'todos' | 'nuestra' | 'otro' | 'ganables' | 'sin_remedio' | 'dinamicos' | 'sin_coste' | 'revisar'
 
 const POR_PAGINA = 80
 const clave = (f: Pick<FilaBB, 'connectionId' | 'mkt' | 'sku'>) => `${f.connectionId}|${f.mkt}|${f.sku}`
@@ -28,6 +28,7 @@ function pasa(f: FilaBB, filtro: Filtro): boolean {
     case 'sin_remedio': return (f.buybox === 'de_otro' || f.buybox === 'nadie') && f.precioGanar != null && f.suelo != null && f.precioGanar < f.suelo
     case 'dinamicos': return f.dinamico
     case 'sin_coste': return f.coste == null
+    case 'revisar': return f.dudoso != null
     default: return true
   }
 }
@@ -57,7 +58,7 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
   // Todo memorizado: con ~10.000 productos, recalcular los 7 contadores en cada clic o tecla se notaba
   const base = useMemo(() => conLocal.filter((f) => (pais === 'todos' || f.mkt === pais) && (marca === 'todas' || (f.marca?.trim() ?? '') === marca)), [conLocal, pais, marca])
   const cuentasFiltro = useMemo(() => {
-    const r = { todos: 0, nuestra: 0, otro: 0, ganables: 0, sin_remedio: 0, dinamicos: 0, sin_coste: 0 } as Record<Filtro, number>
+    const r = { todos: 0, nuestra: 0, otro: 0, ganables: 0, sin_remedio: 0, dinamicos: 0, sin_coste: 0, revisar: 0 } as Record<Filtro, number>
     const claves = Object.keys(r) as Filtro[]
     for (const f of base) for (const k of claves) if (pasa(f, k)) r[k]++
     return r
@@ -134,6 +135,7 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
             { id: 'sin_remedio', texto: 'Sin remedio', cuenta: cuentasFiltro.sin_remedio },
             { id: 'dinamicos', texto: 'Dinámicos', cuenta: cuentasFiltro.dinamicos },
             { id: 'sin_coste', texto: 'Sin coste', cuenta: cuentasFiltro.sin_coste },
+            ...(cuentasFiltro.revisar > 0 || filtro === 'revisar' ? [{ id: 'revisar' as const, texto: 'Dato raro', cuenta: cuentasFiltro.revisar }] : []),
           ]}
           valor={filtro}
           onCambio={(v) => { setFiltro(v); setPagina(1) }}
@@ -341,7 +343,7 @@ function Distancia({ f }: { f: FilaBB }) {
 
 function Decision({ f }: { f: FilaBB }) {
   const legible = useTextoMotor()
-  const icono = f.decision === 'bajar' ? <ArrowDown className="h-3.5 w-3.5 text-[var(--ls-e-azul)]" /> : f.decision === 'subir' ? <ArrowUp className="h-3.5 w-3.5 text-[var(--ls-e-verde)]" /> : f.decision === 'fallo' ? <AlertTriangle className="h-3.5 w-3.5 text-[var(--ls-e-rojo)]" /> : f.decision === 'esperando' || f.decision === 'pendiente' ? <Hourglass className="h-3.5 w-3.5 text-[var(--ls-e-ambar)]" /> : <Minus className="h-3.5 w-3.5 text-[var(--ls-t4)]" />
+  const icono = f.decision === 'bajar' ? <ArrowDown className="h-3.5 w-3.5 text-[var(--ls-e-azul)]" /> : f.decision === 'subir' ? <ArrowUp className="h-3.5 w-3.5 text-[var(--ls-e-verde)]" /> : f.decision === 'fallo' ? <AlertTriangle className="h-3.5 w-3.5 text-[var(--ls-e-rojo)]" /> : f.decision === 'revisar' || f.decision === 'frenado' ? <ShieldAlert className="h-3.5 w-3.5 text-[var(--ls-e-ambar)]" /> : f.decision === 'esperando' || f.decision === 'pendiente' ? <Hourglass className="h-3.5 w-3.5 text-[var(--ls-e-ambar)]" /> : <Minus className="h-3.5 w-3.5 text-[var(--ls-t4)]" />
   return (
     <span className="flex min-w-0 items-start gap-1.5" title={legible(f.error ?? f.motivo) || undefined}>
       <span className="mt-[2px] shrink-0">{icono}</span>
@@ -530,7 +532,7 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
                     : 'Sobre el precio sin IVA'}
               </span>
             </label>
-            <Campo t="Coste por unidad (€)" valor={coste} onCambio={setCoste} placeholder={f.costeOrigen === 'sellerboard' ? `Sellerboard: ${f.coste?.toFixed(2)}` : 'sin coste'} ayuda={f.costeOrigen === 'sellerboard' ? 'Vacío = el de Productos (Sellerboard)' : 'Ponlo aquí o en Productos de Sellerboard'} />
+            <Campo t="Coste por unidad (€)" valor={coste} onCambio={setCoste} placeholder={f.costeOrigen === 'sellerboard' ? `Ventas: ${f.coste?.toFixed(2)}` : f.costeOrigen === 'lote' ? `Último lote: ${f.coste?.toFixed(2)}` : 'sin coste'} ayuda={f.costeOrigen === 'sellerboard' ? 'Vacío = el de Ventas › Productos' : f.costeOrigen === 'lote' ? 'Vacío = el del último lote de Ventas' : 'Ponlo aquí o en Ventas › Productos'} />
           </div>
           <div className="flex justify-end">
             <Boton variante="primario" onClick={() => void onGuardar({

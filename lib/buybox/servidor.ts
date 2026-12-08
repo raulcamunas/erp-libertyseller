@@ -63,13 +63,23 @@ export interface ConfigBB {
   bajadaMaxDiaPct: number
   stockMinimo: number
   maxCambiosPasada: number
+  /** PUESTA EN MARCHA (migración 380): lo que tiene coste y comisiones se pone en dinámico solo */
+  autoDinamico: boolean
+  /** Lo que cuesta llevar una unidad a Amazon (transporte + preparación), en euros, para el estudio de FBA. null = 0 */
+  costeLlevarFba: number | null
+  /** Para cuántos días de venta se propone mandar a FBA */
+  coberturaFbaDias: number
+  /** FRENO DE EMERGENCIA: hasta esta hora el motor no escribe precios en la cuenta (Amazon rechazó muchos seguidos) */
+  frenadoHasta: string | null
+  frenadoMotivo: string | null
   existe: boolean
 }
 
 export function configPorDefecto(connectionId: string): ConfigBB {
   return {
     connectionId, vigilar: false, modo: 'activo', ...REGLAS_POR_DEFECTO, vendedoresIgnorados: [], vendedoresAmazon: [], envioFbm: null, margenMinEur: null, ivaPorPais: true,
-    lecturaDisputadosMin: 5, lecturaGanadosMin: 15, lecturaRestoMin: 60, lecturaSinStockMin: 360, mercados: [], maxCambiosPasada: 150, existe: false,
+    lecturaDisputadosMin: 5, lecturaGanadosMin: 15, lecturaRestoMin: 60, lecturaSinStockMin: 360, mercados: [], maxCambiosPasada: 150,
+    autoDinamico: false, costeLlevarFba: null, coberturaFbaDias: 45, frenadoHasta: null, frenadoMotivo: null, existe: false,
   }
 }
 
@@ -106,6 +116,12 @@ export function configDeFila(f: Record<string, unknown>): ConfigBB {
     bajadaMaxDiaPct: num(f.bajada_max_dia_pct) ?? 25,
     stockMinimo: num(f.stock_minimo) ?? 2,
     maxCambiosPasada: num(f.max_cambios_pasada) ?? 150,
+    // Migración 380: sin ella no vienen y quedan en sus valores de partida
+    autoDinamico: f.auto_dinamico === true,
+    costeLlevarFba: num(f.coste_llevar_fba),
+    coberturaFbaDias: num(f.cobertura_fba_dias) ?? 45,
+    frenadoHasta: typeof f.frenado_hasta === 'string' ? f.frenado_hasta : null,
+    frenadoMotivo: typeof f.frenado_motivo === 'string' ? f.frenado_motivo : null,
     existe: true,
   }
 }
@@ -214,6 +230,10 @@ export interface ResultadoPasada {
   errores: string[]
   /** Había otra pasada de esta cuenta en marcha: no se ha hecho nada */
   ocupada?: boolean
+  /** Productos que la puesta en marcha automática ha puesto en dinámico en esta pasada */
+  encendidos?: number
+  /** Se ha echado el freno de emergencia en esta pasada */
+  frenada?: boolean
 }
 
 const ultimaFoep = new Map<string, number>()
@@ -225,6 +245,7 @@ interface FilaEstado {
   foep: number | null; foep_at: string | null; fee_ref_pct: number | null; fee_fba: number | null; fee_fba_si_fba: number | null; fee_otras: number | null; fees_at: string | null
   canal_nuestro?: string | null
   cambiado_at: string | null; subido_at: string | null; buybox_desde: string | null
+  decision?: string | null
   dia: string | null; dia_lecturas: number; dia_ganadas: number; dia_precio_min: number | null; dia_precio_max: number | null; dia_buybox_min: number | null; dia_buybox_max: number | null
   buybox_max_30: number | null
 }
@@ -254,6 +275,91 @@ async function paginado<T>(f: (desde: number) => PromiseLike<{ data: unknown; er
   }
   return out
 }
+
+/**
+ * EL COSTE DE CADA SKU COMO LO VE EL TABLERO DE VENTAS, en euros: el COGS de Ventas › Productos (ventas_costes) y, si no tiene, el del lote más
+ * reciente (ventas_costes_lotes, migración 354: las cuentas que llevan el coste por compras). Clave `${connectionId}|${sku}`.
+ * Así, al conectar una cuenta nueva y poner sus COGS en el tablero, el motor los usa sin tocar nada más (8 dic 2026).
+ */
+export async function costesDelTablero(s: Servicio, connectionIds: string[], skus: string[] | null): Promise<Map<string, { coste: number; origen: 'sellerboard' | 'lote' }>> {
+  const out = new Map<string, { coste: number; origen: 'sellerboard' | 'lote' }>()
+  if (connectionIds.length === 0 || (skus && skus.length === 0)) return out
+  const trozos: Array<string[] | null> = []
+  if (skus) for (let i = 0; i < skus.length; i += 300) trozos.push(skus.slice(i, i + 300))
+  else trozos.push(null)
+  for (const t of trozos) {
+    const fijos = await paginado<{ connection_id: string; sku: string; coste: number }>((d) => {
+      const q = s.from('ventas_costes').select('connection_id, sku, coste').in('connection_id', connectionIds)
+      return (t ? q.in('sku', t) : q).order('connection_id').order('sku').range(d, d + 999)
+    }, 100_000)
+    for (const c of fijos) if (Number(c.coste) >= 0 && Number.isFinite(Number(c.coste))) out.set(`${c.connection_id}|${c.sku}`, { coste: Number(c.coste), origen: 'sellerboard' })
+    // Los lotes, del más reciente al más antiguo: el primero de cada SKU es el último comprado. Sin la tabla, nada
+    const lotes = await paginado<{ connection_id: string; sku: string; coste: number }>((d) => {
+      const q = s.from('ventas_costes_lotes').select('connection_id, sku, coste, fecha').in('connection_id', connectionIds)
+      return (t ? q.in('sku', t) : q).order('connection_id').order('sku').order('fecha', { ascending: false }).order('id', { ascending: false }).range(d, d + 999)
+    }, 100_000).catch(() => [] as Array<{ connection_id: string; sku: string; coste: number }>)
+    for (const l of lotes) {
+      const k = `${l.connection_id}|${l.sku}`
+      if (!out.has(k) && Number.isFinite(Number(l.coste))) out.set(k, { coste: Number(l.coste), origen: 'lote' })
+    }
+  }
+  return out
+}
+
+/** ¿Está la migración 380 (puesta en marcha, freno, estudio FBA)? Se mira una vez por proceso */
+let tiene380: boolean | null = null
+export async function hay380(s: Servicio): Promise<boolean> {
+  if (tiene380 != null) return tiene380
+  const { error } = await s.from('bb_productos').select('dinamico_por').limit(1)
+  tiene380 = !error
+  return tiene380
+}
+
+/**
+ * PUESTA EN MARCHA AUTOMÁTICA (bb_config.auto_dinamico, migración 380): lo que se vigila, tiene oferta, stock, comisiones leídas y COSTE (el de
+ * Ventas › Productos, un lote o el puesto aquí) se pone en dinámico solo. Lo que una persona haya apagado a mano no se vuelve a encender.
+ * Como mucho cada 20 minutos por cuenta. Devuelve cuántos se han encendido.
+ */
+const autoEncendidoEn = new Map<string, number>()
+export async function autoEncender(s: Servicio, connectionId: string, mercados: string[], forzar = false): Promise<number> {
+  if (!forzar && Date.now() - (autoEncendidoEn.get(connectionId) ?? 0) < 20 * 60_000) return 0
+  autoEncendidoEn.set(connectionId, Date.now())
+  if (mercados.length === 0 || !(await hay380(s))) return 0
+  const estados = await paginado<{ marketplace_id: string; sku: string; asin: string | null }>((d) =>
+    s.from('bb_estado').select('marketplace_id, sku, asin').eq('connection_id', connectionId).in('marketplace_id', mercados).eq('hay_oferta', true).gt('stock', 0).not('fee_ref_pct', 'is', null).order('marketplace_id').order('sku').range(d, d + 999), 60_000)
+  if (estados.length === 0) return 0
+  const prods = await paginado<{ marketplace_id: string; sku: string; dinamico: boolean; dinamico_por: string | null; coste: number | null }>((d) =>
+    s.from('bb_productos').select('marketplace_id, sku, dinamico, dinamico_por, coste').eq('connection_id', connectionId).order('marketplace_id').order('sku').range(d, d + 999), 60_000)
+  const prodDe = new Map(prods.map((p) => [`${p.marketplace_id}|${p.sku}`, p]))
+  const costes = await costesDelTablero(s, [connectionId], [...new Set(estados.map((e) => e.sku))])
+  const nuevos = estados.filter((e) => {
+    const p = prodDe.get(`${e.marketplace_id}|${e.sku}`)
+    if (p?.dinamico || p?.dinamico_por === 'persona') return false
+    const coste = p?.coste ?? costes.get(`${connectionId}|${e.sku}`)?.coste ?? null
+    return coste != null && coste > 0
+  }).slice(0, 3000)
+  if (nuevos.length === 0) return 0
+  const ahora = new Date().toISOString()
+  for (let i = 0; i < nuevos.length; i += 500) {
+    const { error } = await s.from('bb_productos').upsert(nuevos.slice(i, i + 500).map((e) => ({ connection_id: connectionId, marketplace_id: e.marketplace_id, sku: e.sku, dinamico: true, dinamico_por: 'auto', updated_at: ahora })), { onConflict: 'connection_id,marketplace_id,sku' })
+    if (error) throw error
+  }
+  // Que les toque ya, los primeros de la cola
+  const porMkt = new Map<string, string[]>()
+  for (const e of nuevos) porMkt.set(e.marketplace_id, [...(porMkt.get(e.marketplace_id) ?? []), e.sku])
+  for (const [mkt, lista] of porMkt) {
+    for (let i = 0; i < lista.length; i += 300) await s.from('bb_estado').update({ proxima_at: ahora, prioridad: 0 }).eq('connection_id', connectionId).eq('marketplace_id', mkt).in('sku', lista.slice(i, i + 300))
+  }
+  await s.from('bb_eventos').insert(nuevos.slice(0, 300).map((e) => ({ connection_id: connectionId, marketplace_id: e.marketplace_id, sku: e.sku, asin: e.asin, tipo: 'manual', motivo: 'Dinámico encendido solo: ya tiene coste y comisiones (puesta en marcha automática)' })))
+  return nuevos.length
+}
+
+/** FRENO DE EMERGENCIA en memoria (por si falta la migración 380 y no se puede guardar en bb_config) */
+const frenoEnMemoria = new Map<string, { hasta: number; motivo: string }>()
+export const quitarFrenoEnMemoria = (connectionId: string) => { frenoEnMemoria.delete(connectionId) }
+/** Con tantos rechazos de Amazon en una pasada (y más que precios aceptados), la cuenta deja de escribir media hora */
+export const RECHAZOS_PARA_FRENAR = 5
+export const MINUTOS_DE_FRENO = 30
 
 /** La prioridad en la cola: lo que se juega dinero primero */
 export function prioridadDe(dinamico: boolean, buybox: string | null | undefined, conStock: boolean): number {
@@ -287,6 +393,18 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
   if (mercados.length === 0) return res
   const con360 = await hay360(s)
   await sembrar(s, connectionId, mercados, opciones.forzar).catch((e) => res.errores.push(`siembra: ${String(e?.message ?? e).slice(0, 160)}`))
+  if (cfg.autoDinamico) {
+    const n = await autoEncender(s, connectionId, mercados).catch((e) => { res.errores.push(`puesta en marcha: ${String(e?.message ?? e).slice(0, 160)}`); return 0 })
+    if (n > 0) res.encendidos = n
+  }
+  // FRENO DE EMERGENCIA: hasta esa hora no se escribe ningún precio en esta cuenta (se lee y se decide igual, para que se vea qué haría)
+  const memoria = frenoEnMemoria.get(connectionId)
+  const frenadoHasta = Math.max(cfg.frenadoHasta ? Date.parse(cfg.frenadoHasta) : 0, memoria?.hasta ?? 0)
+  const frenado = frenadoHasta > Date.now()
+  const motivoFreno = cfg.frenadoMotivo ?? memoria?.motivo ?? ''
+  const horaFreno = new Date(frenadoHasta).toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' })
+  let rechazos = 0
+  let primerRechazo: string | null = null
 
   // ---------- a quién le toca: lo que se juega dinero primero (dinámicos sin Buy Box, dinámicos, con stock, sin stock) ----------
   // Cuántos caben: Amazon da una lectura de 20 cada 2 s por cuenta; se deja margen para el FOEP, las comisiones y las escrituras
@@ -303,13 +421,13 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
   const [listings, prods, costes, { data: cuenta }, tipos] = await Promise.all([
     paginado<FilaListing>((d) => s.from('amazon_listings').select('marketplace_id, sku, asin, title, product_type, fulfillment_channel_code, currency, price, quantity, fba_fulfillable_quantity').eq('connection_id', connectionId).in('marketplace_id', mktsLote).in('sku', skus).order('id').range(d, d + 999)),
     paginado<Record<string, unknown>>((d) => s.from('bb_productos').select('*').eq('connection_id', connectionId).in('marketplace_id', mktsLote).in('sku', skus).order('marketplace_id').order('sku').range(d, d + 999)),
-    paginado<{ sku: string; coste: number }>((d) => s.from('ventas_costes').select('sku, coste').eq('connection_id', connectionId).in('sku', skus).order('sku').range(d, d + 999)),
+    costesDelTablero(s, [connectionId], skus),
     s.from('ventas_cuentas').select('iva_pct').eq('connection_id', connectionId).maybeSingle(),
     tiposDeCambio(),
   ])
   const listingDe = new Map(listings.map((l) => [`${l.marketplace_id}|${l.sku}`, l]))
   const prodDe = new Map(prods.map((p) => [`${p.marketplace_id}|${p.sku}`, p]))
-  const costeEur = new Map(costes.map((c) => [c.sku, Number(c.coste)]))
+  const costeEur = new Map([...costes].map(([k, c]) => [k.slice(connectionId.length + 1), c.coste]))
   const ivaCuenta = num((cuenta as { iva_pct?: number } | null)?.iva_pct)
 
   const porMercado = new Map<string, FilaEstado[]>()
@@ -333,6 +451,9 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
     const moneda = marketplaceById(mkt)?.currency ?? grupoSinOrden[0]?.moneda ?? 'EUR'
     const reglasMercado = reglasDe(cfg, mkt, ivaCuenta, tipos.porEuro, moneda)
     const fx = tipos.porEuro[moneda] ?? 1
+    // BLINDAJE: sin tipo de cambio para la moneda del país, el coste en euros no se puede pasar a esa moneda (con 1 por defecto, un coste de
+    // 10 € serían 10 coronas y el suelo saldría por los suelos): sin coste no hay suelo y no se toca
+    const fxConocido = moneda === 'EUR' || Number(tipos.porEuro[moneda]) > 0
     // Los dinámicos van en los primeros lotes de su país: si el presupuesto se acaba, que se quede fuera lo que no se juega dinero
     const grupo = [...grupoSinOrden].sort((a, b) => Number(Boolean(prodDe.get(`${mkt}|${b.sku}`)?.dinamico)) - Number(Boolean(prodDe.get(`${mkt}|${a.sku}`)?.dinamico)))
 
@@ -441,7 +562,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         const producto: Producto = {
           sku: est.sku, dinamico, estrategia: ((p?.estrategia as Estrategia) ?? 'ganar'),
           suelo: num(p?.suelo), techo: num(p?.techo), sueloAuto: p ? p.suelo_auto !== false : true, techoAuto: p ? p.techo_auto !== false : true,
-          margenMinPct: num(p?.margen_min_pct), margenMinEur: num(p?.margen_min_eur), coste: cEur != null ? Math.round(cEur * fx * 100) / 100 : null,
+          margenMinPct: num(p?.margen_min_pct), margenMinEur: num(p?.margen_min_eur), coste: cEur != null && fxConocido ? Math.round(cEur * fx * 100) / 100 : null,
         }
         // Nuestro precio: el de Amazon si nuestra oferta viene en la respuesta; si no (Amazon solo devuelve las 20 más baratas), el del listing
         let precioNuestro = lo.precioPropio
@@ -480,6 +601,12 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         let precioEnviado = extra.precio_enviado ?? null
         let enviadoAt = extra.enviado_at ?? null
         let bajadas = bajadasHoy
+        if (cEur != null && !fxConocido) motivo = `Sin tipo de cambio de ${moneda}: el coste no se puede pasar a ${moneda} y no se toca el precio`
+        // BLINDAJE: un dato que no cuadra para el precio y se avisa una vez (al entrar en «revisar»)
+        if (d.dudoso) {
+          decisionTexto = 'revisar'
+          if (dinamico && est.decision !== 'revisar') eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'aviso', precio_antes: lect.precioNuestro, motivo: `Precio parado hasta revisarlo: ${d.dudoso}`.slice(0, 600) })
+        }
 
         // ---------- BLINDAJE: ¿aplicó Amazon lo que mandamos? ¿ha cambiado alguien el precio por fuera? ----------
         if (con360 && dinamico && lo.precioPropio != null) {
@@ -500,7 +627,10 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         // ---------- escribir ----------
         const esperandoAmazon = precioEnviado != null && enviadoAt != null && ahora - Date.parse(enviadoAt) < 20 * 60_000
         if (d.precio != null && d.accion !== 'mantener') {
-          if (cfg.modo === 'activo' && esperandoAmazon) {
+          if (cfg.modo === 'activo' && frenado) {
+            motivo = `Freno de emergencia hasta las ${horaFreno}: no se escribe ningún precio${motivoFreno ? ` (${motivoFreno.slice(0, 160)})` : ''}. Luego: ${d.motivo}`
+            decisionTexto = 'frenado'
+          } else if (cfg.modo === 'activo' && esperandoAmazon) {
             // No se manda otro precio encima del que Amazon aún no ha aplicado: se pisarían y no sabríamos cuál quedó
             motivo = `Esperando a que Amazon aplique ${precioEnviado!.toFixed(2)} (mandado ${Math.round((ahora - Date.parse(enviadoAt!)) / 60_000)} min); luego: ${d.motivo}`
             decisionTexto = 'esperando'
@@ -522,6 +652,8 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
                 if (d.accion === 'bajar') bajadas++
               } else {
                 res.fallos++
+                rechazos++
+                primerRechazo ??= (r.message ?? r.issues.map((x) => x.message).join(' · ')).slice(0, 160)
                 eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'fallo', precio_antes: lect.precioNuestro, precio_despues: d.precio, motivo: `Amazon no aceptó el precio: ${(r.message ?? r.issues.map((x) => x.message).join(' · ')).slice(0, 300)}` })
                 motivo = `Amazon no aceptó ${d.precio.toFixed(2)}: ${(r.message ?? '').slice(0, 160)}`
                 decisionTexto = 'fallo'
@@ -530,6 +662,8 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
               }
             } catch (e) {
               res.fallos++
+              rechazos++
+              primerRechazo ??= String((e as Error)?.message ?? e).slice(0, 160)
               eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'fallo', precio_antes: lect.precioNuestro, precio_despues: d.precio, motivo: String((e as Error)?.message ?? e).slice(0, 400) })
               decisionTexto = 'fallo'
               motivo = `No se pudo cambiar: ${String((e as Error)?.message ?? e).slice(0, 200)}`
@@ -640,6 +774,17 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         })
       }
     }
+  }
+
+  // ---------- FRENO DE EMERGENCIA: muchos rechazos de Amazon en una pasada (más que precios aceptados) → media hora sin escribir ----------
+  if (cfg.modo === 'activo' && !frenado && rechazos >= RECHAZOS_PARA_FRENAR && rechazos > res.cambios) {
+    const hasta = Date.now() + MINUTOS_DE_FRENO * 60_000
+    const texto = `Amazon rechazó ${rechazos} de ${rechazos + res.cambios} precios en una pasada${primerRechazo ? `: ${primerRechazo}` : ''}`.slice(0, 400)
+    frenoEnMemoria.set(connectionId, { hasta, motivo: texto })
+    await s.from('bb_config').update({ frenado_hasta: new Date(hasta).toISOString(), frenado_motivo: texto }).eq('connection_id', connectionId).then(() => undefined, () => undefined)
+    eventos.push({ connection_id: connectionId, marketplace_id: mercados[0], sku: '(cuenta)', tipo: 'aviso', motivo: `Freno de emergencia: ${MINUTOS_DE_FRENO} min sin escribir precios en esta cuenta. ${texto}` })
+    res.errores.push(`freno de emergencia: ${texto}`)
+    res.frenada = true
   }
 
   // ---------- guardar (en lote) ----------

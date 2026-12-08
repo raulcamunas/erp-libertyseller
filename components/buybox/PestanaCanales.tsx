@@ -7,6 +7,7 @@ import { Segmentado } from '@/components/ui-ls/Pestanas'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import type { FilaBB } from '@/lib/buybox/tipos-ui'
 import { bandera, Cifra, cx, dinero, entero, EstadoBuyBox, Pastilla, useTextoMotor } from './piezas'
+import { EstudioFba } from './EstudioFba'
 
 /**
  * FBA O FBM: al precio de ganar la Buy Box, ¿qué canal deja más por unidad? Y ¿puede ganar una oferta sin Prime? (solo si la Buy Box la tiene
@@ -14,7 +15,21 @@ import { bandera, Cifra, cx, dinero, entero, EstadoBuyBox, Pastilla, useTextoMot
  */
 type Filtro = 'todos' | 'mejor_fbm' | 'mejor_fba' | 'cambiar'
 
-export function PestanaCanales({ filas }: { filas: FilaBB[] }) {
+/** Dos vistas: el estudio «Mándalo a FBA» (qué mandar, por qué y cuánto ganarías) y la comparación por unidad de siempre */
+export function PestanaCanales({ filas, cliente, cuenta }: { filas: FilaBB[]; cliente: string; cuenta: string }) {
+  const [vista, setVista] = useState<'estudio' | 'comparar'>('estudio')
+  return (
+    <div className="min-w-0 space-y-4">
+      <Segmentado etiqueta="Vista" valor={vista} onCambio={setVista} opciones={[
+        { id: 'estudio', texto: 'Qué mandar a FBA', icono: Truck },
+        { id: 'comparar', texto: 'Comparar FBA y FBM por unidad', icono: ArrowLeftRight },
+      ]} />
+      {vista === 'estudio' ? <EstudioFba cliente={cliente} cuenta={cuenta} /> : <CompararCanales filas={filas} />}
+    </div>
+  )
+}
+
+function CompararCanales({ filas }: { filas: FilaBB[] }) {
   const legible = useTextoMotor()
   const [filtro, setFiltro] = useState<Filtro>('cambiar')
   const [pagina, setPagina] = useState(1)

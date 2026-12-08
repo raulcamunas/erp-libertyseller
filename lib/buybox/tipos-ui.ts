@@ -42,6 +42,13 @@ export interface ConfigUI {
   bajadaMaxDiaPct: number
   stockMinimo: number
   maxCambiosPasada: number
+  /** PUESTA EN MARCHA (migración 380) */
+  autoDinamico: boolean
+  costeLlevarFba: number | null
+  coberturaFbaDias: number
+  /** FRENO DE EMERGENCIA: hasta esta hora no se escriben precios en la cuenta */
+  frenadoHasta: string | null
+  frenadoMotivo: string | null
   existe: boolean
 }
 
@@ -92,7 +99,11 @@ export interface FilaBB {
   gananciaMinima: { tipo: 'eur' | 'pct'; valor: number; de: 'producto' | 'cuenta' }
   /** Coste por unidad en EUROS (el de la ficha de Productos de Sellerboard, o el puesto aquí a mano) */
   coste: number | null
-  costeOrigen: 'manual' | 'sellerboard' | null
+  costeOrigen: 'manual' | 'sellerboard' | 'lote' | null
+  /** BLINDAJE · Un dato no cuadra (coste, comisión, tarifa FBA, suelo disparatado): el motor no lo toca. El texto dice cuál */
+  dudoso: string | null
+  /** Quién encendió el dinámico: la puesta en marcha automática o una persona (migración 380) */
+  dinamicoPor: 'auto' | 'persona' | null
   feeRefPct: number | null
   feeFba: number | null
   feeFbaSiFba: number | null
@@ -238,4 +249,86 @@ export interface HistorialBB {
   cambios: Array<{ at: string; antes: number | null; despues: number | null; tipo: string }>
   rivales: CompetidorBB[]
   movimientosRivales: Array<{ at: string; tipo: 'competidor_entra' | 'competidor_sale'; vendedor: string | null; motivo: string | null }>
+}
+
+/** ESTUDIO «MÁNDALO A FBA» (lib/buybox/estudio-fba.ts): un producto que hoy va por FBM, con lo que pasaría si fuera por FBA */
+export interface FilaEstudio {
+  connectionId: string
+  mkt: string
+  sku: string
+  asin: string | null
+  titulo: string | null
+  moneda: string
+  stock: number
+  precio: number | null
+  buybox: EstadoBuyBox | null
+  /** Lo que paga el comprador en la Buy Box de hoy (precio + envío) */
+  precioBuybox: number | null
+  canalBuybox: Canal | null
+  vendedorBuybox: string | null
+  veredicto: 'manda' | 'prueba' | 'no_compensa' | 'sin_datos'
+  confianza: 'alta' | 'media' | 'baja'
+  precioFba: number | null
+  sueloFba: number | null
+  margenFbaUd: number | null
+  margenHoyUd: number | null
+  cuota: number
+  cuotaHoy: number | null
+  visitasMes: number | null
+  conversion: number | null
+  demandaMes: number | null
+  demandaFuente: 'visitas' | 'keepa_comprados' | 'keepa_ranking' | 'nuestras_ventas' | null
+  udsMesFba: number
+  udsMesHoy: number
+  gananciaMesFba: number
+  gananciaMesHoy: number
+  extraMes: number
+  /** Lo mismo en euros (para sumar países) */
+  extraMesEur: number
+  mandar: number
+  /** Lo que deja este envío (las unidades que se mandan) y en cuántos días; por FBM, cuánto tardaría */
+  gananciaEnvio: number
+  gananciaEnvioEur: number
+  diasEnVender: number | null
+  diasEnVenderHoy: number | null
+  limitadoPorStock: boolean
+  razones: string[]
+  riesgos: string[]
+  /** El ASIN ya tiene un SKU por FBA en la cuenta: con stock (no hace falta) o sin él (reponer) */
+  yaEnFba: 'con_stock' | 'sin_stock' | null
+  /** Keepa: quién se llevó la Buy Box en 30 días */
+  buybox30: Array<{ v: string; pct: number; fba: boolean }> | null
+  /** Coste por unidad en euros (para lo que se invierte en mercancía) */
+  costeEur: number | null
+}
+
+export interface FuenteTrafico { connectionId: string; mkt: string; estado: 'reposo' | 'pedido' | 'error' | 'nunca'; leidoAt: string | null; filas: number | null; error: string | null }
+
+export interface RespuestaEstudio {
+  filas: FilaEstudio[]
+  resumen: {
+    /** Productos FBM con stock en el almacén */
+    candidatos: number
+    estudiados: number
+    manda: number
+    prueba: number
+    noCompensa: number
+    sinDatos: number
+    /** Ya ganas la Buy Box por FBM sin rivales Prime: FBA no suma */
+    yaGanas: number
+    /** € al mes de más si se manda lo que dice «manda» y se mantiene con stock (y lo de «prueba» aparte) */
+    extraMesEur: number
+    /** Lo que dejan las unidades que se mandan, en euros */
+    gananciaEnvioEur: number
+    extraMesEurPrueba: number
+    unidadesMandar: number
+    /** Lo que se invierte en mercancía para mandarlo (coste × unidades, en euros) */
+    inversionEur: number
+  }
+  /** Por qué no se estudian los que faltan, con cuántos */
+  faltan: Array<{ motivo: string; n: number }>
+  fuentes: { trafico: FuenteTrafico[]; keepaAsins: number; keepaFrescos: number; falta380: boolean }
+  /** Si había demasiados, cuántos se quedaron sin estudiar (primero van los de más visitas) */
+  sinEstudiar: number
+  generado: string
 }

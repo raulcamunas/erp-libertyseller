@@ -2,8 +2,8 @@ import 'server-only'
 import { createServiceClient } from '@/lib/supabase/service'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { marketplaceById } from '@/lib/types/amazon'
-import { compararCanales, gananciaMinima, precioParaGanar, type Canal, type Comisiones, type Estrategia, type Lectura, type Oferta, type Producto } from './motor'
-import { configDeFila, configPorDefecto, reglasConEnvio, reglasDe, type ConfigBB } from './servidor'
+import { compararCanales, datoDudoso, gananciaMinima, limites, precioParaGanar, type Canal, type Comisiones, type Estrategia, type Lectura, type Oferta, type Producto } from './motor'
+import { configDeFila, configPorDefecto, costesDelTablero, hay380, quitarFrenoEnMemoria, reglasConEnvio, reglasDe, type ConfigBB } from './servidor'
 import { perfilesDeEnvioDeCuenta } from '@/lib/ventas/panel-servidor'
 import type { PerfilEnvio } from '@/lib/ventas/envio'
 import { perfilDeRival, type CompetidorBB, type ConfigUI, type CuentaBB, type EventoBB, type FilaBB, type PuntoEvolucion, type RespuestaBB, type VendedorInfo } from './tipos-ui'
@@ -107,7 +107,7 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
   const [estados, prods, costes, listings, cuentasVentas, tipos, evo] = await Promise.all([
     estadosParciales ?? todas<Record<string, unknown>>((d) => s.from('bb_estado').select('*').in('connection_id', ids).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999)),
     porSkus<Record<string, unknown>>((t, d) => { const q = s.from('bb_productos').select('*').in('connection_id', ids); return (t ? q.in('sku', t) : q).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999) }),
-    porSkus<{ connection_id: string; sku: string; coste: number }>((t, d) => { const q = s.from('ventas_costes').select('connection_id, sku, coste').in('connection_id', ids); return (t ? q.in('sku', t) : q).order('connection_id').order('sku').range(d, d + 999) }),
+    costesDelTablero(s, ids, skusParcial),
     porSkus<Record<string, unknown>>((t, d) => { const q = s.from('amazon_listings').select('connection_id, marketplace_id, sku, title, marca, quantity, fba_fulfillable_quantity, fulfillment_channel_code').in('connection_id', ids).or('quantity.gt.0,fba_fulfillable_quantity.gt.0'); return (t ? q.in('sku', t) : q).order('id').range(d, d + 999) }),
     s.from('ventas_cuentas').select('connection_id, iva_pct').in('connection_id', ids),
     tiposDeCambio(),
@@ -115,7 +115,7 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
   ])
   const k = (c: unknown, m: unknown, sku: unknown) => `${c}|${m}|${sku}`
   const prodDe = new Map(prods.map((p) => [k(p.connection_id, p.marketplace_id, p.sku), p]))
-  const costeDe = new Map(costes.map((c) => [`${c.connection_id}|${c.sku}`, Number(c.coste)]))
+  const costeDe = costes
   const listingDe = new Map(listings.map((l) => [k(l.connection_id, l.marketplace_id, l.sku), l]))
   const ivaDeCuenta = new Map(((cuentasVentas.data ?? []) as Array<{ connection_id: string; iva_pct: number }>).map((c) => [c.connection_id, num(c.iva_pct)]))
 
@@ -132,9 +132,11 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
     const l = listingDe.get(k(cid, mkt, sku))
     const moneda = (e.moneda as string | null) ?? marketplaceById(mkt)?.currency ?? 'EUR'
     const costeManual = num(p?.coste)
-    const costeSb = costeDe.get(`${cid}|${sku}`) ?? null
-    const coste = costeManual ?? costeSb
+    const delTablero = costeDe.get(`${cid}|${sku}`) ?? null
+    const coste = costeManual ?? delTablero?.coste ?? null
     const fx = tipos.porEuro[moneda] ?? 1
+    // Lo mismo que la pasada: sin tipo de cambio de la moneda, el coste no se convierte (y el motor no toca el precio)
+    const fxConocido = moneda === 'EUR' || Number(tipos.porEuro[moneda]) > 0
     const cfg = cfgDe.get(cid) ?? configPorDefecto(cid)
     const reglas = reglasConEnvio(reglasDe(cfg, mkt, ivaDeCuenta.get(cid) ?? null, tipos.porEuro, moneda), cfg, perfilesEnvio.get(cid) ?? [], hoyMadrid, sku, mkt, num(e.precio_nuestro) ?? num(e.precio_ganar) ?? num(e.precio_buybox), tipos.porEuro, moneda)
     const ofertas = ((e.ofertas as Oferta[] | null) ?? [])
@@ -143,7 +145,7 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
     const producto: Producto = {
       sku, dinamico: Boolean(p?.dinamico), estrategia: ((p?.estrategia as Estrategia) ?? 'ganar'), suelo: num(p?.suelo), techo: num(p?.techo),
       sueloAuto: p ? p.suelo_auto !== false : true, techoAuto: p ? p.techo_auto !== false : true, margenMinPct: num(p?.margen_min_pct), margenMinEur: num(p?.margen_min_eur),
-      coste: coste != null ? Math.round(coste * fx * 100) / 100 : null,
+      coste: coste != null && fxConocido ? Math.round(coste * fx * 100) / 100 : null,
     }
     const lect: Lectura = {
       precioNuestro: num(e.precio_nuestro), envioNuestro: num(e.envio_nuestro), canalNuestro: canal, hayOferta: e.hay_oferta !== false,
@@ -151,6 +153,8 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
       vendedorBuybox: (e.vendedor_buybox as string | null) ?? null, compartida: ofertas.filter((o) => o.g).length > 1, ofertas, foep: num(e.foep), amazonVende: ((e.amazon_vende as Lectura['amazonVende']) ?? 'indeterminado'), buyboxMax30: num(e.buybox_max_30),
     }
     const cmp = e.leido_at ? compararCanales(lect, precioParaGanar(lect, reglas), producto, com, reglas) : null
+    // Lo que el motor miraría antes de tocar el precio (también en los que no están en dinámico: así se ve ANTES de encenderlo)
+    const dudoso = e.leido_at && producto.coste != null ? datoDudoso(producto, lect, com, reglas, limites(producto, lect, com, reglas)) : null
     return {
       connectionId: cid, mkt, sku, asin: (e.asin as string | null) ?? null, titulo: (l?.title as string | null) ?? null, marca: (l?.marca as string | null) ?? null,
       canal, stock: Number(l?.fba_fulfillable_quantity ?? 0) + Number(l?.quantity ?? 0), moneda,
@@ -162,7 +166,8 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
       decision: (e.decision as string | null) ?? null, objetivo: num(e.precio_objetivo), motivo: (e.motivo as string | null) ?? null,
       leidoAt: (e.leido_at as string | null) ?? null, cambiadoAt: (e.cambiado_at as string | null) ?? null, buyboxDesde: (e.buybox_desde as string | null) ?? null,
       dinamico: producto.dinamico, estrategia: producto.estrategia, margenMinPct: producto.margenMinPct, margenMinEur: producto.margenMinEur ?? null, gananciaMinima: gananciaMinima(producto, reglas),
-      coste, costeOrigen: costeManual != null ? 'manual' : costeSb != null ? 'sellerboard' : null,
+      coste, costeOrigen: costeManual != null ? 'manual' : delTablero?.origen ?? null,
+      dudoso, dinamicoPor: p?.dinamico_por === 'auto' || p?.dinamico_por === 'persona' ? p.dinamico_por : null,
       feeRefPct: com.refPct, feeFba: com.fba, feeFbaSiFba: com.fbaSiFba,
       calc: { ivaPct: reglas.ivaPct, comisionesConIva: reglas.comisionesConIva, envioFbm: reglas.envioFbm, envioCobrado: lect.envioNuestro, tasaDigital: reglas.tasaDigital ?? 0, otras: num(e.fee_otras), costeLocal: producto.coste },
       prioridad: num(e.prioridad), precioOrigen: (e.precio_origen as string | null) ?? null, bajadasHoy: e.dia === hoyMadrid ? Number(e.dia_bajadas ?? 0) : 0, precioEnviado: num(e.precio_enviado),
@@ -281,11 +286,13 @@ export function validarCambios(c: Record<string, unknown>): CambiosProducto | st
 }
 
 /** Guarda los cambios de una lista de SKU (uno, una marca, todos…). Encender el dinámico adelanta su lectura para que actúe ya */
-export async function guardarProductos(connectionId: string, items: Array<{ mkt: string; sku: string }>, cambios: CambiosProducto, usuario: string | null): Promise<number> {
+export async function guardarProductos(connectionId: string, items: Array<{ mkt: string; sku: string }>, cambios: CambiosProducto, usuario: string | null, por: 'auto' | 'persona' = 'persona'): Promise<number> {
   const s = createServiceClient()
+  // Quién enciende o apaga el dinámico (migración 380): lo que apaga una persona, la puesta en marcha automática no lo vuelve a encender
+  const con380 = await hay380(s)
   const filas = items.map((i) => ({
     connection_id: connectionId, marketplace_id: i.mkt, sku: i.sku, updated_at: new Date().toISOString(), updated_by: usuario,
-    ...(cambios.dinamico !== undefined ? { dinamico: cambios.dinamico } : {}),
+    ...(cambios.dinamico !== undefined ? { dinamico: cambios.dinamico, ...(con380 ? { dinamico_por: por } : {}) } : {}),
     ...(cambios.estrategia !== undefined ? { estrategia: cambios.estrategia } : {}),
     ...(cambios.suelo !== undefined ? { suelo: cambios.suelo } : {}),
     ...(cambios.techo !== undefined ? { techo: cambios.techo } : {}),
@@ -318,7 +325,8 @@ export async function guardarProductos(connectionId: string, items: Array<{ mkt:
   }
   olvidarMemo()
   const texto = Object.entries(cambios).map(([k, v]) => `${k}: ${v === null ? 'automático/vacío' : String(v)}`).join(', ')
-  const eventos = items.slice(0, 300).map((i) => ({ connection_id: connectionId, marketplace_id: i.mkt, sku: i.sku, tipo: 'manual', motivo: `Cambio a mano: ${texto}`.slice(0, 500), usuario }))
+  const motivo = por === 'auto' && cambios.dinamico === true ? 'Dinámico encendido con «Activar» (puesta en marcha): tiene coste, comisiones y nada raro' : `Cambio a mano: ${texto}`
+  const eventos = items.slice(0, 300).map((i) => ({ connection_id: connectionId, marketplace_id: i.mkt, sku: i.sku, tipo: 'manual', motivo: motivo.slice(0, 500), usuario }))
   if (eventos.length > 0) await s.from('bb_eventos').insert(eventos)
   return filas.length
 }
@@ -352,6 +360,10 @@ const CAMPOS_CONFIG: Record<string, { col: string; tipo: 'bool' | 'num' | 'txt' 
   bajadaMaxDiaPct: { col: 'bajada_max_dia_pct', tipo: 'num', min: 1, max: 90 },
   stockMinimo: { col: 'stock_minimo', tipo: 'num', min: 0, max: 1000 },
   maxCambiosPasada: { col: 'max_cambios_pasada', tipo: 'num', min: 1, max: 2000 },
+  // Puesta en marcha y estudio de FBA (migración 380)
+  autoDinamico: { col: 'auto_dinamico', tipo: 'bool' },
+  costeLlevarFba: { col: 'coste_llevar_fba', tipo: 'num', min: 0, max: 500 },
+  coberturaFbaDias: { col: 'cobertura_fba_dias', tipo: 'num', min: 7, max: 180 },
 }
 
 export async function guardarConfig(connectionId: string, cambios: Record<string, unknown>, usuario: string | null): Promise<string | null> {
@@ -363,7 +375,7 @@ export async function guardarConfig(connectionId: string, cambios: Record<string
     else if (c.tipo === 'txt') { if (!c.valores!.includes(String(v))) return `Valor no válido en ${k}`; fila[c.col] = String(v) }
     else if (c.tipo === 'arr') fila[c.col] = (Array.isArray(v) ? v : String(v ?? '').split(/[\s,;]+/)).map((x) => String(x).trim()).filter(Boolean).slice(0, 200)
     else {
-      if (v == null || v === '') { if (k === 'envioFbm' || k === 'margenMinEur') { fila[c.col] = null; continue } return `Falta ${k}` }
+      if (v == null || v === '') { if (k === 'envioFbm' || k === 'margenMinEur' || k === 'costeLlevarFba') { fila[c.col] = null; continue } return `Falta ${k}` }
       const n = Number(v)
       if (!Number.isFinite(n) || n < (c.min ?? -Infinity) || n > (c.max ?? Infinity)) return `${k} fuera de rango (${c.min}–${c.max})`
       fila[c.col] = n
@@ -371,6 +383,13 @@ export async function guardarConfig(connectionId: string, cambios: Record<string
   }
   const s = createServiceClient()
   let { error } = await s.from('bb_config').upsert(fila, { onConflict: 'connection_id' })
+  // Sin la migración 380: si no se pide nada de lo suyo (Ajustes manda la configuración entera), se guarda lo demás; si se pide, se dice qué falta
+  const DE380 = ['auto_dinamico', 'coste_llevar_fba', 'cobertura_fba_dias']
+  if (error && DE380.some((c) => error!.message.includes(c))) {
+    if (fila.auto_dinamico === true || fila.coste_llevar_fba != null || (fila.cobertura_fba_dias != null && fila.cobertura_fba_dias !== 45)) return 'Para esto falta lanzar la migración 380 (380_buybox_puesta_en_marcha_y_fba.sql)'
+    for (const c of DE380) delete fila[c]
+    ;({ error } = await s.from('bb_config').upsert(fila, { onConflict: 'connection_id' }))
+  }
   // Sin la migración 360 se guarda todo lo demás (los blindajes se quedan en sus valores de partida hasta que se lance)
   const BLINDAJE = ['max_bajadas_dia', 'bajada_max_dia_pct', 'stock_minimo', 'max_cambios_pasada']
   if (error && BLINDAJE.some((c) => error!.message.includes(c))) {
@@ -378,7 +397,16 @@ export async function guardarConfig(connectionId: string, cambios: Record<string
     ;({ error } = await s.from('bb_config').upsert(fila, { onConflict: 'connection_id' }))
   }
   if (error && /margen_min_eur/.test(error.message)) return 'Para la ganancia mínima en euros falta lanzar la migración 371 (371_buybox_ganancia_minima.sql)'
+  if (error && /auto_dinamico|coste_llevar_fba|cobertura_fba_dias|frenado_/.test(error.message)) return 'Para esto falta lanzar la migración 380 (380_buybox_puesta_en_marcha_y_fba.sql)'
   if (error) throw error
   olvidarMemo()
   return null
+}
+
+/** Quita el freno de emergencia de una cuenta (lo puede quitar una persona antes de la media hora) */
+export async function quitarFreno(connectionId: string, usuario: string | null): Promise<void> {
+  const s = createServiceClient()
+  await s.from('bb_config').update({ frenado_hasta: null, frenado_motivo: null, updated_at: new Date().toISOString(), updated_by: usuario }).eq('connection_id', connectionId)
+  quitarFrenoEnMemoria(connectionId)
+  olvidarMemo()
 }

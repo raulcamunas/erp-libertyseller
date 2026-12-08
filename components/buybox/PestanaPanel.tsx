@@ -9,7 +9,7 @@ import { Anillo, bandera, Cifra, cx, dinero, entero, MargenTexto, NombreVendedor
 import { FilaEvento } from './PestanaRegistro'
 import type { PestanaBB } from './BuyBoxApp'
 
-export function PestanaPanel({ filas, evolucion, cliente, onIr }: { filas: FilaBB[]; evolucion: PuntoEvolucion[]; cliente: string; onIr: (t: PestanaBB) => void }) {
+export function PestanaPanel({ filas, evolucion, cliente, onIr, puestaEnMarcha }: { filas: FilaBB[]; evolucion: PuntoEvolucion[]; cliente: string; onIr: (t: PestanaBB) => void; puestaEnMarcha?: React.ReactNode }) {
   const leidas = filas.filter((f) => f.buybox != null)
   const nuestras = leidas.filter((f) => f.buybox === 'nuestra')
   const perdidas = leidas.filter((f) => f.buybox === 'de_otro' || f.buybox === 'nadie')
@@ -52,6 +52,7 @@ export function PestanaPanel({ filas, evolucion, cliente, onIr }: { filas: FilaB
 
   return (
     <div className="min-w-0 space-y-4">
+      {puestaEnMarcha}
       <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))]">
         <Heroe pct={leidas.length ? (nuestras.length / leidas.length) * 100 : 0} nuestras={nuestras.length} leidas={leidas.length} hoyPct={hoy.l ? (hoy.g / hoy.l) * 100 : null} ganables={ganables.length} sinLeer={filas.length - leidas.length} />
         <Cifra i={1} icono={UserX} etiqueta="La tiene otro" valor={entero(perdidas.length)} nota={<><b className="text-[var(--ls-t1)]">{entero(ganables.length)}</b> se podrían ganar con margen · <b className="text-[var(--ls-t1)]">{entero(sinRemedio.length)}</b> sin remedio</>} tono={perdidas.length ? 'rojo' : 'verde'} />
@@ -230,7 +231,8 @@ function SaludMotor({ filas, eventos, onIr }: { filas: FilaBB[]; eventos: Evento
   type Punto = { n: number; t: string; d: string; ir: PestanaBB; grave?: boolean }
   const todos: Punto[] = [
     { n: din.filter((f) => f.decision === 'fallo').length, t: 'dinámicos con fallo al cambiar el precio', d: 'Amazon rechazó el precio o falta el tipo de producto. Míralos en Registro → Fallos.', ir: 'registro', grave: true },
-    { n: din.filter((f) => f.coste == null).length, t: 'dinámicos sin coste', d: 'Sin coste no hay suelo: el motor no los toca. Ponlo en la ficha o en Productos de Sellerboard.', ir: 'productos', grave: true },
+    { n: din.filter((f) => f.coste == null).length, t: 'dinámicos sin coste', d: 'Sin coste no hay suelo: el motor no los toca. Ponlo en la ficha o en Ventas › Productos.', ir: 'productos', grave: true },
+    { n: din.filter((f) => f.dudoso != null).length, t: 'dinámicos parados por un dato que no cuadra', d: 'Coste, comisión, tarifa FBA o suelo raros frente al precio de mercado: el motor no los toca hasta que se revisen. Filtro «Dato raro» en Productos.', ir: 'productos', grave: true },
     { n: fuera, t: 'precios cambiados fuera del motor (24 h)', d: 'A mano, en Seller Central o por los precios automáticos de Amazon. Si son los de Amazon, quítalos en esos productos o se pisarán.', ir: 'registro', grave: true },
     { n: noAplicados, t: 'precios que Amazon no aplicó (24 h)', d: 'Lo mandamos y a los 20 min seguía el anterior. Suele ser una regla de precios de Amazon encima.', ir: 'registro', grave: true },
     { n: din.filter((f) => f.precioEnviado != null).length, t: 'precios mandados, esperando a Amazon', d: 'Amazon tarda de 5 a 15 min en aplicarlos. Es normal.', ir: 'productos' },

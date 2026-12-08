@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
-import { Clock, FlaskConical, Info, Radar, Save, ShieldAlert, ShieldCheck, Zap } from 'lucide-react'
+import { Clock, FlaskConical, Info, Radar, Rocket, Save, ShieldAlert, ShieldCheck, Truck, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import { Boton } from '@/components/ui-ls/Boton'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
@@ -40,7 +40,7 @@ function AjustesCuenta({ cliente, cuenta, alGuardar, unica }: { cliente: string;
     }
   }
 
-  const n = (k: keyof ConfigUI) => (v: string) => pon(k, (v === '' ? (k === 'envioFbm' || k === 'margenMinEur' ? null : 0) : Number(v.replace(',', '.'))) as never)
+  const n = (k: keyof ConfigUI) => (v: string) => pon(k, (v === '' ? (k === 'envioFbm' || k === 'margenMinEur' || k === 'costeLlevarFba' ? null : 0) : Number(v.replace(',', '.'))) as never)
 
   return (
     <div className="min-w-0 space-y-4">
@@ -121,6 +121,20 @@ function AjustesCuenta({ cliente, cuenta, alGuardar, unica }: { cliente: string;
           Además, siempre: nunca por debajo del suelo ni sin coste, cada precio va a Amazon con su mínimo y su máximo (si algo raro llega, Amazon lo rechaza), y si el precio cambia por fuera del motor (a mano, en Seller Central o por los precios automáticos de Amazon) o Amazon no aplica lo que mandamos, se avisa en el Registro.
         </p>
       </Seccion>
+
+      <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+        <Seccion titulo={<span className="inline-flex items-center gap-2"><Rocket className="h-4 w-4" />Puesta en marcha</span>} subtitulo="Para no tener que encender el dinámico producto a producto en una cuenta nueva.">
+          <div className="grid gap-4 p-4">
+            <Toggle t="Encender solo el dinámico de lo que tenga coste" v={c.autoDinamico} on={(v) => pon('autoDinamico', v)} ayuda="Cada 20 minutos, lo que se vigila con stock, comisiones leídas y coste (el de Ventas › Productos, el último lote o el puesto aquí) pasa a dinámico. Lo que alguien apague a mano no se vuelve a encender. Con el modo en simulación, solo apunta." />
+          </div>
+        </Seccion>
+        <Seccion titulo={<span className="inline-flex items-center gap-2"><Truck className="h-4 w-4" />Estudio «Mándalo a FBA»</span>} subtitulo="Lo que usa la pestaña FBA para decir qué mandar y cuánto se ganaría.">
+          <div className="grid gap-4 p-4 sm:grid-cols-2">
+            <Num t="Llevar una unidad a Amazon (€)" v={c.costeLlevarFba} on={n('costeLlevarFba')} ayuda="Transporte hasta el almacén de Amazon y preparación (etiqueta, bolsa), por unidad. Vacío = 0 (el estudio avisa de que no lo cuenta)." vacio />
+            <Num t="Mandar para cuántos días de venta" v={c.coberturaFbaDias} on={n('coberturaFbaDias')} ayuda="Las unidades a mandar son lo que se vendería en estos días, sin pasar del stock del almacén. Recomendado: 45." />
+          </div>
+        </Seccion>
+      </div>
 
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
         <Seccion titulo={<span className="inline-flex items-center gap-2"><Clock className="h-4 w-4" />Cada cuánto</span>} subtitulo="Lo recomendado para estar encima sin gastar de más (los valores de partida).">

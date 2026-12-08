@@ -4,6 +4,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { pasadaDeCuenta, purgar, type ResultadoPasada } from '@/lib/buybox/servidor'
 import { rellenarNombres } from '@/lib/buybox/vendedores'
 import { olvidarMemo } from '@/lib/buybox/datos'
+import { avanzarTrafico } from '@/lib/buybox/trafico'
+import { rellenarMercado } from '@/lib/buybox/mercado'
 
 /**
  * BUY BOX · LA PASADA DE CADA MINUTO (scripts/buybox.sh). Recorre las cuentas con «vigilar» encendido y, en cada una, lee lo que toca y decide
@@ -18,6 +20,37 @@ export const maxDuration = 160
 let enMarcha = false
 let ultimaPurga = 0
 let ultimosNombres = 0
+let ultimoTrafico = 0
+let ultimoMercado = 0
+/**
+ * Las fuentes del estudio «Mándalo a FBA» (visitas de Amazon y Keepa) van EN SEGUNDO PLANO con su propio candado: Keepa puede tardar hasta 2 min
+ * en contestar y el motor de precios no puede esperarla. Lo que hayan hecho se cuenta en el resumen de la pasada siguiente.
+ */
+let fuentesEnMarcha = false
+let fuentesHecho: string[] = []
+function lanzarFuentesFba(s: ReturnType<typeof createServiceClient>) {
+  const tocaTrafico = Date.now() - ultimoTrafico > 10 * 60_000
+  const tocaMercado = Date.now() - ultimoMercado > 10 * 60_000
+  if (fuentesEnMarcha || (!tocaTrafico && !tocaMercado)) return
+  fuentesEnMarcha = true
+  void (async () => {
+    try {
+      if (tocaTrafico) {
+        ultimoTrafico = Date.now()
+        const t = await avanzarTrafico(Date.now() + 40_000, s).catch((e) => ({ pedidos: 0, guardados: 0, errores: [String((e as Error)?.message ?? e).slice(0, 160)] }))
+        if (t.pedidos || t.guardados) fuentesHecho.push(`visitas: ${t.pedidos} informes pedidos, ${t.guardados} recogidos`)
+        if (t.errores.length) fuentesHecho.push(`visitas: ${t.errores[0]}`)
+      }
+      if (tocaMercado) {
+        ultimoMercado = Date.now()
+        const m = await rellenarMercado(s).catch((e) => ({ pedidos: 0, motivo: String((e as Error)?.message ?? e).slice(0, 160) }))
+        if (m.pedidos) fuentesHecho.push(`Keepa: ${m.pedidos} listings`)
+      }
+    } finally {
+      fuentesEnMarcha = false
+    }
+  })()
+}
 
 export async function POST(request: NextRequest) {
   const secret = process.env.CRON_SECRET
@@ -46,13 +79,26 @@ export async function POST(request: NextRequest) {
           ultimosNombres = Date.now()
           nombres = await rellenarNombres().catch((e) => ({ pedidos: 0, nombres: 0, motivo: String((e as Error)?.message ?? e).slice(0, 120) }))
         }
+        // Para el estudio «Mándalo a FBA»: las visitas de 30 días (informe de Ventas y tráfico, una vez al día por país) y lo que dice Keepa de los
+        // candidatos. Cada 10 minutos como mucho y sin esperarlas
+        const fuentes = fuentesHecho
+        fuentesHecho = []
+        lanzarFuentesFba(s)
         if (Date.now() - ultimaPurga > 86_400_000) {
           ultimaPurga = Date.now()
           await purgar(s).catch(() => undefined)
         }
         const suma = (k: 'leidos' | 'cambios' | 'simulados' | 'fallos') => resultados.reduce((a, r) => a + r[k], 0)
         const errores = resultados.flatMap((r) => r.errores)
-        return { resumen: `${suma('leidos')} leídos, ${suma('cambios')} precios cambiados, ${suma('simulados')} simulados, ${suma('fallos')} fallos${nombres?.pedidos ? ` · ${nombres.nombres} nombres de rivales` : ''}${errores.length ? ` · ${errores.length} errores: ${errores[0].slice(0, 200)}` : ''}`, resultados, nombres }
+        const encendidos = resultados.reduce((a, r) => a + (r.encendidos ?? 0), 0)
+        const frenadas = resultados.filter((r) => r.frenada).length
+        const extra = [
+          encendidos ? `${encendidos} dinámicos encendidos solos` : '',
+          frenadas ? `${frenadas} ${frenadas === 1 ? 'cuenta frenada' : 'cuentas frenadas'} (Amazon rechaza precios)` : '',
+          nombres?.pedidos ? `${nombres.nombres} nombres de rivales` : '',
+          ...fuentes,
+        ].filter(Boolean)
+        return { resumen: `${suma('leidos')} leídos, ${suma('cambios')} precios cambiados, ${suma('simulados')} simulados, ${suma('fallos')} fallos${extra.length ? ` · ${extra.join(' · ')}` : ''}${errores.length ? ` · ${errores.length} errores: ${errores[0].slice(0, 200)}` : ''}`, resultados, nombres, fuentes }
       })
     )
   } finally {

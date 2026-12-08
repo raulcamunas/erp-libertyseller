@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Activity, BarChart3, Crown, ListChecks, RefreshCcw, ScrollText, Settings2, Swords, Truck } from 'lucide-react'
+import { Activity, BarChart3, Crown, ListChecks, OctagonAlert, RefreshCcw, ScrollText, Settings2, Swords, Truck } from 'lucide-react'
 import { toast } from 'sonner'
 import { CabeceraDeModulo, EstadoVacio, Boton, Pestanas, PanelDePestana, Segmentado, type Opcion } from '@/components/ui-ls'
 import { EsqueletoTabla, EsqueletoTarjeta } from '@/components/ui-ls/Esqueleto'
@@ -14,13 +14,14 @@ import { PestanaCanales } from './PestanaCanales'
 import { PestanaCompetencia } from './PestanaCompetencia'
 import { PestanaRegistro } from './PestanaRegistro'
 import { PestanaAjustes } from './PestanaAjustes'
+import { PuestaEnMarcha } from './PuestaEnMarcha'
 
 /**
  * BUY BOX · LA APP (/dashboard/buybox?c=<slug>&t=<pestaña>). El motor de precios dinámicos propio para dejar los de Amazon.
  *
  *   Panel        cómo va: % de Buy Box, dónde se gana y dónde se pierde, oportunidades y la evolución
  *   Productos    cada producto y país: Buy Box, precio para ganar, márgenes, suelo, techo, estrategia y el dinámico (uno, por marca o todos)
- *   FBA o FBM    qué canal deja más al precio de ganar y dónde ganaría sin Prime
+ *   FBA o FBM    «Mándalo a FBA»: qué productos FBM mandar, por qué y cuánto se ganaría al mes; y la comparación por unidad de los dos canales
  *   Competencia  el patrón de cada rival
  *   Registro     cada vez que se gana, se pierde o se cambia un precio, y por qué
  *   Ajustes      el motor de cada cuenta: vigilar, activo o simulación, países, margen mínimo, pasos, esperas y frecuencias
@@ -47,6 +48,7 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
   const [error, setError] = useState<string | null>(null)
   const [cuenta, setCuenta] = useState<string>('todas')
   const [leyendo, setLeyendo] = useState(false)
+  const [quitandoFreno, setQuitandoFreno] = useState<string | null>(null)
   const cliente = clientes.find((c) => c.slug === slug) ?? clientes[0]
 
   // El refresco de cada minuto pide SOLO lo leído desde la última vez (con 3 min de margen: el motor guarda al final de su pasada lo que leyó al
@@ -103,6 +105,24 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
   const cuentas = datos?.cuentas ?? []
   const filas = useMemo(() => (datos?.filas ?? []).filter((f) => cuenta === 'todas' || f.connectionId === cuenta), [datos, cuenta])
   const vigiladas = cuentas.filter((c) => c.config.vigilar)
+  const cuentasVisibles = cuentas.filter((c) => cuenta === 'todas' || c.connectionId === cuenta)
+  const filasDe = (id: string) => (datos?.filas ?? []).filter((f) => f.connectionId === id)
+  // FRENO DE EMERGENCIA: Amazon rechazó muchos precios seguidos y la cuenta no escribe precios durante media hora
+  const frenadas = cuentas.filter((c) => c.config.frenadoHasta != null && Date.parse(c.config.frenadoHasta) > Date.now())
+  async function quitarFreno(connectionId: string) {
+    setQuitandoFreno(connectionId)
+    try {
+      const r = await fetch('/api/buybox/puesta-en-marcha', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente: cliente.amazonClientId, connectionId, quitarFreno: true }) })
+      const j = await r.json().catch(() => null)
+      if (!r.ok) throw new Error(j?.error ?? `Error ${r.status}`)
+      toast.success('Freno quitado: el motor vuelve a escribir precios en la próxima pasada')
+      await cargar(true)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se ha podido quitar el freno')
+    } finally {
+      setQuitandoFreno(null)
+    }
+  }
   const ultimaLectura = filas.reduce<string | null>((m, f) => (f.leidoAt && (!m || f.leidoAt > m) ? f.leidoAt : m), null)
 
   async function leerAhora() {
@@ -178,6 +198,16 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
         }
       />
 
+      {frenadas.map((c) => (
+        <div key={c.connectionId} role="alert" className="mb-3 flex min-w-0 flex-wrap items-center gap-3 rounded-[14px] border px-4 py-3" style={{ borderColor: 'color-mix(in srgb, var(--ls-e-rojo) 45%, transparent)', background: 'color-mix(in srgb, var(--ls-e-rojo) 8%, var(--ls-sup))' }}>
+          <OctagonAlert className="h-5 w-5 shrink-0 text-[var(--ls-e-rojo)]" />
+          <p className="min-w-0 flex-1 text-[13px] text-[var(--ls-t2)]">
+            <b className="text-[var(--ls-t1)]">Freno de emergencia en {c.nombre}</b> hasta las {new Date(c.config.frenadoHasta as string).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}: no se escribe ningún precio. {c.config.frenadoMotivo ?? 'Amazon rechazó muchos precios seguidos.'} Mira los fallos en el Registro antes de quitarlo.
+          </p>
+          <Boton tamano="sm" variante="peligro" cargando={quitandoFreno === c.connectionId} onClick={() => void quitarFreno(c.connectionId)}>Quitar el freno</Boton>
+        </div>
+      ))}
+
       <VendedoresCtx.Provider value={datos?.vendedores ?? {}}>
       <PanelDePestana id="panel-buybox" key={`${slug}:${pestana}`}>
         {cargando && !datos ? (
@@ -192,20 +222,20 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
         ) : datos.faltaMigracion ? (
           <EstadoVacio icono={Crown} titulo="Falta lanzar la migración 358" descripcion="Lanza supabase/migrations/358_buybox_precios_dinamicos.sql en Supabase y recarga." />
         ) : pestana === 'ajustes' ? (
-          <PestanaAjustes cliente={cliente.amazonClientId} cuentas={cuentas.filter((c) => cuenta === 'todas' || c.connectionId === cuenta)} alGuardar={() => void cargar(true)} />
+          <PestanaAjustes cliente={cliente.amazonClientId} cuentas={cuentasVisibles} alGuardar={() => void cargar(true)} />
         ) : vigiladas.length === 0 && pestana !== 'registro' && pestana !== 'competencia' ? (
-          <EstadoVacio
-            icono={Crown}
-            titulo="El motor no vigila todavía ninguna cuenta de este cliente"
-            descripcion="Enciende «Vigilar la Buy Box» en Ajustes. Desde ese momento se leen cada pocos minutos los productos con stock de los países elegidos. Ningún precio cambia hasta que actives el dinámico en un producto."
-            accion={{ texto: 'Ir a Ajustes', onClick: () => cambiarPestana('ajustes') }}
-          />
+          // Cuenta nueva: la puesta en marcha guía (vigilar → costes → perfil → simular o activar)
+          <div className="min-w-0 space-y-3">
+            <p className="text-[13px] leading-[1.5] text-[var(--ls-t3)]">El motor no vigila todavía ninguna cuenta de este cliente. Empieza por vigilar: se leen cada pocos minutos los productos con stock de los países elegidos y <b className="text-[var(--ls-t1)]">ningún precio cambia</b> hasta que lo actives. Los costes salen de Ventas › Productos.</p>
+            {cuentasVisibles.map((c) => <PuestaEnMarcha key={c.connectionId} cliente={cliente.amazonClientId} cuenta={c} filas={filasDe(c.connectionId)} alCambiar={() => void cargar(true)} onIr={cambiarPestana} mostrarNombre={cuentasVisibles.length > 1} />)}
+          </div>
         ) : pestana === 'panel' ? (
-          <PestanaPanel filas={filas} evolucion={datos.evolucion} cliente={cliente.amazonClientId} onIr={cambiarPestana} />
+          <PestanaPanel filas={filas} evolucion={datos.evolucion} cliente={cliente.amazonClientId} onIr={cambiarPestana}
+            puestaEnMarcha={cuentasVisibles.filter((c) => c.config.vigilar).map((c) => <PuestaEnMarcha key={c.connectionId} cliente={cliente.amazonClientId} cuenta={c} filas={filasDe(c.connectionId)} alCambiar={() => void cargar(true)} onIr={cambiarPestana} mostrarNombre={cuentasVisibles.length > 1} />)} />
         ) : pestana === 'productos' ? (
           <PestanaProductos filas={filas} cuentas={cuentas} cliente={cliente.amazonClientId} alCambiar={() => void cargar(true)} />
         ) : pestana === 'canales' ? (
-          <PestanaCanales filas={filas} />
+          <PestanaCanales filas={filas} cliente={cliente.amazonClientId} cuenta={cuenta} />
         ) : pestana === 'competencia' ? (
           <PestanaCompetencia cliente={cliente.amazonClientId} filas={filas} />
         ) : (

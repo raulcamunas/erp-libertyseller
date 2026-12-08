@@ -9,9 +9,10 @@
  *   6. Con poco stock no se baja; con las bajadas del día agotadas, tampoco.
  *   7. Sin la Buy Box no se sube para «ganarla» (solo para volver al suelo). Salvo «Igualar», que promete ponerse al precio de la Buy Box.
  *   8. La bajada del día no pasa del tope sobre el precio más alto de hoy (salvo que el suelo esté más arriba).
+ *   9. Con un dato que no cuadra (coste, comisión, tarifa FBA, suelo disparatado frente al mercado) no se mueve nada.
  * `npx tsx lib/buybox/motor.azar.prueba.ts`
  */
-import { decidir, REGLAS_POR_DEFECTO, type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas } from './motor'
+import { decidir, REGLAS_POR_DEFECTO, SUELO_MAX_SOBRE_MERCADO, type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas } from './motor'
 
 // mulberry32: con la multiplicación «a pelo» en coma flotante el generador se repetía cada ~185 casos
 let semilla = 20261129
@@ -85,11 +86,15 @@ for (let n = 0; n < 20_000; n++) {
     fallo(n, 'decidir lanzó una excepción', { error: String(e), p, l })
     continue
   }
-  cuenta[d.accion] = (cuenta[d.accion] ?? 0) + 1
+  cuenta[d.dudoso ? 'dudoso' : d.accion] = (cuenta[d.dudoso ? 'dudoso' : d.accion] ?? 0) + 1
   const datos = { p, l: { ...l, ofertas: l.ofertas.length }, com, d: { accion: d.accion, precio: d.precio, suelo: d.limites.suelo, techo: d.limites.techo, motivo: d.motivo }, t: { bajadasHoy, precioMaxHoy } }
   const mueve = d.precio != null && d.accion !== 'mantener'
   // 1
   if (!p.dinamico && mueve) fallo(n, '1 · se mueve sin el dinámico', datos)
+  // 9 · BLINDAJE (8 dic 2026): con un dato que no cuadra no se mueve nada, y un suelo automático disparatado frente al mercado nunca se aplica
+  if (d.dudoso && mueve) fallo(n, '9 · se mueve con un dato dudoso', datos)
+  const mercado = Math.max(l.precioNuestro ?? 0, l.precioBuybox ?? 0)
+  if (mueve && p.sueloAuto && d.limites.suelo != null && mercado > 0 && d.limites.suelo > mercado * SUELO_MAX_SOBRE_MERCADO) fallo(n, '9 · se mueve con un suelo disparatado', datos)
   if (!mueve) continue
   const precio = d.precio as number
   // 2
