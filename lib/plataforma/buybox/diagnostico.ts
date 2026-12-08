@@ -197,6 +197,9 @@ export interface LecturaOfertas {
   amazon: EstadoAmazonRetail
   /** Cuándo lo leímos NOSOTROS. Amazon no da instante */
   leidoAt: string | null
+  /** El ASIN que Amazon devuelve con las ofertas (opcional: las lecturas guardadas de antes no lo traen). Sirve cuando el
+      catálogo no lo tiene: a ShoesF en Francia le faltaba en 8.611 de 9.630 listings (8 dic 2026) */
+  asin?: string | null
 }
 
 /** Lo que se leyó del FOEP, que puede ser de otra noche */

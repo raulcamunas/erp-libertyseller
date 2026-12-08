@@ -54,5 +54,16 @@ console.log('\n=== lo de siempre: una sola ganadora ===')
   ok('nadie marcada: nadie', r3.porSku.get('N')!.buybox === 'nadie' && r3.porSku.get('N')!.vendedorGanador === null)
 }
 
+console.log('\n=== el ASIN viene con las ofertas (ShoesF Francia, 8 dic 2026: el catálogo no lo tenía) ===')
+{
+  const conAsin = (sku: string, payloadExtra: Record<string, unknown>) => ({
+    responses: [{ status: { statusCode: 200 }, request: { SellerSKU: sku }, body: { payload: { SKU: sku, status: 'Success', Offers: [oferta(NOS, 19, false, true, true)], ...payloadExtra } } }],
+  })
+  ok('ASIN del payload', leerLoteOfertas(conAsin('A', { ASIN: 'b0abc12345' }), ['A'], { nuestroSellerId: NOS }).porSku.get('A')!.asin === 'B0ABC12345')
+  ok('ASIN del Identifier', leerLoteOfertas(conAsin('B', { Identifier: { SellerSKU: 'B', ASIN: 'B0XYZ98765' } }), ['B'], { nuestroSellerId: NOS }).porSku.get('B')!.asin === 'B0XYZ98765')
+  ok('sin ASIN o raro: null', leerLoteOfertas(conAsin('C', { ASIN: 'nope' }), ['C'], { nuestroSellerId: NOS }).porSku.get('C')!.asin === null
+    && leerLoteOfertas(lote('D', [oferta(NOS, 19, false, true, true)]), ['D'], { nuestroSellerId: NOS }).porSku.get('D')!.asin === null)
+}
+
 console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS de ${comprobaciones} comprobaciones\n`)
 if (fallos > 0) process.exit(1)

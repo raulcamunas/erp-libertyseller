@@ -386,6 +386,12 @@ export function leerLoteOfertas(
  *   empatan varias y una es la nuestra, es nuestra (compartida). Solo esas
  *   quedan marcadas en las ofertas guardadas.
  */
+/** Un ASIN de verdad son 10 letras o cifras; cualquier otra cosa no se guarda */
+function asinValido(a: string | null): string | null {
+  const v = a?.trim().toUpperCase() ?? ''
+  return /^[A-Z0-9]{10}$/.test(v) ? v : null
+}
+
 function aplanarOfertas(
   payload: PayloadOfertas,
   nuestroSellerId: string,
@@ -538,6 +544,7 @@ function aplanarOfertas(
         precioCompetidorMinLanded === null ? null : redondear(precioCompetidorMinLanded),
       amazon,
       leidoAt: null,
+      asin: asinValido(texto(payload.ASIN) ?? texto(payload.Identifier?.ASIN)),
     },
     guardadas,
   }
