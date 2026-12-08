@@ -68,12 +68,18 @@ export async function rellenarMercado(s: Servicio = createServiceClient()): Prom
   // Los 6.000 de más visitas como mucho: de los demás no se comprobaría si están al día y se volverían a pedir
   const lista = (await leerCandidatos(s)).slice(0, 6000)
   if (lista.length === 0) return { pedidos: 0 }
-  // Los que ya están frescos no se piden
+  // Los que ya están frescos no se piden. Por país y de 300 en 300: sin filtrar el país, 300 ASIN en varios países pasaban de las 1.000 filas que
+  // devuelve la base como mucho, los que quedaban fuera parecían caducados y se volvían a pagar en Keepa
   const frescos = new Set<string>()
-  for (let i = 0; i < lista.length; i += 300) {
-    const trozo = lista.slice(i, i + 300)
-    const { data } = await s.from('bb_mercado').select('marketplace_id, asin, leido_at').in('asin', trozo.map((x) => x.asin))
-    for (const m of (data ?? []) as Array<{ marketplace_id: string; asin: string; leido_at: string }>) if (Date.now() - Date.parse(m.leido_at) < FRESCO_MS) frescos.add(`${m.marketplace_id}|${m.asin}`)
+  const porPais = new Map<string, string[]>()
+  for (const x of lista) porPais.set(x.mkt, [...(porPais.get(x.mkt) ?? []), x.asin])
+  for (const [mkt, asins] of porPais) {
+    for (let i = 0; i < asins.length; i += 300) {
+      const { data, error } = await s.from('bb_mercado').select('asin, leido_at').eq('marketplace_id', mkt).in('asin', asins.slice(i, i + 300))
+      // Si no se puede leer qué está fresco, no se pide nada (mejor esperar que pagar dos veces)
+      if (error) return { pedidos: 0, motivo: `no se pudo leer bb_mercado: ${error.message.slice(0, 120)}` }
+      for (const m of (data ?? []) as Array<{ asin: string; leido_at: string }>) if (Date.now() - Date.parse(m.leido_at) < FRESCO_MS) frescos.add(`${mkt}|${m.asin}`)
+    }
   }
   const pendientes = lista.filter((x) => !frescos.has(`${x.mkt}|${x.asin}`))
   if (pendientes.length === 0) return { pedidos: 0 }
