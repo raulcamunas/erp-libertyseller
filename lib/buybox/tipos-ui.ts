@@ -188,6 +188,8 @@ export interface RespuestaBB {
   parcial?: boolean
   /** La lectura más reciente de lo que viene: el próximo refresco pide desde aquí (con un margen) */
   hasta?: string | null
+  /** Unidades de cada moneda por 1 € (para sumar en euros productos de países con otra moneda) */
+  porEuro?: Record<string, number>
 }
 
 /**

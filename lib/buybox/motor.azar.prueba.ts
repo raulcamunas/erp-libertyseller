@@ -17,7 +17,9 @@
 import { barreraEscritura, cuotaHoy, decidir, REGLAS_POR_DEFECTO, REPARTO, rivales, SUBIDA_MAX_DIA_PCT, SUELO_MAX_SOBRE_MERCADO, type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas } from './motor'
 
 // mulberry32: con la multiplicación «a pelo» en coma flotante el generador se repetía cada ~185 casos
-let semilla = 20261129
+// SEMILLA y CASOS por entorno para barrer más (p. ej. `SEMILLA=7 CASOS=300000 npx tsx …`); sin ellos, lo de siempre
+let semilla = Number(process.env.SEMILLA) || 20261129
+const CASOS = Math.max(1, Math.floor(Number(process.env.CASOS) || 20_000))
 const azar = () => {
   semilla = (semilla + 0x6d2b79f5) | 0
   let t = Math.imul(semilla ^ (semilla >>> 15), 1 | semilla)
@@ -33,7 +35,7 @@ const fallos: string[] = []
 const fallo = (n: number, regla: string, datos: unknown) => { if (fallos.length < 15) fallos.push(`#${n} ${regla}: ${JSON.stringify(datos).slice(0, 600)}`) }
 const cuenta: Record<string, number> = {}
 
-for (let n = 0; n < 20_000; n++) {
+for (let n = 0; n < CASOS; n++) {
   const base = cent(entre(5, 400))
   const coste = azar() < 0.1 ? null : azar() < 0.05 ? 0 : cent(base * entre(0.15, 0.7))
   const canal: Canal = uno(['FBA', 'FBM'] as const)
@@ -167,4 +169,4 @@ if (fallos.length) {
   for (const f of fallos) console.log(' ✗', f)
   process.exit(1)
 }
-console.log('Todo bien: 20.000 situaciones al azar sin romper ninguna regla')
+console.log(`Todo bien: ${CASOS.toLocaleString('es-ES')} situaciones al azar sin romper ninguna regla (semilla ${process.env.SEMILLA || 20261129})`)

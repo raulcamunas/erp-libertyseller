@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Activity, BarChart3, Crown, ListChecks, OctagonAlert, RefreshCcw, ScrollText, Settings2, Swords, Truck } from 'lucide-react'
+import { Activity, BarChart3, Crown, Lightbulb, ListChecks, OctagonAlert, RefreshCcw, ScrollText, Settings2, Swords, Truck } from 'lucide-react'
 import { toast } from 'sonner'
 import { CabeceraDeModulo, EstadoVacio, Boton, Pestanas, PanelDePestana, Segmentado, type Opcion } from '@/components/ui-ls'
 import { EsqueletoTabla, EsqueletoTarjeta } from '@/components/ui-ls/Esqueleto'
@@ -15,11 +15,15 @@ import { PestanaCompetencia } from './PestanaCompetencia'
 import { PestanaRegistro } from './PestanaRegistro'
 import { PestanaAjustes } from './PestanaAjustes'
 import { PuestaEnMarcha } from './PuestaEnMarcha'
+import { PestanaDecisiones } from './PestanaDecisiones'
+import { GuiaBuyBox } from './GuiaBuyBox'
+import type { FiltroBB } from '@/lib/buybox/decisiones'
 
 /**
  * BUY BOX · LA APP (/dashboard/buybox?c=<slug>&t=<pestaña>). El motor de precios dinámicos propio para dejar los de Amazon.
  *
  *   Panel        cómo va: % de Buy Box, dónde se gana y dónde se pierde, oportunidades y la evolución
+ *   Decisiones   qué hacer ahora (por urgencia), la curva del margen mínimo, distancia a la Buy Box, a quién se la perdemos y cada país
  *   Productos    cada producto y país: Buy Box, precio para ganar, márgenes, suelo, techo, estrategia y el dinámico (uno, por marca o todos)
  *   FBA o FBM    «Mándalo a FBA»: qué productos FBM mandar, por qué y cuánto se ganaría al mes; y la comparación por unidad de los dos canales
  *   Competencia  el patrón de cada rival
@@ -28,10 +32,11 @@ import { PuestaEnMarcha } from './PuestaEnMarcha'
  */
 
 export interface ClienteBB { slug: string; nombre: string; amazonClientId: string; arbitraje: boolean }
-export type PestanaBB = 'panel' | 'productos' | 'canales' | 'competencia' | 'registro' | 'ajustes'
+export type PestanaBB = 'panel' | 'decisiones' | 'productos' | 'canales' | 'competencia' | 'registro' | 'ajustes'
 
 const PESTANAS: Array<Opcion<PestanaBB>> = [
   { id: 'panel', texto: 'Panel', icono: BarChart3 },
+  { id: 'decisiones', texto: 'Decisiones', icono: Lightbulb },
   { id: 'productos', texto: 'Productos', icono: ListChecks },
   { id: 'canales', texto: 'FBA o FBM', icono: Truck },
   { id: 'competencia', texto: 'Competencia', icono: Swords },
@@ -97,8 +102,12 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
     setSlug(s)
     router.replace(`/dashboard/buybox?c=${s}&t=${t}`, { scroll: false })
   }
-  const cambiarPestana = (t: PestanaBB) => {
+  // Desde Decisiones se llega a Productos ya filtrado (y buscado); al pulsar la pestaña a mano, Productos sale sin filtros
+  const [inicialProductos, setInicialProductos] = useState<{ filtro?: FiltroBB; texto?: string } | null>(null)
+  const cambiarPestana = (t: PestanaBB, inicial?: { filtro?: FiltroBB; texto?: string }) => {
+    setInicialProductos(t === 'productos' && inicial ? inicial : null)
     setPestana(t)
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' })
     router.replace(`/dashboard/buybox?c=${slug}&t=${t}`, { scroll: false })
   }
 
@@ -177,6 +186,7 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
                 <option key={c.slug} value={c.slug}>{c.nombre}{c.arbitraje ? ' · arbitraje' : ''}</option>
               ))}
             </select>
+            <GuiaBuyBox />
             <Boton icono={RefreshCcw} onClick={leerAhora} cargando={leyendo} disabled={!datos || cuentas.length === 0} title="Lee ya de Amazon lo que toca (y, en los productos en dinámico, actúa)">
               Leer ahora
             </Boton>
@@ -184,7 +194,7 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
         }
         debajo={
           <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-            <Pestanas etiqueta="Secciones de Buy Box" opciones={PESTANAS} valor={pestana} onCambio={cambiarPestana} acento="marketing" idPanel="panel-buybox" />
+            <Pestanas etiqueta="Secciones de Buy Box" opciones={PESTANAS} valor={pestana} onCambio={(t) => cambiarPestana(t)} acento="marketing" idPanel="panel-buybox" />
             {cuentas.length > 1 && (
               <Segmentado
                 etiqueta="Cuenta"
@@ -209,7 +219,7 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
       ))}
 
       <VendedoresCtx.Provider value={datos?.vendedores ?? {}}>
-      <PanelDePestana id="panel-buybox" key={`${slug}:${pestana}`}>
+      <PanelDePestana id="panel-buybox" key={`${slug}:${pestana}:${inicialProductos ? JSON.stringify(inicialProductos) : ''}`}>
         {cargando && !datos ? (
           <div className="space-y-4" role="status" aria-label="Cargando">
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <EsqueletoTarjeta key={i} />)}</div>
@@ -232,12 +242,14 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
         ) : pestana === 'panel' ? (
           <PestanaPanel filas={filas} evolucion={datos.evolucion} cliente={cliente.amazonClientId} onIr={cambiarPestana}
             puestaEnMarcha={cuentasVisibles.filter((c) => c.config.vigilar).map((c) => <PuestaEnMarcha key={c.connectionId} cliente={cliente.amazonClientId} cuenta={c} filas={filasDe(c.connectionId)} alCambiar={() => void cargar(true)} onIr={cambiarPestana} mostrarNombre={cuentasVisibles.length > 1} />)} />
+        ) : pestana === 'decisiones' ? (
+          <PestanaDecisiones filas={filas} porEuro={datos.porEuro} cliente={cliente.amazonClientId} cuentas={cuentasVisibles} onIr={cambiarPestana} />
         ) : pestana === 'productos' ? (
-          <PestanaProductos filas={filas} cuentas={cuentas} cliente={cliente.amazonClientId} alCambiar={() => void cargar(true)} />
+          <PestanaProductos filas={filas} cuentas={cuentas} cliente={cliente.amazonClientId} alCambiar={() => void cargar(true)} inicial={inicialProductos} />
         ) : pestana === 'canales' ? (
           <PestanaCanales filas={filas} cliente={cliente.amazonClientId} cuenta={cuenta} />
         ) : pestana === 'competencia' ? (
-          <PestanaCompetencia cliente={cliente.amazonClientId} filas={filas} />
+          <PestanaCompetencia cliente={cliente.amazonClientId} filas={filas} porEuro={datos.porEuro} onIr={cambiarPestana} />
         ) : (
           <PestanaRegistro cliente={cliente.amazonClientId} filas={filas} />
         )}

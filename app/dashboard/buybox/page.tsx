@@ -9,6 +9,7 @@ import { Vacio } from '@/components/plataforma/comun'
 import { PanelDeClientes, VolverATodos } from '@/components/plataforma/PanelDeClientes'
 import { panelBuyBox } from '@/lib/buybox/panel-clientes'
 import { BuyBoxApp, type ClienteBB, type PestanaBB } from '@/components/buybox/BuyBoxApp'
+import { GuiaBuyBox } from '@/components/buybox/GuiaBuyBox'
 
 /**
  * /dashboard/buybox — BUY BOX: el motor de precios dinámicos propio. Mismo acceso que el resto de apps de llevar cuentas (lib/cuentas/acceso.ts).
@@ -16,7 +17,7 @@ import { BuyBoxApp, type ClienteBB, type PestanaBB } from '@/components/buybox/B
  */
 export const dynamic = 'force-dynamic'
 
-const PESTANAS: PestanaBB[] = ['panel', 'productos', 'canales', 'competencia', 'registro', 'ajustes']
+const PESTANAS: PestanaBB[] = ['panel', 'decisiones', 'productos', 'canales', 'competencia', 'registro', 'ajustes']
 
 export default async function BuyBoxPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
   const supabase = await createClient()
@@ -47,6 +48,7 @@ export default async function BuyBoxPage({ searchParams }: { searchParams: Recor
         yoId={user.id}
         clientes={tarjetas}
         resumen={resumen}
+        acciones={<GuiaBuyBox />}
       />
     )
   }

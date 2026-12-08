@@ -8,8 +8,11 @@ import type { EventoBB, FilaBB, PuntoEvolucion } from '@/lib/buybox/tipos-ui'
 import { Anillo, bandera, Cifra, cx, dinero, entero, MargenTexto, NombreVendedor, nombrePais, pct, Seccion } from './piezas'
 import { FilaEvento } from './PestanaRegistro'
 import type { PestanaBB } from './BuyBoxApp'
+import type { FiltroBB } from '@/lib/buybox/decisiones'
 
-export function PestanaPanel({ filas, evolucion, cliente, onIr, puestaEnMarcha }: { filas: FilaBB[]; evolucion: PuntoEvolucion[]; cliente: string; onIr: (t: PestanaBB) => void; puestaEnMarcha?: React.ReactNode }) {
+type IrA = (t: PestanaBB, inicial?: { filtro?: FiltroBB; texto?: string }) => void
+
+export function PestanaPanel({ filas, evolucion, cliente, onIr, puestaEnMarcha }: { filas: FilaBB[]; evolucion: PuntoEvolucion[]; cliente: string; onIr: IrA; puestaEnMarcha?: React.ReactNode }) {
   const leidas = filas.filter((f) => f.buybox != null)
   const nuestras = leidas.filter((f) => f.buybox === 'nuestra')
   const perdidas = leidas.filter((f) => f.buybox === 'de_otro' || f.buybox === 'nadie')
@@ -70,7 +73,7 @@ export function PestanaPanel({ filas, evolucion, cliente, onIr, puestaEnMarcha }
         <Seccion
           titulo={<span className="inline-flex items-center gap-2"><TrendingUp className="h-4 w-4 text-[var(--ls-e-verde)]" />Se puede ganar con margen</span>}
           subtitulo="Ahora la tiene otro, pero al precio de ganar seguimos por encima del suelo. Con el dinámico encendido, el motor va a por ellos."
-          acciones={<Boton variante="fantasma" tamano="sm" iconoDerecha={ArrowRight} onClick={() => onIr('productos')}>Ver todos</Boton>}
+          acciones={<Boton variante="fantasma" tamano="sm" iconoDerecha={ArrowRight} onClick={() => onIr('productos', { filtro: 'ganables' })}>Ver todos</Boton>}
         >
           <ListaCorta filas={[...ganables].sort((a, b) => (b.margenGanar ?? 0) - (a.margenGanar ?? 0)).slice(0, 8)} derecha={(f) => (
             <span className="text-right">
@@ -82,6 +85,7 @@ export function PestanaPanel({ filas, evolucion, cliente, onIr, puestaEnMarcha }
         <Seccion
           titulo={<span className="inline-flex items-center gap-2"><TrendingDown className="h-4 w-4 text-[var(--ls-e-rojo)]" />Se pierde sin remedio</span>}
           subtitulo="Para ganarla habría que bajar del suelo: o el rival vende por debajo de nuestro coste, o el suelo es alto. Revisar coste, proveedor o dejarlo estar."
+          acciones={sinRemedio.length > 0 ? <Boton variante="fantasma" tamano="sm" iconoDerecha={ArrowRight} onClick={() => onIr('productos', { filtro: 'sin_remedio' })}>Ver todos</Boton> : undefined}
         >
           <ListaCorta filas={[...sinRemedio].sort((a, b) => (a.precioGanar ?? 0) / (a.suelo ?? 1) - (b.precioGanar ?? 0) / (b.suelo ?? 1)).slice(0, 8)} derecha={(f) => (
             <span className="text-right text-[12px] tabular-nums">
@@ -222,13 +226,13 @@ function Grafico({ puntos }: { puntos: PuntoEvolucion[] }) {
 /**
  * SALUD DEL MOTOR: lo que necesita a una persona. Si todo está bien, una línea verde; si no, cada cosa con su número y adónde ir.
  */
-function SaludMotor({ filas, eventos, onIr }: { filas: FilaBB[]; eventos: EventoBB[] | null; onIr: (t: PestanaBB) => void }) {
+function SaludMotor({ filas, eventos, onIr }: { filas: FilaBB[]; eventos: EventoBB[] | null; onIr: IrA }) {
   const din = filas.filter((f) => f.dinamico)
   const desde = Date.now() - 86_400_000
   const avisos = (eventos ?? []).filter((e) => e.tipo === 'aviso' && Date.parse(e.at) >= desde)
   const fuera = avisos.filter((e) => /fuera del motor/.test(e.motivo ?? '')).length
   const noAplicados = avisos.filter((e) => /no ha aplicado/.test(e.motivo ?? '')).length
-  type Punto = { n: number; t: string; d: string; ir: PestanaBB; grave?: boolean }
+  type Punto = { n: number; t: string; d: string; ir: PestanaBB; filtro?: FiltroBB; grave?: boolean }
   // Si el motor deja de leer (el cron parado, Amazon sin permiso), que se vea: la lectura más reciente de la cuenta
   const ultima = filas.reduce((m, f) => (f.leidoAt && Date.parse(f.leidoAt) > m ? Date.parse(f.leidoAt) : m), 0)
   const minSinLeer = ultima > 0 ? Math.floor((Date.now() - ultima) / 60_000) : 0
@@ -237,7 +241,7 @@ function SaludMotor({ filas, eventos, onIr }: { filas: FilaBB[]; eventos: Evento
     { n: din.filter((f) => f.decision === 'revisar' && f.dudoso == null).length, t: 'parados antes de mandarlos a Amazon (barrera final)', d: 'El precio que salía no pasó la última comprobación (fuera de límites, salto demasiado grande, moneda distinta o menos de la mitad de la Buy Box). No se ha mandado. El motivo está en cada producto.', ir: 'productos', grave: true },
     { n: din.filter((f) => f.decision === 'fallo').length, t: 'dinámicos con fallo al cambiar el precio', d: 'Amazon rechazó el precio o falta el tipo de producto. Míralos en Registro → Fallos.', ir: 'registro', grave: true },
     { n: din.filter((f) => f.coste == null).length, t: 'dinámicos sin coste', d: 'Sin coste no hay suelo: el motor no los toca. Ponlo en la ficha o en Ventas › Productos.', ir: 'productos', grave: true },
-    { n: din.filter((f) => f.dudoso != null).length, t: 'dinámicos parados por un dato que no cuadra', d: 'Coste, comisión, tarifa FBA o suelo raros frente al precio de mercado: el motor no los toca hasta que se revisen. Filtro «Dato raro» en Productos.', ir: 'productos', grave: true },
+    { n: din.filter((f) => f.dudoso != null).length, t: 'dinámicos parados por un dato que no cuadra', d: 'Coste, comisión, tarifa FBA o suelo raros frente al precio de mercado: el motor no los toca hasta que se revisen. Filtro «Dato raro» en Productos.', ir: 'productos', filtro: 'revisar', grave: true },
     { n: fuera, t: 'precios cambiados fuera del motor (24 h)', d: 'A mano, en Seller Central o por los precios automáticos de Amazon. Si son los de Amazon, quítalos en esos productos o se pisarán.', ir: 'registro', grave: true },
     { n: noAplicados, t: 'precios que Amazon no aplicó (24 h)', d: 'Lo mandamos y a los 20 min seguía el anterior. Suele ser una regla de precios de Amazon encima.', ir: 'registro', grave: true },
     { n: din.filter((f) => f.precioEnviado != null).length, t: 'precios mandados, esperando a Amazon', d: 'Amazon tarda de 5 a 15 min en aplicarlos. Es normal.', ir: 'productos' },
@@ -260,7 +264,7 @@ function SaludMotor({ filas, eventos, onIr }: { filas: FilaBB[]; eventos: Evento
             <li key={p.t} className="flex min-w-0 items-start gap-2 text-[12.5px]">
               <b className="min-w-[28px] text-right tabular-nums" style={{ color: p.grave ? 'var(--ls-e-ambar)' : 'var(--ls-t2)' }}>{entero(p.n)}</b>
               <span className="min-w-0 flex-1"><span className="text-[var(--ls-t1)]">{p.t}</span> <span className="text-[var(--ls-t4)]">· {p.d}</span></span>
-              <button type="button" onClick={() => onIr(p.ir)} className="shrink-0 text-[12px] text-[var(--ls-acc)] hover:underline">Ver</button>
+              <button type="button" onClick={() => onIr(p.ir, p.filtro ? { filtro: p.filtro } : undefined)} className="shrink-0 text-[12px] text-[var(--ls-acc)] hover:underline">Ver</button>
             </li>
           ))}
         </ul>

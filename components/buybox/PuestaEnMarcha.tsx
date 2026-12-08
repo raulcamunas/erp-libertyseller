@@ -10,6 +10,7 @@ import { PERFILES, perfilActual, revisarCuenta, type Paso, type Perfil } from '@
 import type { CuentaBB, FilaBB } from '@/lib/buybox/tipos-ui'
 import { cx, entero, Interruptor, Pastilla } from './piezas'
 import type { PestanaBB } from './BuyBoxApp'
+import type { FiltroBB } from '@/lib/buybox/decisiones'
 
 /**
  * PUESTA EN MARCHA DE UNA CUENTA (8 dic 2026). Lo que falta para encender el motor con garantías, paso a paso, y el botón para hacerlo:
@@ -22,7 +23,7 @@ export function PuestaEnMarcha({ cliente, cuenta, filas, alCambiar, onIr, mostra
   cuenta: CuentaBB
   filas: FilaBB[]
   alCambiar: () => void
-  onIr: (t: PestanaBB) => void
+  onIr: (t: PestanaBB, inicial?: { filtro?: FiltroBB }) => void
   mostrarNombre?: boolean
 }) {
   const c = cuenta.config
@@ -184,7 +185,7 @@ function Mini({ etiqueta, valor, nota, color, icono: Icono }: { etiqueta: string
   )
 }
 
-function PasoFila({ p, onIr }: { p: Paso; onIr: (t: PestanaBB) => void }) {
+function PasoFila({ p, onIr }: { p: Paso; onIr: (t: PestanaBB, inicial?: { filtro?: FiltroBB }) => void }) {
   const Icono = p.estado === 'hecho' ? CheckCircle2 : CircleAlert
   const color = p.estado === 'hecho' ? 'var(--ls-e-verde)' : p.estado === 'aviso' ? 'var(--ls-e-ambar)' : 'var(--ls-e-rojo)'
   const ir = p.estado !== 'hecho' && p.ir
@@ -198,7 +199,7 @@ function PasoFila({ p, onIr }: { p: Paso; onIr: (t: PestanaBB) => void }) {
       {ir === 'ventas' ? (
         <Link href="/dashboard/ventas/productos" className="inline-flex shrink-0 items-center gap-1 text-[12px] text-[var(--ls-acc)] hover:underline">Ventas › Productos<ArrowRight className="h-3 w-3" /></Link>
       ) : ir ? (
-        <button type="button" onClick={() => onIr(ir)} className="inline-flex shrink-0 items-center gap-1 text-[12px] text-[var(--ls-acc)] hover:underline">{ir === 'ajustes' ? 'Ajustes' : 'Productos'}<ArrowRight className="h-3 w-3" /></button>
+        <button type="button" onClick={() => onIr(ir, ir === 'productos' && p.id === 'dudosos' ? { filtro: 'revisar' } : undefined)} className="inline-flex shrink-0 items-center gap-1 text-[12px] text-[var(--ls-acc)] hover:underline">{ir === 'ajustes' ? 'Ajustes' : 'Productos'}<ArrowRight className="h-3 w-3" /></button>
       ) : p.estado !== 'hecho' && p.id === 'modo' ? (
         <Pastilla tono="ambar">Simulación</Pastilla>
       ) : null}

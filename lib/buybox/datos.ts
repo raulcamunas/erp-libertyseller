@@ -173,7 +173,8 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
       feeRefPct: com.refPct, feeFba: com.fba, feeFbaSiFba: com.fbaSiFba,
       calc: { ivaPct: reglas.ivaPct, comisionesConIva: reglas.comisionesConIva, envioFbm: reglas.envioFbm, envioCobrado: lect.envioNuestro, tasaDigital: reglas.tasaDigital ?? 0, otras: num(e.fee_otras), costeLocal: producto.coste },
       prioridad: num(e.prioridad), precioOrigen: (e.precio_origen as string | null) ?? null, bajadasHoy: e.dia === hoyMadrid ? Number(e.dia_bajadas ?? 0) : 0, precioEnviado: num(e.precio_enviado),
-      diaLecturas: Number(e.dia_lecturas ?? 0), diaGanadas: Number(e.dia_ganadas ?? 0),
+      // Solo las de HOY: si el producto no se ha leído hoy, las de su último día no son de hoy (el Panel y «Se la reparte» las sumaban)
+      diaLecturas: e.dia === hoyMadrid ? Number(e.dia_lecturas ?? 0) : 0, diaGanadas: e.dia === hoyMadrid ? Number(e.dia_ganadas ?? 0) : 0,
       margenFba: cmp?.fba?.importe ?? null, margenFbm: cmp?.fbm?.importe ?? null, mejorCanal: cmp?.mejor ?? null, fbmPuedeGanar: cmp?.fbmPuedeGanar ?? false, canalTexto: cmp?.texto ?? null,
       error: (e.error as string | null) ?? null,
     }
@@ -193,8 +194,8 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
   const evolucion: PuntoEvolucion[] = [...porDia.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dia, x]) => ({ dia, ...x, pct: x.lecturas ? Math.round((x.ganadas / x.lecturas) * 1000) / 10 : 0 }))
 
   const hasta = estados.reduce<string | null>((m, e) => (e.leido_at && (!m || String(e.leido_at) > m) ? String(e.leido_at) : m), null)
-  if (desde) return { cuentas, filas, evolucion: [], parcial: true, hasta: hasta ?? desde }
-  return { cuentas, filas, evolucion, vendedores: await vendedoresInfo(s), hasta }
+  if (desde) return { cuentas, filas, evolucion: [], parcial: true, hasta: hasta ?? desde, porEuro: tipos.porEuro }
+  return { cuentas, filas, evolucion, vendedores: await vendedoresInfo(s), hasta, porEuro: tipos.porEuro }
 }
 
 /** Nombre y valoración de los rivales (Keepa, migración 359). Sin la tabla, vacío */

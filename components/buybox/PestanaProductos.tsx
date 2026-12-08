@@ -14,31 +14,34 @@ import type { Oferta } from '@/lib/buybox/motor'
 import { bandera, cx, dinero, EstadoBuyBox, hace, Interruptor, MargenTexto, NombreVendedor, nombrePais, Pastilla, pct, urlOfertas, urlProducto, urlVendedor, useTextoMotor, useVendedor, Valoracion } from './piezas'
 import { FilaEvento } from './PestanaRegistro'
 import { HistorialProducto } from './HistorialProducto'
+import { cuotaDia, distanciaPct, enReparto, FILTROS_DECIDIR, huecoSubida, pasaFiltro, TEXTO_FILTRO, TODOS_LOS_FILTROS, type FiltroBB, type Hueco } from '@/lib/buybox/decisiones'
 
-type Filtro = 'todos' | 'nuestra' | 'otro' | 'ganables' | 'sin_remedio' | 'dinamicos' | 'sin_coste' | 'revisar'
+type Filtro = FiltroBB
+/** Lo que significa cada filtro «para decidir», debajo de los filtros cuando está puesto */
+const EXPLICA: Partial<Record<Filtro, string>> = {
+  ganables_apagados: 'La tiene otro, se gana bajando a «Para ganar» sin pasar del margen mínimo y el dinámico está apagado. Márcalos («Marcar los … de esta vista») y pulsa «Activar».',
+  hueco: 'Son nuestras (no compartidas) y el rival más barato va por encima: «Para ganar» dice hasta dónde se puede subir sin dejar de ser los más baratos (o hasta el FOEP de Amazon), sin pasar del techo. Con «Ganar y subir» en dinámico, el motor ya sube solo.',
+  reparto: 'Hoy la Buy Box ha sido nuestra entre el 20 y el 80 % de las lecturas: Amazon la turna. Pequeños cambios de precio mueven mucho, y el motor no baja si el otro va casi igual.',
+  perdiendo: 'Con stock y un precio de hoy que pierde dinero en cada venta. Revisa el coste o súbelos: el motor, en dinámico, nunca baja del suelo.',
+}
+/** El hueco de subida se calcula una vez por fila (ordenar lo pide muchas veces) */
+const cacheHueco = new WeakMap<FilaBB, Hueco | null>()
+const hueco = (f: FilaBB): Hueco | null => {
+  if (!cacheHueco.has(f)) cacheHueco.set(f, huecoSubida(f))
+  return cacheHueco.get(f) ?? null
+}
 
 const POR_PAGINA = 80
 const clave = (f: Pick<FilaBB, 'connectionId' | 'mkt' | 'sku'>) => `${f.connectionId}|${f.mkt}|${f.sku}`
 
-function pasa(f: FilaBB, filtro: Filtro): boolean {
-  switch (filtro) {
-    case 'nuestra': return f.buybox === 'nuestra'
-    case 'otro': return f.buybox === 'de_otro' || f.buybox === 'nadie'
-    case 'ganables': return (f.buybox === 'de_otro' || f.buybox === 'nadie') && f.precioGanar != null && f.suelo != null && f.precioGanar >= f.suelo && (f.margenGanar ?? -1) > 0
-    case 'sin_remedio': return (f.buybox === 'de_otro' || f.buybox === 'nadie') && f.precioGanar != null && f.suelo != null && f.precioGanar < f.suelo
-    case 'dinamicos': return f.dinamico
-    case 'sin_coste': return f.coste == null
-    case 'revisar': return f.dudoso != null || f.decision === 'revisar'
-    default: return true
-  }
-}
+const pasa = (f: FilaBB, filtro: Filtro) => (filtro === 'hueco' ? hueco(f) != null : pasaFiltro(f, filtro))
 
-export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas: FilaBB[]; cuentas: CuentaBB[]; cliente: string; alCambiar: () => void }) {
-  const [filtro, setFiltro] = useState<Filtro>('todos')
+export function PestanaProductos({ filas, cuentas, cliente, alCambiar, inicial }: { filas: FilaBB[]; cuentas: CuentaBB[]; cliente: string; alCambiar: () => void; inicial?: { filtro?: Filtro; texto?: string } | null }) {
+  const [filtro, setFiltro] = useState<Filtro>(inicial?.filtro ?? 'todos')
   const [pais, setPais] = useState('todos')
   const [marca, setMarca] = useState('todas')
-  const [texto, setTexto] = useState('')
-  const [ordenar, setOrdenar] = useState<ClaveOrden>('prioridad')
+  const [texto, setTexto] = useState(inicial?.texto ?? '')
+  const [ordenar, setOrdenar] = useState<ClaveOrden>(inicial?.filtro === 'hueco' ? 'hueco' : inicial?.filtro === 'ganables_apagados' ? 'margen_ganar' : 'prioridad')
   const [pagina, setPagina] = useState(1)
   const [elegidas, setElegidas] = useState<Set<string>>(new Set())
   const [abierta, setAbierta] = useState<string | null>(null)
@@ -58,9 +61,8 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
   // Todo memorizado: con ~10.000 productos, recalcular los 7 contadores en cada clic o tecla se notaba
   const base = useMemo(() => conLocal.filter((f) => (pais === 'todos' || f.mkt === pais) && (marca === 'todas' || (f.marca?.trim() ?? '') === marca)), [conLocal, pais, marca])
   const cuentasFiltro = useMemo(() => {
-    const r = { todos: 0, nuestra: 0, otro: 0, ganables: 0, sin_remedio: 0, dinamicos: 0, sin_coste: 0, revisar: 0 } as Record<Filtro, number>
-    const claves = Object.keys(r) as Filtro[]
-    for (const f of base) for (const k of claves) if (pasa(f, k)) r[k]++
+    const r = Object.fromEntries(TODOS_LOS_FILTROS.map((k) => [k, 0])) as Record<Filtro, number>
+    for (const f of base) for (const k of TODOS_LOS_FILTROS) if (pasa(f, k)) r[k]++
     return r
   }, [base])
   // La búsqueda va un paso por detrás de lo que se escribe: el campo responde al instante aunque la lista sea enorme
@@ -141,6 +143,23 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
           onCambio={(v) => { setFiltro(v); setPagina(1) }}
         />
         </div>
+        {/* Para decidir (8 dic 2026): los mismos criterios que las tarjetas de la pestaña Decisiones */}
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label="Filtros para decidir">
+          <span className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-[var(--ls-t4)]">Para decidir</span>
+          {FILTROS_DECIDIR.map((k) => {
+            const activo = filtro === k
+            return (
+              <button key={k} type="button" aria-pressed={activo} disabled={!activo && cuentasFiltro[k] === 0}
+                onClick={() => { setFiltro(activo ? 'todos' : k); setPagina(1); if (!activo && k === 'hueco') setOrdenar('hueco') }}
+                className={cx('inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-40',
+                  activo ? 'border-[var(--ls-mod-marketing)] bg-[color-mix(in_srgb,var(--ls-mod-marketing)_14%,transparent)] text-[var(--ls-t1)]' : 'border-[var(--ls-linea2)] text-[var(--ls-t3)] hover:text-[var(--ls-t1)]')}>
+                {TEXTO_FILTRO[k]}
+                <span className="tabular-nums text-[var(--ls-t4)]">{cuentasFiltro[k].toLocaleString('es-ES')}</span>
+              </button>
+            )
+          })}
+        </div>
+        {EXPLICA[filtro] && <p className="text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">{EXPLICA[filtro]}</p>}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {paises.length > 1 && (
             <select value={pais} onChange={(e) => { setPais(e.target.value); setPagina(1) }} aria-label="País" className="h-9 rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-2 text-[13px] text-[var(--ls-t1)]">
@@ -256,10 +275,16 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
                       {f.buybox === 'de_otro' && <Distancia f={f} />}
                       {f.vendedorBuybox && f.buybox === 'de_otro' && <NombreVendedor id={f.vendedorBuybox} className="mt-0.5 block max-w-[160px] truncate text-[11px] text-[var(--ls-t4)]" />}
                       {f.buybox === 'nuestra' && f.buyboxDesde && <span className="mt-1 block text-[11px] text-[var(--ls-t4)]">desde {hace(f.buyboxDesde).replace('hace ', '')}</span>}
+                      {enReparto(f) && <span className="mt-0.5 block text-[11px] text-[var(--ls-e-violeta)]" title="Hoy Amazon la ha turnado: en cuántas lecturas de hoy era nuestra">hoy nuestra {f.diaGanadas} de {f.diaLecturas} ({Math.round((cuotaDia(f) ?? 0) * 100)} %)</span>}
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums font-medium text-[var(--ls-t1)]">{dinero(f.precio, f.moneda)}</td>
                     <td className="px-2 py-2 text-right">
-                      {f.buybox === 'nuestra' ? <span className="text-[12px] text-[var(--ls-e-verde)]">ya es nuestra</span> : (
+                      {f.buybox === 'nuestra' ? (
+                        <>
+                          <span className="text-[12px] text-[var(--ls-e-verde)]">ya es nuestra</span>
+                          <HuecoTexto f={f} />
+                        </>
+                      ) : (
                         <>
                           <span className="block tabular-nums text-[var(--ls-t1)]">{dinero(f.precioGanar, f.moneda)}</span>
                           <MargenTexto importe={f.margenGanar} pctV={f.margenGanarPct} moneda={f.moneda} className="text-[11.5px]" />
@@ -313,21 +338,29 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar }: { filas
 
 const ORDEN_BB: Record<string, number> = { de_otro: 0, nadie: 1, nuestra: 2, desconocido: 3 }
 const orden = (f: FilaBB) => (f.buybox == null ? 4 : ORDEN_BB[f.buybox] ?? 3)
-/** Cuánto más caros vamos que la Buy Box (con el envío), en %. null si no se puede comparar */
-const distanciaPct = (f: FilaBB): number | null => {
-  if (f.precio == null || f.precioBuybox == null || !(f.precioBuybox > 0)) return null
-  return ((f.precio - (f.precioBuybox + (f.envioBuybox ?? 0))) / (f.precioBuybox + (f.envioBuybox ?? 0))) * 100
-}
 const nulosAlFinal = (a: number | null, b: number | null, desc: boolean) => (a == null && b == null ? 0 : a == null ? 1 : b == null ? -1 : desc ? b - a : a - b)
-type ClaveOrden = 'prioridad' | 'margen_ganar' | 'margen_hoy' | 'distancia' | 'stock' | 'precio' | 'leido'
+type ClaveOrden = 'prioridad' | 'margen_ganar' | 'margen_hoy' | 'distancia' | 'hueco' | 'stock' | 'precio' | 'leido'
 const ORDENES: Record<ClaveOrden, { texto: string; cmp: (a: FilaBB, b: FilaBB) => number }> = {
   prioridad: { texto: 'Orden: lo importante primero', cmp: (a, b) => Number(b.dinamico) - Number(a.dinamico) || orden(a) - orden(b) || (b.margenGanar ?? -999) - (a.margenGanar ?? -999) },
   margen_ganar: { texto: 'Más margen si gana', cmp: (a, b) => nulosAlFinal(a.buybox === 'nuestra' ? null : a.margenGanar, b.buybox === 'nuestra' ? null : b.margenGanar, true) },
   margen_hoy: { texto: 'Menos margen hoy', cmp: (a, b) => nulosAlFinal(a.margenActualPct, b.margenActualPct, false) },
   distancia: { texto: 'Más caros que la Buy Box', cmp: (a, b) => nulosAlFinal(a.buybox === 'de_otro' ? distanciaPct(a) : null, b.buybox === 'de_otro' ? distanciaPct(b) : null, true) },
+  hueco: { texto: 'Más margen para subir sin perderla', cmp: (a, b) => nulosAlFinal(hueco(a)?.subidaPct ?? null, hueco(b)?.subidaPct ?? null, true) },
   stock: { texto: 'Más stock', cmp: (a, b) => b.stock - a.stock },
   precio: { texto: 'Precio más alto', cmp: (a, b) => nulosAlFinal(a.precio, b.precio, true) },
   leido: { texto: 'Leídos hace más tiempo', cmp: (a, b) => (a.leidoAt ?? '').localeCompare(b.leidoAt ?? '') },
+}
+
+/** Con la Buy Box: hasta dónde se puede subir sin perderla (lib/buybox/decisiones.ts · huecoSubida) */
+function HuecoTexto({ f }: { f: FilaBB }) {
+  const h = hueco(f)
+  if (!h) return null
+  const por = h.limite === 'foep' ? 'hasta el FOEP de Amazon' : h.limite === 'techo' ? 'hasta el techo' : 'justo por debajo del rival más barato'
+  return (
+    <span className="mt-0.5 block text-[11px] tabular-nums" style={{ color: 'var(--ls-e-azul)' }} title={`Se puede subir ${por}${h.yaLoSube ? '. El motor ya lo está subiendo poco a poco' : ''}${h.ganancia != null ? `: ${dinero(h.ganancia, f.moneda)} más de margen por unidad` : ''}`}>
+      sube a {dinero(h.hasta, f.moneda)} (+{h.subidaPct.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %){h.yaLoSube ? ' · lo sube el motor' : ''}
+    </span>
+  )
 }
 
 function Distancia({ f }: { f: FilaBB }) {
