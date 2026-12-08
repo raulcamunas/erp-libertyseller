@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { conexionDeTrabajo } from '@/lib/plataforma/amazon/conexion'
 import { leerOfertas, leerFoep, MAX_SKUS_OFERTAS, MAX_SKUS_FOEP } from '@/lib/plataforma/buybox/api'
 import { leerLoteOfertas, leerLoteFoep } from '@/lib/plataforma/buybox/lectura'
+import type { CanalOferta } from '@/lib/plataforma/buybox/tipos'
 import { leerTarifas, MAX_SKUS_TARIFAS, type PeticionTarifa } from '@/lib/plataforma/amazon/tarifas'
 import { fijarLimitesPrecio } from '@/lib/amazon/sp-api'
 import { AmazonApiError } from '@/lib/amazon/errors'
@@ -472,7 +473,16 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
       let lectura: ReturnType<typeof leerLoteOfertas>
       try {
         const r = await leerOfertas(conexion.credenciales, { marketplaceId: mkt, skus: skusLote })
-        lectura = leerLoteOfertas(r.datos, skusLote, { nuestroSellerId: conexion.sellingPartnerId, sellersAmazon: cfg.vendedoresAmazon, maxOfertasGuardadas: 20 })
+        // Para reconocer la oferta de cada SKU si hay varias nuestras en el mismo producto: el canal (por dónde tiene stock) y el precio
+        // (el último que mandó el motor y el del catálogo; el último leído NO, que antes de esto podía ser el de otra oferta)
+        const esperado = new Map<string, { canal: CanalOferta | null; precios: Array<number | null> }>(lote.map((est) => {
+          const l = listingDe.get(`${mkt}|${est.sku}`)
+          const fba = Number(l?.fba_fulfillable_quantity ?? 0) > 0
+          const fbm = Number(l?.quantity ?? 0) > 0
+          const canalEsperado: CanalOferta | null = fba && !fbm ? 'FBA' : fbm && !fba ? 'FBM' : /AMAZON/i.test(l?.fulfillment_channel_code ?? '') ? 'FBA' : null
+          return [est.sku, { canal: canalEsperado, precios: [num((est as unknown as { precio_enviado?: number | null }).precio_enviado), num(l?.price)] }]
+        }))
+        lectura = leerLoteOfertas(r.datos, skusLote, { nuestroSellerId: conexion.sellingPartnerId, sellersAmazon: cfg.vendedoresAmazon, maxOfertasGuardadas: 20, esperado })
       } catch (e) {
         res.errores.push(`${mkt} ofertas: ${String((e as Error)?.message ?? e).slice(0, 200)}`)
         // No se reintenta en bucle: a estos les toca en 10 min
@@ -601,6 +611,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
           precioNuestro, envioNuestro: lo.envioPropio, canalNuestro: canal, hayOferta,
           buybox: lo.buybox as EstadoBuyBox, precioBuybox: lo.precioBuybox, envioBuybox: lo.envioBuybox, canalBuybox: (lo.canalGanador as Canal) ?? null,
           vendedorBuybox, compartida: lo.compartida ?? ofertas.filter((o) => o.g).length > 1, ofertas, foep, amazonVende: lo.amazon, buyboxMax30: num(est.buybox_max_30), stock, precioOrigen,
+          propiaAmbigua: lo.propiaAmbigua === true, otraPropiaGana: lo.otraPropiaGana === true,
         }
         // Las del país con el envío de este SKU (el de «Costo de envío» si Ajustes no tiene uno)
         // Sin oferta nuestra, el precio de la Buy Box (para los perfiles por precio del pedido)

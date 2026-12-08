@@ -221,6 +221,14 @@ console.log('\nBlindaje: datos que no cuadran (8 dic 2026)')
   ok('con datos normales sigue bajando para ganar', normal.accion === 'bajar' && !normal.dudoso, normal.motivo)
 }
 
+console.log('\n=== Varias ofertas nuestras en el mismo producto (8 dic 2026) ===')
+{
+  const amb = decidir(P(), L({ propiaAmbigua: true }), COM, R, T)
+  ok('sin saber cuál es la nuestra: no se toca', amb.accion === 'mantener' && amb.precio === null && /varias ofertas nuestras/.test(amb.motivo), amb.motivo)
+  const otra = decidir(P(), L({ otraPropiaGana: true, buybox: 'nuestra' }), COM, R, T)
+  ok('la Buy Box es de otra oferta nuestra: ni sube ni baja', otra.accion === 'mantener' && otra.precio === null && /otra oferta nuestra/.test(otra.motivo), otra.motivo)
+}
+
 console.log('\n=== Barrera final antes de escribir (8 dic 2026) ===')
 {
   const R2 = { maxCambioPct: 15, pasoSubidaPct: 3 }

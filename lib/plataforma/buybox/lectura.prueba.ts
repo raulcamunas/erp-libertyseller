@@ -65,5 +65,29 @@ console.log('\n=== el ASIN viene con las ofertas (ShoesF Francia, 8 dic 2026: el
     && leerLoteOfertas(lote('D', [oferta(NOS, 19, false, true, true)]), ['D'], { nuestroSellerId: NOS }).porSku.get('D')!.asin === null)
 }
 
+console.log('\n=== varias ofertas nuestras en el mismo producto (ShoesF 164374-44 / 730178-44, 8 dic 2026) ===')
+{
+  const dos = (sku: string) => lote(sku, [oferta(NOS, 86.78, false, true, true), oferta(NOS, 90.08, false, false, true), oferta('RIVAL', 95, true, false)])
+  const conEsperado = (sku: string, canal: 'FBA' | 'FBM' | null, precios: Array<number | null>) =>
+    leerLoteOfertas(dos(sku), [sku], { nuestroSellerId: NOS, esperado: new Map([[sku, { canal, precios }]]) }).porSku.get(sku)!
+  const b = conEsperado('B', 'FBM', [null, 90.08])
+  ok('el SKU a 90,08 se reconoce por su precio del catálogo', b.precioPropio === 90.08 && !b.propiaAmbigua, b)
+  ok('… y sabe que la Buy Box es de la OTRA oferta nuestra', b.otraPropiaGana === true && b.buybox === 'nuestra' && b.precioBuybox === 86.78, b)
+  const a = conEsperado('A', 'FBM', [null, 86.78])
+  ok('el SKU a 86,78 es el que la tiene', a.precioPropio === 86.78 && a.otraPropiaGana === false && a.buybox === 'nuestra', a)
+  const enviado = conEsperado('B2', 'FBM', [90.08, 86.78])
+  ok('manda el último precio mandado por el motor sobre el del catálogo', enviado.precioPropio === 90.08, enviado)
+  const sin = leerLoteOfertas(dos('C'), ['C'], { nuestroSellerId: NOS }).porSku.get('C')!
+  ok('sin saber nada: ambigua y sin precio propio (antes cogía la primera)', sin.propiaAmbigua === true && sin.precioPropio === null && sin.ofertasPropias === 2, sin)
+  const raro = conEsperado('D', 'FBM', [null, 77])
+  ok('un precio de catálogo que no casa con ninguna: ambigua', raro.propiaAmbigua === true && raro.precioPropio === null, raro)
+  const canal = leerLoteOfertas(lote('E', [oferta(NOS, 50, true, true, true), oferta(NOS, 40, false, false, true)]), ['E'], { nuestroSellerId: NOS, esperado: new Map([['E', { canal: 'FBM' as const, precios: [] }]]) }).porSku.get('E')!
+  ok('una FBA y una FBM nuestras: el canal basta', canal.precioPropio === 40 && canal.canalPropio === 'FBM' && canal.otraPropiaGana === true, canal)
+  const iguales = leerLoteOfertas(lote('F', [oferta(NOS, 30, false, true, true), oferta(NOS, 30, false, false, true)]), ['F'], { nuestroSellerId: NOS, esperado: new Map([['F', { canal: 'FBM' as const, precios: [null, 30] }]]) }).porSku.get('F')!
+  ok('mismo canal y mismo precio: no se puede saber (ambigua)', iguales.propiaAmbigua === true || iguales.ofertasPropias === 1, iguales)
+  const una = leerLoteOfertas(lote('G', [oferta(NOS, 19, false, true, true), oferta('RIVAL', 20, true, false)]), ['G'], { nuestroSellerId: NOS }).porSku.get('G')!
+  ok('con una sola nuestra, como siempre', una.precioPropio === 19 && una.propiaAmbigua === false && una.otraPropiaGana === false && una.ofertasPropias === 1, una)
+}
+
 console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS de ${comprobaciones} comprobaciones\n`)
 if (fallos > 0) process.exit(1)

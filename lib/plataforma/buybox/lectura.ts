@@ -256,6 +256,12 @@ export interface OpcionesLecturaOfertas {
   sellersAmazon?: string[]
   /** Cuántas ofertas se guardan para el histórico. 0 = ninguna */
   maxOfertasGuardadas?: number
+  /**
+   * Lo que se sabe de la oferta de cada SKU, para reconocerla cuando la cuenta tiene VARIAS ofertas en el mismo producto (8 dic 2026: 116 ASIN
+   * de ShoesF con dos SKU nuestros con stock). Amazon devuelve todas las nuestras sin decir cuál es de qué SKU: se elige por canal y, si no
+   * basta, por precio (los de la lista, en orden: el último mandado, el del catálogo, el último leído). Si aun así hay duda, `propiaAmbigua`.
+   */
+  esperado?: Map<string, { canal: CanalOferta | null; precios: Array<number | null> }>
 }
 
 export interface ResultadoLoteOfertas {
@@ -350,7 +356,7 @@ export function leerLoteOfertas(
       }
     }
 
-    const lectura = aplanarOfertas(payload, opciones.nuestroSellerId, amazonIds)
+    const lectura = aplanarOfertas(payload, opciones.nuestroSellerId, amazonIds, opciones.esperado?.get(sku))
     porSku.set(sku, lectura.lectura)
     if (maxGuardadas > 0 && lectura.guardadas.length > 0) {
       ofertasPorSku.set(sku, lectura.guardadas.slice(0, maxGuardadas))
@@ -395,7 +401,8 @@ function asinValido(a: string | null): string | null {
 function aplanarOfertas(
   payload: PayloadOfertas,
   nuestroSellerId: string,
-  amazonIds: Set<string>
+  amazonIds: Set<string>,
+  esperado?: { canal: CanalOferta | null; precios: Array<number | null> }
 ): { lectura: LecturaOfertas; guardadas: OfertaGuardada[] } {
   const ofertas = arrayDe(payload.Offers) as OfertaCruda[]
   let moneda: string | null = null
@@ -435,7 +442,27 @@ function aplanarOfertas(
   const marcadas = unicas.filter((u) => u.ganadora)
   const minimo = marcadas.length ? Math.min(...marcadas.map(casa)) : Number.POSITIVE_INFINITY
   const principales = marcadas.filter((u) => Math.abs(casa(u) - minimo) < 0.005)
-  const principal = principales.find((u) => u.nuestra) ?? principales[0] ?? null
+  // CUÁL DE LAS NUESTRAS ES LA DE ESTE SKU. Con una sola, esa. Con varias: la del canal del SKU si solo hay una; si no, la que tiene el precio
+  // que se espera (el último mandado, el del catálogo, el último leído: el primero que señale a UNA sola). Si nada la distingue, ninguna.
+  const nuestras = unicas.filter((u) => u.nuestra)
+  let propia: (typeof unicas)[number] | null = nuestras[0] ?? null
+  let propiaAmbigua = false
+  if (nuestras.length > 1) {
+    const mismoCanal = (u: (typeof unicas)[number]) => esperado?.canal == null || esperado.canal === 'desconocido' ? true : esperado.canal === 'FBA' ? u.canal === 'FBA' : u.canal !== 'FBA'
+    const porCanal = nuestras.filter(mismoCanal)
+    const grupo = porCanal.length > 0 ? porCanal : nuestras
+    propia = grupo.length === 1 ? grupo[0] : null
+    if (!propia) {
+      for (const precio of esperado?.precios ?? []) {
+        if (precio == null || !(precio > 0)) continue
+        const casan = grupo.filter((u) => u.listing != null && Math.abs(u.listing - precio) < 0.005)
+        if (casan.length === 1) { propia = casan[0]; break }
+      }
+    }
+    propiaAmbigua = propia === null
+  }
+  // La destacada principal: con varias nuestras empatadas, la de este SKU si está entre ellas
+  const principal = (propia && principales.includes(propia) ? propia : null) ?? principales.find((u) => u.nuestra) ?? principales[0] ?? null
   const destacadas = new Set(principales)
 
   let precioPropio: number | null = null
@@ -462,9 +489,12 @@ function aplanarOfertas(
 
     if (nuestra) {
       hayOfertaPropia = true
-      if (precioPropio === null) precioPropio = listing
-      if (envioPropio === null) envioPropio = envio
-      if (canalPropio === 'desconocido') canalPropio = canal
+      // Solo la de este SKU (con varias nuestras y sin saber cuál, ninguna: el motor no toca ese producto)
+      if (u === propia) {
+        precioPropio = listing
+        envioPropio = envio
+        canalPropio = canal
+      }
     } else {
       competidores += 1
       if (canal === 'FBA' || canal === 'SFP') competidoresPrime += 1
@@ -545,6 +575,10 @@ function aplanarOfertas(
       amazon,
       leidoAt: null,
       asin: asinValido(texto(payload.ASIN) ?? texto(payload.Identifier?.ASIN)),
+      ofertasPropias: nuestras.length,
+      propiaAmbigua,
+      // La Buy Box es nuestra pero de OTRA oferta nuestra del mismo producto (no de este SKU)
+      otraPropiaGana: principal != null && principal.nuestra && propia != null && principal !== propia,
     },
     guardadas,
   }

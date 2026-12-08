@@ -200,6 +200,12 @@ export interface LecturaOfertas {
   /** El ASIN que Amazon devuelve con las ofertas (opcional: las lecturas guardadas de antes no lo traen). Sirve cuando el
       catálogo no lo tiene: a ShoesF en Francia le faltaba en 8.611 de 9.630 listings (8 dic 2026) */
   asin?: string | null
+  /** Cuántas ofertas nuestras hay en el producto (varios SKU nuestros en el mismo ASIN) */
+  ofertasPropias?: number
+  /** Hay varias nuestras y no se sabe cuál es la de este SKU: `precioPropio` va vacío */
+  propiaAmbigua?: boolean
+  /** La Buy Box la tiene otra oferta nuestra del mismo producto, no la de este SKU */
+  otraPropiaGana?: boolean
 }
 
 /** Lo que se leyó del FOEP, que puede ser de otra noche */
