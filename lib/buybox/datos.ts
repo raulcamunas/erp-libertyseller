@@ -154,7 +154,8 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
     }
     const cmp = e.leido_at ? compararCanales(lect, precioParaGanar(lect, reglas), producto, com, reglas) : null
     // Lo que el motor miraría antes de tocar el precio (también en los que no están en dinámico: así se ve ANTES de encenderlo)
-    const dudoso = e.leido_at && producto.coste != null ? datoDudoso(producto, lect, com, reglas, limites(producto, lect, com, reglas)) : null
+    // Solo donde el motor lo miraría: con oferta nuestra y precio (sin eso no toca nada y avisar sería ruido: las FBA sin stock salían todas)
+    const dudoso = e.leido_at && producto.coste != null && lect.hayOferta && lect.precioNuestro != null ? datoDudoso(producto, lect, com, reglas, limites(producto, lect, com, reglas)) : null
     return {
       connectionId: cid, mkt, sku, asin: (e.asin as string | null) ?? null, titulo: (l?.title as string | null) ?? null, marca: (l?.marca as string | null) ?? null,
       canal, stock: Number(l?.fba_fulfillable_quantity ?? 0) + Number(l?.quantity ?? 0), moneda,

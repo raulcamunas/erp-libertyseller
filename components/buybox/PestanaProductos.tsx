@@ -349,6 +349,7 @@ function Decision({ f }: { f: FilaBB }) {
       <span className="mt-[2px] shrink-0">{icono}</span>
       <span className="min-w-0">
         <span className="line-clamp-2 text-[12px] leading-[1.35] text-[var(--ls-t3)]">{legible(f.error ?? f.motivo) || (f.leidoAt ? '—' : 'Pendiente de la primera lectura')}</span>
+        {f.dudoso && f.decision !== 'revisar' && <span className="mt-0.5 line-clamp-2 text-[11.5px] leading-[1.35] text-[var(--ls-e-ambar)]" title={f.dudoso}>Dato raro: {f.dudoso}</span>}
         {f.leidoAt && <span className="block text-[10.5px] text-[var(--ls-t4)]">leído {hace(f.leidoAt)}</span>}
       </span>
     </span>
@@ -437,6 +438,12 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2"><EstadoBuyBox f={f} />{f.dinamico && <Pastilla tono="naranja"><Zap className="h-3 w-3" />Dinámico · {ESTRATEGIAS[f.estrategia].nombre}</Pastilla>}</div>
             <p className="text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">{legible(f.motivo) || 'Sin decisión todavía'}</p>
+            {f.dudoso && f.decision !== 'revisar' && (
+              <p className="flex items-start gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[12px] leading-[1.45] text-[var(--ls-e-ambar)]" style={{ background: 'color-mix(in srgb, var(--ls-e-ambar) 10%, transparent)' }}>
+                <ShieldAlert className="mt-[2px] h-3.5 w-3.5 shrink-0" />
+                <span>Dato raro: {f.dudoso}. Si lo pones en dinámico, el motor no tocará el precio hasta que esto cuadre.</span>
+              </p>
+            )}
             {f.asin && (
               <p className="flex flex-wrap gap-3 text-[12px]">
                 <a href={urlProducto(f.mkt, f.asin)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[var(--ls-acc)] hover:underline">Ficha en Amazon <ExternalLink className="h-3 w-3" /></a>
