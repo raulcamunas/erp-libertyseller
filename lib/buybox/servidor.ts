@@ -560,6 +560,23 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         }
       }
 
+      // ---------- el ASIN que no da ni el catálogo ni Amazon con las ofertas ----------
+      // 8 dic 2026: a ShoesF le faltaba en 2.264 productos de Francia (su catálogo de Francia viene sin ASIN y las ofertas de esos SKU tampoco lo
+      // traen). El mismo SKU tiene el mismo ASIN en los demás países en el 99,93 % de los casos (8.470 de 8.476 pares): se toma de ahí, solo si es
+      // uno. Consulta pequeña y solo de los que faltan: una vez puesto, no vuelve a hacer falta
+      const asinDeOtroPais = new Map<string, string>()
+      const sinAsin = lote.filter((est) => !est.asin && !listingDe.get(`${mkt}|${est.sku}`)?.asin && !lectura.porSku.get(est.sku)?.asin).map((est) => est.sku)
+      if (sinAsin.length > 0) {
+        try {
+          const { data } = await s.from('bb_estado').select('sku, asin').eq('connection_id', connectionId).neq('marketplace_id', mkt).in('sku', sinAsin.slice(0, 300)).not('asin', 'is', null)
+          const vistos = new Map<string, Set<string>>()
+          for (const r of (data ?? []) as Array<{ sku: string; asin: string }>) vistos.set(r.sku, (vistos.get(r.sku) ?? new Set()).add(r.asin))
+          for (const [sku, asins] of vistos) if (asins.size === 1) asinDeOtroPais.set(sku, [...asins][0])
+        } catch {
+          // sin ASIN se sigue igual: solo sirve para el estudio de FBA y para enseñarlo
+        }
+      }
+
       // ---------- decidir ----------
       for (const est of lote) {
         // Lo que ya se ha mandado a Amazon de este SKU en esta pasada: si algo falla DESPUÉS, se apunta igual (esperas y bajadas del día)
@@ -694,7 +711,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
               const r = await fijarLimitesPrecio(conexion.credenciales, { sku: est.sku, marketplaceId: mkt, productType: l.product_type, fulfillmentChannelCode: l.fulfillment_channel_code }, { precio: d.precio, currency: moneda, minimo: d.limites.suelo, maximo: d.limites.techo })
               if (r.status === 'aceptado') {
                 res.cambios++
-                eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin ?? l?.asin ?? lo.asin ?? null, tipo: 'precio', precio_antes: lect.precioNuestro, precio_despues: d.precio, precio_buybox: lect.precioBuybox, vendedor: vendedorBuybox, canal: lect.canalBuybox, motivo: d.motivo })
+                eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin ?? l?.asin ?? lo.asin ?? asinDeOtroPais.get(est.sku) ?? null, tipo: 'precio', precio_antes: lect.precioNuestro, precio_despues: d.precio, precio_buybox: lect.precioBuybox, vendedor: vendedorBuybox, canal: lect.canalBuybox, motivo: d.motivo })
                 precioNuevo = d.precio
                 cambiadoAt = iso
                 precioEnviado = d.precio
@@ -819,7 +836,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
               ? ahora + 3 * 60_000
             : proximaLectura(dinamico, lect, conStock, { disputadosMin: cfg.lecturaDisputadosMin, ganadosMin: cfg.lecturaGanadosMin, restoMin: cfg.lecturaRestoMin, sinStockMin: cfg.lecturaSinStockMin }, ahora)
         filasEstado.push({
-          connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin ?? l?.asin ?? lo.asin ?? null, moneda,
+          connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin ?? l?.asin ?? lo.asin ?? asinDeOtroPais.get(est.sku) ?? null, moneda,
           precio_nuestro: precioNuevo, envio_nuestro: lect.envioNuestro, canal_nuestro: canal, hay_oferta: lect.hayOferta,
           buybox: lect.buybox, precio_buybox: lect.precioBuybox, envio_buybox: lect.envioBuybox, canal_buybox: lect.canalBuybox, vendedor_buybox: vendedorBuybox,
           competidores: lo.competidores, competidores_prime: lo.competidoresPrime, precio_min_rival: lo.precioCompetidorMin, amazon_vende: lo.amazon, ofertas,
