@@ -38,6 +38,17 @@ export interface Novedad {
 /** De lo más nuevo a lo más viejo */
 export const NOVEDADES: Novedad[] = [
   {
+    id: 'graficas-a-tamano-real', fecha: '2026-12-08', hora: '22:35', tipo: 'arreglo',
+    titulo: 'Las gráficas se dibujan a su tamaño real: texto legible y etiquetas que no se pisan',
+    resumen: 'La curva de «¿Y si cambio el margen mínimo?» se dibujaba pequeña y se estiraba a todo el ancho, así que en una pantalla grande los números y los nombres salían al doble o al triple de tamaño y se montaban sobre la curva.',
+    puntos: [
+      'La curva de margen, la evolución del Panel y el historial de un producto miden el ancho que tienen y se dibujan a ese tamaño: el texto es siempre de 11 px, en un portátil y en un monitor grande.',
+      'Las marcas de la curva van en una franja encima de la gráfica, una sola etiqueta cuando coinciden («Hoy · Equilibrado») y en una segunda fila si no caben.',
+      'El eje de la curva usa números redondos (0, 20, 40, 60, 80) y la ficha al pasar el ratón se pone al lado contrario del cursor para no tapar la curva.',
+      'La frase de debajo ya no dice «(+0)» cuando el perfil agresivo no ganaría ninguna más.',
+    ],
+  },
+  {
     id: 'no-es-el-precio', fecha: '2026-12-08', hora: '16:50', tipo: 'arreglo',
     titulo: '«Ganables» solo cuenta lo que se gana de verdad (con stock y bajando): grupo nuevo «No es el precio»',
     resumen: 'Si ya vamos más baratos que el precio de ganar (nadie tiene la Buy Box y somos los más baratos, o la tiene otro más caro puesto en casa), bajar no la trae y el motor no lo hace. Esos productos salían como «ganables» con el margen de un precio más alto que el nuestro: ShoesF 161 y COMERCIAL ARGI 19, con 25–35 €/ud de margen que no existe.',

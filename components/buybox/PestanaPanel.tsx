@@ -5,7 +5,7 @@ import { ArrowRight, Crown, Percent, ShieldAlert, ShieldCheck, Target, TrendingD
 import { Boton } from '@/components/ui-ls/Boton'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import type { EventoBB, FilaBB, PuntoEvolucion } from '@/lib/buybox/tipos-ui'
-import { Anillo, bandera, Cifra, cx, dinero, entero, MargenTexto, NombreVendedor, nombrePais, pct, Seccion } from './piezas'
+import { Anillo, bandera, Cifra, cx, dinero, entero, MargenTexto, NombreVendedor, nombrePais, pct, Seccion, useAncho } from './piezas'
 import { FilaEvento } from './PestanaRegistro'
 import type { PestanaBB } from './BuyBoxApp'
 import { esGanable, esSinRemedio, type FiltroBB } from '@/lib/buybox/decisiones'
@@ -184,16 +184,19 @@ function ListaCorta({ filas, derecha, vacio }: { filas: FilaBB[]; derecha: (f: F
 }
 
 function Grafico({ puntos }: { puntos: PuntoEvolucion[] }) {
+  const [refCaja, W] = useAncho()
   if (puntos.length < 2) return <p className="px-4 py-10 text-center text-[13px] text-[var(--ls-t4)]">La gráfica aparece a partir del segundo día de lecturas.</p>
-  const W = 1400, H = 200, P = 30
-  const x = (i: number) => P + (i * (W - 2 * P)) / Math.max(1, puntos.length - 1)
+  // Al ancho real (W en px): el texto mide siempre 11 px, sin estirarse
+  const H = 200, P = 22, PI = 40
+  const x = (i: number) => PI + (i * Math.max(1, W - PI - P)) / Math.max(1, puntos.length - 1)
   const y = (v: number) => H - P - (v / 100) * (H - 2 * P)
   const linea = puntos.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.pct).toFixed(1)}`).join(' ')
   const area = `${linea} L${x(puntos.length - 1)},${H - P} L${x(0)},${H - P} Z`
   const ultimo = puntos[puntos.length - 1]
   return (
-    <div className="px-2 pb-3 pt-2">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`% de Buy Box por día; el último, ${ultimo.pct} %`}>
+    <div className="px-4 pb-3 pt-2">
+      <div ref={refCaja} style={{ height: H }}>
+      {W > 0 && <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" role="img" aria-label={`% de Buy Box por día; el último, ${ultimo.pct} %`}>
         <defs>
           <linearGradient id="bb-area" x1="0" x2="0" y1="0" y2="1">
             <stop offset="0%" stopColor="var(--ls-mod-marketing)" stopOpacity="0.35" />
@@ -202,8 +205,8 @@ function Grafico({ puntos }: { puntos: PuntoEvolucion[] }) {
         </defs>
         {[0, 25, 50, 75, 100].map((v) => (
           <g key={v}>
-            <line x1={P} x2={W - P} y1={y(v)} y2={y(v)} stroke="var(--ls-linea)" strokeDasharray={v === 0 ? undefined : '3 5'} />
-            <text x={4} y={y(v) + 4} fontSize="11" fill="var(--ls-t4)">{v}%</text>
+            <line x1={PI} x2={W - P} y1={y(v)} y2={y(v)} stroke="var(--ls-linea)" strokeDasharray={v === 0 ? undefined : '3 5'} />
+            <text x={PI - 8} y={y(v) + 4} fontSize="11" fill="var(--ls-t4)" textAnchor="end">{v} %</text>
           </g>
         ))}
         <path d={area} fill="url(#bb-area)" />
@@ -215,7 +218,8 @@ function Grafico({ puntos }: { puntos: PuntoEvolucion[] }) {
         ))}
         <text x={x(0)} y={H - 6} fontSize="11" fill="var(--ls-t4)">{puntos[0].dia.slice(5)}</text>
         <text x={x(puntos.length - 1)} y={H - 6} fontSize="11" fill="var(--ls-t4)" textAnchor="end">{ultimo.dia.slice(5)}</text>
-      </svg>
+      </svg>}
+      </div>
       <p className={cx('px-3 text-[12px] text-[var(--ls-t3)]')}>
         <Crown className="mr-1 inline h-3 w-3 align-[-1px] text-[var(--ls-mod-marketing)]" />
         Hoy {pct(ultimo.pct, 0)} · media del periodo {pct(puntos.reduce((a, p) => a + p.pct, 0) / puntos.length, 0)}

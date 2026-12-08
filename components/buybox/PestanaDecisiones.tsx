@@ -13,7 +13,7 @@ import {
   acciones, aEuros, conPerdidas, curvaMargen, enReparto, esGanable, esSinRemedio, huecoSubida, pasaFiltro, porPais, porRival, tramosDistancia,
   type AccionBB, type FiltroBB, type Hueco,
 } from '@/lib/buybox/decisiones'
-import { bandera, Cifra, cx, dinero, entero, NombreVendedor, nombrePais, Pastilla, pct, Seccion } from './piezas'
+import { bandera, Cifra, cx, dinero, entero, marcasEje, NombreVendedor, nombrePais, Pastilla, pct, Seccion, useAncho } from './piezas'
 import type { PestanaBB } from './BuyBoxApp'
 
 /**
@@ -162,36 +162,63 @@ function TarjetaAccion({ a, i, onIr }: { a: AccionBB; i: number; onIr: IrA }) {
 function CurvaDeMargen({ filas, porEuro, cuentas }: { filas: FilaBB[]; porEuro?: Record<string, number>; cuentas: CuentaBB[] }) {
   const [modo, setModo] = useState<'pct' | 'eur'>(() => (cuentas.some((c) => c.config.vigilar && c.config.margenMinEur != null) ? 'eur' : 'pct'))
   const [sobre, setSobre] = useState<number | null>(null)
+  const [refCaja, W] = useAncho()
   const curva = useMemo(() => curvaMargen(filas, modo, porEuro), [filas, modo, porEuro])
-  const max = Math.max(1, ...curva.puntos.map((p) => p.n))
-  const W = 640, H = 220, PI = 40, PD = 14, PA = 14, PB = 30
+  const eje = marcasEje(Math.max(1, ...curva.puntos.map((p) => p.n)))
+  // Se dibuja al ancho real (W en px): el texto mide siempre 11 px. Arriba, una franja para los nombres de las marcas.
+  const H = 248, PI = 44, PD = 14, PB = 26
   const xMax = curva.puntos[curva.puntos.length - 1]?.umbral ?? 1
-  const x = (u: number) => PI + (u / xMax) * (W - PI - PD)
-  const y = (n: number) => PA + (1 - n / max) * (H - PA - PB)
-  const linea = curva.puntos.map((p, i) => `${i ? 'L' : 'M'}${x(p.umbral).toFixed(1)},${y(p.n).toFixed(1)}`).join(' ')
-  const area = `${linea} L${x(xMax).toFixed(1)},${y(0).toFixed(1)} L${x(0).toFixed(1)},${y(0).toFixed(1)} Z`
+  const x = (u: number) => PI + (u / xMax) * Math.max(1, W - PI - PD)
+  const y = (n: number) => PA + (1 - n / eje.tope) * (H - PA - PB)
   const unidad = modo === 'pct' ? ' %' : ' €'
   const fmtU = (u: number) => `${u.toLocaleString('es-ES', { maximumFractionDigits: 1 })}${unidad}`
   // Las marcas: los perfiles (en %) y el mínimo de cada cuenta vigilada
   const marcas = useMemo(() => {
-    const m: Array<{ u: number; texto: string; tono: string }> = []
+    const m: Array<{ u: number; texto: string; hoy: boolean }> = []
     if (modo === 'pct') {
       for (const k of ['agresivo', 'equilibrado', 'prudente'] as const) {
         const v = PERFILES[k].ajustes.margenMinPct
-        if (v != null) m.push({ u: v, texto: PERFILES[k].nombre, tono: 'var(--ls-t4)' })
+        if (v != null) m.push({ u: v, texto: PERFILES[k].nombre, hoy: false })
       }
     }
     const vistos = new Set<number>()
     for (const c of cuentas.filter((c) => c.config.vigilar)) {
       const v = modo === 'pct' ? (c.config.margenMinEur == null ? c.config.margenMinPct : null) : c.config.margenMinEur
-      if (v != null && v <= xMax && !vistos.has(v)) { vistos.add(v); m.push({ u: v, texto: cuentas.length > 1 ? `Hoy · ${c.nombre}` : 'Hoy', tono: 'var(--ls-mod-marketing)' }) }
+      if (v != null && v <= xMax && !vistos.has(v)) { vistos.add(v); m.push({ u: v, texto: cuentas.length > 1 ? `Hoy · ${c.nombre}` : 'Hoy', hoy: true }) }
     }
     return m
   }, [modo, cuentas, xMax])
+  // Sin marcas (en € no hay perfiles ni mínimo de cuenta en €) no hace falta la franja de arriba
+  const PA = marcas.length ? 34 : 12
+  const linea = curva.puntos.map((p, i) => `${i ? 'L' : 'M'}${x(p.umbral).toFixed(1)},${y(p.n).toFixed(1)}`).join(' ')
+  const area = `${linea} L${x(xMax).toFixed(1)},${y(0).toFixed(1)} L${x(0).toFixed(1)},${y(0).toFixed(1)} Z`
+  // Una etiqueta por posición («Hoy · Equilibrado» si coinciden) y en dos filas si se pisan
+  const etiquetas = (() => {
+    const porU = new Map<number, { u: number; textos: string[]; hoy: boolean }>()
+    for (const m of marcas) {
+      const g = porU.get(m.u) ?? { u: m.u, textos: [], hoy: false }
+      if (m.hoy) { g.textos.unshift(m.texto); g.hoy = true } else g.textos.push(m.texto)
+      porU.set(m.u, g)
+    }
+    const ocupado: Array<Array<[number, number]>> = [[], []]
+    return [...porU.values()].sort((a, b) => a.u - b.u).map((g) => {
+      const texto = g.textos.join(' · ')
+      const ancho = texto.length * 6.4 + 6
+      const px = x(g.u)
+      const alFinal = px + 5 + ancho > W - 2
+      const [a0, a1] = alFinal ? [px - 5 - ancho, px] : [px, px + 5 + ancho]
+      const fila = ocupado[0].some(([b0, b1]) => a0 < b1 + 6 && a1 > b0 - 6) ? 1 : 0
+      ocupado[fila].push([a0, a1])
+      return { ...g, texto, px, alFinal, fila }
+    })
+  })()
+  const pasoX = modo === 'pct' ? (W < 460 ? 10 : 5) : (W < 460 ? 8 : 4)
   const punto = sobre != null ? curva.puntos[sobre] : null
-  const hoy = marcas.find((m) => m.texto.startsWith('Hoy'))
+  const hoy = marcas.find((m) => m.hoy)
   const enHoy = hoy ? curva.puntos.reduce((a, p) => (Math.abs(p.umbral - hoy.u) < Math.abs(a.umbral - hoy.u) ? p : a), curva.puntos[0]) : null
   const mejor = hoy && modo === 'pct' ? curva.puntos.find((p) => p.umbral === 6) : null
+  const tipX = punto ? x(punto.umbral) : 0
+  const tipIzq = tipX > W / 2
 
   return (
     <Seccion
@@ -202,52 +229,58 @@ function CurvaDeMargen({ filas, porEuro, cuentas }: { filas: FilaBB[]; porEuro?:
       {curva.candidatos === 0 ? (
         <p className="px-4 py-8 text-center text-[13px] text-[var(--ls-t3)]">No hay Buy Box de otros con stock y margen calculado todavía.</p>
       ) : (
-        <div className="p-3">
-          <div className="relative">
-            <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`Con un mínimo de ${fmtU(0)} se ganarían ${curva.puntos[0].n}; con ${fmtU(xMax)}, ${curva.puntos[curva.puntos.length - 1].n}`}
-              onMouseLeave={() => setSobre(null)}
-              onMouseMove={(e) => {
-                const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect()
-                const px = ((e.clientX - rect.left) / rect.width) * W
-                const u = ((px - PI) / (W - PI - PD)) * xMax
-                let mejorI = 0
-                curva.puntos.forEach((p, i) => { if (Math.abs(p.umbral - u) < Math.abs(curva.puntos[mejorI].umbral - u)) mejorI = i })
-                setSobre(mejorI)
-              }}>
-              {[0, 0.25, 0.5, 0.75, 1].map((t) => (
-                <g key={t}>
-                  <line x1={PI} x2={W - PD} y1={y(max * t)} y2={y(max * t)} stroke="var(--ls-linea)" strokeWidth={1} />
-                  <text x={PI - 6} y={y(max * t) + 4} textAnchor="end" fontSize={10.5} fill="var(--ls-t4)">{Math.round(max * t).toLocaleString('es-ES')}</text>
-                </g>
-              ))}
-              {curva.puntos.filter((_, i) => i % (modo === 'pct' ? 5 : 4) === 0).map((p) => (
-                <text key={p.umbral} x={x(p.umbral)} y={H - 10} textAnchor="middle" fontSize={10.5} fill="var(--ls-t4)">{fmtU(p.umbral)}</text>
-              ))}
-              <path d={area} fill="color-mix(in srgb, var(--ls-e-verde) 16%, transparent)" />
-              <path d={linea} fill="none" stroke="var(--ls-e-verde)" strokeWidth={2.2} strokeLinejoin="round" />
-              {marcas.map((m, i) => (
-                <g key={`${m.texto}-${i}`}>
-                  <line x1={x(m.u)} x2={x(m.u)} y1={PA} y2={y(0)} stroke={m.tono} strokeDasharray="4 4" strokeWidth={1.2} />
-                  <text x={x(m.u) + 4} y={PA + 10 + (i % 3) * 12} fontSize={10.5} fill={m.tono} fontWeight={600}>{m.texto}</text>
-                </g>
-              ))}
-              {punto && (
-                <g>
-                  <line x1={x(punto.umbral)} x2={x(punto.umbral)} y1={PA} y2={y(0)} stroke="var(--ls-t3)" strokeWidth={1} />
-                  <circle cx={x(punto.umbral)} cy={y(punto.n)} r={4.5} fill="var(--ls-e-verde)" stroke="var(--ls-sup)" strokeWidth={2} />
-                </g>
-              )}
-            </svg>
-            {punto && (
-              <div className="pointer-events-none absolute top-2 z-10 max-w-[280px] rounded-[10px] border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-3 py-2 text-[12px] shadow-[var(--ls-sombra-2)]" style={{ left: `${Math.min(62, Math.max(6, (x(punto.umbral) / W) * 100))}%` }}>
+        <div className="px-4 pb-3 pt-2">
+          <div ref={refCaja} className="relative" style={{ height: H }}>
+            {W > 0 && (
+              <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block select-none" role="img" aria-label={`Con un mínimo de ${fmtU(0)} se ganarían ${curva.puntos[0].n}; con ${fmtU(xMax)}, ${curva.puntos[curva.puntos.length - 1].n}`}
+                onMouseLeave={() => setSobre(null)}
+                onMouseMove={(e) => {
+                  const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect()
+                  const u = ((e.clientX - rect.left - PI) / Math.max(1, W - PI - PD)) * xMax
+                  let mejorI = 0
+                  curva.puntos.forEach((p, i) => { if (Math.abs(p.umbral - u) < Math.abs(curva.puntos[mejorI].umbral - u)) mejorI = i })
+                  setSobre(mejorI)
+                }}>
+                {eje.marcas.map((v) => (
+                  <g key={v}>
+                    <line x1={PI} x2={W - PD} y1={y(v)} y2={y(v)} stroke="var(--ls-linea)" strokeWidth={1} strokeDasharray={v === 0 ? undefined : '3 4'} />
+                    <text x={PI - 8} y={y(v) + 3.5} textAnchor="end" fontSize={11} fill="var(--ls-t4)" className="tabular-nums">{v.toLocaleString('es-ES')}</text>
+                  </g>
+                ))}
+                {curva.puntos.filter((_, i) => i % pasoX === 0).map((p, i, arr) => (
+                  <text key={p.umbral} x={x(p.umbral)} y={H - 8} textAnchor={i === 0 ? 'start' : i === arr.length - 1 ? 'end' : 'middle'} fontSize={11} fill="var(--ls-t4)" className="tabular-nums">{fmtU(p.umbral)}</text>
+                ))}
+                <path d={area} fill="color-mix(in srgb, var(--ls-e-verde) 14%, transparent)" />
+                <path d={linea} fill="none" stroke="var(--ls-e-verde)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                {etiquetas.map((g) => {
+                  const tono = g.hoy ? 'var(--ls-mod-marketing)' : 'var(--ls-t4)'
+                  const yTexto = 12 + g.fila * 14
+                  return (
+                    <g key={g.u}>
+                      <line x1={g.px} x2={g.px} y1={yTexto + 3} y2={y(0)} stroke={tono} strokeDasharray="3 4" strokeWidth={1} opacity={g.hoy ? 0.9 : 0.6} />
+                      <text x={g.alFinal ? g.px - 5 : g.px + 5} y={yTexto} textAnchor={g.alFinal ? 'end' : 'start'} fontSize={11} fontWeight={600} fill={tono}>{g.texto}</text>
+                    </g>
+                  )
+                })}
+                {punto && (
+                  <g pointerEvents="none">
+                    <line x1={tipX} x2={tipX} y1={PA} y2={y(0)} stroke="var(--ls-t3)" strokeWidth={1} />
+                    <circle cx={tipX} cy={y(punto.n)} r={4.5} fill="var(--ls-e-verde)" stroke="var(--ls-sup)" strokeWidth={2} />
+                  </g>
+                )}
+              </svg>
+            )}
+            {punto && W > 0 && (
+              <div className="pointer-events-none absolute z-10 w-max max-w-[240px] rounded-[10px] border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-3 py-2 text-[12px] shadow-[var(--ls-sombra-2)]"
+                style={{ top: PA + 6, ...(tipIzq ? { right: Math.max(0, W - tipX + 12) } : { left: Math.min(Math.max(0, W - 240), tipX + 12) }) }}>
                 <p className="text-[var(--ls-t3)]">Con un mínimo de <b className="text-[var(--ls-t1)]">{fmtU(punto.umbral)}</b></p>
                 <p className="mt-0.5 text-[var(--ls-t1)]"><b className="text-[15px] tabular-nums">{entero(punto.n)}</b> Buy Box ganables</p>
                 {punto.margenMedioEur != null && <p className="text-[var(--ls-t3)]">margen medio {eur(punto.margenMedioEur)} por unidad</p>}
               </div>
             )}
           </div>
-          <p className="px-1 pt-1 text-[12px] leading-[1.5] text-[var(--ls-t3)]">
-            {enHoy && hoy ? <>Con el mínimo de hoy ({fmtU(hoy.u)}) entrarían <b className="text-[var(--ls-t1)]">{entero(enHoy.n)}</b>{mejor && mejor.umbral < hoy.u ? <>; con el perfil agresivo (6 %), <b className="text-[var(--ls-t1)]">{entero(mejor.n)}</b> (+{entero(mejor.n - enHoy.n)})</> : null}. </> : null}
+          <p className="pt-2 text-[12px] leading-[1.5] text-[var(--ls-t3)]">
+            {enHoy && hoy ? <>Con el mínimo de hoy ({fmtU(hoy.u)}) entrarían <b className="text-[var(--ls-t1)]">{entero(enHoy.n)}</b>{mejor && mejor.umbral < hoy.u && mejor.n > enHoy.n ? <>; con el perfil agresivo (6 %), <b className="text-[var(--ls-t1)]">{entero(mejor.n)}</b> (+{entero(mejor.n - enHoy.n)})</> : null}. </> : null}
             Pasa el ratón por la curva. Es una foto: el motor nunca baja de lo que diga el suelo de cada producto, y un mínimo más bajo deja menos por venta.
           </p>
         </div>

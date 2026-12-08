@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Crown, LogIn, LogOut, ShoppingBag, Swords } from 'lucide-react'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
 import type { FilaBB, HistorialBB, VentaBB } from '@/lib/buybox/tipos-ui'
-import { AvatarVendedor, bandera, cx, dinero, entero, hace, nombrePais, Pastilla, pct, urlVendedor, useTextoMotor, Valoracion } from './piezas'
+import { AvatarVendedor, bandera, cx, dinero, entero, hace, nombrePais, Pastilla, pct, urlVendedor, useAncho, useTextoMotor, Valoracion } from './piezas'
 
 /**
  * EL HISTORIAL DE UN PRODUCTO, dentro de su ficha:
@@ -90,7 +90,9 @@ function Mini({ t, v, n, tono = 'normal' }: { t: string; v: string; n?: string; 
 /** Cada venta es un punto a su precio; detrás, la banda de la Buy Box de cada día y nuestro precio (lo que leyó el motor) */
 function Grafica({ h, f }: { h: HistorialBB; f: FilaBB }) {
   const [sobre, setSobre] = useState<VentaBB | null>(null)
-  const W = 720, H = 240, PI = 52, PD = 14, PA = 14, PB = 26
+  // Al ancho real (W en px): el texto mide siempre 10,5 px, sin estirarse con la pantalla
+  const [refCaja, W] = useAncho()
+  const H = 240, PI = 52, PD = 14, PA = 14, PB = 26
   const fin = Date.now()
   const inicio = fin - h.dias * DIA
   const ventas = h.ventas.filter((v) => v.precio != null && Date.parse(v.fecha) >= inicio)
@@ -106,10 +108,10 @@ function Grafica({ h, f }: { h: HistorialBB; f: FilaBB }) {
   let lo = Math.min(...valores), hi = Math.max(...valores)
   const marg = Math.max((hi - lo) * 0.12, hi * 0.03, 0.5)
   lo = Math.max(0, lo - marg); hi += marg
-  const x = (t: number) => PI + ((t - inicio) / (fin - inicio)) * (W - PI - PD)
+  const x = (t: number) => PI + ((t - inicio) / (fin - inicio)) * Math.max(1, W - PI - PD)
   const y = (v: number) => PA + (1 - (v - lo) / (hi - lo)) * (H - PA - PB)
   const xDia = (d: string) => x(Date.parse(`${d}T12:00:00Z`))
-  const anchoDia = Math.max(2, (W - PI - PD) / h.dias - 1)
+  const anchoDia = Math.max(2, Math.max(1, W - PI - PD) / h.dias - 1)
   const ticksY = Array.from({ length: 5 }, (_, i) => lo + ((hi - lo) * i) / 4)
   const ticksX = Array.from({ length: 6 }, (_, i) => inicio + ((fin - inicio) * i) / 5)
   const radio = (u: number) => 3.6 + Math.min(6, Math.sqrt(u - 1) * 2.2)
@@ -132,7 +134,8 @@ function Grafica({ h, f }: { h: HistorialBB; f: FilaBB }) {
 
   return (
     <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full select-none" role="img" aria-label={`Ventas y precios de los últimos ${h.dias} días`} onMouseLeave={() => setSobre(null)}>
+      <div ref={refCaja} style={{ height: H }}>
+      {W > 0 && <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block select-none" role="img" aria-label={`Ventas y precios de los últimos ${h.dias} días`} onMouseLeave={() => setSobre(null)}>
         {ticksY.map((v) => (
           <g key={v}>
             <line x1={PI} x2={W - PD} y1={y(v)} y2={y(v)} stroke="var(--ls-linea)" strokeDasharray="3 5" />
@@ -185,7 +188,8 @@ function Grafica({ h, f }: { h: HistorialBB; f: FilaBB }) {
             onMouseEnter={() => setSobre(v)}
           />
         ))}
-      </svg>
+      </svg>}
+      </div>
       {sobre && (
         <div
           className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-[9px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-2.5 py-1.5 text-[11.5px] shadow-[var(--ls-sombra-2)]"

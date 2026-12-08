@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Crown, HelpCircle, Minus, Star, UserRound, type LucideIcon } from 'lucide-react'
 import { COLOR_ESTADO, type TonoEstado } from '@/lib/estilo/denso'
 import { mezcla } from '@/components/ui-ls/utilidades'
@@ -152,6 +152,46 @@ export function Anillo({ pct: p, lado = 132, grosor = 12, children }: { pct: num
 /* ------------------------------------------------------------------ */
 /* Vendedores: nombre (Keepa) y valoración                              */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Ancho real de un contenedor, en px. Las gráficas se dibujan a ese ancho (viewBox = ancho real) para que el texto mida siempre
+ * lo mismo: con un viewBox fijo estirado a toda la pantalla, las letras crecían al doble o al triple.
+ * Ref de función: funciona aunque el contenedor aparezca después (render condicional).
+ */
+export function useAncho<T extends HTMLElement = HTMLDivElement>(): [(el: T | null) => void, number] {
+  const [el, setEl] = useState<T | null>(null)
+  const [ancho, setAncho] = useState(0)
+  useEffect(() => {
+    if (!el) return
+    const medir = () => {
+      const w = Math.floor(el.getBoundingClientRect().width)
+      setAncho((a) => (a === w ? a : w))
+    }
+    medir()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', medir)
+      return () => window.removeEventListener('resize', medir)
+    }
+    const ro = new ResizeObserver(medir)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [el])
+  return [setEl, ancho]
+}
+
+/** Marcas «redondas» para un eje que empieza en 0 (0, 20, 40, 60, 80 en vez de 0, 16, 32, 47, 63). Con `entero`, el paso mínimo es 1. */
+export function marcasEje(max: number, n = 4, entero = true): { tope: number; marcas: number[] } {
+  if (!Number.isFinite(max) || max <= 0) return { tope: 1, marcas: [0, 1] }
+  const bruto = max / n
+  const pot = 10 ** Math.floor(Math.log10(bruto))
+  const candidatos = [1, 2, 2.5, 5, 10].map((m) => Math.round(m * pot * 1e9) / 1e9).filter((v) => !entero || Number.isInteger(v))
+  let paso = candidatos.find((v) => v >= bruto - 1e-9) ?? 10 * pot
+  if (entero) paso = Math.max(1, Math.round(paso))
+  const tope = Math.ceil(max / paso - 1e-9) * paso
+  const marcas: number[] = []
+  for (let v = 0; v <= tope + 1e-9; v += paso) marcas.push(Math.round(v * 1e6) / 1e6)
+  return { tope, marcas }
+}
 
 export const VendedoresCtx = createContext<Record<string, VendedorInfo>>({})
 export const useVendedor = (id: string | null | undefined): VendedorInfo | null => {
