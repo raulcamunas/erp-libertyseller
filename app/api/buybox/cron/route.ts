@@ -96,7 +96,7 @@ export async function POST(request: NextRequest) {
         const extra = [
           bloqueados ? `${bloqueados} parados por la barrera final` : '',
           encendidos ? `${encendidos} dinámicos encendidos solos` : '',
-          frenadas ? `${frenadas} ${frenadas === 1 ? 'cuenta frenada' : 'cuentas frenadas'} (Amazon rechaza precios)` : '',
+          frenadas ? `${frenadas} ${frenadas === 1 ? 'cuenta frenada' : 'cuentas frenadas'} (freno de emergencia: ver errores)` : '',
           nombres?.pedidos ? `${nombres.nombres} nombres de rivales` : '',
           ...fuentes,
         ].filter(Boolean)

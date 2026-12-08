@@ -456,6 +456,8 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
   // «Costo de envío» del tablero de ventas: el envío de los FBM si Ajustes no tiene uno propio
   const perfilesEnvio = cfg.envioFbm == null ? await perfilesDeEnvioDeCuenta(connectionId).catch(() => [] as PerfilEnvio[]) : []
 
+  // Todo lo de leer, decidir y escribir va dentro: si algo revienta, lo hecho hasta ahí se guarda igual (abajo)
+  try {
   for (const [mkt, grupoSinOrden] of porMercado) {
     const moneda = marketplaceById(mkt)?.currency ?? grupoSinOrden[0]?.moneda ?? 'EUR'
     const reglasMercado = reglasDe(cfg, mkt, ivaCuenta, tipos.porEuro, moneda)
@@ -560,6 +562,9 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
 
       // ---------- decidir ----------
       for (const est of lote) {
+        // Lo que ya se ha mandado a Amazon de este SKU en esta pasada: si algo falla DESPUÉS, se apunta igual (esperas y bajadas del día)
+        let escrito: { precio: number; accion: string; bajadas: number } | null = null
+        try {
         const lo = lectura.porSku.get(est.sku)
         const l = listingDe.get(`${mkt}|${est.sku}`)
         const p = prodDe.get(`${mkt}|${est.sku}`)
@@ -693,6 +698,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
                 enviadoAt = iso
                 if (d.accion === 'subir') subidoAt = cambiadoAt
                 if (d.accion === 'bajar') bajadas++
+                escrito = { precio: d.precio, accion: d.accion, bajadas }
               } else {
                 res.fallos++
                 rechazos++
@@ -825,8 +831,24 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
           dia, dia_lecturas: diaLect, dia_ganadas: diaGan, dia_precio_min: pMin, dia_precio_max: pMax, dia_buybox_min: bMin, dia_buybox_max: bMax, buybox_max_30: max30, error: null,
           ...(con360 ? { stock, prioridad: prioridadDe(dinamico, lect.buybox, conStock), precio_enviado: precioEnviado, enviado_at: enviadoAt, dia_bajadas: bajadas, precio_origen: precioOrigen } : {}),
         })
+        } catch (e) {
+          // BLINDAJE: un SKU que revienta no tumba la pasada. Se apunta el error y, si ya se había mandado un precio a Amazon, que conste (si no, la
+          // siguiente pasada no sabría que se cambió y lo volvería a mandar saltándose las esperas y el tope de bajadas del día)
+          const texto = String((e as Error)?.message ?? e).slice(0, 300)
+          res.errores.push(`${mkt} ${est.sku}: ${texto.slice(0, 160)}`)
+          console.error('[buybox] SKU', est.sku, texto)
+          filasEstado.push({
+            connection_id: connectionId, marketplace_id: mkt, sku: est.sku, error: `Fallo interno: ${texto}`, proxima_at: new Date(ahora + 10 * 60_000).toISOString(),
+            ...(escrito ? { cambiado_at: iso, precio_nuestro: escrito.precio, ...(escrito.accion === 'subir' ? { subido_at: iso } : {}), ...(con360 ? { precio_enviado: escrito.precio, enviado_at: iso, dia_bajadas: escrito.bajadas } : {}) } : {}),
+          })
+        }
       }
     }
+  }
+  } catch (e) {
+    // Lo que falle fuera de un SKU (una lectura de la base, por ejemplo) corta la pasada, pero lo hecho hasta aquí se guarda abajo
+    res.errores.push(`pasada cortada: ${String((e as Error)?.message ?? e).slice(0, 200)}`)
+    console.error('[buybox] pasada cortada', connectionId, e)
   }
 
   // ---------- FRENO DE EMERGENCIA: muchos rechazos de Amazon en una pasada (más que precios aceptados) → media hora sin escribir ----------
@@ -843,14 +865,35 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
   // ---------- guardar (en lote) ----------
   // Cada fila COMPLETA: en un upsert por lote, una columna que falta en una fila se manda como NULL (no como «dejar lo que hay») y una columna
   // NOT NULL tumba el lote entero. Por eso se parte de la fila leída y se pisan solo los campos nuevos.
+  // Una fila por SKU (dos del mismo SKU en un upsert hacen fallar el lote entero en Postgres): las de un mismo SKU se juntan, la última manda
   const previoDe = new Map(estados.map((e) => [`${e.marketplace_id}|${e.sku}`, e as unknown as Record<string, unknown>]))
-  const completas = filasEstado.map((f) => ({ ...(previoDe.get(`${f.marketplace_id}|${f.sku}`) ?? {}), ...f }))
+  const unaPorSku = new Map<string, Record<string, unknown>>()
+  for (const f of filasEstado) {
+    const k = `${f.marketplace_id}|${f.sku}`
+    unaPorSku.set(k, { ...(unaPorSku.get(k) ?? previoDe.get(k) ?? {}), ...f })
+  }
+  const completas = [...unaPorSku.values()]
+  let sinGuardar = 0
   for (let i = 0; i < completas.length; i += 200) {
-    const { error: e } = await s.from('bb_estado').upsert(completas.slice(i, i + 200), { onConflict: 'connection_id,marketplace_id,sku' })
+    const trozo = completas.slice(i, i + 200)
+    let { error: e } = await s.from('bb_estado').upsert(trozo, { onConflict: 'connection_id,marketplace_id,sku' })
+    // Un corte de la base: se reintenta una vez
     if (e) {
+      await new Promise((r) => setTimeout(r, 2_000))
+      ;({ error: e } = await s.from('bb_estado').upsert(trozo, { onConflict: 'connection_id,marketplace_id,sku' }))
+    }
+    if (e) {
+      sinGuardar += trozo.length
       res.errores.push(`guardar estado: ${e.message}`)
       console.error('[buybox] guardar estado', e.message)
     }
+  }
+  // BLINDAJE: si se han mandado precios a Amazon y no se ha podido apuntar, la siguiente pasada no sabría qué se mandó ni cuándo: 15 min sin
+  // escribir en esta cuenta (en memoria: la base no responde), para no repetir cambios a ciegas
+  if (sinGuardar > 0 && res.cambios > 0) {
+    const hasta = Date.now() + 15 * 60_000
+    frenoEnMemoria.set(connectionId, { hasta, motivo: `No se pudo guardar en la base lo que se mandó a Amazon (${res.cambios} precios): 15 min sin escribir para no repetir cambios` })
+    res.frenada = true
   }
   if (eventos.length > 0) {
     for (let i = 0; i < eventos.length; i += 500) {
