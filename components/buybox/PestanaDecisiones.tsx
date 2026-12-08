@@ -70,14 +70,14 @@ export function PestanaDecisiones({ filas, porEuro, cliente, cuentas, onIr }: { 
     <div className="min-w-0 space-y-4">
       <p className="rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-4 py-3 text-[13px] leading-[1.6] text-[var(--ls-t2)]">
         De <b className="text-[var(--ls-t1)]">{entero(r.leidas)}</b> productos leídos, la Buy Box es nuestra en el <b className="text-[var(--ls-t1)]">{pct(pctBB, 1)}</b>.{' '}
-        <b className="text-[var(--ls-t1)]">{entero(r.ganables.length)}</b> se pueden ganar sin bajar del suelo{r.apagados ? <> (<b className="text-[var(--ls-t1)]">{entero(r.apagados)}</b> con el dinámico apagado)</> : null};{' '}
+        <b className="text-[var(--ls-t1)]">{entero(r.ganables.length)}</b> se pueden ganar sin bajar del suelo{r.apagados ? (r.apagados === r.ganables.length && r.apagados > 1 ? ' (todas con el dinámico apagado)' : <> (<b className="text-[var(--ls-t1)]">{entero(r.apagados)}</b> con el dinámico apagado)</>) : null};{' '}
         <b className="text-[var(--ls-t1)]">{entero(r.sinRemedio)}</b> no tienen remedio con el margen de hoy{r.noEsPrecio ? <>, y en <b className="text-[var(--ls-t1)]">{entero(r.noEsPrecio)}</b> ya somos los más baratos: ahí no es el precio</> : null}.{' '}
         {r.huecos.length > 0 && <>En <b className="text-[var(--ls-t1)]">{entero(r.huecos.length)}</b> de las nuestras se puede subir el precio sin perderla. </>}
         {r.perdiendo > 0 && <><b style={{ color: COLOR_ESTADO.rojo }}>{entero(r.perdiendo)}</b> se venden con pérdidas.</>}
       </p>
 
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Cifra i={0} icono={Target} tono={r.ganables.length ? 'verde' : undefined} etiqueta="Ganables con margen" valor={entero(r.ganables.length)} nota={<>{entero(r.apagados)} sin dinámico{margenGanables != null ? <> · margen medio si se ganan <b className="text-[var(--ls-t1)]">{eur(margenGanables)}</b>/ud</> : null}</>} />
+        <Cifra i={0} icono={Target} tono={r.ganables.length ? 'verde' : undefined} etiqueta="Ganables con margen" valor={entero(r.ganables.length)} nota={<>{r.apagados === r.ganables.length && r.apagados > 1 ? 'todas sin dinámico' : `${entero(r.apagados)} sin dinámico`}{margenGanables != null ? <> · margen medio si se ganan <b className="text-[var(--ls-t1)]">{eur(margenGanables)}</b>/ud</> : null}</>} />
         <Cifra i={1} icono={TrendingUp} tono={r.huecos.length ? 'azul' : undefined} etiqueta="Subir sin perderla" valor={entero(r.huecos.length)} nota={subidaMedia != null ? <>subida media <b className="text-[var(--ls-t1)]">{pct(subidaMedia, 1)}</b> · {entero(r.huecos.filter((x) => x.h.yaLoSube).length)} ya los sube el motor</> : 'Ninguna nuestra con el rival bastante por encima'} />
         <Cifra i={2} icono={OctagonAlert} tono={r.perdiendo ? 'rojo' : 'verde'} etiqueta="Con pérdidas" valor={entero(r.perdiendo)} nota={r.perdiendo ? 'Con stock y un precio que pierde dinero' : 'Ninguno: todos dejan algo'} />
         <Cifra i={3} icono={Shuffle} tono={r.reparto ? 'violeta' : undefined} etiqueta="Se la reparte hoy" valor={entero(r.reparto)} nota="Amazon nos la da entre el 20 y el 80 % de las lecturas de hoy" />

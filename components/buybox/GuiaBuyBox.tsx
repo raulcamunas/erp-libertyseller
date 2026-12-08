@@ -68,7 +68,7 @@ export function GuiaBuyBox({ compacto = false }: { compacto?: boolean }) {
           {compacto ? null : 'Guía'}
         </Boton>
         {pendientes > 0 && (
-          <span aria-label={`${pendientes} novedades sin ver`} className="pointer-events-none absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10.5px] font-bold leading-none text-white shadow" style={{ background: 'var(--ls-mod-marketing)' }}>
+          <span aria-label={pendientes === 1 ? '1 novedad sin ver' : `${pendientes} novedades sin ver`} className="pointer-events-none absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10.5px] font-bold leading-none text-white shadow" style={{ background: 'var(--ls-mod-marketing)' }}>
             {pendientes > 9 ? '9+' : pendientes}
           </span>
         )}
