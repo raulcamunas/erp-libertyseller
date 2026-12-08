@@ -6,6 +6,8 @@ import { conMemoria } from '@/lib/plataforma/memoria'
 import { repartirAvisos } from '@/lib/plataforma/avisos-del-panel'
 import { responsablesDeClientes } from '@/lib/cuentas/datos'
 import { marketplaceById, paisesEnTexto } from '@/lib/types/amazon'
+import { esGanable } from './decisiones'
+import type { FilaBB } from './tipos-ui'
 
 /**
  * BUY BOX · TODOS LOS CLIENTES A VISTA DE PÁJARO (la pantalla de inicio del módulo, sin cliente en la URL). Una tarjeta por cliente con su % de
@@ -35,8 +37,8 @@ async function cifrasDeCliente(s: Servicio, amazonClientId: string) {
   if (ids.length === 0) return null
   const [{ data: cfgs }, estados, { count: dinamicos }, eventos] = await Promise.all([
     s.from('bb_config').select('connection_id, vigilar, modo, mercados').in('connection_id', ids),
-    todas<{ buybox: string | null; leido_at: string | null; precio_ganar: number | null; suelo_calc: number | null; margen_ganar: number | null; margen_actual_pct: number | null; marketplace_id: string }>((d) =>
-      s.from('bb_estado').select('buybox, leido_at, precio_ganar, suelo_calc, margen_ganar, margen_actual_pct, marketplace_id').in('connection_id', ids).not('leido_at', 'is', null).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999)),
+    todas<{ buybox: string | null; leido_at: string | null; precio_ganar: number | null; suelo_calc: number | null; margen_ganar: number | null; margen_actual_pct: number | null; marketplace_id: string; stock: number | null; precio_nuestro: number | null }>((d) =>
+      s.from('bb_estado').select('buybox, leido_at, precio_ganar, suelo_calc, margen_ganar, margen_actual_pct, marketplace_id, stock, precio_nuestro').in('connection_id', ids).not('leido_at', 'is', null).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999)),
     s.from('bb_productos').select('sku', { count: 'exact', head: true }).in('connection_id', ids).eq('dinamico', true),
     todas<{ tipo: string }>((d) => s.from('bb_eventos').select('tipo').in('connection_id', ids).in('tipo', ['gana', 'pierde', 'precio', 'fallo']).gte('at', new Date(Date.now() - 86_400_000).toISOString()).order('id').range(d, d + 999), 10_000),
   ])
@@ -45,7 +47,11 @@ async function cifrasDeCliente(s: Servicio, amazonClientId: string) {
   const simulando = config.some((c) => c.vigilar && c.modo === 'simulacion')
   const nuestras = estados.filter((e) => e.buybox === 'nuestra').length
   const perdidas = estados.filter((e) => e.buybox === 'de_otro' || e.buybox === 'nadie')
-  const ganables = perdidas.filter((e) => e.precio_ganar != null && e.suelo_calc != null && Number(e.precio_ganar) >= Number(e.suelo_calc) && (num(e.margen_ganar) ?? -1) > 0).length
+  // El mismo criterio que dentro del cliente (lib/buybox/decisiones.ts): con stock y ganándola BAJANDO, no subiendo
+  const ganables = perdidas.filter((e) => esGanable({
+    buybox: e.buybox as FilaBB['buybox'], stock: Number(e.stock ?? 0), precio: num(e.precio_nuestro),
+    precioGanar: num(e.precio_ganar), suelo: num(e.suelo_calc), margenGanar: num(e.margen_ganar),
+  })).length
   const margenes = estados.map((e) => num(e.margen_actual_pct)).filter((x): x is number => x != null)
   const ultima = estados.reduce<string | null>((m, e) => (e.leido_at && (!m || e.leido_at > m) ? e.leido_at : m), null)
   const paises = [...new Set(estados.map((e) => e.marketplace_id))].map((m) => marketplaceById(m)?.countryCode ?? m.slice(0, 2))
