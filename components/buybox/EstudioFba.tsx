@@ -243,7 +243,7 @@ function Tarjeta({ f, i }: { f: FilaEstudio; i: number }) {
       </div>
 
       <div className="grid grid-cols-2 gap-px border-y border-[var(--ls-linea)] bg-[var(--ls-linea)] sm:grid-cols-4">
-        <Dato icono={Package} etiqueta="Mandar" valor={`${entero(f.mandar)} uds`} nota={f.diasEnVender != null ? `se venden en ~${entero(f.diasEnVender)} ${f.diasEnVender === 1 ? 'día' : 'días'}` : `para ${entero(f.udsMesFba)} uds/mes`} />
+        <Dato icono={Package} etiqueta="Mandar" valor={f.mandar > 0 ? `${entero(f.mandar)} uds` : 'Nada'} nota={f.mandar === 0 ? 'no compensa' : f.diasEnVender != null ? `se venden en ~${entero(f.diasEnVender)} ${f.diasEnVender === 1 ? 'día' : 'días'}` : `para ${entero(f.udsMesFba)} uds/mes`} />
         <Dato icono={TrendingUp} etiqueta="Precio con FBA" valor={dinero(f.precioFba, f.moneda)} nota={f.sueloFba != null ? `suelo ${dinero(f.sueloFba, f.moneda)}` : ''} />
         <Dato icono={Truck} etiqueta="Buy Box" valor={`~${Math.round(f.cuota * 100)} %`} nota={f.cuotaHoy != null ? `hoy ${pct(f.cuotaHoy * 100, 0)}` : 'hoy, sin dato'} />
         <Dato icono={Eye} etiqueta="Visitas/mes" valor={f.visitasMes != null ? entero(f.visitasMes) : '—'} nota={f.conversion != null ? `convierte ${pct(f.conversion * 100, 1)}` : ''} />
@@ -254,12 +254,12 @@ function Tarjeta({ f, i }: { f: FilaEstudio; i: number }) {
         <Barra texto="Con FBA" valor={f.gananciaMesFba} max={maxBarra} moneda={f.moneda} color={color} detalle={`${entero(f.udsMesFba)} uds × ${dinero(f.margenFbaUd, f.moneda)}`} />
       </div>
 
-      <p className="mx-4 mb-2.5 flex flex-wrap items-center gap-x-1.5 rounded-[10px] px-3 py-2 text-[12px] text-[var(--ls-t2)]" style={{ background: mezcla(color, 8) }}>
+      {f.mandar > 0 && f.gananciaEnvio > 0 && <p className="mx-4 mb-2.5 flex flex-wrap items-center gap-x-1.5 rounded-[10px] px-3 py-2 text-[12px] text-[var(--ls-t2)]" style={{ background: mezcla(color, 8) }}>
         <PackageCheck className="h-3.5 w-3.5 shrink-0" style={{ color }} />
         Este envío: <b className="tabular-nums text-[var(--ls-t1)]">{entero(f.mandar)} uds → {dinero(f.gananciaEnvio, f.moneda, 0)}</b>
         {f.diasEnVender != null && <span className="text-[var(--ls-t3)]">en ~{entero(f.diasEnVender)} {f.diasEnVender === 1 ? 'día' : 'días'}</span>}
         {f.diasEnVenderHoy != null && <span className="text-[var(--ls-t4)]">· por FBM, ~{f.diasEnVenderHoy >= 60 ? `${entero(f.diasEnVenderHoy / 30)} meses` : `${entero(f.diasEnVenderHoy)} días`}</span>}
-      </p>
+      </p>}
 
       <ul className="space-y-1 px-4 pb-3 text-[12.5px] leading-[1.45] text-[var(--ls-t2)]">
         {(abierta ? f.razones : f.razones.slice(0, 2)).filter((r) => !/^Este envío/.test(r)).map((r) => <li key={r} className="flex gap-2"><span className="mt-[7px] h-1 w-1 shrink-0 rounded-full" style={{ background: color }} />{legible(r)}</li>)}
