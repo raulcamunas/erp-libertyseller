@@ -238,6 +238,8 @@ export interface ResultadoPasada {
 
 const ultimaFoep = new Map<string, number>()
 const ultimaTarifa = new Map<string, number>()
+/** Los motivos por los que Amazon no da la tarifa «si fuera FBA» ya contados: cada uno sale UNA vez por país y arranque (si se repite siempre, no es una avería) */
+const motivosTarifaVistos = new Set<string>()
 
 interface FilaEstado {
   marketplace_id: string; sku: string; asin: string | null; moneda: string | null
@@ -524,8 +526,9 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
               try {
                 const t2 = await leerTarifas(conexion.credenciales, { marketplaceId: mkt, peticiones: fbm })
                 for (const [sku, x] of t2.porSku) { const a = tarifaDe.get(sku); if (a && Number(x.fba) > 0) a.fbaSiFba = x.fba }
-                if (t2.fallos.length > 0) {
-                  const f0 = t2.fallos[0]
+                const f0 = t2.fallos.find((f) => !motivosTarifaVistos.has(`${mkt}|${f.codigo}`))
+                if (f0) {
+                  motivosTarifaVistos.add(`${mkt}|${f0.codigo}`)
                   res.errores.push(`${mkt} tarifa FBA de ${t2.fallos.length} FBM: Amazon dice ${f0.codigo} (${f0.mensaje.slice(0, 120)})`)
                 }
               } catch (e) {
