@@ -1,11 +1,12 @@
 import 'server-only'
 import { createServiceClient } from '@/lib/supabase/service'
 import { conexionDeTrabajo } from '@/lib/plataforma/amazon/conexion'
-import { leerOfertas, leerFoep, MAX_SKUS_OFERTAS, MAX_SKUS_FOEP } from '@/lib/plataforma/buybox/api'
+import { leerOfertas, leerFoep, rolDenegado, MAX_SKUS_OFERTAS, MAX_SKUS_FOEP } from '@/lib/plataforma/buybox/api'
 import { leerLoteOfertas, leerLoteFoep } from '@/lib/plataforma/buybox/lectura'
 import type { CanalOferta } from '@/lib/plataforma/buybox/tipos'
 import { leerTarifas, MAX_SKUS_TARIFAS, type PeticionTarifa } from '@/lib/plataforma/amazon/tarifas'
 import { fijarLimitesPrecio } from '@/lib/amazon/sp-api'
+import { bucketFor } from '@/lib/amazon/throttle'
 import { AmazonApiError } from '@/lib/amazon/errors'
 import { IVA_DE_PAIS } from '@/lib/ventas/panel'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
@@ -13,7 +14,7 @@ import { marketplaceById } from '@/lib/types/amazon'
 import { envioDeUnPedido, type PerfilEnvio } from '@/lib/ventas/envio'
 import { perfilesDeEnvioDeCuenta } from '@/lib/ventas/panel-servidor'
 import {
-  barreraEscritura, compararCanales, decidir, margenA, proximaLectura, REGLAS_POR_DEFECTO,
+  barreraEscritura, compararCanales, decidir, FOEP_NO_ELEGIBLE, FOEP_VIGENCIA, foepVigente, margenA, proximaLectura, REGLAS_POR_DEFECTO,
   type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas,
 } from './motor'
 
@@ -23,7 +24,9 @@ import {
  * UNA PASADA POR CUENTA (la llama el cron cada minuto):
  *   1. Siembra: los listings con stock de los países vigilados entran en bb_estado (una vez por hora, sin tocar los que ya están).
  *   2. Lee las ofertas de los SKU a los que les toca (bb_estado.proxima_at), de 20 en 20, con el cupo de Amazon (0,5 por segundo).
- *   3. FOEP: una llamada como mucho (40 SKU) para los dinámicos sin Buy Box o con la Buy Box y sin FOEP reciente (Amazon da una cada 30 s).
+ *   3. FOEP: una llamada como mucho cada 35 s (40 SKU, Amazon da una cada 30 s): primero los dinámicos (sin la Buy Box y con ella) con el FOEP de
+ *      hace más de 30 min; con el cupo que sobra, los demás con stock y SIN la Buy Box cada 6 h (8 dic 2026: para que «Para ganar» sea el precio
+ *      que da Amazon y no una estimación). Mira el lote que se lee y el siguiente para llenar los 40.
  *   4. Comisiones: las que no se sepan o tengan más de 3 días, 20 SKU por llamada (y la tarifa FBA «si fuera FBA» para comparar canales).
  *   5. Decide con el motor puro (motor.ts) y, en «activo», escribe el precio CON el mínimo y el máximo de Amazon = suelo y techo
  *      (una red por si algo se tuerce: Amazon no deja publicar fuera). En «simulación» solo lo apunta.
@@ -248,7 +251,7 @@ const motivosTarifaVistos = new Set<string>()
 interface FilaEstado {
   marketplace_id: string; sku: string; asin: string | null; moneda: string | null
   buybox: string | null; precio_nuestro: number | null; precio_buybox: number | null; vendedor_buybox: string | null; ofertas: Oferta[] | null
-  foep: number | null; foep_at: string | null; fee_ref_pct: number | null; fee_fba: number | null; fee_fba_si_fba: number | null; fee_otras: number | null; fees_at: string | null
+  foep: number | null; foep_at: string | null; foep_estado?: string | null; fee_ref_pct: number | null; fee_fba: number | null; fee_fba_si_fba: number | null; fee_otras: number | null; fees_at: string | null
   canal_nuestro?: string | null; stock?: number | null
   cambiado_at: string | null; subido_at: string | null; buybox_desde: string | null
   decision?: string | null
@@ -468,6 +471,9 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
     // Los dinámicos van en los primeros lotes de su país: si el presupuesto se acaba, que se quede fuera lo que no se juega dinero
     const grupo = [...grupoSinOrden].sort((a, b) => Number(Boolean(prodDe.get(`${mkt}|${b.sku}`)?.dinamico)) - Number(Boolean(prodDe.get(`${mkt}|${a.sku}`)?.dinamico)))
 
+    // El FOEP leído en esta pasada, por SKU (el importe, o null con lo que dijo Amazon): se pide con un lote de adelanto, así que vive en el país
+    const foepDe = new Map<string, { importe: number | null; resultado: string | null }>()
+
     for (let i = 0; i < grupo.length; i += MAX_SKUS_OFERTAS) {
       if (Date.now() - arranque > opciones.presupuestoMs) break
       const lote = grupo.slice(i, i + MAX_SKUS_OFERTAS)
@@ -492,23 +498,42 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         continue
       }
 
-      // ---------- FOEP (una llamada como mucho cada 35 s por cuenta): primero los dinámicos SIN la Buy Box ----------
-      const foepDe = new Map<string, number | null>()
-      const necesitanFoep = lote
-        .filter((est) => Boolean(prodDe.get(`${mkt}|${est.sku}`)?.dinamico) && (!est.foep_at || ahora - Date.parse(est.foep_at) > 30 * 60_000))
-        .sort((a, b) => Number(lectura.porSku.get(a.sku)?.buybox === 'nuestra') - Number(lectura.porSku.get(b.sku)?.buybox === 'nuestra'))
-        .map((e) => e.sku).slice(0, MAX_SKUS_FOEP)
-      if (necesitanFoep.length > 0 && ahora - (ultimaFoep.get(connectionId) ?? 0) > 35_000) {
+      // ---------- FOEP (una llamada como mucho cada 35 s por cuenta): primero los dinámicos, luego los que no tienen la Buy Box ----------
+      // Prioridad (menor = antes): 0 dinámico sin la Buy Box, 1 dinámico con ella, 2 el resto con stock y sin la Buy Box. null = no le hace falta
+      const prioridadFoep = (est: FilaEstado): number | null => {
+        if (foepDe.has(est.sku)) return null
+        const edad = est.foep_at ? ahora - Date.parse(est.foep_at) : Infinity
+        // Del lote que se acaba de leer, lo de ahora; del siguiente, lo de la última lectura
+        const bb = lectura.porSku.get(est.sku)?.buybox ?? est.buybox
+        if (prodDe.get(`${mkt}|${est.sku}`)?.dinamico) return edad > FOEP_VIGENCIA.pedirDinamicoMs ? (bb === 'nuestra' ? 1 : 0) : null
+        const l = listingDe.get(`${mkt}|${est.sku}`)
+        const stock = l ? Number(l.quantity ?? 0) + Number(l.fba_fulfillable_quantity ?? 0) : Number(est.stock ?? 0)
+        if (!(stock > 0) || (bb !== 'de_otro' && bb !== 'nadie')) return null
+        return edad > FOEP_VIGENCIA.pedirRestoMs ? 2 : null
+      }
+      const necesitanFoep = grupo.slice(i, i + 2 * MAX_SKUS_OFERTAS)
+        .map((est) => ({ est, pr: prioridadFoep(est) }))
+        .filter((x): x is { est: FilaEstado; pr: number } => x.pr != null)
+        // A igual prioridad, el que nunca se ha leído y luego el más antiguo
+        .sort((a, b) => a.pr - b.pr || (a.est.foep_at ? Date.parse(a.est.foep_at) : 0) - (b.est.foep_at ? Date.parse(b.est.foep_at) : 0))
+        .map((x) => x.est.sku).slice(0, MAX_SKUS_FOEP)
+      // Sin esperar nunca: si el cupo de Amazon no tiene la ficha (otra parte del ERP la ha gastado) o la cuenta no tiene el rol, otra vez será
+      const cupoFoep = bucketFor(connectionId, 'getFeaturedOfferExpectedPriceBatch').availableTokens >= 1
+      if (necesitanFoep.length > 0 && cupoFoep && !rolDenegado(connectionId, 'getFeaturedOfferExpectedPriceBatch')
+        && Date.now() - (ultimaFoep.get(connectionId) ?? 0) > 35_000 && Date.now() - arranque < opciones.presupuestoMs * 0.85) {
         ultimaFoep.set(connectionId, Date.now())
         try {
-          const r = await leerFoep(conexion.credenciales, { marketplaceId: mkt, skus: necesitanFoep })
+          const r = await leerFoep(conexion.credenciales, { marketplaceId: mkt, skus: necesitanFoep, maxIntentos: 1 })
           const lf = leerLoteFoep(r.datos, necesitanFoep, { nuestroSellerId: conexion.sellingPartnerId })
           for (const sku of necesitanFoep) {
             const f = lf.porSku.get(sku)
-            foepDe.set(sku, f?.estado === 'disponible' ? f.importe : null)
+            // Un fallo de ese SKU (no un «no hay precio») no se apunta: se vuelve a pedir en la siguiente
+            if (f) foepDe.set(sku, { importe: f.estado === 'disponible' ? f.importe : null, resultado: f.resultado })
           }
         } catch (e) {
-          res.errores.push(`${mkt} FOEP: ${String((e as Error)?.message ?? e).slice(0, 160)}`)
+          // Límite de Amazon: se espera un rato sin ensuciar los errores de la pasada (pasa si otra parte del ERP pide FOEP a la vez)
+          if (e instanceof AmazonApiError && (e.httpStatus === 429 || e.kind === 'limite')) ultimaFoep.set(connectionId, Date.now() + 90_000)
+          else res.errores.push(`${mkt} FOEP: ${String((e as Error)?.message ?? e).slice(0, 160)}`)
         }
       }
 
@@ -610,7 +635,14 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         const canal: Canal = lo.canalPropio !== 'desconocido' ? (lo.canalPropio as Canal) : canalDe(l?.fulfillment_channel_code)
         // Una oferta FBA sin su tarifa FBA (leída como FBM): mientras se vuelve a pedir, la «si fuera FBA» que sí se leyó
         if (canal === 'FBA' && !(Number(com.fba) > 0) && Number(com.fbaSiFba) > 0) com.fba = com.fbaSiFba
-        const foep = foepDe.has(est.sku) ? foepDe.get(est.sku)! : num(est.foep)
+        // Lo que se guarda: lo leído ahora o lo que ya había. Lo que usa el motor: solo si está vigente (para mover precios, de hace menos de 45 min)
+        const foepLeido = foepDe.get(est.sku)
+        const foep = foepLeido ? foepLeido.importe : num(est.foep)
+        const foepAt = foepLeido ? ahora : est.foep_at ? Date.parse(est.foep_at) : null
+        const vigente = foepVigente(foep, foepAt, ahora, dinamico)
+        // Lo que dijo Amazon sin precio: si es «no puede ser la destacada» y es de las últimas horas, el motor no baja (no serviría de nada)
+        const foepEstado = foepLeido ? (foepLeido.importe != null ? 'disponible' : foepLeido.resultado) : est.foep_estado ?? null
+        const foepNoElegible = Boolean(foepEstado && FOEP_NO_ELEGIBLE.has(foepEstado) && foepAt != null && ahora - foepAt <= FOEP_VIGENCIA.restoMs)
         const costeManualEur = num(p?.coste)
         const cEur = costeManualEur ?? costeEur.get(est.sku) ?? null
         const producto: Producto = {
@@ -632,7 +664,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         const lect: Lectura = {
           precioNuestro, envioNuestro: lo.envioPropio, canalNuestro: canal, hayOferta,
           buybox: lo.buybox as EstadoBuyBox, precioBuybox: lo.precioBuybox, envioBuybox: lo.envioBuybox, canalBuybox: (lo.canalGanador as Canal) ?? null,
-          vendedorBuybox, compartida: lo.compartida ?? ofertas.filter((o) => o.g).length > 1, ofertas, foep, amazonVende: lo.amazon, buyboxMax30: num(est.buybox_max_30), stock, precioOrigen,
+          vendedorBuybox, compartida: lo.compartida ?? ofertas.filter((o) => o.g).length > 1, ofertas, foep: vigente.foep, foepViejo: vigente.viejo, foepNoElegible, amazonVende: lo.amazon, buyboxMax30: num(est.buybox_max_30), stock, precioOrigen,
           propiaAmbigua: lo.propiaAmbigua === true, otraPropiaGana: lo.otraPropiaGana === true,
         }
         // Las del país con el envío de este SKU (el de «Costo de envío» si Ajustes no tiene uno)
@@ -840,7 +872,9 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
           precio_nuestro: precioNuevo, envio_nuestro: lect.envioNuestro, canal_nuestro: canal, hay_oferta: lect.hayOferta,
           buybox: lect.buybox, precio_buybox: lect.precioBuybox, envio_buybox: lect.envioBuybox, canal_buybox: lect.canalBuybox, vendedor_buybox: vendedorBuybox,
           competidores: lo.competidores, competidores_prime: lo.competidoresPrime, precio_min_rival: lo.precioCompetidorMin, amazon_vende: lo.amazon, ofertas,
-          foep, foep_estado: foep != null ? 'disponible' : est.foep_at || foepDe.has(est.sku) ? 'no_disponible' : null, foep_at: foepDe.has(est.sku) ? iso : est.foep_at,
+          foep, foep_at: foepLeido ? iso : est.foep_at,
+          // Con precio, «disponible»; sin él, lo que dijo Amazon (OFFER_NOT_ELIGIBLE, NO_COMPETING_OFFER…): dice por qué no se puede ganar
+          ...(foepLeido ? { foep_estado: foepLeido.importe != null ? 'disponible' : (foepLeido.resultado ?? 'no_disponible').slice(0, 60) } : {}),
           fee_ref_pct: com.refPct, fee_fba: com.fba, fee_fba_si_fba: com.fbaSiFba, fee_otras: com.otras,
           fees_at: t ? iso : tarifaFallida.has(est.sku) ? new Date(ahora - 2 * 86_400_000).toISOString() : est.fees_at,
           suelo_calc: d.limites.suelo, techo_calc: d.limites.techo, precio_ganar: d.ganar.precio,

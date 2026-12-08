@@ -74,7 +74,12 @@ export interface FilaBB {
   competidoresPrime: number | null
   precioMinRival: number | null
   amazonVende: string | null
+  /** FOEP de Amazon vigente y reciente (de menos de 45 min cuando se leyó): con la Buy Box, hasta dónde subir. null si no hay o es de hace horas */
   foep: number | null
+  /** Lo que dijo Amazon la última vez que se le pidió el FOEP: «disponible», o sin precio el motivo (OFFER_NOT_ELIGIBLE, NO_COMPETING_OFFER…) */
+  foepEstado?: string | null
+  /** «Para ganar» es el precio que da Amazon (FOEP), no una estimación con los precios de los rivales */
+  ganarSegunAmazon?: boolean
   precioGanar: number | null
   suelo: number | null
   techo: number | null
@@ -296,6 +301,8 @@ export interface FilaEstudio {
   limitadoPorStock: boolean
   razones: string[]
   riesgos: string[]
+  /** Por FBM al precio que da Amazon (FOEP), si deja margen: la otra forma de ganarla (lib/buybox/estudio-fba.ts) */
+  fbmAmazon?: { precio: number; margenUd: number; udsMes: number; gananciaMes: number } | null
   /** El ASIN ya tiene un SKU por FBA en la cuenta: con stock (no hace falta) o sin él (reponer) */
   yaEnFba: 'con_stock' | 'sin_stock' | null
   /** Keepa: quién se llevó la Buy Box en 30 días */

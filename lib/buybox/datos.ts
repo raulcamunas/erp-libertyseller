@@ -2,7 +2,7 @@ import 'server-only'
 import { createServiceClient } from '@/lib/supabase/service'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { marketplaceById } from '@/lib/types/amazon'
-import { compararCanales, datoDudoso, gananciaMinima, limites, precioParaGanar, type Canal, type Comisiones, type Estrategia, type Lectura, type Oferta, type Producto } from './motor'
+import { compararCanales, datoDudoso, FOEP_NO_ELEGIBLE, FOEP_VIGENCIA, foepVigente, gananciaMinima, limites, precioParaGanar, type Canal, type Comisiones, type Estrategia, type Lectura, type Oferta, type Producto } from './motor'
 import { configDeFila, configPorDefecto, costesDelTablero, hay380, quitarFrenoEnMemoria, reglasConEnvio, reglasDe, type ConfigBB } from './servidor'
 import { perfilesDeEnvioDeCuenta } from '@/lib/ventas/panel-servidor'
 import type { PerfilEnvio } from '@/lib/ventas/envio'
@@ -148,10 +148,15 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
       sueloAuto: p ? p.suelo_auto !== false : true, techoAuto: p ? p.techo_auto !== false : true, margenMinPct: num(p?.margen_min_pct), margenMinEur: num(p?.margen_min_eur),
       coste: coste != null && fxConocido ? Math.round(coste * fx * 100) / 100 : null,
     }
+    // El FOEP con la misma vigencia que usó la pasada al leerlo (lib/buybox/motor.ts, foepVigente)
+    const leidoMs = e.leido_at ? Date.parse(String(e.leido_at)) : Date.now()
+    const foepMs = e.foep_at ? Date.parse(String(e.foep_at)) : null
+    const vig = foepVigente(num(e.foep), foepMs, leidoMs, producto.dinamico)
+    const foepNoElegible = Boolean(e.foep_estado && FOEP_NO_ELEGIBLE.has(String(e.foep_estado)) && foepMs != null && leidoMs - foepMs <= FOEP_VIGENCIA.restoMs)
     const lect: Lectura = {
       precioNuestro: num(e.precio_nuestro), envioNuestro: num(e.envio_nuestro), canalNuestro: canal, hayOferta: e.hay_oferta !== false,
       buybox: (e.buybox as Lectura['buybox']) ?? 'desconocido', precioBuybox: num(e.precio_buybox), envioBuybox: num(e.envio_buybox), canalBuybox: (e.canal_buybox as Canal | null) ?? null,
-      vendedorBuybox: (e.vendedor_buybox as string | null) ?? null, compartida: ofertas.filter((o) => o.g).length > 1, ofertas, foep: num(e.foep), amazonVende: ((e.amazon_vende as Lectura['amazonVende']) ?? 'indeterminado'), buyboxMax30: num(e.buybox_max_30),
+      vendedorBuybox: (e.vendedor_buybox as string | null) ?? null, compartida: ofertas.filter((o) => o.g).length > 1, ofertas, foep: vig.foep, foepViejo: vig.viejo, foepNoElegible, amazonVende: ((e.amazon_vende as Lectura['amazonVende']) ?? 'indeterminado'), buyboxMax30: num(e.buybox_max_30),
     }
     const cmp = e.leido_at ? compararCanales(lect, precioParaGanar(lect, reglas), producto, com, reglas) : null
     // Lo que el motor miraría antes de tocar el precio (también en los que no están en dinámico: así se ve ANTES de encenderlo)
@@ -163,7 +168,10 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
       precio: lect.precioNuestro, buybox: e.leido_at ? lect.buybox : null, precioBuybox: lect.precioBuybox, envioBuybox: lect.envioBuybox, canalBuybox: lect.canalBuybox, vendedorBuybox: lect.vendedorBuybox,
       compartida: lect.compartida,
       competidores: num(e.competidores), competidoresPrime: num(e.competidores_prime), precioMinRival: num(e.precio_min_rival), amazonVende: (e.amazon_vende as string | null) ?? null,
-      foep: lect.foep, precioGanar: num(e.precio_ganar), suelo: num(e.suelo_calc) ?? producto.suelo, techo: num(e.techo_calc) ?? producto.techo, sueloAuto: producto.sueloAuto, techoAuto: producto.techoAuto,
+      // Para subir (con la Buy Box) solo un FOEP reciente; el de hace horas sirve para «Para ganar», no para decir hasta dónde subir
+      foep: vig.viejo ? null : vig.foep, foepEstado: foepNoElegible || e.foep_estado === 'disponible' ? String(e.foep_estado) : null,
+      ganarSegunAmazon: vig.foep != null && lect.buybox !== 'nuestra' && num(e.precio_ganar) != null && Math.abs(num(e.precio_ganar)! - Math.floor(vig.foep * 100 + 1e-6) / 100) < 0.005,
+      precioGanar: num(e.precio_ganar), suelo: num(e.suelo_calc) ?? producto.suelo, techo: num(e.techo_calc) ?? producto.techo, sueloAuto: producto.sueloAuto, techoAuto: producto.techoAuto,
       margenActual: num(e.margen_actual), margenActualPct: num(e.margen_actual_pct), margenGanar: num(e.margen_ganar), margenGanarPct: num(e.margen_ganar_pct),
       decision: (e.decision as string | null) ?? null, objetivo: num(e.precio_objetivo), motivo: (e.motivo as string | null) ?? null,
       leidoAt: (e.leido_at as string | null) ?? null, cambiadoAt: (e.cambiado_at as string | null) ?? null, buyboxDesde: (e.buybox_desde as string | null) ?? null,

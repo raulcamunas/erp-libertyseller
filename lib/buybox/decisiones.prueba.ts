@@ -4,7 +4,7 @@
  */
 import {
   acciones, aEuros, conPerdidas, cuotaDia, curvaMargen, distanciaPct, enReparto, esFiltro, esGanable, esSinRemedio, huecoSubida, margenDe,
-  noEsElPrecio, pasaFiltro, porQueNoEsPrecio, porPais, porRival, tramoDe, tramosDistancia, TODOS_LOS_FILTROS, type FiltroBB,
+  noElegible, noEsElPrecio, pasaFiltro, porQueNoEsPrecio, porPais, porRival, tramoDe, tramosDistancia, TODOS_LOS_FILTROS, type FiltroBB,
 } from './decisiones'
 import { margenA } from './motor'
 import type { FilaBB } from './tipos-ui'
@@ -117,6 +117,13 @@ console.log('\n=== filtros ===')
   ok('sin precio nuestro: no se sabe', !noEsElPrecio(F({ buybox: 'nadie', precio: null, precioGanar: 25 })))
   ok('la curva no los cuenta', curvaMargen([arriba], 'pct').candidatos === 0 && curvaMargen([ganable], 'pct').candidatos === 1)
   ok('por rival: cuántas nos quita sin ser más barato', porRival([F({ buybox: 'de_otro', vendedorBuybox: 'R9', precioGanar: null, precioBuybox: 22 }), F({ buybox: 'de_otro', vendedorBuybox: 'R9', precioGanar: 18 })])[0]?.noEsPrecio === 1)
+  // Amazon (FOEP) dice que la oferta no puede ser la destacada (8 dic 2026): ni ganable ni sin remedio, aunque el precio diga otra cosa
+  const noDest = { ...ganable, foepEstado: 'OFFER_NOT_ELIGIBLE' }
+  ok('«no puede ser la destacada»: no es el precio, ni ganable ni sin remedio', noElegible(noDest) && noEsElPrecio(noDest) && !esGanable(noDest) && !esSinRemedio({ ...sinRem, foepEstado: 'OFFER_NOT_FOUND' }) && pasaFiltro(noDest, 'no_es_precio'))
+  ok('… y el porqué lo dice Amazon (manda sobre «no aparece»)', porQueNoEsPrecio({ ...noDest, precioOrigen: 'listing' }) === 'no_elegible')
+  ok('«disponible» o sin competencia no cambian nada', !noElegible({ foepEstado: 'disponible' }) && !noElegible({ foepEstado: 'NO_COMPETING_OFFER' }) && !noElegible({}) && esGanable({ ...ganable, foepEstado: 'disponible' }))
+  ok('con la Buy Box nuestra, no aplica', !noEsElPrecio(F({ foepEstado: 'OFFER_NOT_ELIGIBLE' })))
+  ok('la tarjeta lo cuenta aparte', acciones([noDest]).find((x) => x.id === 'no_es_precio')?.cifra === '1 que Amazon dice que no pueden ser la destacada')
   const muestra = [F(), ganable, sinRem, perdida, F({ coste: null }), F({ dinamico: true }), F({ diaLecturas: 10, diaGanadas: 5 }), F({ buybox: 'nadie' }), F({ buybox: null }), arriba]
   const esperado: Record<FiltroBB, number> = { todos: 10, nuestra: 5, otro: 4, ganables: 2, sin_remedio: 1, dinamicos: 1, sin_coste: 1, revisar: 0, ganables_apagados: 2, hueco: 5, reparto: 1, perdiendo: 1, no_es_precio: 1 }
   const real = Object.fromEntries(TODOS_LOS_FILTROS.map((k) => [k, muestra.filter((f) => pasaFiltro(f, k)).length]))
@@ -239,6 +246,7 @@ console.log('\n=== al azar: 50.000 filas (lo que nunca puede pasar) ===')
       margenActual: talVez(Math.round((az() * 20 - 5) * 100) / 100, 0.2), coste: talVez(5, 0.1), dinamico: az() < 0.4, estrategia: de(['ganar', 'igualar', 'solo_subir', 'agresiva', 'margen'] as const),
       dudoso: az() < 0.05 ? 'raro' : null, decision: az() < 0.03 ? 'revisar' : null, diaLecturas: lect, diaGanadas: Math.floor(az() * (lect + 2)),
       vendedorBuybox: de(['R1', 'R2', 'R3', null]), canalBuybox: de(['FBA', 'FBM', null] as const),
+      foepEstado: de([null, null, null, 'disponible', 'OFFER_NOT_ELIGIBLE', 'NO_COMPETING_OFFER', 'ASIN_NOT_ELIGIBLE']),
       feeRefPct: talVez(de([0.07, 0.15, 0.2]), 0.05), feeFba: canal === 'FBA' ? talVez(3, 0.1) : null,
       calc: { ivaPct: de([0, 19, 20, 21]), comisionesConIva: az() < 0.3, envioFbm: canal === 'FBM' ? talVez(3.5, 0.3) : null, envioCobrado: canal === 'FBM' ? de([0, 0, 2.99, 3.5]) : 0, tasaDigital: de([0, 0.02, 0.03]), otras: de([0, 0, 0.5]), costeLocal: talVez(Math.round(precio * (0.2 + az() * 0.6) * 100) / 100, 0.1) },
     })
@@ -260,6 +268,8 @@ console.log('\n=== al azar: 50.000 filas (lo que nunca puede pasar) ===')
     if (esGanable(f) && f.precio != null && f.precioGanar! > f.precio + 0.005) malos.push(`ganable subiendo el precio: ${f.sku} ${f.precio} → ${f.precioGanar}`)
     if (pasaFiltro(f, 'ganables_apagados') && (!esGanable(f) || f.dinamico)) malos.push(`ganable apagado mal: ${f.sku}`)
     if (esGanable(f) && !(f.stock > 0)) malos.push(`ganable sin stock: ${f.sku}`)
+    if (noElegible(f) && (esGanable(f) || esSinRemedio(f))) malos.push(`ganable o sin remedio y Amazon dice que no puede ser la destacada: ${f.sku}`)
+    if (noElegible(f) && (f.buybox === 'de_otro' || f.buybox === 'nadie') && f.precio != null && f.precio > 0 && !noEsElPrecio(f)) malos.push(`no elegible fuera de «no es el precio»: ${f.sku}`)
     const d = distanciaPct(f)
     if (d != null && !Number.isFinite(d)) malos.push(`distancia no finita: ${f.sku}`)
     if (malos.length > 15) break

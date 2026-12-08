@@ -14,7 +14,7 @@ import type { Oferta } from '@/lib/buybox/motor'
 import { bandera, cx, dinero, EstadoBuyBox, hace, Interruptor, MargenTexto, NombreVendedor, nombrePais, Pastilla, pct, urlOfertas, urlProducto, urlVendedor, useTextoMotor, useVendedor, Valoracion } from './piezas'
 import { FilaEvento } from './PestanaRegistro'
 import { HistorialProducto } from './HistorialProducto'
-import { cuotaDia, distanciaPct, enReparto, FILTROS_DECIDIR, huecoSubida, noEsElPrecio, pasaFiltro, porQueNoEsPrecio, TEXTO_FILTRO, TEXTO_POR_QUE, TODOS_LOS_FILTROS, type FiltroBB, type Hueco } from '@/lib/buybox/decisiones'
+import { cortoEnLinea, cuotaDia, distanciaPct, enReparto, FILTROS_DECIDIR, huecoSubida, noEsElPrecio, pasaFiltro, porQueNoEsPrecio, TEXTO_FILTRO, TEXTO_POR_QUE, TODOS_LOS_FILTROS, type FiltroBB, type Hueco } from '@/lib/buybox/decisiones'
 
 type Filtro = FiltroBB
 /** Lo que significa cada filtro «para decidir», debajo de los filtros cuando está puesto */
@@ -287,10 +287,12 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar, inicial }
                         </>
                       ) : (
                         noEsElPrecio(f) ? (
-                          <span className="text-[12px] text-[var(--ls-t3)]" title={`No es el precio: ${TEXTO_POR_QUE[porQueNoEsPrecio(f)].largo}`}>no es el precio<span className="block text-[11px] text-[var(--ls-t4)]">{TEXTO_POR_QUE[porQueNoEsPrecio(f)].corto.toLowerCase()}</span></span>
+                          <span className="text-[12px] text-[var(--ls-t3)]" title={`No es el precio: ${TEXTO_POR_QUE[porQueNoEsPrecio(f)].largo}`}>no es el precio<span className="block text-[11px] text-[var(--ls-t4)]">{cortoEnLinea(porQueNoEsPrecio(f))}</span></span>
                         ) : (
                           <>
-                            <span className="block tabular-nums text-[var(--ls-t1)]">{dinero(f.precioGanar, f.moneda)}</span>
+                            <span className="block tabular-nums text-[var(--ls-t1)]" title={f.ganarSegunAmazon ? 'Es el precio que da Amazon (FOEP): a ese precio o menos, la destacada sería la nuestra' : 'Estimado con los precios de los rivales (Amazon no ha dado el FOEP de esta oferta)'}>
+                              {dinero(f.precioGanar, f.moneda)}{f.ganarSegunAmazon && <span className="ml-1 align-[1px] text-[10px] font-semibold uppercase tracking-wide text-[var(--ls-e-azul)]">Amazon</span>}
+                            </span>
                             <MargenTexto importe={f.margenGanar} pctV={f.margenGanarPct} moneda={f.moneda} className="text-[11.5px]" />
                           </>
                         )
@@ -493,7 +495,7 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
 
         <div className="grid grid-cols-3 gap-2">
           <Dato t="Nuestro precio" v={dinero(f.precio, f.moneda)} />
-          <Dato t={f.buybox === 'nuestra' ? 'Hasta dónde subir (FOEP)' : 'Para ganar'} v={f.buybox === 'nuestra' ? dinero(f.foep, f.moneda) : dinero(f.precioGanar, f.moneda)} />
+          <Dato t={f.buybox === 'nuestra' ? 'Hasta dónde subir (FOEP)' : f.ganarSegunAmazon ? 'Para ganar (lo da Amazon)' : 'Para ganar (estimado)'} v={f.buybox === 'nuestra' ? dinero(f.foep, f.moneda) : dinero(f.precioGanar, f.moneda)} />
           {/* El precio de la Buy Box sin el envío del que la tiene: con él se ve por qué «Para ganar» puede quedar por encima (gana el precio puesto en casa) */}
           <Dato t="Buy Box" v={<>{dinero(f.precioBuybox, f.moneda)}{f.envioBuybox ? <span className="ml-1 text-[11.5px] font-normal text-[var(--ls-t3)]">+ {dinero(f.envioBuybox, f.moneda)} envío</span> : null}</>} />
           <Dato t="Margen hoy" v={<MargenTexto importe={f.margenActual} pctV={f.margenActualPct} moneda={f.moneda} />} />

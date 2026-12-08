@@ -194,6 +194,8 @@ async function leerEstudio(amazonClientId: string): Promise<RespuestaEstudio> {
       conversionCuenta: conversionDe.get(f.connectionId) ?? null,
       costeLlevar: Math.round(Number(cfg.costeLlevarFba ?? 0) * fx * 100) / 100,
       coberturaDias: cfg.coberturaFbaDias || 45,
+      // «Para ganar» de nuestra oferta FBM cuando es el precio que da Amazon (FOEP): la otra forma de ganarla, sin mandar nada
+      foepFbm: f.canal === 'FBM' && f.ganarSegunAmazon ? f.precioGanar : null,
     })
     if (e.veredicto === 'sin_datos') { apuntar(e.razones[0] ?? 'Faltan datos'); continue }
     const yaFba = fbaDeAsin.has(`${f.connectionId}|${f.mkt}|${f.asin}`) ? 'sin_stock' as const : null

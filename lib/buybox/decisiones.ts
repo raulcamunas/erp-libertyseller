@@ -19,7 +19,7 @@
  * Los euros se suman en EUROS: cada fila va en la moneda de su país y `porEuro` (unidades de cada moneda por 1 €) la convierte.
  * Sin tipo de cambio de una moneda, sus importes no se suman (se cuentan los productos, pero no su dinero).
  */
-import { margenA, type Margen } from './motor'
+import { FOEP_NO_ELEGIBLE, margenA, type Margen } from './motor'
 import type { FilaBB } from './tipos-ui'
 
 export type FiltroBB =
@@ -64,8 +64,12 @@ const ganarPorEncima = (f: Pick<F, 'precio' | 'precioGanar'>) => f.precio != nul
  * Bajar no la traería. Antes contaban como «ganables» con el margen de un precio más alto que el nuestro (8 dic 2026: ShoesF 161, ARGI 19,
  * con márgenes de 25–35 €/ud que no existen).
  */
-export function noEsElPrecio(f: Pick<F, 'buybox' | 'precio' | 'precioGanar' | 'precioBuybox' | 'envioBuybox' | 'calc'>): boolean {
+/** Amazon (al pedirle el FOEP) dice que esta oferta no puede ser la destacada a ningún precio */
+export const noElegible = (f: { foepEstado?: string | null }) => Boolean(f.foepEstado && FOEP_NO_ELEGIBLE.has(f.foepEstado))
+
+export function noEsElPrecio(f: Pick<F, 'buybox' | 'precio' | 'precioGanar' | 'precioBuybox' | 'envioBuybox' | 'calc' | 'foepEstado'>): boolean {
   if (!sinLaBuyBox(f) || f.precio == null || !(f.precio > 0)) return false
+  if (noElegible(f)) return true
   if (f.precioGanar != null) return ganarPorEncima(f)
   if (f.buybox !== 'de_otro') return false
   const d = distanciaPct(f)
@@ -73,12 +77,20 @@ export function noEsElPrecio(f: Pick<F, 'buybox' | 'precio' | 'precioGanar' | 'p
 }
 
 /** Por qué no es el precio: Amazon no devuelve nuestra oferta (precio sacado del listing), nadie la tiene, o la tiene otro más caro */
-export type PorQueNoEsPrecio = 'no_aparece' | 'nadie' | 'otro'
-export function porQueNoEsPrecio(f: Pick<F, 'buybox' | 'precioOrigen'>): PorQueNoEsPrecio {
+export type PorQueNoEsPrecio = 'no_elegible' | 'no_aparece' | 'nadie' | 'otro'
+export function porQueNoEsPrecio(f: Pick<F, 'buybox' | 'precioOrigen'> & { foepEstado?: string | null }): PorQueNoEsPrecio {
+  // Lo dice Amazon: manda sobre lo que se deduce de las ofertas
+  if (noElegible(f)) return 'no_elegible'
   if (f.precioOrigen === 'listing') return 'no_aparece'
   return f.buybox === 'nadie' ? 'nadie' : 'otro'
 }
+/** El texto corto en minúscula para ir detrás de otro («no es el precio · amazon…» no: «Amazon» se queda con mayúscula) */
+export const cortoEnLinea = (p: PorQueNoEsPrecio) => { const c = TEXTO_POR_QUE[p].corto; return c.startsWith('Amazon') ? c : c.charAt(0).toLowerCase() + c.slice(1) }
 export const TEXTO_POR_QUE: Record<PorQueNoEsPrecio, { corto: string; largo: string }> = {
+  no_elegible: {
+    corto: 'Amazon dice que no puede ser la destacada',
+    largo: 'Al pedirle el precio para ganar (FOEP), Amazon contesta que esta oferta no puede ser la destacada a ningún precio: suele ser una oferta inactiva o sin unidades vendibles, o un producto que no admite Buy Box. Míralo en Seller Central.',
+  },
   no_aparece: {
     corto: 'Amazon no enseña nuestra oferta',
     largo: 'Amazon no devuelve nuestra oferta entre las de ese país aunque vamos más baratos (el precio sale del listing): suele ser una oferta inactiva o una plantilla de envío que no llega a ese país. Míralo en Seller Central.',
@@ -91,12 +103,12 @@ export const TEXTO_POR_QUE: Record<PorQueNoEsPrecio, { corto: string; largo: str
  * Con stock, la tiene otro (o nadie) y se gana BAJANDO (o quedándose) a «Para ganar», sin pasar del suelo y con margen positivo.
  * Sin stock no hay oferta que ganar (8 dic 2026: en ShoesF eran 546 de 1.735 y la mitad del dinero «en juego»).
  */
-export const esGanable = (f: Pick<F, 'buybox' | 'stock' | 'precio' | 'precioGanar' | 'suelo' | 'margenGanar'>) =>
-  f.stock > 0 && sinLaBuyBox(f) && f.precioGanar != null && f.suelo != null && f.precioGanar >= f.suelo && (f.margenGanar ?? -1) > 0 && !ganarPorEncima(f)
+export const esGanable = (f: Pick<F, 'buybox' | 'stock' | 'precio' | 'precioGanar' | 'suelo' | 'margenGanar' | 'foepEstado'>) =>
+  f.stock > 0 && sinLaBuyBox(f) && f.precioGanar != null && f.suelo != null && f.precioGanar >= f.suelo && (f.margenGanar ?? -1) > 0 && !ganarPorEncima(f) && !noElegible(f)
 
 /** La tiene otro y para ganarla habría que bajar del suelo */
-export const esSinRemedio = (f: Pick<F, 'buybox' | 'precio' | 'precioGanar' | 'suelo'>) =>
-  sinLaBuyBox(f) && f.precioGanar != null && f.suelo != null && f.precioGanar < f.suelo && !ganarPorEncima(f)
+export const esSinRemedio = (f: Pick<F, 'buybox' | 'precio' | 'precioGanar' | 'suelo' | 'foepEstado'>) =>
+  sinLaBuyBox(f) && f.precioGanar != null && f.suelo != null && f.precioGanar < f.suelo && !ganarPorEncima(f) && !noElegible(f)
 
 /** Con stock y un precio de hoy que pierde dinero */
 export const conPerdidas = (f: Pick<F, 'stock' | 'precio' | 'margenActual'>) =>
@@ -452,13 +464,14 @@ export function acciones(filas: readonly F[], porEuro?: Readonly<Record<string, 
     detalle: 'Hoy Amazon nos la ha dado entre el 20 y el 80 % de las veces. Ahí manda algo más que el precio: el motor no baja si el otro va casi igual (bajar solo haría que baje él).',
     cifra: null,
   })
-  const porQue = { no_aparece: 0, nadie: 0, otro: 0 }
+  const porQue: Record<PorQueNoEsPrecio, number> = { no_elegible: 0, no_aparece: 0, nadie: 0, otro: 0 }
   for (const f of noEsPrecio) porQue[porQueNoEsPrecio(f)]++
   if (noEsPrecio.length) r.push({
     id: 'no_es_precio', tono: 'gris', n: noEsPrecio.length, filtro: 'no_es_precio',
     titulo: 'Ya somos los más baratos y no la tenemos',
-    detalle: 'Bajar no la traería (y el motor no lo hace). Si Amazon no enseña nuestra oferta en ese país, suele estar inactiva o la plantilla de envío no llega allí: míralo en Seller Central. Si nadie la tiene, suele ser el precio de referencia o la ficha. Si la tiene otro más caro, gana por Prime, valoraciones o plazo de entrega: revisa el envío o el estudio FBA.',
+    detalle: 'Bajar no la traería (y el motor no lo hace). Si Amazon dice que la oferta no puede ser la destacada, o no la enseña en ese país, suele estar inactiva o la plantilla de envío no llega allí: míralo en Seller Central. Si nadie la tiene, suele ser el precio de referencia o la ficha. Si la tiene otro más caro, gana por Prime, valoraciones o plazo de entrega: revisa el envío o el estudio FBA.',
     cifra: [
+      porQue.no_elegible ? `${porQue.no_elegible} que Amazon dice que no pueden ser la destacada` : null,
       porQue.no_aparece ? `${porQue.no_aparece} con la oferta que Amazon no enseña` : null,
       porQue.otro ? `${porQue.otro} la tiene otro más caro` : null,
       porQue.nadie ? `${porQue.nadie} sin Buy Box de nadie` : null,

@@ -38,6 +38,18 @@ export interface Novedad {
 /** De lo más nuevo a lo más viejo */
 export const NOVEDADES: Novedad[] = [
   {
+    id: 'foep-para-todos', fecha: '2026-12-08', hora: '23:05', tipo: 'mejora',
+    titulo: '«Para ganar» con el precio que da Amazon (FOEP) también sin el dinámico, y el FOEP como prueba de que FBM puede ganar',
+    resumen: 'Hasta hoy el FOEP solo se pedía para los productos con el dinámico encendido, y no había ninguno: todos los «Para ganar» eran estimados con los precios de los rivales. Ahora se pide también para los que tienen stock y no tienen la Buy Box.',
+    puntos: [
+      'El motor pide el FOEP con el cupo que dejan los dinámicos: hasta 40 productos cada ~35 s por cuenta (de 2.400 a 4.800 por hora, según lo que dure cada pasada), sin esperar nunca al cupo de Amazon. Los dinámicos, cada 30 min; el resto, cada 6 h. ShoesF se cubre en un par de horas.',
+      'En Productos, «Para ganar» lleva la marca «Amazon» cuando es el precio que da Amazon; sin ella, es estimado. «Ganables», «Sin remedio», «No es el precio» y la curva de margen usan ese precio.',
+      'Para mover un precio solo vale un FOEP de menos de 45 min. Uno de hace horas sirve para analizar, pero nunca pide un precio más alto que lo que dicen los rivales de ahora.',
+      'Si Amazon contesta que la oferta no puede ser la destacada a ningún precio (OFFER_NOT_ELIGIBLE, OFFER_NOT_FOUND, ASIN_NOT_ELIGIBLE), el producto pasa a «No es el precio» con ese motivo y el motor no baja ni iguala: no serviría de nada.',
+      'FBA o FBM: si Amazon da un FOEP para nuestra oferta FBM, FBM puede ganar aunque todos los rivales vayan con Prime. El estudio «Mándalo a FBA» compara FBA con «FBM bajando» a ese precio (barra nueva en la tarjeta) y no con lo de hoy; si por FBM se deja lo mismo o más, dice que no compensa mandarlo.',
+    ],
+  },
+  {
     id: 'graficas-a-tamano-real', fecha: '2026-12-08', hora: '22:35', tipo: 'arreglo',
     titulo: 'Las gráficas se dibujan a su tamaño real: texto legible y etiquetas que no se pisan',
     resumen: 'La curva de «¿Y si cambio el margen mínimo?» se dibujaba pequeña y se estiraba a todo el ancho, así que en una pantalla grande los números y los nombres salían al doble o al triple de tamaño y se montaban sobre la curva.',
@@ -450,9 +462,9 @@ export const PREGUNTAS: Array<{ p: string; r: string }> = [
 
 export const GLOSARIO: Array<{ termino: string; def: string }> = [
   { termino: 'Buy Box', def: 'La oferta destacada de la ficha de Amazon («Añadir a la cesta»). Casi todas las ventas van a ella.' },
-  { termino: 'FOEP', def: 'Featured Offer Expected Price: el precio al que Amazon dice que la oferta destacada sería la nuestra. Lo caro de pedir; se pide por cola.' },
+  { termino: 'FOEP', def: 'Featured Offer Expected Price: el precio al que Amazon dice que la oferta destacada sería la nuestra, tal como está la oferta hoy (por FBM, si va por FBM). Se pide para los dinámicos cada 30 min y para el resto sin la Buy Box cada 6 h. Para mover precios solo vale uno de menos de 45 min.' },
   { termino: 'Puesto en casa', def: 'Precio + envío: lo que paga de verdad el comprador. Es lo que se compara entre ofertas.' },
-  { termino: 'Para ganar', def: 'El precio de listing al que la Buy Box sería nuestra: el FOEP o, sin él, la Buy Box puesta en casa menos un paso, menos nuestro envío.' },
+  { termino: 'Para ganar', def: 'El precio de listing al que la Buy Box sería nuestra: el FOEP (en Productos, con la marca «Amazon») o, sin él, la Buy Box puesta en casa menos un paso, menos nuestro envío (estimado).' },
   { termino: 'Suelo', def: 'El precio más bajo que puede poner el motor: el que deja exactamente el margen mínimo. Automático o a mano.' },
   { termino: 'Techo', def: 'El precio más alto que puede poner el motor. Automático (el mayor de Buy Box, nuestro precio y máximo de 30 días + un %) o a mano.' },
   { termino: 'Margen mínimo', def: 'Lo que tiene que dejar cada venta: un % sobre el precio sin IVA o una ganancia fija en € por unidad.' },

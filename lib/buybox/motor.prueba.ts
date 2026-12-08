@@ -1,4 +1,4 @@
-import { barreraEscritura, compararCanales, datoDudoso, decidir, gananciaMinima, limites, margenA, precioParaGanancia, precioParaGanar, precioParaMargen, proximaLectura, REGLAS_POR_DEFECTO, type Comisiones, type Lectura, type Producto, type Reglas } from './motor'
+import { barreraEscritura, compararCanales, datoDudoso, decidir, FOEP_VIGENCIA, foepVigente, gananciaMinima, limites, margenA, precioParaGanancia, precioParaGanar, precioParaMargen, proximaLectura, REGLAS_POR_DEFECTO, type Comisiones, type Lectura, type Producto, type Reglas } from './motor'
 
 let fallos = 0
 const ok = (n: string, bien: boolean, d: unknown = '') => {
@@ -310,6 +310,46 @@ console.log('\n=== Barrera final antes de escribir (8 dic 2026) ===')
   ok('moneda distinta a la del país: no', /devuelto los precios en GBP/.test(b('bajar', 18.99, lec, lim, { lectura: 'GBP', pais: 'EUR' }) ?? ''))
   ok('misma moneda: sí', b('bajar', 18.99, lec, lim, { lectura: 'EUR', pais: 'EUR' }) === null)
   ok('sin precio de ahora: no', /precio de ahora/.test(b('bajar', 18.99, { ...lec, precioNuestro: null }) ?? ''))
+}
+
+console.log('\nFOEP: vigencia, FOEP de hace horas, «no puede ser la destacada» y FBM (8 dic 2026)')
+{
+  const h = 3_600_000
+  ok('sin FOEP o sin fecha: nada', foepVigente(null, AHORA, AHORA, true).foep === null && foepVigente(20, null, AHORA, true).foep === null)
+  ok('de hace 10 min: vale para todo', JSON.stringify(foepVigente(20, AHORA - 10 * 60_000, AHORA, true)) === JSON.stringify({ foep: 20, viejo: false }))
+  ok('de hace 2 h en un dinámico: no vale (no mueve precios con datos viejos)', foepVigente(20, AHORA - 2 * h, AHORA, true).foep === null)
+  ok('de hace 2 h sin dinámico: vale para analizar, marcado como viejo', JSON.stringify(foepVigente(20, AHORA - 2 * h, AHORA, false)) === JSON.stringify({ foep: 20, viejo: true }))
+  ok('de hace 9 h: ya no vale para nada', foepVigente(20, AHORA - 9 * h, AHORA, false).foep === null)
+  ok('con fecha del futuro: no se fía', foepVigente(20, AHORA + h, AHORA, false).foep === null)
+  ok('FOEP 0 o negativo: nada', foepVigente(0, AHORA, AHORA, false).foep === null && foepVigente(-3, AHORA, AHORA, false).foep === null)
+  ok('la vigencia larga cubre la espera entre lecturas (6 h < 8 h) y la corta la de los dinámicos (30 < 45 min)', FOEP_VIGENCIA.pedirRestoMs < FOEP_VIGENCIA.restoMs && FOEP_VIGENCIA.pedirDinamicoMs < FOEP_VIGENCIA.dinamicoMs)
+
+  // Rival a 21: la estimación dice 20,99
+  const viejoAlto = precioParaGanar(L({ foep: 21.5, foepViejo: true }), R)
+  ok('FOEP viejo más caro que lo de ahora: manda lo de ahora (20,99)', viejoAlto.precio === 20.99 && viejoAlto.como === 'estimado', viejoAlto)
+  const viejoBajo = precioParaGanar(L({ foep: 20.4, foepViejo: true }), R)
+  ok('FOEP viejo más barato: manda Amazon, y lo dice («hace unas horas»)', viejoBajo.precio === 20.4 && viejoBajo.como === 'foep' && /hace unas horas/.test(viejoBajo.texto), viejoBajo)
+  const reciente = precioParaGanar(L({ foep: 21.5 }), R)
+  ok('FOEP reciente: manda Amazon aunque sea más caro que la estimación', reciente.precio === 21.5 && reciente.como === 'foep', reciente)
+  const viejoNoEsPrecio = precioParaGanar(L({ precioNuestro: 20, foep: 19.5, foepViejo: true }), R)
+  ok('FOEP viejo y ya somos los más baratos: el FOEP dice cuánto bajar', viejoNoEsPrecio.precio === 19.5 && viejoNoEsPrecio.como === 'foep', viejoNoEsPrecio)
+
+  const noEleg = precioParaGanar(L({ foepNoElegible: true }), R)
+  ok('Amazon dice que no puede ser la destacada: sin precio para ganar', noEleg.precio === null && noEleg.como === 'no_es_precio' && /no puede ser la destacada/.test(noEleg.texto), noEleg)
+  const dNoEleg = decidir(P(), L({ foepNoElegible: true }), COM, R, T)
+  ok('… y el motor no baja', dNoEleg.accion === 'mantener', dNoEleg)
+  ok('… pero con la Buy Box nuestra no cambia nada', precioParaGanar(L({ buybox: 'nuestra', foepNoElegible: true }), R).como === 'la_tenemos')
+
+  // Todos los rivales con Prime: sin FOEP, FBM «no puede ganar»; con el FOEP de nuestra oferta FBM, sí
+  const fbm = (o: Partial<Lectura> = {}) => L({ canalNuestro: 'FBM', precioNuestro: 26, envioNuestro: 0, precioBuybox: 25, canalBuybox: 'FBA', ofertas: [{ v: 'YO', p: 26, e: 0, c: 'FBM', g: false, n: true }, { v: 'RIVAL', p: 25, e: 0, c: 'FBA', g: true, n: false }], ...o })
+  const rCanal = { ...R, envioFbm: 1 }
+  const sinFoep = compararCanales(fbm(), precioParaGanar(fbm(), rCanal), P(), COM, rCanal)
+  ok('rivales con Prime y sin FOEP: FBM no puede ganar', sinFoep.fbmPuedeGanar === false, sinFoep)
+  const conFoep = compararCanales(fbm({ foep: 24.9 }), precioParaGanar(fbm({ foep: 24.9 }), rCanal), P(), COM, rCanal)
+  ok('con el FOEP de nuestra oferta FBM: sí puede (lo dice Amazon)', conFoep.fbmPuedeGanar === true, conFoep)
+  ok('… y si FBM deja más, lo dice con el precio de Amazon', conFoep.mejor !== 'FBM' || /Amazon dice que por FBM se gana a 24\.90/.test(conFoep.texto), conFoep)
+  const foepDeFba = compararCanales(L({ foep: 20.5 }), precioParaGanar(L({ foep: 20.5 }), R), P(), COM, R)
+  ok('el FOEP de una oferta FBA no dice nada de FBM', foepDeFba.fbmPuedeGanar === false, foepDeFba)
 }
 
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTodo bien')

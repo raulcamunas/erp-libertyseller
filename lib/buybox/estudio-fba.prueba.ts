@@ -142,5 +142,38 @@ console.log('\nFuentes: Keepa y el informe de Ventas y tráfico')
   ok('tráfico: 6 errores seguidos → se deja', !tocaPedir({ estado: 'error', pedido_at: h(30), leido_at: null, intentos: 6 }, ahora))
 }
 
+console.log('\nPor FBM al precio que da Amazon (FOEP, 8 dic 2026)')
+{
+  const base = estudiarFba(E())
+  ok('sin FOEP no hay alternativa por FBM', base.fbmAmazon == null && base.veredicto !== 'sin_datos', base.veredicto)
+  // FOEP de nuestra FBM a 69: margen FBM a 69 con coste 30, 15 %, 4 € de envío: positivo
+  const alt = estudiarFba(E({ foepFbm: 69 }))
+  ok('con FOEP: sale la alternativa con su precio y su margen', alt.fbmAmazon != null && alt.fbmAmazon.precio === 69 && alt.fbmAmazon.margenUd > 0, alt.fbmAmazon)
+  ok('… y FBA se compara contra ella (el extra baja)', alt.extraMes <= base.extraMes + 1e-9, { con: alt.extraMes, sin: base.extraMes })
+  ok('… y lo explica', alt.razones.some((r) => /Amazon dice que por FBM/.test(r)), alt.razones)
+  // FOEP alto (FBM deja más que FBA): no compensa mandarlo
+  const mejorFbm = estudiarFba(E({ foepFbm: 73.5 }))
+  ok('si por FBM deja más que con FBA: no compensa, y dice que baje el precio', mejorFbm.veredicto === 'no_compensa' && mejorFbm.razones.some((r) => /Mejor bajar el precio|no más que por FBM/.test(r)), { v: mejorFbm.veredicto, r: mejorFbm.razones })
+  // FOEP por debajo del suelo con FBM (margen mínimo 40 %): no cuenta
+  const bajoSuelo = estudiarFba(E({ foepFbm: 40, producto: { margenMinPct: 40, margenMinEur: null } }))
+  ok('FOEP por debajo del suelo con FBM: no es alternativa', bajoSuelo.fbmAmazon == null, bajoSuelo.fbmAmazon)
+  const sinMargen = estudiarFba(E({ foepFbm: 33 }))
+  ok('FOEP sin margen: no es alternativa', sinMargen.fbmAmazon == null, sinMargen.fbmAmazon)
+  ok('FOEP 0 o negativo: se ignora', estudiarFba(E({ foepFbm: 0 })).fbmAmazon == null && estudiarFba(E({ foepFbm: -5 })).fbmAmazon == null)
+  const sinCoste = estudiarFba(E({ foepFbm: 69, coste: null }))
+  ok('sin coste: no hay alternativa (ni estudio)', sinCoste.fbmAmazon == null)
+  // Al azar: la alternativa nunca sube el extra ni pone un margen negativo
+  let malos = 0
+  for (let i = 0; i < 3000; i++) {
+    const foep = 30 + ((i * 7919) % 6000) / 100
+    const sin = estudiarFba(E({ stock: 1 + (i % 40) }))
+    const con = estudiarFba(E({ stock: 1 + (i % 40), foepFbm: foep }))
+    if (con.extraMes > sin.extraMes + 1e-6) malos++
+    if (con.fbmAmazon && !(con.fbmAmazon.margenUd > 0)) malos++
+    if (con.veredicto === 'manda' && sin.veredicto !== 'manda') malos++
+  }
+  ok('3.000 FOEP al azar: nunca hace FBA más atractivo de lo que era', malos === 0, malos)
+}
+
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTodo bien')
 if (fallos) process.exit(1)

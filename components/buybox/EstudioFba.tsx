@@ -222,7 +222,7 @@ function Tarjeta({ f, i }: { f: FilaEstudio; i: number }) {
   const v = VEREDICTO[f.veredicto]
   const color = f.veredicto === 'manda' ? 'var(--ls-e-verde)' : f.veredicto === 'prueba' ? 'var(--ls-e-cian)' : 'var(--ls-e-gris)'
   const [abierta, setAbierta] = useState(false)
-  const maxBarra = Math.max(1, f.gananciaMesFba, f.gananciaMesHoy)
+  const maxBarra = Math.max(1, f.gananciaMesFba, f.gananciaMesHoy, f.fbmAmazon?.gananciaMes ?? 0)
   return (
     <article className="ls-aparecer min-w-0 overflow-hidden rounded-[16px] border bg-[var(--ls-sup)] shadow-[var(--ls-sombra-1)]" style={{ ['--ls-i' as string]: Math.min(i, 8), borderColor: mezcla(color, 24) }}>
       <div className="flex min-w-0 items-start gap-3 p-4 pb-3">
@@ -251,6 +251,7 @@ function Tarjeta({ f, i }: { f: FilaEstudio; i: number }) {
 
       <div className="space-y-1.5 px-4 py-3">
         <Barra texto="Hoy por FBM" valor={f.gananciaMesHoy} max={maxBarra} moneda={f.moneda} color="var(--ls-e-violeta)" detalle={f.margenHoyUd != null ? `${entero(f.udsMesHoy)} uds × ${dinero(f.margenHoyUd, f.moneda)}` : 'sin margen calculable'} />
+        {f.fbmAmazon && <Barra texto="FBM bajando" valor={f.fbmAmazon.gananciaMes} max={maxBarra} moneda={f.moneda} color="var(--ls-e-azul)" detalle={`${entero(f.fbmAmazon.udsMes)} uds × ${dinero(f.fbmAmazon.margenUd, f.moneda)}`} />}
         <Barra texto="Con FBA" valor={f.gananciaMesFba} max={maxBarra} moneda={f.moneda} color={color} detalle={`${entero(f.udsMesFba)} uds × ${dinero(f.margenFbaUd, f.moneda)}`} />
       </div>
 

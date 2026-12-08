@@ -74,6 +74,8 @@ export interface EntradaEstudio {
   /** Lo que cuesta llevar una unidad a Amazon, en la moneda del país */
   costeLlevar: number
   coberturaDias: number
+  /** Amazon (FOEP) dice que NUESTRA oferta FBM gana la Buy Box a este precio o menos. null = no lo dice o no se le ha preguntado */
+  foepFbm?: number | null
 }
 
 export interface EstudioFba {
@@ -111,6 +113,8 @@ export interface EstudioFba {
   razones: string[]
   /** Lo que puede salir mal */
   riesgos: string[]
+  /** La otra forma de ganarla: por FBM al precio que da Amazon (FOEP), si deja margen. Contra esto se compara FBA (y no contra lo de hoy) */
+  fbmAmazon?: { precio: number; margenUd: number; udsMes: number; gananciaMes: number } | null
 }
 
 const esPrime = (c: Canal | null | undefined) => c === 'FBA' || c === 'SFP'
@@ -283,7 +287,20 @@ export function estudiarFba(e: EntradaEstudio): EstudioFba {
   const udsMesFba = demandaMes * cuota
   const gananciaMesFba = udsMesFba * margenFbaUd
   const gananciaMesHoy = udsMesHoy * Math.max(0, margenHoyUd ?? 0)
-  const extraMes = gananciaMesFba - gananciaMesHoy
+  // La otra forma de ganarla: Amazon dice a qué precio gana nuestra oferta FBM. Si deja margen (y no baja del suelo con FBM), FBA se compara
+  // contra eso y no contra lo de hoy. Con la misma parte de la Buy Box que con FBA: es prudente (la destacada sería la nuestra)
+  let fbmAmazon: EstudioFba['fbmAmazon'] = null
+  if (e.foepFbm != null && e.foepFbm > 0) {
+    const precioFbm = abajoCent(e.foepFbm)
+    const m = margenA(precioFbm, e.coste, e.com, e.reglas, 'FBM', 'actual', e.envioNuestro)
+    const sueloFbm = min.tipo === 'eur' ? precioParaGanancia(min.valor, e.coste, e.com, e.reglas, 'FBM', e.envioNuestro) : precioParaMargen(min.valor, e.coste, e.com, e.reglas, 'FBM', e.envioNuestro)
+    if (m && m.importe > 0 && (sueloFbm == null || precioFbm >= sueloFbm - 0.005)) {
+      const udsMes = demandaMes * Math.max(cuota, cuotaHoy ?? 0)
+      fbmAmazon = { precio: precioFbm, margenUd: r2(m.importe), udsMes: r2(udsMes), gananciaMes: r2(udsMes * m.importe) }
+    }
+  }
+  const alternativaMes = Math.max(gananciaMesHoy, fbmAmazon?.gananciaMes ?? 0)
+  const extraMes = gananciaMesFba - alternativaMes
   const necesarias = Math.ceil((udsMesFba / 30) * e.coberturaDias)
   const mandar = Math.max(1, Math.min(e.stock, necesarias))
   const limitadoPorStock = e.stock < necesarias
@@ -301,6 +318,12 @@ export function estudiarFba(e: EntradaEstudio): EstudioFba {
   if (km?.ventasMes != null) razones.push(`Amazon dice que se compraron ${entero(km.ventasMes)}+ el mes pasado.`)
   else if (demandaFuente === 'keepa_ranking') razones.push(`Keepa ve ${entero(km?.caidas30 ?? 0)} caídas del ranking en 30 días (≈ pedidos, por lo bajo).`)
   razones.push(`Te llevarías ~${Math.round(cuota * 100)} % de la Buy Box: ~${entero(udsMesFba)} uds/mes a ${dinero(margenFbaUd)} = ${dinero(gananciaMesFba)} al mes${gananciaMesHoy > 0 ? ` (hoy por FBM, ${dinero(gananciaMesHoy)})` : ''}.`)
+  // Va la segunda (la tarjeta enseña dos sin abrirla): cambia la decisión
+  if (fbmAmazon) {
+    razones.splice(1, 0, fbmAmazon.gananciaMes >= gananciaMesFba
+      ? `Amazon dice que por FBM también ganas la Buy Box bajando a ${dinero(fbmAmazon.precio)}: dejarías ${dinero(fbmAmazon.margenUd)} por unidad (con FBA, ${dinero(margenFbaUd)}). Mejor bajar el precio (o encender el dinámico) que mandarlo.`
+      : `Amazon dice que por FBM también la ganarías bajando a ${dinero(fbmAmazon.precio)} (${dinero(fbmAmazon.margenUd)} por unidad, ~${dinero(fbmAmazon.gananciaMes)} al mes); con FBA dejas ${dinero(margenFbaUd)} por unidad, ~${dinero(extraMes)} más al mes.`)
+  }
   if (diasEnVender != null) razones.push(`Este envío (${entero(mandar)} ${mandar === 1 ? 'unidad' : 'unidades'}) deja ${dinero(gananciaEnvio)} y se vende en ~${entero(diasEnVender)} ${diasEnVender === 1 ? 'día' : 'días'}${diasEnVenderHoy != null ? `; por FBM, al ritmo de hoy, tardarías ~${diasEnVenderHoy >= 60 ? `${entero(diasEnVenderHoy / 30)} meses` : `${entero(diasEnVenderHoy)} días`}` : ''}.`)
   riesgos.push(...q.riesgos)
   if (limitadoPorStock) riesgos.push(`Solo tienes ${entero(e.stock)} ${e.stock === 1 ? 'unidad' : 'unidades'} en el almacén: lo de «al mes» es reponiéndolo`)
@@ -315,9 +338,13 @@ export function estudiarFba(e: EntradaEstudio): EstudioFba {
     : extraMes >= EXTRA_MINIMO_MES && cuota >= 0.35 && confianza !== 'baja'
       ? 'manda'
       : 'prueba'
-  if (veredicto === 'no_compensa' && extraMes <= 0) razones.push(`Con FBA ganarías ${dinero(gananciaMesFba)} al mes, no más que hoy por FBM: no compensa.`)
+  if (veredicto === 'no_compensa' && extraMes <= 0) {
+    razones.push(fbmAmazon && fbmAmazon.gananciaMes > gananciaMesHoy
+      ? `Con FBA ganarías ${dinero(gananciaMesFba)} al mes, no más que por FBM al precio que da Amazon (${dinero(fbmAmazon.gananciaMes)}): no compensa.`
+      : `Con FBA ganarías ${dinero(gananciaMesFba)} al mes, no más que hoy por FBM: no compensa.`)
+  }
   return {
     veredicto, confianza, ...base, udsMesFba: r2(udsMesFba), udsMesHoy: r2(udsMesHoy), gananciaMesFba: r2(gananciaMesFba), gananciaMesHoy: r2(gananciaMesHoy), extraMes: r2(extraMes), mandar,
-    gananciaEnvio: r2(gananciaEnvio), diasEnVender, diasEnVenderHoy, limitadoPorStock, razones, riesgos,
+    gananciaEnvio: r2(gananciaEnvio), diasEnVender, diasEnVenderHoy, limitadoPorStock, razones, riesgos, fbmAmazon,
   }
 }

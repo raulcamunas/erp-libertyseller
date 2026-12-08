@@ -219,6 +219,8 @@ export interface OpcionesFoep {
   skus: string[]
   /** El segmento. Ver la nota de OpcionesOfertas */
   segmento?: string
+  /** Intentos ante un 429 o un 5xx (por defecto, los de spApiRequest). El motor de Buy Box pide 1: si no hay cupo, lo pide en la siguiente pasada */
+  maxIntentos?: number
 }
 
 /**
@@ -277,6 +279,7 @@ export async function leerFoep(
           })),
         },
         repeatable: true,
+        ...(opciones.maxIntentos ? { maxAttempts: opciones.maxIntentos } : {}),
       }
     )
     return { datos: data, requestId, httpStatus }

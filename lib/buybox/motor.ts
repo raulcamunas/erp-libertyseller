@@ -140,8 +140,12 @@ export interface Lectura {
   /** La destacada se la turnan varios al mismo precio, nosotros entre ellos (lib/plataforma/buybox/lectura.ts) */
   compartida?: boolean
   ofertas: readonly Oferta[]
-  /** FOEP de Amazon (precio de listing). Con la Buy Box es hasta dónde subir; sin ella, a cuánto bajar */
+  /** FOEP de Amazon (precio de listing). Con la Buy Box es hasta dónde subir; sin ella, a cuánto bajar. Solo si está vigente (ver `foepVigente`) */
   foep: number | null
+  /** El FOEP tiene más de `FOEP_VIGENCIA.dinamicoMs`: vale para analizar, pero nunca para ponerse más caro que lo que dicen los rivales de ahora */
+  foepViejo?: boolean
+  /** Amazon, al pedirle el FOEP (hace menos de `FOEP_VIGENCIA.restoMs`), dijo que esta oferta no puede ser la destacada a ningún precio */
+  foepNoElegible?: boolean
   amazonVende: 'si' | 'no' | 'indeterminado'
   buyboxMax30: number | null
   /** Unidades a la venta. null = no se sabe */
@@ -321,6 +325,33 @@ export function limites(pIn: Producto, l: Lectura, com: Comisiones, reglas: Regl
 /* A qué precio se gana                                                */
 /* ------------------------------------------------------------------ */
 
+/**
+ * VIGENCIA DEL FOEP (8 dic 2026). Desde hoy se pide también para los productos sin el dinámico que no tienen la Buy Box (para que «Para ganar»
+ * sea el precio que da Amazon y no una estimación), así que hay FOEP de hace horas en la base. Para MOVER un precio solo vale uno reciente; para
+ * analizar, uno de unas horas (y el motor no deja que uno viejo pida más caro que los rivales de ahora: ver `precioParaGanar`).
+ */
+export const FOEP_VIGENCIA = {
+  /** Cada cuánto se vuelve a pedir: dinámicos y el resto */
+  pedirDinamicoMs: 30 * 60_000,
+  pedirRestoMs: 6 * 3_600_000,
+  /** Hasta cuándo vale lo leído: para mover un precio y para analizar */
+  dinamicoMs: 45 * 60_000,
+  restoMs: 8 * 3_600_000,
+} as const
+
+/** Lo que contesta Amazon al FOEP cuando la oferta no puede ser la destacada a ningún precio (inactiva, sin unidades vendibles, ficha sin Buy Box) */
+export const FOEP_NO_ELEGIBLE: ReadonlySet<string> = new Set(['OFFER_NOT_ELIGIBLE', 'OFFER_NOT_FOUND', 'ASIN_NOT_ELIGIBLE'])
+
+/** El FOEP que se puede usar ahora: null si no hay o ya no vale; `viejo` si sirve para analizar pero no para mover precios */
+export function foepVigente(foep: number | null | undefined, leidoMs: number | null | undefined, ahora: number, dinamico: boolean): { foep: number | null; viejo: boolean } {
+  if (foep == null || !(foep > 0) || leidoMs == null || !Number.isFinite(leidoMs)) return { foep: null, viejo: false }
+  const edad = ahora - leidoMs
+  if (edad < -5 * 60_000) return { foep: null, viejo: false } // una fecha del futuro: no se fía
+  if (edad <= FOEP_VIGENCIA.dinamicoMs) return { foep, viejo: false }
+  if (dinamico || edad > FOEP_VIGENCIA.restoMs) return { foep: null, viejo: false }
+  return { foep, viejo: true }
+}
+
 export type ComoSeGana = 'la_tenemos' | 'foep' | 'estimado' | 'no_es_precio' | 'sin_rivales' | 'sin_dato'
 
 export interface PrecioGanar { precio: number | null; como: ComoSeGana; texto: string }
@@ -336,7 +367,16 @@ export function precioParaGanar(l: Lectura, reglas: Reglas): PrecioGanar {
     if (l.compartida) return { precio: l.precioNuestro, como: 'la_tenemos', texto: 'La tenemos a ratos: Amazon la turna con otros vendedores al mismo precio' }
     return { precio: l.precioNuestro, como: 'la_tenemos', texto: l.foep != null && l.foep > l.precioNuestro ? `La tenemos; se podría subir hasta ${l.foep.toFixed(2)} sin perderla` : 'La tenemos' }
   }
-  if (l.foep != null && l.foep > 0) return { precio: abajoCent(l.foep), como: 'foep', texto: `Amazon dice que se gana a ${l.foep.toFixed(2)} o menos` }
+  // BLINDAJE: si Amazon dice que la oferta no puede ser la destacada, bajar no sirve de nada (y el motor no debe hacerlo)
+  if (l.foepNoElegible) return { precio: null, como: 'no_es_precio', texto: 'Amazon dice que esta oferta no puede ser la destacada a ningún precio (inactiva, sin unidades vendibles o ficha sin Buy Box)' }
+  if (l.foep != null && l.foep > 0) {
+    const porFoep: PrecioGanar = { precio: abajoCent(l.foep), como: 'foep', texto: `Amazon dice que se gana a ${l.foep.toFixed(2)} o menos` }
+    if (!l.foepViejo) return porFoep
+    // BLINDAJE: un FOEP de hace horas no sabe si un rival ha bajado desde entonces. Si lo de ahora pide un precio más bajo, manda lo de ahora
+    const ahora = precioParaGanar({ ...l, foep: null, foepViejo: false }, reglas)
+    if (ahora.precio != null && porFoep.precio != null && ahora.precio < porFoep.precio) return ahora
+    return { ...porFoep, texto: `Amazon dijo hace unas horas que se gana a ${l.foep.toFixed(2)} o menos` }
+  }
   const envioNuestro = l.envioNuestro ?? 0
   const ign = new Set(reglas.vendedoresIgnorados)
   if (l.precioBuybox != null && !(l.vendedorBuybox && ign.has(l.vendedorBuybox))) {
@@ -546,6 +586,9 @@ export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas
     }
   }
 
+  // BLINDAJE (8 dic 2026): Amazon dice que esta oferta no puede ser la destacada a ningún precio: ni bajar para ganar ni igualar sirven
+  if (l.foepNoElegible) return mantener(`${ganar.texto}: bajar no serviría`)
+
   let objetivo: number | null
   let motivo: string
   if (p.estrategia === 'igualar') {
@@ -631,7 +674,9 @@ export function compararCanales(l: Lectura, ganar: PrecioGanar, p: Producto, com
   // En FBM, el envío que paga el comprador es el de nuestra oferta si ya vamos por FBM (si vamos por FBA no se sabe cuál cobraría la plantilla)
   const fbm = margenA(precio, p.coste, com, { ...reglas, envioFbm: reglas.envioFbm ?? 0 }, 'FBM', 'fbm', l.canalNuestro === 'FBA' ? null : l.envioNuestro)
   const rs = rivales(l, reglas)
-  const fbmPuedeGanar = (l.canalBuybox != null && !esPrime(l.canalBuybox)) || !rs.some((o) => esPrime(o.c))
+  // Amazon dio un FOEP para NUESTRA oferta FBM: a ese precio la destacada sería la nuestra sin Prime. Es la prueba que manda sobre «van todos con Prime»
+  const foepFbm = l.canalNuestro === 'FBM' && ganar.como === 'foep' && ganar.precio != null
+  const fbmPuedeGanar = foepFbm || (l.canalBuybox != null && !esPrime(l.canalBuybox)) || !rs.some((o) => esPrime(o.c))
   let mejor: ComparacionCanal['mejor'] = null
   if (fba && fbm) mejor = fbm.importe > fba.importe && fbmPuedeGanar ? 'FBM' : 'FBA'
   else if (fba) mejor = 'FBA'
@@ -646,7 +691,7 @@ export function compararCanales(l: Lectura, ganar: PrecioGanar, p: Producto, com
       : mejor == null
       ? 'Falta el coste o las comisiones para comparar'
       : mejor === 'FBM'
-        ? `Con FBM se gana y deja ${fbm!.importe.toFixed(2)} por unidad (FBA ${fba ? fba.importe.toFixed(2) : '—'})`
+        ? `${foepFbm ? `Amazon dice que por FBM se gana a ${ganar.precio!.toFixed(2)}: ` : 'Con FBM se gana y '}deja ${fbm!.importe.toFixed(2)} por unidad (FBA ${fba ? fba.importe.toFixed(2) : '—'})`
         : fbmPuedeGanar
           ? `FBA deja más (${fba!.importe.toFixed(2)} frente a ${fbm ? fbm.importe.toFixed(2) : '—'} con FBM)`
           : `Los rivales van con Prime: sin FBA es difícil ganar. FBA deja ${fba ? fba.importe.toFixed(2) : '—'}`

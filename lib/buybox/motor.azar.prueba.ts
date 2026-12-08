@@ -14,7 +14,7 @@
  *      y un rival más barato, no se sube (salvo que el FOEP diga que se mantiene más arriba).
  * `npx tsx lib/buybox/motor.azar.prueba.ts`
  */
-import { barreraEscritura, cuotaHoy, decidir, REGLAS_POR_DEFECTO, REPARTO, rivales, SUBIDA_MAX_DIA_PCT, SUELO_MAX_SOBRE_MERCADO, type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas } from './motor'
+import { barreraEscritura, cuotaHoy, decidir, precioParaGanar, REGLAS_POR_DEFECTO, REPARTO, rivales, SUBIDA_MAX_DIA_PCT, SUELO_MAX_SOBRE_MERCADO, type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas } from './motor'
 
 // mulberry32: con la multiplicación «a pelo» en coma flotante el generador se repetía cada ~185 casos
 // SEMILLA y CASOS por entorno para barrer más (p. ej. `SEMILLA=7 CASOS=300000 npx tsx …`); sin ellos, lo de siempre
@@ -79,7 +79,7 @@ for (let n = 0; n < CASOS; n++) {
   const l: Lectura = {
     precioNuestro: nuestro, envioNuestro: ofertas.find((o) => o.n)?.e ?? null, canalNuestro: canal, hayOferta: nuestro != null,
     buybox: estadoReal, precioBuybox: dueña?.p ?? null, envioBuybox: dueña?.e ?? null, canalBuybox: dueña?.c ?? null, vendedorBuybox: dueña?.v ?? null,
-    ofertas, foep: azar() < 0.4 ? cent(base * entre(0.8, 1.3)) : null, amazonVende: uno(['si', 'no', 'indeterminado'] as const),
+    ofertas, foep: azar() < 0.4 ? cent(base * entre(0.8, 1.3)) : null, foepViejo: azar() < 0.3, foepNoElegible: azar() < 0.08, amazonVende: uno(['si', 'no', 'indeterminado'] as const),
     buyboxMax30: azar() < 0.5 ? cent(base * entre(1, 1.5)) : null, stock: azar() < 0.2 ? null : Math.floor(entre(0, 40)),
   }
   const ahora = Date.parse('2026-11-29T12:00:00Z')
@@ -158,6 +158,13 @@ for (let n = 0; n < CASOS; n++) {
     }
     const masBarato = rivales(l, reglas).some((o) => (o.p ?? 0) + (o.e ?? 0) < nuestroCasa - 0.005)
     if (d.accion === 'subir' && l.buybox === 'nuestra' && cuota * 100 < REPARTO.cuotaParaSubirPct && masBarato && !(l.foep != null && l.foep > l.precioNuestro)) fallo(n, '12 · sube con la Buy Box a ratos y un rival más barato', { ...datos, cuota })
+  }
+  // 13 · (8 dic 2026) Amazon dice que la oferta no puede ser la destacada: sin la Buy Box, el motor nunca baja
+  if (l.foepNoElegible && l.buybox !== 'nuestra' && d.accion === 'bajar' && !/^Estaba por encima del techo/.test(d.motivo)) fallo(n, '13 · baja aunque Amazon dice que no puede ser la destacada', datos)
+  // 14 · (8 dic 2026) Un FOEP de hace horas nunca pide más caro que lo que dicen los rivales de ahora
+  if (l.foepViejo && l.foep != null && l.buybox !== 'nuestra' && !l.foepNoElegible) {
+    const g = precioParaGanar(l, reglas), sinFoep = precioParaGanar({ ...l, foep: null, foepViejo: false }, reglas)
+    if (g.precio != null && sinFoep.precio != null && g.precio > sinFoep.precio + 0.005) fallo(n, '14 · un FOEP viejo pide más caro que los rivales de ahora', { ...datos, g, sinFoep })
   }
   // 7b · «Igualar» sube, pero nunca por encima del precio de la Buy Box (con su envío)
   if (d.accion === 'subir' && l.buybox !== 'nuestra' && dentro && p.estrategia === 'igualar' && l.precioBuybox != null && precio > l.precioBuybox + (l.envioBuybox ?? 0) + 0.005) fallo(n, '7b · «Igualar» sube por encima de la Buy Box', datos)
