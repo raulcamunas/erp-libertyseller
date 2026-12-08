@@ -44,7 +44,7 @@
  * botón hay una persona mirando el simulacro antes de pulsar, y aquí no hay
  * nadie. Se quita vaciando el campo en la pantalla.
  */
-import { preciosEnDinamico } from '@/lib/buybox/en-dinamico'
+import { NO_SE_SABE_DINAMICO, preciosEnDinamico } from '@/lib/buybox/en-dinamico'
 import { createServiceClient } from '@/lib/supabase/service'
 import { fetchAll } from '@/lib/supabase/paginacion'
 import { sendChanges, type ChangeToSend } from '@/lib/amazon/data'
@@ -593,6 +593,7 @@ async function publicar(
 
   // Lo que lleva el motor de Buy Box (precio dinámico encendido en ese SKU y país) se salta: si no, se pisarían en cada pasada
   const enDinamico = await preciosEnDinamico(connectionId)
+  if (enDinamico === null) return apuntar(config.id, { hecho: false, motivo: NO_SE_SABE_DINAMICO })
   const tanda = candidatos.filter((c) => !enDinamico.has(`${marketplaceId}|${c.sku}`)).slice(0, config.publicar_max_por_pasada)
 
   if (imposibles.length > 0) {

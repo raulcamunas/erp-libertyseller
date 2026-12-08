@@ -1,4 +1,4 @@
-import { preciosEnDinamico } from '@/lib/buybox/en-dinamico'
+import { NO_SE_SABE_DINAMICO, preciosEnDinamico } from '@/lib/buybox/en-dinamico'
 import { randomUUID } from 'node:crypto'
 import { registrarEvento } from '@/lib/plataforma/eventos'
 import { sendChanges, type ChangeToSend } from '@/lib/amazon/data'
@@ -113,6 +113,7 @@ export async function pasadaAutomatica(userId: string | null): Promise<Resultado
   // Cuánto suba o baje cada referencia NO se mira: es la regla del cliente. Ver
   // la cabecera. Lo que lleva el motor de Buy Box (precio dinámico encendido en ese SKU y país) se salta: si no, se pisarían
   const enDinamico = await preciosEnDinamico(plan.connectionId)
+  if (enDinamico === null) return { ...vacio, connectionId: plan.connectionId, candidatas: candidatas.length, plantado: NO_SE_SABE_DINAMICO }
   const enviables = candidatas.filter((f) => !enDinamico.has(`${f.marketplaceId}|${f.sku}`))
 
   // ---- El único freno: el tamaño del lote ----
