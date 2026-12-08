@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { ArrowRight, ChevronDown, ExternalLink, Radar, Search, Sparkles, Swords, TrendingDown, UserMinus, UserX } from 'lucide-react'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
 import { Boton } from '@/components/ui-ls/Boton'
-import { distanciaPct, esGanable, porRival, type FiltroBB } from '@/lib/buybox/decisiones'
+import { distanciaPct, esGanable, esSinRemedio, noEsElPrecio, porQueNoEsPrecio, porRival, TEXTO_POR_QUE, type FiltroBB } from '@/lib/buybox/decisiones'
 import type { CompetidorBB, FilaBB } from '@/lib/buybox/tipos-ui'
 import { AvatarVendedor, bandera, Cifra, cx, dinero, entero, hace, HorasFuertes, MargenTexto, Pastilla, pct, urlVendedor, Valoracion } from './piezas'
 import type { PestanaBB } from './BuyBoxApp'
@@ -238,7 +238,7 @@ function SusProductos({ filas, onIr }: { filas: FilaBB[]; onIr?: (t: PestanaBB, 
                   </td>
                   <td className="px-2 py-1.5">
                     <span className="flex items-center justify-end gap-1.5">
-                      {g ? <Pastilla tono="verde">Ganable</Pastilla> : f.precioGanar != null && f.suelo != null && f.precioGanar < f.suelo ? <Pastilla tono="gris">Bajo el suelo</Pastilla> : null}
+                      {g ? <Pastilla tono="verde">Ganable</Pastilla> : esSinRemedio(f) ? <Pastilla tono="gris">Bajo el suelo</Pastilla> : noEsElPrecio(f) ? <Pastilla tono="cian" title={TEXTO_POR_QUE[porQueNoEsPrecio(f)].largo}>No es el precio</Pastilla> : null}
                       {onIr && <Boton tamano="sm" variante="fantasma" iconoDerecha={ArrowRight} onClick={(e) => { e.stopPropagation(); onIr('productos', { texto: f.sku }) }}>Abrir</Boton>}
                     </span>
                   </td>

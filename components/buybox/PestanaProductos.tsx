@@ -14,7 +14,7 @@ import type { Oferta } from '@/lib/buybox/motor'
 import { bandera, cx, dinero, EstadoBuyBox, hace, Interruptor, MargenTexto, NombreVendedor, nombrePais, Pastilla, pct, urlOfertas, urlProducto, urlVendedor, useTextoMotor, useVendedor, Valoracion } from './piezas'
 import { FilaEvento } from './PestanaRegistro'
 import { HistorialProducto } from './HistorialProducto'
-import { cuotaDia, distanciaPct, enReparto, FILTROS_DECIDIR, huecoSubida, pasaFiltro, TEXTO_FILTRO, TODOS_LOS_FILTROS, type FiltroBB, type Hueco } from '@/lib/buybox/decisiones'
+import { cuotaDia, distanciaPct, enReparto, FILTROS_DECIDIR, huecoSubida, noEsElPrecio, pasaFiltro, porQueNoEsPrecio, TEXTO_FILTRO, TEXTO_POR_QUE, TODOS_LOS_FILTROS, type FiltroBB, type Hueco } from '@/lib/buybox/decisiones'
 
 type Filtro = FiltroBB
 /** Lo que significa cada filtro «para decidir», debajo de los filtros cuando está puesto */
@@ -23,6 +23,7 @@ const EXPLICA: Partial<Record<Filtro, string>> = {
   hueco: 'Son nuestras (no compartidas) y el rival más barato va por encima: «Para ganar» dice hasta dónde se puede subir sin dejar de ser los más baratos (o hasta el FOEP de Amazon), sin pasar del techo. Con «Ganar y subir» en dinámico, el motor ya sube solo.',
   reparto: 'Hoy la Buy Box ha sido nuestra entre el 20 y el 80 % de las lecturas: Amazon la turna. Pequeños cambios de precio mueven mucho, y el motor no baja si el otro va casi igual.',
   perdiendo: 'Con stock y un precio de hoy que pierde dinero en cada venta. Revisa el coste o súbelos: el motor, en dinámico, nunca baja del suelo.',
+  no_es_precio: 'Sin la Buy Box y ya somos los más baratos: bajar no la traería y el motor no lo hace. Si Amazon no enseña nuestra oferta en ese país (el precio sale del listing), suele estar inactiva o la plantilla de envío no llega allí: míralo en Seller Central. Si nadie la tiene, suele ser el precio de referencia o la ficha. Si la tiene otro más caro, gana por Prime, valoraciones o plazo de entrega: revisa el envío o el estudio «Mándalo a FBA».',
 }
 /** El hueco de subida se calcula una vez por fila (ordenar lo pide muchas veces) */
 const cacheHueco = new WeakMap<FilaBB, Hueco | null>()
@@ -285,10 +286,14 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar, inicial }
                           <HuecoTexto f={f} />
                         </>
                       ) : (
-                        <>
-                          <span className="block tabular-nums text-[var(--ls-t1)]">{dinero(f.precioGanar, f.moneda)}</span>
-                          <MargenTexto importe={f.margenGanar} pctV={f.margenGanarPct} moneda={f.moneda} className="text-[11.5px]" />
-                        </>
+                        noEsElPrecio(f) ? (
+                          <span className="text-[12px] text-[var(--ls-t3)]" title={`No es el precio: ${TEXTO_POR_QUE[porQueNoEsPrecio(f)].largo}`}>no es el precio<span className="block text-[11px] text-[var(--ls-t4)]">{TEXTO_POR_QUE[porQueNoEsPrecio(f)].corto.toLowerCase()}</span></span>
+                        ) : (
+                          <>
+                            <span className="block tabular-nums text-[var(--ls-t1)]">{dinero(f.precioGanar, f.moneda)}</span>
+                            <MargenTexto importe={f.margenGanar} pctV={f.margenGanarPct} moneda={f.moneda} className="text-[11.5px]" />
+                          </>
+                        )
                       )}
                     </td>
                     <td className="px-2 py-2 text-right"><MargenTexto importe={f.margenActual} pctV={f.margenActualPct} moneda={f.moneda} /></td>
@@ -342,7 +347,7 @@ const nulosAlFinal = (a: number | null, b: number | null, desc: boolean) => (a =
 type ClaveOrden = 'prioridad' | 'margen_ganar' | 'margen_hoy' | 'distancia' | 'hueco' | 'stock' | 'precio' | 'leido'
 const ORDENES: Record<ClaveOrden, { texto: string; cmp: (a: FilaBB, b: FilaBB) => number }> = {
   prioridad: { texto: 'Orden: lo importante primero', cmp: (a, b) => Number(b.dinamico) - Number(a.dinamico) || orden(a) - orden(b) || (b.margenGanar ?? -999) - (a.margenGanar ?? -999) },
-  margen_ganar: { texto: 'Más margen si gana', cmp: (a, b) => nulosAlFinal(a.buybox === 'nuestra' ? null : a.margenGanar, b.buybox === 'nuestra' ? null : b.margenGanar, true) },
+  margen_ganar: { texto: 'Más margen si gana', cmp: (a, b) => nulosAlFinal(a.buybox === 'nuestra' || noEsElPrecio(a) ? null : a.margenGanar, b.buybox === 'nuestra' || noEsElPrecio(b) ? null : b.margenGanar, true) },
   margen_hoy: { texto: 'Menos margen hoy', cmp: (a, b) => nulosAlFinal(a.margenActualPct, b.margenActualPct, false) },
   distancia: { texto: 'Más caros que la Buy Box', cmp: (a, b) => nulosAlFinal(a.buybox === 'de_otro' ? distanciaPct(a) : null, b.buybox === 'de_otro' ? distanciaPct(b) : null, true) },
   hueco: { texto: 'Más margen para subir sin perderla', cmp: (a, b) => nulosAlFinal(hueco(a)?.subidaPct ?? null, hueco(b)?.subidaPct ?? null, true) },

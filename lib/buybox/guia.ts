@@ -38,6 +38,18 @@ export interface Novedad {
 /** De lo más nuevo a lo más viejo */
 export const NOVEDADES: Novedad[] = [
   {
+    id: 'no-es-el-precio', fecha: '2026-12-08', hora: '16:50', tipo: 'arreglo',
+    titulo: '«Ganables» ya no cuenta lo que no se gana bajando: grupo nuevo «No es el precio»',
+    resumen: 'Si ya vamos más baratos que el precio de ganar (nadie tiene la Buy Box y somos los más baratos, o la tiene otro más caro puesto en casa), bajar no la trae y el motor no lo hace. Esos productos salían como «ganables» con el margen de un precio más alto que el nuestro: ShoesF 161 y COMERCIAL ARGI 19, con 25–35 €/ud de margen que no existe.',
+    puntos: [
+      '«Ganables con margen», la curva de margen, la lista de las más rentables, los rivales, el Panel y la puesta en marcha usan ya el mismo criterio: se gana bajando (o quedándose), nunca subiendo.',
+      'Filtro y tarjeta nuevos «No es el precio» («Ya somos los más baratos y no la tenemos»), separados en tres: la oferta que Amazon no enseña en ese país (el precio sale del listing: oferta inactiva o plantilla de envío que no llega allí), sin Buy Box de nadie (precio de referencia o ficha) y la tiene otro más caro (Prime, valoraciones o plazo de entrega).',
+      'Lo que salió al mirarlo con datos reales: en ShoesF, unas 2.000 ofertas de Italia, Francia, Alemania y también España en las que vamos más baratos que la Buy Box y Amazon no devuelve nuestra oferta. Hay que mirarlas en Seller Central.',
+      'En Productos, «Para ganar» dice «no es el precio» en esas filas y no se ordenan arriba por un margen que no existe.',
+      'Decisiones › A quién se la perdemos: columna «Gana sin precio» (en cuántas nos la quita aunque vamos más baratos). En Competencia, la pastilla «No es el precio» en sus productos.',
+    ],
+  },
+  {
     id: 'decisiones-y-guia', fecha: '2026-12-08', hora: '16:30', tipo: 'nuevo',
     titulo: 'Pestaña «Decisiones», guía del módulo y Competencia con el dinero en juego',
     resumen: 'Una pestaña nueva que dice qué hacer ahora con cada grupo de productos, la curva de «¿y si cambio el margen mínimo?», a qué distancia estamos de cada Buy Box, a quién se la perdemos y cada país de un vistazo. Y esta guía.',
@@ -274,10 +286,10 @@ export const FUNCIONES: Area[] = [
   {
     id: 'decisiones', titulo: 'Decisiones', resumen: 'Qué hacer ahora y con qué dinero en juego.',
     funciones: [
-      { titulo: 'Qué hacer ahora', texto: 'Tarjetas por urgencia: con pérdidas, datos raros, ganables sin dinámico, se puede subir sin perderla, sin coste, se la reparte y sin remedio. Cada una abre Productos filtrado para actuar en bloque.' },
+      { titulo: 'Qué hacer ahora', texto: 'Tarjetas por urgencia: con pérdidas, datos raros, ganables sin dinámico, se puede subir sin perderla, sin coste, se la reparte, ya somos los más baratos (no es el precio) y sin remedio. Cada una abre Productos filtrado para actuar en bloque.' },
       { titulo: '¿Y si cambio el margen mínimo?', texto: 'La curva de cuántas Buy Box se ganarían con cada mínimo, en % o en € por unidad, con el margen medio que dejarían.' },
       { titulo: 'Distancia a la Buy Box', texto: 'Cuántos productos están a cada distancia (puesto en casa) y cuántos de cada tramo se pueden ganar con margen.' },
-      { titulo: 'A quién se la perdemos', texto: 'Cada rival con los productos que nos quita ahora, los que se le pueden ganar, el margen en juego, la distancia media y su canal.' },
+      { titulo: 'A quién se la perdemos', texto: 'Cada rival con los productos que nos quita ahora, los que se le pueden ganar, el margen en juego, en cuántos gana sin ser más barato, la distancia media y su canal.' },
       { titulo: 'Subir sin perderla', texto: 'Los productos donde el rival más barato va muy por encima: hasta dónde se puede subir y cuánto margen se gana.' },
       { titulo: 'País por país', texto: 'Una tabla con % de Buy Box, ganables, sin remedio, subidas posibles, repartidas, con pérdidas, dinámicos y margen medio.' },
     ],
@@ -285,7 +297,7 @@ export const FUNCIONES: Area[] = [
   {
     id: 'productos', titulo: 'Productos', resumen: 'Cada producto y país, con todo lo que el motor sabe.',
     funciones: [
-      { titulo: 'Filtros', texto: 'La tenemos, la tiene otro, ganables con margen, sin remedio, dinámicos, sin coste, dato raro; y para decidir: ganables sin dinámico, puede subir sin perderla, se la reparte y con pérdidas. Además país, marca, búsqueda y orden.' },
+      { titulo: 'Filtros', texto: 'La tenemos, la tiene otro, ganables con margen, sin remedio, dinámicos, sin coste, dato raro; y para decidir: ganables sin dinámico, puede subir sin perderla, se la reparte, con pérdidas y no es el precio. Además país, marca, búsqueda y orden.' },
       { titulo: 'Dinámico en bloque', texto: 'Marca uno, la página o todos los de la vista y activa, desactiva o cambia la estrategia. También «Activar toda la marca».' },
       { titulo: 'Ficha', texto: 'Las ofertas de ese momento, el desglose del margen línea a línea, el simulador «¿y si lo pongo a…?», el suelo y el techo a mano, el mínimo propio, el coste y el historial (ventas a su precio, precio frente a Buy Box y su competencia).' },
       { titulo: 'Exportar', texto: 'La vista actual a CSV (Excel), con sus filtros.' },
@@ -433,7 +445,8 @@ export const GLOSARIO: Array<{ termino: string; def: string }> = [
   { termino: 'Suelo', def: 'El precio más bajo que puede poner el motor: el que deja exactamente el margen mínimo. Automático o a mano.' },
   { termino: 'Techo', def: 'El precio más alto que puede poner el motor. Automático (el mayor de Buy Box, nuestro precio y máximo de 30 días + un %) o a mano.' },
   { termino: 'Margen mínimo', def: 'Lo que tiene que dejar cada venta: un % sobre el precio sin IVA o una ganancia fija en € por unidad.' },
-  { termino: 'Ganable con margen', def: 'La tiene otro y el precio para ganar está por encima del suelo con margen positivo.' },
+  { termino: 'Ganable con margen', def: 'La tiene otro (o nadie) y se gana BAJANDO a «Para ganar» sin pasar del suelo, con margen positivo.' },
+  { termino: 'No es el precio', def: 'Sin la Buy Box y ya somos los más baratos: bajar no la traería. O Amazon no enseña nuestra oferta en ese país, o no destaca a nadie, o gana otro por Prime, valoraciones o plazo.' },
   { termino: 'Sin remedio', def: 'Para ganarla habría que bajar del suelo.' },
   { termino: 'Dinámico', def: 'El motor puede cambiar el precio de ese producto. Apagado, solo lo lee.' },
   { termino: 'Estrategia', def: 'Cómo compite un producto: ganar y subir, agresiva, igualar, solo subir o proteger margen.' },

@@ -6,6 +6,7 @@
  * Todo sale de las filas que ya tiene la pantalla (FilaBB): no pide nada a Amazon ni a la base, y usa las mismas cuentas que el motor (margenA).
  *
  *   · pasaFiltro()      los filtros de Productos, compartidos con las tarjetas de «Qué hacer ahora» (un solo criterio en toda la app)
+ *   · noEsElPrecio()    sin la Buy Box y ya más baratos que el precio de ganar: bajar no la traería (no cuenta como ganable)
  *   · huecoSubida()     con la Buy Box y el rival más barato bastante por encima: hasta dónde se podría subir sin perderla
  *   · cuotaDia()        en cuántas lecturas de hoy ha sido nuestra; enReparto() = Amazon la turna (entre el 20 y el 80 %)
  *   · distanciaPct()    cuánto más caros vamos que quien la tiene, PUESTO EN CASA (precio + envío por los dos lados)
@@ -24,10 +25,10 @@ import type { FilaBB } from './tipos-ui'
 export type FiltroBB =
   | 'todos' | 'nuestra' | 'otro' | 'ganables' | 'sin_remedio' | 'dinamicos' | 'sin_coste' | 'revisar'
   // Para decidir (8 dic 2026)
-  | 'hueco' | 'reparto' | 'perdiendo' | 'ganables_apagados'
+  | 'hueco' | 'reparto' | 'perdiendo' | 'ganables_apagados' | 'no_es_precio'
 
 export const FILTROS_BASICOS: FiltroBB[] = ['todos', 'nuestra', 'otro', 'ganables', 'sin_remedio', 'dinamicos', 'sin_coste', 'revisar']
-export const FILTROS_DECIDIR: FiltroBB[] = ['ganables_apagados', 'hueco', 'reparto', 'perdiendo']
+export const FILTROS_DECIDIR: FiltroBB[] = ['ganables_apagados', 'hueco', 'reparto', 'perdiendo', 'no_es_precio']
 export const TODOS_LOS_FILTROS: FiltroBB[] = [...FILTROS_BASICOS, ...FILTROS_DECIDIR]
 export const esFiltro = (x: unknown): x is FiltroBB => typeof x === 'string' && (TODOS_LOS_FILTROS as string[]).includes(x)
 
@@ -44,19 +45,55 @@ export const TEXTO_FILTRO: Record<FiltroBB, string> = {
   hueco: 'Puede subir sin perderla',
   reparto: 'Se la reparte',
   perdiendo: 'Con pérdidas',
+  no_es_precio: 'No es el precio',
 }
 
 type F = FilaBB
 
 export const sinLaBuyBox = (f: Pick<F, 'buybox'>) => f.buybox === 'de_otro' || f.buybox === 'nadie'
 
-/** La tiene otro (o nadie) y el precio para ganarla está por encima del suelo con margen positivo */
-export const esGanable = (f: Pick<F, 'buybox' | 'precioGanar' | 'suelo' | 'margenGanar'>) =>
-  sinLaBuyBox(f) && f.precioGanar != null && f.suelo != null && f.precioGanar >= f.suelo && (f.margenGanar ?? -1) > 0
+/** Medio céntimo: por debajo, dos precios son el mismo */
+const MISMO_PRECIO = 0.005
+
+/** «Para ganar» está POR ENCIMA de nuestro precio: ya vamos más baratos, y el motor nunca sube para ganarla (motor.ts) */
+const ganarPorEncima = (f: Pick<F, 'precio' | 'precioGanar'>) => f.precio != null && f.precioGanar != null && f.precioGanar > f.precio + MISMO_PRECIO
+
+/**
+ * Sin la Buy Box y NO es por precio: o «Para ganar» queda por encima de nuestro precio (p. ej., nadie la tiene y somos ya los más
+ * baratos), o la tiene otro y vamos más baratos puestos en casa (el motor no da precio: «Prime, métricas o plazo de entrega»).
+ * Bajar no la traería. Antes contaban como «ganables» con el margen de un precio más alto que el nuestro (8 dic 2026: ShoesF 161, ARGI 19,
+ * con márgenes de 25–35 €/ud que no existen).
+ */
+export function noEsElPrecio(f: Pick<F, 'buybox' | 'precio' | 'precioGanar' | 'precioBuybox' | 'envioBuybox' | 'calc'>): boolean {
+  if (!sinLaBuyBox(f) || f.precio == null || !(f.precio > 0)) return false
+  if (f.precioGanar != null) return ganarPorEncima(f)
+  if (f.buybox !== 'de_otro') return false
+  const d = distanciaPct(f)
+  return d != null && d < 0
+}
+
+/** Por qué no es el precio: Amazon no devuelve nuestra oferta (precio sacado del listing), nadie la tiene, o la tiene otro más caro */
+export type PorQueNoEsPrecio = 'no_aparece' | 'nadie' | 'otro'
+export function porQueNoEsPrecio(f: Pick<F, 'buybox' | 'precioOrigen'>): PorQueNoEsPrecio {
+  if (f.precioOrigen === 'listing') return 'no_aparece'
+  return f.buybox === 'nadie' ? 'nadie' : 'otro'
+}
+export const TEXTO_POR_QUE: Record<PorQueNoEsPrecio, { corto: string; largo: string }> = {
+  no_aparece: {
+    corto: 'Amazon no enseña nuestra oferta',
+    largo: 'Amazon no devuelve nuestra oferta entre las de ese país aunque vamos más baratos (el precio sale del listing): suele ser una oferta inactiva o una plantilla de envío que no llega a ese país. Míralo en Seller Central.',
+  },
+  nadie: { corto: 'Nadie tiene la Buy Box', largo: 'Amazon no destaca ninguna oferta aunque somos los más baratos: suele ser el precio de referencia de la ficha o la propia ficha.' },
+  otro: { corto: 'La tiene otro más caro', largo: 'La tiene otro yendo más caro puesto en casa: gana por Prime, valoraciones o plazo de entrega. Revisa el plazo y la plantilla de envío, o el estudio «Mándalo a FBA».' },
+}
+
+/** La tiene otro (o nadie), se gana BAJANDO (o quedándose) a «Para ganar», sin pasar del suelo y con margen positivo */
+export const esGanable = (f: Pick<F, 'buybox' | 'precio' | 'precioGanar' | 'suelo' | 'margenGanar'>) =>
+  sinLaBuyBox(f) && f.precioGanar != null && f.suelo != null && f.precioGanar >= f.suelo && (f.margenGanar ?? -1) > 0 && !ganarPorEncima(f)
 
 /** La tiene otro y para ganarla habría que bajar del suelo */
-export const esSinRemedio = (f: Pick<F, 'buybox' | 'precioGanar' | 'suelo'>) =>
-  sinLaBuyBox(f) && f.precioGanar != null && f.suelo != null && f.precioGanar < f.suelo
+export const esSinRemedio = (f: Pick<F, 'buybox' | 'precio' | 'precioGanar' | 'suelo'>) =>
+  sinLaBuyBox(f) && f.precioGanar != null && f.suelo != null && f.precioGanar < f.suelo && !ganarPorEncima(f)
 
 /** Con stock y un precio de hoy que pierde dinero */
 export const conPerdidas = (f: Pick<F, 'stock' | 'precio' | 'margenActual'>) =>
@@ -212,10 +249,11 @@ export interface Curva { modo: 'pct' | 'eur'; puntos: PuntoCurva[]; candidatos: 
 
 /**
  * Cuántas de las Buy Box que tiene otro se podrían ganar si el mínimo fuese cada valor: en % de margen (0–30) o en euros por unidad (0–10).
- * Cuenta las que tienen stock, «Para ganar» y su margen a ese precio, y sin dato raro. `ganablesHoy` = las que se ganan con los mínimos de hoy.
+ * Cuenta las que tienen stock, «Para ganar» y su margen a ese precio, y sin dato raro (ni las que ya van más baratas: no es el precio).
+ * `ganablesHoy` = las que se ganan con los mínimos de hoy.
  */
 export function curvaMargen(filas: readonly F[], modo: 'pct' | 'eur', porEuro?: Readonly<Record<string, number>>): Curva {
-  const cand = filas.filter((f) => sinLaBuyBox(f) && f.stock > 0 && !f.dudoso && f.precioGanar != null && f.margenGanar != null && f.margenGanarPct != null)
+  const cand = filas.filter((f) => sinLaBuyBox(f) && f.stock > 0 && !f.dudoso && f.precioGanar != null && f.margenGanar != null && f.margenGanarPct != null && !ganarPorEncima(f))
   const valores = cand.map((f) => ({ pct: f.margenGanarPct as number, eur: aEuros(f.margenGanar, f.moneda, porEuro) }))
   const umbrales = modo === 'pct' ? Array.from({ length: 31 }, (_, i) => i) : Array.from({ length: 21 }, (_, i) => i / 2)
   const puntos = umbrales.map((u) => {
@@ -237,6 +275,8 @@ export interface ImpactoRival {
   productos: number
   ganables: number
   sinRemedio: number
+  /** Nos la quita aunque vamos más baratos: no es el precio (Prime, valoraciones, plazo de entrega) */
+  noEsPrecio: number
   /** Margen medio por unidad si ganamos los ganables, en euros */
   margenMedioEur: number | null
   /** La suma del margen por unidad de los ganables, en euros (para ordenar por dinero en juego) */
@@ -252,7 +292,7 @@ export function porRival(filas: readonly F[], porEuro?: Readonly<Record<string, 
   for (const f of filas) {
     if (f.buybox !== 'de_otro' || !f.vendedorBuybox) continue
     const k = `${f.mkt}|${f.vendedorBuybox}`
-    const a = m.get(k) ?? { mkt: f.mkt, vendedor: f.vendedorBuybox, productos: 0, ganables: 0, sinRemedio: 0, margenMedioEur: null, margenEnJuegoEur: 0, distanciaMedia: null, fba: 0, fbm: 0, _d: [], _m: [] }
+    const a = m.get(k) ?? { mkt: f.mkt, vendedor: f.vendedorBuybox, productos: 0, ganables: 0, sinRemedio: 0, noEsPrecio: 0, margenMedioEur: null, margenEnJuegoEur: 0, distanciaMedia: null, fba: 0, fbm: 0, _d: [], _m: [] }
     a.productos++
     if (f.canalBuybox === 'FBA') a.fba++
     else if (f.canalBuybox === 'FBM' || f.canalBuybox === 'SFP') a.fbm++
@@ -262,6 +302,7 @@ export function porRival(filas: readonly F[], porEuro?: Readonly<Record<string, 
       if (e != null) { a._m.push(e); a.margenEnJuegoEur += e }
     }
     if (esSinRemedio(f)) a.sinRemedio++
+    if (noEsElPrecio(f)) a.noEsPrecio++
     const d = distanciaPct(f)
     if (d != null) a._d.push(d)
     m.set(k, a)
@@ -330,6 +371,7 @@ export function pasaFiltro(f: F, filtro: FiltroBB): boolean {
     case 'hueco': return huecoSubida(f) != null
     case 'reparto': return enReparto(f)
     case 'perdiendo': return conPerdidas(f)
+    case 'no_es_precio': return noEsElPrecio(f) && f.stock > 0
     default: return true
   }
 }
@@ -340,7 +382,7 @@ export function pasaFiltro(f: F, filtro: FiltroBB): boolean {
 
 export type TonoAccion = 'rojo' | 'ambar' | 'verde' | 'azul' | 'violeta' | 'gris'
 export interface AccionBB {
-  id: 'perdiendo' | 'revisar' | 'ganables_apagados' | 'hueco' | 'sin_coste' | 'reparto' | 'sin_remedio'
+  id: 'perdiendo' | 'revisar' | 'ganables_apagados' | 'hueco' | 'sin_coste' | 'reparto' | 'no_es_precio' | 'sin_remedio'
   tono: TonoAccion
   titulo: string
   detalle: string
@@ -364,6 +406,7 @@ export function acciones(filas: readonly F[], porEuro?: Readonly<Record<string, 
   const sinCoste = filas.filter((f) => f.coste == null && f.stock > 0)
   const reparto = filas.filter(enReparto)
   const sinRemedio = filas.filter(esSinRemedio)
+  const noEsPrecio = filas.filter((f) => pasaFiltro(f, 'no_es_precio'))
   const r: AccionBB[] = []
 
   const perdidaMedia = media(perdiendo.map((f) => aEuros(f.margenActual, f.moneda, porEuro)).filter((x): x is number => x != null))
@@ -405,6 +448,19 @@ export function acciones(filas: readonly F[], porEuro?: Readonly<Record<string, 
     titulo: 'La Buy Box se la reparten',
     detalle: 'Hoy Amazon nos la ha dado entre el 20 y el 80 % de las veces. Ahí manda algo más que el precio: el motor no baja si el otro va casi igual (bajar solo haría que baje él).',
     cifra: null,
+  })
+  const porQue = { no_aparece: 0, nadie: 0, otro: 0 }
+  for (const f of noEsPrecio) porQue[porQueNoEsPrecio(f)]++
+  if (noEsPrecio.length) r.push({
+    id: 'no_es_precio', tono: 'gris', n: noEsPrecio.length, filtro: 'no_es_precio',
+    titulo: 'Ya somos los más baratos y no la tenemos',
+    detalle: 'Bajar no la traería (y el motor no lo hace). Si Amazon no enseña nuestra oferta en ese país, suele estar inactiva o la plantilla de envío no llega allí: míralo en Seller Central. Si nadie la tiene, suele ser el precio de referencia o la ficha. Si la tiene otro más caro, gana por Prime, valoraciones o plazo de entrega: revisa el envío o el estudio FBA.',
+    cifra: [
+      porQue.no_aparece ? `${porQue.no_aparece} con la oferta que Amazon no enseña` : null,
+      porQue.otro ? `${porQue.otro} la tiene otro más caro` : null,
+      porQue.nadie ? `${porQue.nadie} sin Buy Box de nadie` : null,
+    ].filter(Boolean).join(' · ') || null,
+    otra: { pestana: 'canales', texto: 'Estudio FBA' },
   })
   if (sinRemedio.length) r.push({
     id: 'sin_remedio', tono: 'gris', n: sinRemedio.length, filtro: 'sin_remedio',

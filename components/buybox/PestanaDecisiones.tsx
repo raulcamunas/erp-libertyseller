@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Ban, Calculator, Crown, OctagonAlert, Shuffle, ShieldAlert, Target, TrendingUp, type LucideIcon } from 'lucide-react'
+import { ArrowRight, Ban, Calculator, Crown, OctagonAlert, Shuffle, ShieldAlert, Target, TrendingUp, Truck, type LucideIcon } from 'lucide-react'
 import { Boton } from '@/components/ui-ls/Boton'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
@@ -24,7 +24,7 @@ import type { PestanaBB } from './BuyBoxApp'
 export type IrA = (t: PestanaBB, inicial?: { filtro?: FiltroBB; texto?: string }) => void
 
 const ICONO_ACCION: Record<AccionBB['id'], LucideIcon> = {
-  perdiendo: OctagonAlert, revisar: ShieldAlert, ganables_apagados: Target, hueco: TrendingUp, sin_coste: Calculator, reparto: Shuffle, sin_remedio: Ban,
+  perdiendo: OctagonAlert, revisar: ShieldAlert, ganables_apagados: Target, hueco: TrendingUp, sin_coste: Calculator, reparto: Shuffle, no_es_precio: Truck, sin_remedio: Ban,
 }
 
 const eur = (n: number | null | undefined, dec = 2) => dinero(n ?? null, 'EUR', dec)
@@ -51,6 +51,7 @@ export function PestanaDecisiones({ filas, porEuro, cliente, cuentas, onIr }: { 
       ganables,
       apagados: filas.filter((f) => pasaFiltro(f, 'ganables_apagados')).length,
       sinRemedio: filas.filter(esSinRemedio).length,
+      noEsPrecio: filas.filter((f) => pasaFiltro(f, 'no_es_precio')).length,
       huecos,
       perdiendo: filas.filter(conPerdidas).length,
       reparto: filas.filter(enReparto).length,
@@ -70,7 +71,7 @@ export function PestanaDecisiones({ filas, porEuro, cliente, cuentas, onIr }: { 
       <p className="rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-4 py-3 text-[13px] leading-[1.6] text-[var(--ls-t2)]">
         De <b className="text-[var(--ls-t1)]">{entero(r.leidas)}</b> productos leídos, la Buy Box es nuestra en el <b className="text-[var(--ls-t1)]">{pct(pctBB, 1)}</b>.{' '}
         <b className="text-[var(--ls-t1)]">{entero(r.ganables.length)}</b> se pueden ganar sin bajar del suelo{r.apagados ? <> (<b className="text-[var(--ls-t1)]">{entero(r.apagados)}</b> con el dinámico apagado)</> : null};{' '}
-        <b className="text-[var(--ls-t1)]">{entero(r.sinRemedio)}</b> no tienen remedio con el margen de hoy.{' '}
+        <b className="text-[var(--ls-t1)]">{entero(r.sinRemedio)}</b> no tienen remedio con el margen de hoy{r.noEsPrecio ? <>, y en <b className="text-[var(--ls-t1)]">{entero(r.noEsPrecio)}</b> ya somos los más baratos: ahí no es el precio</> : null}.{' '}
         {r.huecos.length > 0 && <>En <b className="text-[var(--ls-t1)]">{entero(r.huecos.length)}</b> de las nuestras se puede subir el precio sin perderla. </>}
         {r.perdiendo > 0 && <><b style={{ color: COLOR_ESTADO.rojo }}>{entero(r.perdiendo)}</b> se venden con pérdidas.</>}
       </p>
@@ -347,13 +348,14 @@ function TablaRivales({ lista, rivales, onIr }: { lista: ReturnType<typeof porRi
         <Segmentado etiqueta="Ordenar rivales" tamano="sm" valor={orden} onCambio={setOrden} opciones={[{ id: 'productos', texto: 'Más productos' }, { id: 'dinero', texto: 'Más dinero en juego' }]} />
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[860px] text-[12.5px]">
+        <table className="w-full min-w-[940px] text-[12.5px]">
           <thead className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--ls-t4)]">
             <tr className="border-b border-[var(--ls-linea)]">
               <th className="px-4 py-2.5 text-left">Tienda</th>
               <th className="px-2 py-2.5 text-right" title="Productos nuestros en los que tiene ahora la Buy Box">Nos quita</th>
               <th className="px-2 py-2.5 text-right" title="De esos, cuántos se le pueden ganar sin bajar del suelo">Ganables</th>
               <th className="px-2 py-2.5 text-right" title="Margen por unidad si ganamos los ganables, sumado (en euros)">€ en juego</th>
+              <th className="px-2 py-2.5 text-right" title="Nos la quita aunque vamos más baratos que él puestos en casa: gana por Prime, valoraciones o plazo de entrega, no por precio">Gana sin precio</th>
               <th className="px-2 py-2.5 text-right" title="Cuánto más caros vamos que él, de media, puesto en casa">Distancia</th>
               <th className="px-2 py-2.5 text-left">Canal</th>
               <th className="px-2 py-2.5 text-left">Patrón</th>
@@ -371,6 +373,7 @@ function TablaRivales({ lista, rivales, onIr }: { lista: ReturnType<typeof porRi
                   <td className="px-2 py-2 text-right tabular-nums font-medium text-[var(--ls-t1)]">{entero(x.productos)}</td>
                   <td className="px-2 py-2 text-right tabular-nums" style={{ color: x.ganables ? COLOR_ESTADO.verde : 'var(--ls-t4)' }}>{entero(x.ganables)}</td>
                   <td className="px-2 py-2 text-right tabular-nums text-[var(--ls-t1)]">{x.margenEnJuegoEur > 0 ? eur(x.margenEnJuegoEur) : '—'}</td>
+                  <td className="px-2 py-2 text-right tabular-nums" style={{ color: x.noEsPrecio ? 'var(--ls-t1)' : 'var(--ls-t4)' }}>{entero(x.noEsPrecio)}</td>
                   <td className="px-2 py-2 text-right tabular-nums" style={{ color: (x.distanciaMedia ?? 0) > 5 ? COLOR_ESTADO.ambar : 'var(--ls-t2)' }}>{x.distanciaMedia == null ? '—' : `${x.distanciaMedia > 0 ? '+' : ''}${pct(x.distanciaMedia, 1)}`}</td>
                   <td className="px-2 py-2"><Pastilla tono={x.fba && !x.fbm ? 'cian' : x.fbm && !x.fba ? 'violeta' : 'gris'}>{x.fba && !x.fbm ? 'FBA' : x.fbm && !x.fba ? 'FBM' : 'mixto'}</Pastilla></td>
                   <td className="max-w-[240px] px-2 py-2 text-[11.5px] leading-[1.4] text-[var(--ls-t3)]">

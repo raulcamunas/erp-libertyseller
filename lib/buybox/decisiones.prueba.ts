@@ -4,7 +4,7 @@
  */
 import {
   acciones, aEuros, conPerdidas, cuotaDia, curvaMargen, distanciaPct, enReparto, esFiltro, esGanable, esSinRemedio, huecoSubida, margenDe,
-  pasaFiltro, porPais, porRival, tramoDe, tramosDistancia, TODOS_LOS_FILTROS, type FiltroBB,
+  noEsElPrecio, pasaFiltro, porQueNoEsPrecio, porPais, porRival, tramoDe, tramosDistancia, TODOS_LOS_FILTROS, type FiltroBB,
 } from './decisiones'
 import { margenA } from './motor'
 import type { FilaBB } from './tipos-ui'
@@ -102,8 +102,22 @@ console.log('\n=== filtros ===')
   ok('«Todos» deja pasar todo', pasaFiltro(perdida, 'todos') && pasaFiltro(sinRem, 'todos'))
   ok('esFiltro', esFiltro('hueco') && esFiltro('todos') && !esFiltro('nada') && !esFiltro(null) && TODOS_LOS_FILTROS.every(esFiltro))
   // Cada filtro casa con su predicado en una muestra variada
-  const muestra = [F(), ganable, sinRem, perdida, F({ coste: null }), F({ dinamico: true }), F({ diaLecturas: 10, diaGanadas: 5 }), F({ buybox: 'nadie' }), F({ buybox: null })]
-  const esperado: Record<FiltroBB, number> = { todos: 9, nuestra: 5, otro: 3, ganables: 2, sin_remedio: 1, dinamicos: 1, sin_coste: 1, revisar: 0, ganables_apagados: 2, hueco: 5, reparto: 1, perdiendo: 1 }
+  // «No es el precio» (8 dic 2026): sin la Buy Box y ya más baratos que el precio de ganar. Ni ganable ni sin remedio
+  const arriba = F({ buybox: 'nadie', precioGanar: 25, suelo: 15, margenGanar: 6, margenGanarPct: 30 })
+  ok('nadie la tiene y «Para ganar» por encima: no es el precio', noEsElPrecio(arriba) && !esGanable(arriba) && !esSinRemedio(arriba) && pasaFiltro(arriba, 'no_es_precio'))
+  ok('… sin stock no sale en el filtro', !pasaFiltro({ ...arriba, stock: 0 }, 'no_es_precio'))
+  ok('«Para ganar» medio céntimo por encima: es el mismo precio (sigue siendo ganable)', esGanable(F({ buybox: 'nadie', precioGanar: 20.004 })) && !noEsElPrecio(F({ buybox: 'nadie', precioGanar: 20.004 })))
+  ok('la tiene otro más caro puesto en casa y el motor no da precio: no es el precio', noEsElPrecio(F({ buybox: 'de_otro', precioGanar: null, precioBuybox: 22 })))
+  ok('la tiene otro más barato: sí es el precio', !noEsElPrecio(F({ buybox: 'de_otro', precioGanar: null, precioBuybox: 18 })))
+  ok('con nuestro envío FBM ya no somos más baratos', !noEsElPrecio(F({ buybox: 'de_otro', canal: 'FBM', precioGanar: null, precioBuybox: 21, calc: { ...F().calc, envioCobrado: 3 } })))
+  ok('nuestra: nunca', !noEsElPrecio(F({ precioGanar: 25 })))
+  ok('por qué: la oferta que Amazon no enseña, nadie, otro', porQueNoEsPrecio(F({ buybox: 'de_otro', precioOrigen: 'listing' })) === 'no_aparece' && porQueNoEsPrecio(arriba) === 'nadie' && porQueNoEsPrecio(F({ buybox: 'de_otro' })) === 'otro')
+  ok('la tarjeta separa los tres', acciones([arriba, F({ buybox: 'de_otro', precioGanar: null, precioBuybox: 22 }), F({ buybox: 'de_otro', precioGanar: null, precioBuybox: 22, precioOrigen: 'listing' })]).find((x) => x.id === 'no_es_precio')?.cifra === '1 con la oferta que Amazon no enseña · 1 la tiene otro más caro · 1 sin Buy Box de nadie')
+  ok('sin precio nuestro: no se sabe', !noEsElPrecio(F({ buybox: 'nadie', precio: null, precioGanar: 25 })))
+  ok('la curva no los cuenta', curvaMargen([arriba], 'pct').candidatos === 0 && curvaMargen([ganable], 'pct').candidatos === 1)
+  ok('por rival: cuántas nos quita sin ser más barato', porRival([F({ buybox: 'de_otro', vendedorBuybox: 'R9', precioGanar: null, precioBuybox: 22 }), F({ buybox: 'de_otro', vendedorBuybox: 'R9', precioGanar: 18 })])[0]?.noEsPrecio === 1)
+  const muestra = [F(), ganable, sinRem, perdida, F({ coste: null }), F({ dinamico: true }), F({ diaLecturas: 10, diaGanadas: 5 }), F({ buybox: 'nadie' }), F({ buybox: null }), arriba]
+  const esperado: Record<FiltroBB, number> = { todos: 10, nuestra: 5, otro: 4, ganables: 2, sin_remedio: 1, dinamicos: 1, sin_coste: 1, revisar: 0, ganables_apagados: 2, hueco: 5, reparto: 1, perdiendo: 1, no_es_precio: 1 }
   const real = Object.fromEntries(TODOS_LOS_FILTROS.map((k) => [k, muestra.filter((f) => pasaFiltro(f, k)).length]))
   ok('los contadores de la muestra', TODOS_LOS_FILTROS.every((k) => real[k] === esperado[k]), real)
 }
@@ -186,11 +200,14 @@ console.log('\n=== qué hacer ahora ===')
     F({ sku: 's', coste: null }),
     F({ sku: 'x', buybox: 'de_otro', precioGanar: 14, suelo: 15 }),
     F({ sku: 'q', diaLecturas: 10, diaGanadas: 4, compartida: true }),
+    F({ sku: 'n', buybox: 'nadie', precioGanar: 25, margenGanar: 6 }),
   ]
   const a = acciones(filas)
   const ids = a.map((x) => x.id)
   ok('lo urgente primero', ids[0] === 'perdiendo' && ids[1] === 'revisar' && ids[2] === 'ganables_apagados', ids)
-  ok('están todas las que tienen algo', ['perdiendo', 'revisar', 'ganables_apagados', 'hueco', 'sin_coste', 'reparto', 'sin_remedio'].every((x) => ids.includes(x as never)), ids)
+  ok('están todas las que tienen algo', ['perdiendo', 'revisar', 'ganables_apagados', 'hueco', 'sin_coste', 'reparto', 'no_es_precio', 'sin_remedio'].every((x) => ids.includes(x as never)), ids)
+  ok('«no es el precio» antes de «sin remedio», con su cifra', ids.indexOf('no_es_precio') < ids.indexOf('sin_remedio') && a.find((x) => x.id === 'no_es_precio')!.cifra === '1 sin Buy Box de nadie', a.find((x) => x.id === 'no_es_precio'))
+  ok('los ganables no cuentan los de «no es el precio»', a.find((x) => x.id === 'ganables_apagados')!.n === 1)
   ok('cada una lleva a su filtro y cuenta lo mismo que el filtro', a.every((x) => x.n > 0 && esFiltro(x.filtro)) && a.find((x) => x.id === 'ganables_apagados')!.n === filas.filter((f) => pasaFiltro(f, 'ganables_apagados')).length)
   ok('la cifra de apoyo de los ganables', /2,50 €/.test(a.find((x) => x.id === 'ganables_apagados')!.cifra ?? ''), a.find((x) => x.id === 'ganables_apagados'))
   ok('la pérdida media en positivo', /2,00 €/.test(a.find((x) => x.id === 'perdiendo')!.cifra ?? ''), a.find((x) => x.id === 'perdiendo'))
@@ -238,6 +255,8 @@ console.log('\n=== al azar: 50.000 filas (lo que nunca puede pasar) ===')
     const c = cuotaDia(f)
     if (c != null && (c < 0 || c > 1)) malos.push(`cuota fuera de 0–1: ${c}`)
     if (esGanable(f) && esSinRemedio(f)) malos.push(`ganable y sin remedio a la vez: ${f.sku}`)
+    if (noEsElPrecio(f) && (esGanable(f) || esSinRemedio(f))) malos.push(`«no es el precio» y ganable o sin remedio: ${f.sku}`)
+    if (esGanable(f) && f.precio != null && f.precioGanar! > f.precio + 0.005) malos.push(`ganable subiendo el precio: ${f.sku} ${f.precio} → ${f.precioGanar}`)
     if (pasaFiltro(f, 'ganables_apagados') && (!esGanable(f) || f.dinamico)) malos.push(`ganable apagado mal: ${f.sku}`)
     const d = distanciaPct(f)
     if (d != null && !Number.isFinite(d)) malos.push(`distancia no finita: ${f.sku}`)
@@ -255,6 +274,8 @@ console.log('\n=== al azar: 50.000 filas (lo que nunca puede pasar) ===')
   }
   const rp = porRival(filas)
   if (rp.reduce((x, r) => x + r.productos, 0) !== filas.filter((f) => f.buybox === 'de_otro' && f.vendedorBuybox).length) malos.push('por rival no suma lo que nos quitan')
+  if (rp.reduce((x, r) => x + r.noEsPrecio, 0) !== filas.filter((f) => f.buybox === 'de_otro' && f.vendedorBuybox && noEsElPrecio(f)).length) malos.push('por rival no suma «no es el precio»')
+  if (rp.some((r) => r.ganables + r.sinRemedio + r.noEsPrecio > r.productos)) malos.push('un rival con más grupos que productos')
   const pp = porPais(filas)
   if (pp.reduce((x, p) => x + p.vigilados, 0) !== filas.length) malos.push('por país no suma todo')
   if (pp.reduce((x, p) => x + p.ganables, 0) !== filas.filter(esGanable).length) malos.push('por país no suma los ganables')

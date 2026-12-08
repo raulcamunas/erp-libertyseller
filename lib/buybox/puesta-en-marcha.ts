@@ -11,6 +11,7 @@
  *   · motivoNoApto()   por qué un producto no puede ir en dinámico todavía (o null si puede).
  */
 import type { ConfigUI, CuentaBB, FilaBB } from './tipos-ui'
+import { esGanable } from './decisiones'
 
 export type Perfil = 'prudente' | 'equilibrado' | 'agresivo'
 
@@ -112,7 +113,7 @@ export function revisarCuenta(cuenta: Pick<CuentaBB, 'config' | 'mercados'>, fil
   const dinamicos = filasCuenta.filter((f) => f.dinamico)
   const porEncender = aptos.filter((f) => !f.dinamico && f.dinamicoPor !== 'persona')
   const apagadosAMano = aptos.filter((f) => !f.dinamico && f.dinamicoPor === 'persona').length
-  const ganables = aptos.filter((f) => f.buybox !== 'nuestra' && f.precioGanar != null && f.suelo != null && f.precioGanar >= f.suelo && (f.margenGanar ?? -1) > 0)
+  const ganables = aptos.filter(esGanable)
   const fbmSinEnvio = conStock.filter((f) => f.canal === 'FBM' && f.calc.envioFbm == null)
   const dudosos = conStock.filter((f) => f.dudoso)
   const frenado = c.frenadoHasta != null && Date.parse(c.frenadoHasta) > ahora

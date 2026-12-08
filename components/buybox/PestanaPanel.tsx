@@ -8,7 +8,7 @@ import type { EventoBB, FilaBB, PuntoEvolucion } from '@/lib/buybox/tipos-ui'
 import { Anillo, bandera, Cifra, cx, dinero, entero, MargenTexto, NombreVendedor, nombrePais, pct, Seccion } from './piezas'
 import { FilaEvento } from './PestanaRegistro'
 import type { PestanaBB } from './BuyBoxApp'
-import type { FiltroBB } from '@/lib/buybox/decisiones'
+import { esGanable, esSinRemedio, type FiltroBB } from '@/lib/buybox/decisiones'
 
 type IrA = (t: PestanaBB, inicial?: { filtro?: FiltroBB; texto?: string }) => void
 
@@ -16,8 +16,9 @@ export function PestanaPanel({ filas, evolucion, cliente, onIr, puestaEnMarcha }
   const leidas = filas.filter((f) => f.buybox != null)
   const nuestras = leidas.filter((f) => f.buybox === 'nuestra')
   const perdidas = leidas.filter((f) => f.buybox === 'de_otro' || f.buybox === 'nadie')
-  const ganables = perdidas.filter((f) => f.precioGanar != null && f.suelo != null && f.precioGanar >= f.suelo && (f.margenGanar ?? -1) > 0)
-  const sinRemedio = perdidas.filter((f) => f.precioGanar != null && f.suelo != null && f.precioGanar < f.suelo)
+  // Los mismos criterios que Decisiones y Productos (lib/buybox/decisiones.ts): «ganable» es bajando, no subiendo
+  const ganables = perdidas.filter(esGanable)
+  const sinRemedio = perdidas.filter(esSinRemedio)
   const dinamicos = filas.filter((f) => f.dinamico)
   const sinCoste = filas.filter((f) => f.coste == null)
   const conMargen = leidas.filter((f) => f.margenActualPct != null)
