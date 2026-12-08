@@ -243,7 +243,7 @@ interface FilaEstado {
   marketplace_id: string; sku: string; asin: string | null; moneda: string | null
   buybox: string | null; precio_nuestro: number | null; precio_buybox: number | null; vendedor_buybox: string | null; ofertas: Oferta[] | null
   foep: number | null; foep_at: string | null; fee_ref_pct: number | null; fee_fba: number | null; fee_fba_si_fba: number | null; fee_otras: number | null; fees_at: string | null
-  canal_nuestro?: string | null
+  canal_nuestro?: string | null; stock?: number | null
   cambiado_at: string | null; subido_at: string | null; buybox_desde: string | null
   decision?: string | null
   dia: string | null; dia_lecturas: number; dia_ganadas: number; dia_precio_min: number | null; dia_precio_max: number | null; dia_buybox_min: number | null; dia_buybox_max: number | null
@@ -497,7 +497,10 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
       const tarifaFallida = new Set<string>()
       // Una oferta FBA sin tarifa FBA (se pidió como FBM porque el listing decía «DEFAULT») se vuelve a pedir a la hora, no a los 3 días: sin esa tarifa el margen
       // y el suelo salen ~5 € más altos de lo real (2 dic 2026: 120 de 277 ofertas FBA de ShoesF)
-      const sinTarifa = lote.filter((est) => !est.fees_at || ahora - Date.parse(est.fees_at) > 3 * 86_400_000 || (est.canal_nuestro === 'FBA' && !(Number(est.fee_fba) > 0) && ahora - Date.parse(est.fees_at) > 3_600_000))
+      // Y una FBM sin la tarifa «si fuera FBA», al día (8 dic 2026: el 16 % de las FBM de ShoesF no la tenían y el estudio de FBA no podía con ellas)
+      const sinTarifa = lote.filter((est) => !est.fees_at || ahora - Date.parse(est.fees_at) > 3 * 86_400_000
+        || (est.canal_nuestro === 'FBA' && !(Number(est.fee_fba) > 0) && ahora - Date.parse(est.fees_at) > 3_600_000)
+        || (est.canal_nuestro === 'FBM' && Number(est.stock) > 0 && !(Number(est.fee_fba_si_fba) > 0) && ahora - Date.parse(est.fees_at) > 86_400_000))
       if (sinTarifa.length > 0 && Date.now() - (ultimaTarifa.get(connectionId) ?? 0) > 2_500 && Date.now() - arranque < opciones.presupuestoMs * 0.8) {
         ultimaTarifa.set(connectionId, Date.now())
         const peticiones: PeticionTarifa[] = []
@@ -517,8 +520,17 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
             // La tarifa FBA «si fuera FBA» de los que hoy son FBM, para comparar canales
             const fbm = peticiones.filter((p) => !p.esFba && tarifaDe.has(p.sku)).map((p) => ({ ...p, esFba: true }))
             if (fbm.length > 0) {
-              const t2 = await leerTarifas(conexion.credenciales, { marketplaceId: mkt, peticiones: fbm })
-              for (const [sku, x] of t2.porSku) { const a = tarifaDe.get(sku); if (a) a.fbaSiFba = x.fba }
+              // Aparte: si esta falla, las comisiones de arriba valen igual (y la tarifa FBA que ya se tenía no se pierde, ver `com`)
+              try {
+                const t2 = await leerTarifas(conexion.credenciales, { marketplaceId: mkt, peticiones: fbm })
+                for (const [sku, x] of t2.porSku) { const a = tarifaDe.get(sku); if (a && Number(x.fba) > 0) a.fbaSiFba = x.fba }
+                if (t2.fallos.length > 0) {
+                  const f0 = t2.fallos[0]
+                  res.errores.push(`${mkt} tarifa FBA de ${t2.fallos.length} FBM: Amazon dice ${f0.codigo} (${f0.mensaje.slice(0, 120)})`)
+                }
+              } catch (e) {
+                res.errores.push(`${mkt} tarifa FBA de las FBM: ${String((e as Error)?.message ?? e).slice(0, 160)}`)
+              }
             }
           } catch (e) {
             res.errores.push(`${mkt} comisiones: ${String((e as Error)?.message ?? e).slice(0, 160)}`)
@@ -550,7 +562,8 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         const com: Comisiones = {
           refPct: t?.refPct ?? num(est.fee_ref_pct),
           fba: t ? t.fba : num(est.fee_fba),
-          fbaSiFba: t ? (t.fbaSiFba ?? t.fba) : num(est.fee_fba_si_fba) ?? num(est.fee_fba),
+          // La «si fuera FBA»: la recién leída; si no vino, la FBA de la oferta (si es FBA) o la que ya se tenía (no se borra por un fallo de Amazon)
+          fbaSiFba: t ? (t.fbaSiFba ?? (Number(t.fba) > 0 ? t.fba : null) ?? num(est.fee_fba_si_fba)) : num(est.fee_fba_si_fba) ?? num(est.fee_fba),
           otras: t ? t.otras : num(est.fee_otras),
         }
         const canal: Canal = lo.canalPropio !== 'desconocido' ? (lo.canalPropio as Canal) : canalDe(l?.fulfillment_channel_code)
