@@ -12,7 +12,7 @@
  *   9. Con un dato que no cuadra (coste, comisión, tarifa FBA, suelo disparatado frente al mercado) no se mueve nada.
  * `npx tsx lib/buybox/motor.azar.prueba.ts`
  */
-import { barreraEscritura, decidir, REGLAS_POR_DEFECTO, SUELO_MAX_SOBRE_MERCADO, type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas } from './motor'
+import { barreraEscritura, decidir, REGLAS_POR_DEFECTO, SUBIDA_MAX_DIA_PCT, SUELO_MAX_SOBRE_MERCADO, type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas } from './motor'
 
 // mulberry32: con la multiplicación «a pelo» en coma flotante el generador se repetía cada ~185 casos
 let semilla = 20261129
@@ -69,6 +69,7 @@ for (let n = 0; n < 20_000; n++) {
   if (dueña) dueña.g = true
   const estadoReal: EstadoBuyBox = estado === 'nuestra' && !dueña ? 'nadie' : estado === 'de_otro' && !dueña ? 'nadie' : estado
   const precioMaxHoy = azar() < 0.4 && nuestro != null ? cent(nuestro * entre(1, 1.3)) : null
+  const precioMinHoy = azar() < 0.4 && nuestro != null ? cent(nuestro * entre(0.85, 1)) : null
   const l: Lectura = {
     precioNuestro: nuestro, envioNuestro: ofertas.find((o) => o.n)?.e ?? null, canalNuestro: canal, hayOferta: nuestro != null,
     buybox: estadoReal, precioBuybox: dueña?.p ?? null, envioBuybox: dueña?.e ?? null, canalBuybox: dueña?.c ?? null, vendedorBuybox: dueña?.v ?? null,
@@ -77,7 +78,7 @@ for (let n = 0; n < 20_000; n++) {
   }
   const ahora = Date.parse('2026-11-29T12:00:00Z')
   const bajadasHoy = Math.floor(entre(0, 12))
-  const t = { ahora, cambiadoAt: azar() < 0.3 ? ahora - entre(0, 30) * 60_000 : null, subidoAt: azar() < 0.3 ? ahora - entre(0, 90) * 60_000 : null, bajadasHoy, precioMaxHoy }
+  const t = { ahora, cambiadoAt: azar() < 0.3 ? ahora - entre(0, 30) * 60_000 : null, subidoAt: azar() < 0.3 ? ahora - entre(0, 90) * 60_000 : null, bajadasHoy, precioMaxHoy, precioMinHoy }
 
   let d
   try {
@@ -87,7 +88,7 @@ for (let n = 0; n < 20_000; n++) {
     continue
   }
   cuenta[d.dudoso ? 'dudoso' : d.accion] = (cuenta[d.dudoso ? 'dudoso' : d.accion] ?? 0) + 1
-  const datos = { p, l: { ...l, ofertas: l.ofertas.length }, com, d: { accion: d.accion, precio: d.precio, suelo: d.limites.suelo, techo: d.limites.techo, motivo: d.motivo }, t: { bajadasHoy, precioMaxHoy } }
+  const datos = { p, l: { ...l, ofertas: l.ofertas.length }, com, d: { accion: d.accion, precio: d.precio, suelo: d.limites.suelo, techo: d.limites.techo, motivo: d.motivo }, t: { bajadasHoy, precioMaxHoy, precioMinHoy } }
   const mueve = d.precio != null && d.accion !== 'mantener'
   // 1
   if (!p.dinamico && mueve) fallo(n, '1 · se mueve sin el dinámico', datos)
@@ -126,6 +127,18 @@ for (let n = 0; n < 20_000; n++) {
   }
   // 7
   if (d.accion === 'subir' && l.buybox !== 'nuestra' && dentro && p.estrategia !== 'igualar') fallo(n, '7 · sube sin la Buy Box estando dentro de los límites', datos)
+  // 11 · (8 dic 2026) Con la Buy Box, dentro de los límites: nunca más de un SUBIDA_MAX_DIA_PCT sobre el mínimo de hoy, y con el techo automático,
+  // sin nadie por encima ni FOEP, nunca por encima del rival más caro + el extra del techo (y sin rivales, nada)
+  if (d.accion === 'subir' && l.buybox === 'nuestra' && dentro && l.precioNuestro != null) {
+    if (precioMinHoy != null && precio > precioMinHoy * (1 + SUBIDA_MAX_DIA_PCT / 100) + 0.005) fallo(n, '11 · sube más que el tope del día', { ...datos, precioMinHoy })
+    const envio = l.envioNuestro ?? 0
+    const todos = l.ofertas.filter((o) => !o.n && o.p != null && !reglas.vendedoresIgnorados.includes(o.v)).map((o) => (o.p ?? 0) + (o.e ?? 0) - envio)
+    const hayArriba = todos.some((x) => x > l.precioNuestro!) || (l.foep != null && l.foep > l.precioNuestro)
+    if (p.techoAuto && !hayArriba) {
+      if (todos.length === 0) fallo(n, '11 · sube solo sin nadie con quien compararse', datos)
+      else if (precio > Math.max(...todos) * (1 + reglas.techoExtraPct / 100) + 0.005) fallo(n, '11 · sube por encima del rival más caro + el extra', datos)
+    }
+  }
   // 7b · «Igualar» sube, pero nunca por encima del precio de la Buy Box (con su envío)
   if (d.accion === 'subir' && l.buybox !== 'nuestra' && dentro && p.estrategia === 'igualar' && l.precioBuybox != null && precio > l.precioBuybox + (l.envioBuybox ?? 0) + 0.005) fallo(n, '7b · «Igualar» sube por encima de la Buy Box', datos)
 }

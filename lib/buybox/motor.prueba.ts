@@ -221,6 +221,37 @@ console.log('\nBlindaje: datos que no cuadran (8 dic 2026)')
   ok('con datos normales sigue bajando para ganar', normal.accion === 'bajar' && !normal.dudoso, normal.motivo)
 }
 
+console.log('\n=== Con la Buy Box, tres semanas seguidas: la subida tiene fin (8 dic 2026: antes, sin rivales, de 20 a 324 € en 4 días) ===')
+{
+  // Simula 2.000 lecturas cada 15 min con la Buy Box nuestra y apunta el precio, el máximo de cada día y el mínimo de cada día
+  const tresSemanas = (o: { rivales?: Array<{ p: number; c: 'FBA' | 'FBM' }>; foep?: number | null; techo?: number | null }) => {
+    let precio = 20, cambiadoAt: number | null = null, subidoAt: number | null = null, max30 = 20
+    let ahora = Date.parse('2026-12-01T00:00:00Z'), dia = '', minHoy: number | null = null, peorSubidaDia = 0
+    for (let i = 0; i < 2000; i++) {
+      const hoy = new Date(ahora).toISOString().slice(0, 10)
+      if (hoy !== dia) { dia = hoy; minHoy = precio }
+      const ofertas = [{ v: 'YO', p: precio, e: 0, c: 'FBA' as const, g: true, n: true }, ...(o.rivales ?? []).map((r, k) => ({ v: `R${k}`, p: r.p, e: 0, c: r.c, g: false, n: false }))]
+      const d = decidir(P({ techoAuto: o.techo == null, techo: o.techo ?? null }), L({ precioNuestro: precio, buybox: 'nuestra', precioBuybox: precio, vendedorBuybox: 'YO', ofertas, foep: o.foep ?? null, buyboxMax30: max30, stock: 50 }), COM, R, { ahora, cambiadoAt, subidoAt, bajadasHoy: 0, precioMaxHoy: null, precioMinHoy: minHoy })
+      if (d.precio != null && d.accion !== 'mantener') { precio = d.precio; cambiadoAt = ahora; if (d.accion === 'subir') subidoAt = ahora }
+      max30 = Math.max(max30, precio)
+      if (minHoy != null) { minHoy = Math.min(minHoy, precio); peorSubidaDia = Math.max(peorSubidaDia, precio / minHoy - 1) }
+      ahora += 15 * 60_000
+    }
+    return { precio, peorSubidaDia }
+  }
+  const solo = tresSemanas({})
+  ok('nadie más vende: no sube solo', solo.precio === 20, solo)
+  const debajo = tresSemanas({ rivales: [{ p: 18, c: 'FBM' }] })
+  ok('un rival FBM a 18 que no gana: como mucho un 25 % por encima de él (22,50)', debajo.precio <= 22.5 && debajo.precio > 20, debajo)
+  const encima = tresSemanas({ rivales: [{ p: 25, c: 'FBA' }] })
+  ok('un rival a 25: se queda justo por debajo', encima.precio < 25 && encima.precio >= 24.9, encima)
+  const foep = tresSemanas({ foep: 23 })
+  ok('sin rivales pero Amazon dice que se mantiene hasta 23: hasta ahí', foep.precio <= 23 && foep.precio > 22, foep)
+  const aMano = tresSemanas({ techo: 30 })
+  ok('con un techo puesto a mano: sube hasta él, nunca más', aMano.precio <= 30 && aMano.precio > 29, aMano)
+  ok('… y ningún día sube más de un 10 % sobre su mínimo', aMano.peorSubidaDia <= 0.1 + 1e-9, aMano)
+}
+
 console.log('\n=== Varias ofertas nuestras en el mismo producto (8 dic 2026) ===')
 {
   const amb = decidir(P(), L({ propiaAmbigua: true }), COM, R, T)

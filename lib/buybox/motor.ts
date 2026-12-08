@@ -172,7 +172,12 @@ export interface Tiempos {
   bajadasHoy?: number
   /** El precio más alto que ha tenido hoy (para la bajada máxima del día) */
   precioMaxHoy?: number | null
+  /** El precio más bajo que ha tenido hoy (para la subida máxima del día) */
+  precioMinHoy?: number | null
 }
+
+/** En un día, con la Buy Box, no se sube más de esto sobre el precio más bajo de hoy (8 dic 2026: sin tope, un producto sin rivales subía de 20 a 324 € en 4 días) */
+export const SUBIDA_MAX_DIA_PCT = 10
 
 /* ------------------------------------------------------------------ */
 /* Céntimos: todo se redondea aquí                                      */
@@ -459,13 +464,28 @@ export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas
     if (desdeSubida < reglas.esperaSubidaMin * 60_000) return mantener(`Tenemos la Buy Box; la próxima subida en ${reglas.esperaSubidaMin - minutos(desdeSubida)} min`)
     // El siguiente rival por encima, puesto en casa: no pasarse de él
     const envioNuestro = l.envioNuestro ?? 0
-    const porEncima = rivales(l, reglas).map((o) => (o.p ?? 0) + (o.e ?? 0) - envioNuestro).filter((x) => x > actual)
+    const todos = rivales(l, reglas).map((o) => (o.p ?? 0) + (o.e ?? 0) - envioNuestro)
+    const porEncima = todos.filter((x) => x > actual)
+    const foepArriba = l.foep != null && l.foep > actual
     let tope = lim.techo
     let porque = 'el techo'
-    if (l.foep != null && l.foep > actual && l.foep < tope) { tope = abajoCent(l.foep); porque = 'el precio hasta el que Amazon nos la mantiene' }
+    if (foepArriba && l.foep! < tope) { tope = abajoCent(l.foep!); porque = 'el precio hasta el que Amazon nos la mantiene' }
     if (porEncima.length > 0) {
       const siguiente = abajoCent(Math.min(...porEncima) - reglas.pasoBajada)
       if (siguiente < tope) { tope = siguiente; porque = 'justo por debajo del siguiente rival' }
+    }
+    // BLINDAJE (8 dic 2026): sin nadie por encima ni el FOEP de Amazon, el techo AUTOMÁTICO se mueve con nuestro propio precio («el mayor de los
+    // precios + 25 %»), así que subir hasta él no tiene fin: simulado, de 20 a 324 € en 4 días. Hace falta una referencia del mercado: el rival
+    // más caro + el extra del techo; y si nadie más vende, no se sube solo (con un techo puesto a mano, sí: hasta él)
+    if (porEncima.length === 0 && !foepArriba && lim.techoAuto) {
+      if (todos.length === 0) return mantener('Tenemos la Buy Box y nadie más vende: sin nadie con quien compararse no se sube solo (pon un techo a mano si quieres que suba hasta él)')
+      const refMercado = abajoCent(Math.max(...todos) * (1 + reglas.techoExtraPct / 100))
+      if (refMercado < tope) { tope = refMercado; porque = `un ${reglas.techoExtraPct} % por encima del rival más caro` }
+    }
+    // BLINDAJE: en un día no sube más de un SUBIDA_MAX_DIA_PCT sobre el precio más bajo de hoy
+    if (t.precioMinHoy != null && t.precioMinHoy > 0) {
+      const maxDia = abajoCent(t.precioMinHoy * (1 + SUBIDA_MAX_DIA_PCT / 100))
+      if (maxDia < tope) { tope = maxDia; porque = `la subida máxima del día (${SUBIDA_MAX_DIA_PCT} % sobre ${t.precioMinHoy.toFixed(2)})` }
     }
     const unPaso = arribaCent(actual * (1 + reglas.pasoSubidaPct / 100))
     const nuevo = Math.min(tope, unPaso)
