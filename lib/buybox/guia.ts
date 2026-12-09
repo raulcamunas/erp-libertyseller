@@ -38,6 +38,14 @@ export interface Novedad {
 /** De lo más nuevo a lo más viejo */
 export const NOVEDADES: Novedad[] = [
   {
+    id: 'al-mismo-precio', fecha: '2026-12-09', hora: '19:35', tipo: 'arreglo',
+    titulo: '«Ya vamos más baratos» ya no sale cuando vamos al mismo precio, y avisa si Amazon pide bajar',
+    resumen: 'En Productos, bajo la Buy Box de otro, salía «ya vamos más baratos» también cuando íbamos unos céntimos más caros (45,44 frente a 33,42 + 12,00). Ahora dice «al mismo precio» si la diferencia es de un 0,05 % o menos, y «ya vamos más baratos» solo cuando lo somos de verdad.',
+    puntos: [
+      'Si Amazon (FOEP) dice que la destacada sería la nuestra a un precio más bajo que el de ahora, la etiqueta añade «Amazon pide bajar» en ámbar: ahí el precio SÍ es lo que falla y el motor baja hasta ese precio si el margen lo permite.',
+    ],
+  },
+  {
     id: 'mandar-a-fba-en-remesas', fecha: '2026-12-09', hora: '10:50', tipo: 'nuevo',
     titulo: '«Mándalo a FBA» también en Remesas, y de ahí sale la propuesta de la remesa',
     resumen: 'El estudio de FBA o FBM › «Qué mandar a FBA» (visitas de Amazon, Keepa, Buy Box, coste de compra, comisión y tarifa FBA, stock del almacén) está ahora en Remesas a FBA › «Mandar a FBA» de cada cuenta que vigila la Buy Box. Allí se marcan los productos y «Crear propuesta» hace el borrador de la remesa con sus unidades.',

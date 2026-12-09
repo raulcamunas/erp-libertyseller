@@ -441,9 +441,19 @@ function Distancia({ f }: { f: FilaBB }) {
   const d = distanciaPct(f)
   if (d == null) return null
   const caro = d > 0.05
+  // 9 dic 2026: a 45,44 frente a 33,42 + 12,00 (2 céntimos más caros) salía «ya vamos más baratos». Dentro del ±0,05 % es el mismo precio
+  const igual = !caro && d >= -0.05
+  // Si Amazon (FOEP) dice que se gana más abajo, el precio SÍ es lo que falla aunque puestos en casa vayamos igual o más baratos
+  const amazonPideBajar = !caro && f.ganarSegunAmazon && f.precioGanar != null && f.precio != null && f.precioGanar < f.precio
+  const texto = caro ? `${d.toLocaleString('es-ES', { maximumFractionDigits: 1 })} % más caros` : igual ? 'al mismo precio' : 'ya vamos más baratos'
+  const titulo = caro
+    ? 'Cuánto más caros vamos que quien tiene la Buy Box (con su envío)'
+    : amazonPideBajar
+      ? `Puestos en casa vamos ${igual ? 'al mismo precio' : 'más baratos'}, pero Amazon dice que la destacada sería la nuestra a ${dinero(f.precioGanar, f.moneda)}: el motor baja hasta ahí si el margen lo permite`
+      : `Vamos ${igual ? 'al mismo precio' : 'más baratos'} puestos en casa: la Buy Box la decide otra cosa (Prime, valoraciones, plazo de entrega)`
   return (
-    <span className="mt-0.5 block text-[11px] tabular-nums" style={{ color: caro ? 'var(--ls-e-ambar)' : 'var(--ls-e-verde)' }} title={caro ? 'Cuánto más caros vamos que quien tiene la Buy Box (con su envío)' : 'Vamos igual o más baratos: la Buy Box la decide otra cosa (Prime, valoraciones, plazo de entrega)'}>
-      {caro ? `${d.toLocaleString('es-ES', { maximumFractionDigits: 1 })} % más caros` : 'ya vamos más baratos'}
+    <span className="mt-0.5 block text-[11px] tabular-nums" style={{ color: caro || amazonPideBajar ? 'var(--ls-e-ambar)' : 'var(--ls-e-verde)' }} title={titulo}>
+      {texto}{amazonPideBajar ? ' · Amazon pide bajar' : ''}
     </span>
   )
 }
