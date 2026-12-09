@@ -62,7 +62,7 @@ import { EmployeesMonthBlock } from './EmployeesMonthBlock'
 import { ApuntesComisiones } from './ApuntesComisiones'
 import { EvolucionModal } from './EvolucionModal'
 import { FilasDeSubencargos } from './Subencargos'
-import { EMOJI_DE_CATEGORIA, emojiDeGasto, posicionesTrasMover, type Apariencia } from '@/lib/tesoreria/apariencia'
+import { aparienciaDeClientes, EMOJI_DE_CATEGORIA, emojiDeGasto, posicionesTrasMover, type Apariencia } from '@/lib/tesoreria/apariencia'
 
 interface TreasuryBoardProps {
   clients: TreasuryClient[]
@@ -76,8 +76,11 @@ interface TreasuryBoardProps {
   initialEmployeeCost: EmployeesCostResponse
   usdEur: number
   partners: number
-  /** El emoticono y el color de cada cliente, los de Tareas Clientes (sin él, iniciales) */
-  apariencia?: Record<string, Apariencia>
+  /**
+   * Para el emoticono y el color de cada cliente, los de Tareas Clientes (sin él, iniciales): los clientes del ERP enlazados y las fichas de Tareas.
+   * Se cruzan aquí, en el navegador, para que al poner o cambiar el nombre de un cliente salga su emoticono al momento si casa con una ficha
+   */
+  paraApariencia?: { erp: ReadonlyArray<{ name: string; treasury_client_id: string | null }>; tareas: ReadonlyArray<{ nombre: string; icono: string | null; color: string | null }> }
 }
 
 
@@ -97,10 +100,17 @@ export function TreasuryBoard({
   initialEmployeeCost,
   usdEur,
   partners,
-  apariencia = {},
+  paraApariencia,
 }: TreasuryBoardProps) {
   const supabase = createClient()
   const [clients, setClients] = useState(initialClients)
+  const nombresDeClientes = clients.map((c) => `${c.id}:${c.name}`).join('|')
+  const apariencia: Record<string, Apariencia> = useMemo(
+    () => (paraApariencia ? aparienciaDeClientes(clients, paraApariencia.erp, paraApariencia.tareas) : {}),
+    // Solo cambia con los nombres (o clientes nuevos), no con cada fee o casilla
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [nombresDeClientes, paraApariencia]
+  )
   const [months, setMonths] = useState(initialMonths)
   const [expenses, setExpenses] = useState(initialExpenses)
   const [offset, setOffset] = useState(0)

@@ -11,7 +11,6 @@ import {
 import { buildCostResponse, loadEmployeesData } from '@/lib/employees/data'
 import { addMonths, currentMonthKey, monthSeries } from '@/lib/types/employees'
 import { createServiceClient } from '@/lib/supabase/service'
-import { aparienciaDeClientes, type Apariencia } from '@/lib/tesoreria/apariencia'
 
 /**
  * El emoticono y el color de cada cliente, los de Tareas Clientes. Con el cliente de servicio: son solo nombres y emoticonos, y a un socio
@@ -116,7 +115,6 @@ export default async function TreasuryPage() {
   const partners = Number(settings?.find((s) => s.key === 'treasury_partners')?.value ?? 2)
 
   const employeeCost = buildCostResponse(employeesData, costPeriods, profile.role === 'admin')
-  const apariencia: Record<string, Apariencia> = aparienciaDeClientes((clients as TreasuryClient[]) || [], paraApariencia.erp, paraApariencia.tareas)
 
   return (
     // En el móvil, altura natural y la página entera hace scroll (con altura fija solo se movía una caja interior que se quedaba sin sitio: no había forma de bajar)
@@ -138,7 +136,7 @@ export default async function TreasuryPage() {
           initialEmployeeCost={employeeCost}
           usdEur={usdEur}
           partners={partners}
-          apariencia={apariencia}
+          paraApariencia={paraApariencia}
         />
       </div>
     </div>
