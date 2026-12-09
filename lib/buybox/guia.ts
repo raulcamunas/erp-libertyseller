@@ -38,6 +38,16 @@ export interface Novedad {
 /** De lo más nuevo a lo más viejo */
 export const NOVEDADES: Novedad[] = [
   {
+    id: 'mandar-a-fba-en-remesas', fecha: '2026-12-09', hora: '10:50', tipo: 'nuevo',
+    titulo: '«Mándalo a FBA» también en Remesas, y de ahí sale la propuesta de la remesa',
+    resumen: 'El estudio de FBA o FBM › «Qué mandar a FBA» (visitas de Amazon, Keepa, Buy Box, coste de compra, comisión y tarifa FBA, stock del almacén) está ahora en Remesas a FBA › «Mandar a FBA» de cada cuenta que vigila la Buy Box. Allí se marcan los productos y «Crear propuesta» hace el borrador de la remesa con sus unidades.',
+    puntos: [
+      'Van marcados de partida los «Mándalo» del país de la remesa (España en Europa). Los de Alemania, Francia o Italia también se pueden marcar: entran por España y necesitan Pan-EU para venderse allí con Prime (la tarjeta lo dice).',
+      'Si el ASIN ya tiene un SKU por FBA (reponer), la línea lleva ese SKU; si no, el de FBM, y la propuesta lleva una nota: al crear el envío en Seller Central hay que pasarlo a FBA.',
+      'Solo lo ve la agencia, con permiso para editar las remesas de ese cliente.',
+    ],
+  },
+  {
     id: 'precio-automatico-amazon', fecha: '2026-12-09', hora: '10:10', tipo: 'nuevo',
     titulo: 'El precio automático de Amazon, producto a producto: se ve, se quita con un botón (comprobado) y pasa al motor',
     resumen: 'Si un producto está en una regla de «Automatizar precios» de Amazon (por ejemplo, «Precio competitivo con la Buy Box»), en Productos sale el botón «Amazon» en vez del interruptor del dinámico. Al pulsarlo se le pide a Amazon que lo quite, se comprueba que de verdad lo ha quitado y, solo entonces, se enciende el dinámico de aquí. Migración 381.',

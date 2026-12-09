@@ -297,6 +297,16 @@ export async function clientesDeSesion(userId: string, opciones: OpcionesCliente
     conexionDe.set(c.client_id, { id: c.id, region: c.region === 'eu' || c.region === 'na' || c.region === 'fe' ? c.region : null })
   }
 
+  /* ---------- el estudio «Mandar a FBA»: las cuentas que vigila la Buy Box (solo la agencia) ---------- */
+  const conEstudio = new Set<string>()
+  if (sesion.actor === 'agencia' && conexionDe.size) {
+    const { data: vigiladas, error: errVigiladas } = await service.from('bb_config').select('connection_id').eq('vigilar', true).in('connection_id', [...conexionDe.values()].map((c) => c.id))
+    if (!errVigiladas) {
+      const vigilada = new Set(((vigiladas ?? []) as Array<{ connection_id: string }>).map((v) => v.connection_id))
+      for (const [clienteId, c] of conexionDe) if (vigilada.has(c.id)) conEstudio.add(clienteId)
+    }
+  }
+
   /* ---------- con detalle: lectura elegida, catálogo y salud ---------- */
   const mercadoLectura = new Map<string, string | null>()
   const catalogo = new Map<string, boolean>()
@@ -389,6 +399,7 @@ export async function clientesDeSesion(userId: string, opciones: OpcionesCliente
       // «+N envíos nuevos en Amazon» no se calcula aquí (pide Amazon): lo trae el navegador después (useEnviosNuevos)
       contadores: { envios: x?.envios ?? 0, propuestas: x?.propuestas ?? 0, listas: x?.listas ?? 0, enviosNuevos: 0 },
       puedeEditar: puedeEditarCliente(sesion, c.id),
+      estudioFba: conEstudio.has(c.id),
     }
   })
 

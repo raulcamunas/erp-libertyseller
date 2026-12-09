@@ -86,6 +86,8 @@ export default async function RemesasPage({ searchParams }: { searchParams: Para
 
   // La base de datos solo existe para los clientes que la tienen (D40)
   if (pedida.vista === 'cliente' && pedida.seccion === 'base' && !cliente.tieneCatalogo) pedida = { ...pedida, seccion: 'envios' }
+  // «Mandar a FBA» solo en las cuentas que vigila la Buy Box
+  if (pedida.vista === 'cliente' && pedida.seccion === 'fba' && !cliente.estudioFba) pedida = { ...pedida, seccion: 'planificador' }
 
   /* ---------- el panel del cliente, solo si la sección lo necesita (D25) ---------- */
   const remesaDeEste = remesa && remesa.clienteId === cliente.id ? remesa.id : null

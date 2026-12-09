@@ -1,12 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowRight, BadgeCheck, Database, Download, Eye, FlaskConical, Info, Package, PackageCheck, RefreshCcw, ShoppingCart, TrendingUp, Truck, XCircle } from 'lucide-react'
+import { AlertTriangle, ArrowRight, BadgeCheck, Check, ClipboardList, Database, Download, Eye, FlaskConical, Info, Package, PackageCheck, RefreshCcw, ShoppingCart, TrendingUp, Truck, XCircle } from 'lucide-react'
 import { Boton } from '@/components/ui-ls/Boton'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
 import { mezcla } from '@/components/ui-ls/utilidades'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import type { FilaEstudio, RespuestaEstudio } from '@/lib/buybox/tipos-ui'
+import { marketplaceById } from '@/lib/types/amazon'
 import { bandera, cx, dinero, entero, hace, NombreVendedor, paisCorto, Pastilla, pct, urlProducto, useTextoMotor } from './piezas'
 
 /**
@@ -28,7 +29,28 @@ const FUENTE: Record<NonNullable<FilaEstudio['demandaFuente']>, string> = {
   nuestras_ventas: 'tus ventas ÷ tu parte de la Buy Box',
 }
 
-export function EstudioFba({ cliente, cuenta }: { cliente: string; cuenta: string }) {
+/** Lo que hace falta para crear la propuesta de remesa desde el estudio (Remesas › Mandar a FBA) */
+export interface EnvioDesdeEstudio {
+  /** El país de la remesa: solo esos productos se pueden marcar */
+  mercado: string
+  /** Crea la propuesta con lo marcado. true = creada (se limpia la selección) */
+  crear: (lineas: Array<{ fila: FilaEstudio; unidades: number }>) => Promise<boolean>
+}
+
+const claveDe = (f: FilaEstudio) => `${f.connectionId}|${f.mkt}|${f.sku}`
+
+/**
+ * ¿Puede ir en una remesa a `mercado`? El mismo país, o otro de la UE si la remesa es de la UE: un envío de Europa entra por España y
+ * Amazon lo reparte con Pan-EU (sin Pan-EU no se vende con Prime en ese otro país; la tarjeta lo dice). Reino Unido va aparte.
+ */
+function cabeEnRemesa(mkt: string, mercado: string): boolean {
+  if (mkt === mercado) return true
+  const a = marketplaceById(mkt)
+  const b = marketplaceById(mercado)
+  return Boolean(a && b && a.region === 'eu' && b.region === 'eu' && a.countryCode !== 'GB' && b.countryCode !== 'GB')
+}
+
+export function EstudioFba({ cliente, cuenta, url, envio }: { cliente: string; cuenta: string; url?: string; envio?: EnvioDesdeEstudio }) {
   const [datos, setDatos] = useState<RespuestaEstudio | null>(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -39,7 +61,7 @@ export function EstudioFba({ cliente, cuenta }: { cliente: string; cuenta: strin
     setCargando(true)
     setError(null)
     try {
-      const r = await fetch(`/api/buybox/estudio-fba?cliente=${cliente}${forzar ? '&forzar=1' : ''}`, { cache: 'no-store' })
+      const r = await fetch(`${url ?? '/api/buybox/estudio-fba'}?cliente=${cliente}${forzar ? '&forzar=1' : ''}`, { cache: 'no-store' })
       const j = await r.json().catch(() => null)
       if (!r.ok) throw new Error(j?.error ?? `Error ${r.status}`)
       setDatos(j as RespuestaEstudio)
@@ -48,8 +70,35 @@ export function EstudioFba({ cliente, cuenta }: { cliente: string; cuenta: strin
     } finally {
       setCargando(false)
     }
-  }, [cliente])
+  }, [cliente, url])
   useEffect(() => { void cargar() }, [cargar])
+
+  /* ---------- lo marcado para la propuesta (solo con `envio`): de partida, los «Mándalo» del país de la remesa ---------- */
+  const [marcadas, setMarcadas] = useState<Set<string> | null>(null)
+  const [creando, setCreando] = useState(false)
+  const sePuedeMarcar = useCallback((f: FilaEstudio) => Boolean(envio) && f.mandar > 0 && cabeEnRemesa(f.mkt, envio?.mercado ?? ''), [envio])
+  const elegidas = useMemo(() => {
+    if (!envio || !datos) return []
+    const todas = datos.filas.filter((f) => (cuenta === 'todas' || f.connectionId === cuenta) && sePuedeMarcar(f))
+    // De partida, los «Mándalo» del país de la remesa; los de otros países de la UE se marcan a mano (necesitan Pan-EU)
+    return marcadas ? todas.filter((f) => marcadas.has(claveDe(f))) : todas.filter((f) => f.veredicto === 'manda' && f.mkt === envio.mercado)
+  }, [envio, datos, cuenta, marcadas, sePuedeMarcar])
+  const alternar = (f: FilaEstudio) =>
+    setMarcadas((m) => {
+      const n = new Set(m ?? elegidas.map(claveDe))
+      if (n.has(claveDe(f))) n.delete(claveDe(f))
+      else n.add(claveDe(f))
+      return n
+    })
+  async function crearPropuesta() {
+    if (!envio || elegidas.length === 0) return
+    setCreando(true)
+    try {
+      if (await envio.crear(elegidas.map((f) => ({ fila: f, unidades: f.mandar })))) setMarcadas(new Set())
+    } finally {
+      setCreando(false)
+    }
+  }
 
   const filas = useMemo(() => (datos?.filas ?? []).filter((f) => cuenta === 'todas' || f.connectionId === cuenta), [datos, cuenta])
   const grupos = useMemo(() => ({
@@ -130,8 +179,13 @@ export function EstudioFba({ cliente, cuenta }: { cliente: string; cuenta: strin
               </p>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {grupos.manda.length > 0 && <Boton icono={Download} onClick={descargar} title="La lista de «Mándalo a FBA» con las unidades de cada uno, para preparar el envío">Lista para el envío</Boton>}
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {envio && (
+              <Boton icono={ClipboardList} disabled={elegidas.length === 0} cargando={creando} onClick={() => void crearPropuesta()} title={`Crea la propuesta de remesa a ${paisCorto(envio.mercado)} con los productos marcados y sus unidades; se abre en Propuestas para revisarla`}>
+                Crear propuesta{elegidas.length > 0 ? ` (${entero(elegidas.length)} · ${entero(elegidas.reduce((a, f) => a + f.mandar, 0))} uds)` : ''}
+              </Boton>
+            )}
+            {grupos.manda.length > 0 && <Boton variante={envio ? 'secundario' : undefined} icono={Download} onClick={descargar} title="La lista de «Mándalo a FBA» con las unidades de cada uno, para preparar el envío">Lista para el envío</Boton>}
             <Boton variante="fantasma" icono={RefreshCcw} cargando={cargando} onClick={() => void cargar(true)} title="Rehace el estudio con lo último leído">Rehacer</Boton>
           </div>
         </div>
@@ -163,7 +217,20 @@ export function EstudioFba({ cliente, cuenta }: { cliente: string; cuenta: strin
         </p>
       ) : (
         <div className="grid min-w-0 gap-3 xl:grid-cols-2">
-          {enPantalla.map((f, i) => <Tarjeta key={`${f.connectionId}|${f.mkt}|${f.sku}`} f={f} i={i} />)}
+          {enPantalla.map((f, i) => (
+            <Tarjeta
+              key={claveDe(f)}
+              f={f}
+              i={i}
+              marca={
+                envio
+                  ? sePuedeMarcar(f)
+                    ? { marcada: elegidas.some((e) => claveDe(e) === claveDe(f)), alternar: () => alternar(f), porOtroPais: f.mkt !== envio.mercado ? envio.mercado : null }
+                    : { otroPais: !cabeEnRemesa(f.mkt, envio.mercado) }
+                  : null
+              }
+            />
+          ))}
         </div>
       )}
       {lista.length > enPantalla.length && <div className="text-center"><Boton variante="fantasma" onClick={() => setPagina((p) => p + 1)}>Ver más ({entero(lista.length - enPantalla.length)})</Boton></div>}
@@ -217,7 +284,9 @@ function SinEstudiar({ datos }: { datos: RespuestaEstudio }) {
   )
 }
 
-function Tarjeta({ f, i }: { f: FilaEstudio; i: number }) {
+type Marca = { marcada: boolean; alternar: () => void; porOtroPais: string | null } | { otroPais: boolean }
+
+function Tarjeta({ f, i, marca }: { f: FilaEstudio; i: number; marca: Marca | null }) {
   const legible = useTextoMotor()
   const v = VEREDICTO[f.veredicto]
   const color = f.veredicto === 'manda' ? 'var(--ls-e-verde)' : f.veredicto === 'prueba' ? 'var(--ls-e-cian)' : 'var(--ls-e-gris)'
@@ -226,6 +295,20 @@ function Tarjeta({ f, i }: { f: FilaEstudio; i: number }) {
   return (
     <article className="ls-aparecer min-w-0 overflow-hidden rounded-[16px] border bg-[var(--ls-sup)] shadow-[var(--ls-sombra-1)]" style={{ ['--ls-i' as string]: Math.min(i, 8), borderColor: mezcla(color, 24) }}>
       <div className="flex min-w-0 items-start gap-3 p-4 pb-3">
+        {marca && 'alternar' in marca && (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={marca.marcada}
+            aria-label={marca.marcada ? 'Quitar de la propuesta' : 'Meter en la propuesta'}
+            title={marca.marcada ? 'Va en la propuesta: pulsa para quitarlo' : 'Pulsa para meterlo en la propuesta'}
+            onClick={marca.alternar}
+            className="mt-[16px] flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] border transition-colors"
+            style={marca.marcada ? { background: 'var(--ls-e-verde)', borderColor: 'var(--ls-e-verde)' } : { borderColor: 'var(--ls-linea2)' }}
+          >
+            {marca.marcada && <Check className="h-3.5 w-3.5 text-white" />}
+          </button>
+        )}
         <ImagenDeProducto asin={f.asin} mkt={f.mkt} lado={52} redondeo={10} titulo={f.titulo ?? f.sku} />
         <div className="min-w-0 flex-1">
           <a href={f.asin ? urlProducto(f.mkt, f.asin) : undefined} target="_blank" rel="noreferrer" className="block truncate text-[13.5px] font-medium text-[var(--ls-t1)] hover:underline" title={f.titulo ?? undefined}>{f.titulo ?? f.sku}</a>
@@ -233,7 +316,11 @@ function Tarjeta({ f, i }: { f: FilaEstudio; i: number }) {
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <Pastilla tono={v.tono}><v.icono className="h-3 w-3" aria-hidden />{v.texto}</Pastilla>
             <Pastilla tono={f.confianza === 'alta' ? 'verde' : f.confianza === 'media' ? 'ambar' : 'gris'} title="Alta: con visitas de Amazon y (Keepa o tu conversión). Media: con una de las dos. Baja: estimado"><BadgeCheck className="h-3 w-3" aria-hidden />confianza {f.confianza}</Pastilla>
-            {f.yaEnFba === 'sin_stock' && <Pastilla tono="azul">Reponer FBA</Pastilla>}
+            {f.yaEnFba === 'sin_stock' && <Pastilla tono="azul" title={f.skuFba ? `Se manda el SKU por FBA que ya tienes: ${f.skuFba}` : undefined}>Reponer FBA</Pastilla>}
+            {marca && 'otroPais' in marca && marca.otroPais && <Pastilla tono="gris" title="La remesa de este cliente va a otro país: este no entra en la propuesta">otro país</Pastilla>}
+            {marca && 'porOtroPais' in marca && marca.porOtroPais && (
+              <Pastilla tono="ambar" title={`La remesa entra por ${paisCorto(marca.porOtroPais)}: para venderse con Prime en ${paisCorto(f.mkt)} el producto tiene que estar en Pan-EU`}>entra por {paisCorto(marca.porOtroPais)} · Pan-EU</Pastilla>
+            )}
           </div>
         </div>
         <div className="shrink-0 text-right">

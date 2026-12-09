@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
-  BarChart3, Boxes, ClipboardList, Database, GanttChartSquare, LayoutDashboard, Loader2, Package, Info, PackagePlus, Plus, RefreshCcw, Sparkles, Target,
+  BarChart3, Boxes, ClipboardList, Database, GanttChartSquare, LayoutDashboard, Loader2, Package, Info, PackagePlus, Plus, RefreshCcw, Sparkles, Target, Truck,
 } from 'lucide-react'
 import { Boton, EstadoVacio, Pestanas, type Opcion } from '@/components/ui-ls'
 import type { PanelRemesas, RemesaDePanel } from '@/lib/fba/datos'
@@ -23,6 +23,7 @@ import { ListaPropuestas } from '../propuestas/ListaPropuestas'
 import { VistaPlanificador } from '../planificador/VistaPlanificador'
 import { VistaReposicion } from '../reposicion/VistaReposicion'
 import { VistaVentas } from '../ventas/VistaVentas'
+import { EstudioFbaRemesas } from '../fba/EstudioFbaRemesas'
 import { ResumenCliente } from './ResumenCliente'
 
 /**
@@ -80,6 +81,7 @@ const SECCION: Record<SeccionCliente, { texto: string; icono: typeof Package }> 
   stock: { texto: 'Stock', icono: Boxes },
   ventas: { texto: 'Ventas', icono: BarChart3 },
   reposicion: { texto: 'Reponer', icono: RefreshCcw },
+  fba: { texto: 'Mandar a FBA', icono: Truck },
   envios: { texto: 'Envíos', icono: Package },
   lotes: { texto: 'Lotes', icono: GanttChartSquare },
   propuestas: { texto: 'Propuestas', icono: ClipboardList },
@@ -93,6 +95,7 @@ const AYUDA: Record<SeccionCliente, { agencia: string; cliente?: string }> = {
   stock: { agencia: 'Lo que hay en Amazon y cuánto tiempo lleva allí (antigüedad y coste de almacenaje).', cliente: 'Lo que tienes en Amazon y cuánto tiempo lleva allí.' },
   ventas: { agencia: 'A qué ritmo se vende cada producto y qué productos tiran más.', cliente: 'A qué ritmo se vende cada producto.' },
   reposicion: { agencia: 'El plan con todo detalle: plazos, cobertura, ajustes por producto y la revisión de la IA.' },
+  fba: { agencia: 'Qué productos que hoy van por FBM convendría mandar a FBA: visitas, Buy Box, precio de compra, tarifas y lo que ganarías. Marca y crea la propuesta.' },
   envios: { agencia: 'Lo que ya ha salido hacia Amazon: seguimiento, lo recibido y lo vendido de cada envío.', cliente: 'Tus envíos a Amazon: seguimiento, lo recibido y lo vendido.' },
   lotes: { agencia: 'Cómo se va vaciando cada envío con el tiempo (lo primero que entra es lo primero que se vende).' },
   propuestas: { agencia: 'Los envíos que se están preparando: borrador → aprobada → encajando → lista para enviar.', cliente: 'Los envíos que estamos preparando contigo: revisar, aprobar y encajar.' },
@@ -100,9 +103,14 @@ const AYUDA: Record<SeccionCliente, { agencia: string; cliente?: string }> = {
 }
 
 /** Las secciones que ve quien mira, en orden (reposición solo la agencia; base si hay catálogo) */
-export function seccionesDe(sesion: Pick<SesionRemesas, 'actor'>, cliente: Pick<ClienteRemesas, 'tieneCatalogo'>): SeccionCliente[] {
-  const todas: SeccionCliente[] = ['planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'envios', 'lotes', 'propuestas', 'base']
-  return todas.filter((s) => ((s !== 'reposicion' && s !== 'planificador') || sesion.actor === 'agencia') && (s !== 'base' || cliente.tieneCatalogo))
+export function seccionesDe(sesion: Pick<SesionRemesas, 'actor'>, cliente: Pick<ClienteRemesas, 'tieneCatalogo' | 'estudioFba'>): SeccionCliente[] {
+  const todas: SeccionCliente[] = ['planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'fba', 'envios', 'lotes', 'propuestas', 'base']
+  return todas.filter(
+    (s) =>
+      ((s !== 'reposicion' && s !== 'planificador' && s !== 'fba') || sesion.actor === 'agencia') &&
+      (s !== 'base' || cliente.tieneCatalogo) &&
+      (s !== 'fba' || cliente.estudioFba === true)
+  )
 }
 
 /** ¿Esta sección usa el panel que calcula la página? (D25) */
@@ -257,6 +265,7 @@ export function EspacioCliente({
         {seccion === 'stock' && <PanelInventario sesion={sesion} cliente={cliente} hoy={hoy} callbacks={callbacks} />}
         {seccion === 'ventas' && <VistaVentas sesion={sesion} cliente={cliente} onLeerAmazon={leerAmazon} leyendo={lector.leyendo} />}
         {seccion === 'reposicion' && esAgencia && <VistaReposicion sesion={sesion} cliente={cliente} {...callbacks} onLeerAmazon={leerAmazon} leyendo={lector.leyendo} />}
+        {seccion === 'fba' && esAgencia && cliente.estudioFba && <EstudioFbaRemesas cliente={cliente} callbacks={callbacks} />}
         {seccion === 'lotes' && <VistaLotes clienteId={cliente.id} hoy={hoy} onAbrirEnvio={(remesaId) => callbacks.onIrA('cliente', 'envios', { cliente: cliente.id, remesa: remesaId })} />}
         {seccion === 'base' && cliente.tieneCatalogo && <VistaBaseDeDatos cliente={cliente} sesion={sesion} />}
 

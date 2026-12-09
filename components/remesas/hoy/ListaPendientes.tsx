@@ -72,7 +72,7 @@ const TEXTO_SECUNDARIA: Record<Secundaria, { texto: string; icono: LucideIcon }>
 const ITEM_MENU =
   'flex min-h-[36px] cursor-pointer select-none items-center gap-2 rounded-[8px] px-[10px] text-[13px] text-[var(--ls-t2)] outline-none data-[highlighted]:bg-[var(--ls-sup3)] data-[highlighted]:text-[var(--ls-t1)] [@media(pointer:coarse)]:min-h-[44px]'
 
-const SECCIONES: readonly SeccionCliente[] = ['planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'envios', 'lotes', 'propuestas', 'base']
+const SECCIONES: readonly SeccionCliente[] = ['planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'fba', 'envios', 'lotes', 'propuestas', 'base']
 const comoSeccion = (s: string | undefined): SeccionCliente | undefined => (s && (SECCIONES as readonly string[]).includes(s) ? (s as SeccionCliente) : undefined)
 
 const GRAVEDAD_TEXTO: Record<TareaPendiente['gravedad'], string> = { alta: 'Grave', media: 'Importante', baja: 'Cuando puedas' }

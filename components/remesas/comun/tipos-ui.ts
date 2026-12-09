@@ -2,7 +2,7 @@
 import type { SaludCliente } from '@/lib/fba/plan-tipos'
 
 export type VistaRemesas = 'hoy' | 'plan' | 'cliente' | 'tablero' | 'alertas'
-export type SeccionCliente = 'planificador' | 'resumen' | 'stock' | 'ventas' | 'reposicion' | 'envios' | 'lotes' | 'propuestas' | 'base'
+export type SeccionCliente = 'planificador' | 'resumen' | 'stock' | 'ventas' | 'reposicion' | 'fba' | 'envios' | 'lotes' | 'propuestas' | 'base'
 
 export interface SesionRemesas {
   usuarioId: string
@@ -29,6 +29,8 @@ export interface ClienteRemesas {
   /** `listas` = propuestas encajadas (estado «lista»); opcional para no romper lo que construye el tipo a mano */
   contadores: { envios: number; propuestas: number; enviosNuevos: number; listas?: number }
   puedeEditar: boolean
+  /** La Buy Box vigila su cuenta: tiene el estudio «Mandar a FBA» (solo la agencia lo ve). Cuentas de arbitraje y mixtas */
+  estudioFba?: boolean
 }
 
 export type IrA = (vista: VistaRemesas, seccion?: SeccionCliente, params?: Record<string, string>) => void

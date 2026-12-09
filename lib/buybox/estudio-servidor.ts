@@ -74,7 +74,13 @@ async function leerEstudio(amazonClientId: string): Promise<RespuestaEstudio> {
 
   // ---------- quién tiene ya el ASIN por FBA ----------
   const fbaDeAsin = new Map<string, number>()
-  for (const f of bb.filas) if (f.canal === 'FBA' && f.asin) { const k = `${f.connectionId}|${f.mkt}|${f.asin}`; fbaDeAsin.set(k, (fbaDeAsin.get(k) ?? 0) + f.stock) }
+  // El SKU por FBA de cada ASIN (el primero): una remesa que «repone» manda ESE SKU, no el de FBM
+  const skuFbaDeAsin = new Map<string, string>()
+  for (const f of bb.filas) if (f.canal === 'FBA' && f.asin) {
+    const k = `${f.connectionId}|${f.mkt}|${f.asin}`
+    fbaDeAsin.set(k, (fbaDeAsin.get(k) ?? 0) + f.stock)
+    if (!skuFbaDeAsin.has(k)) skuFbaDeAsin.set(k, f.sku)
+  }
 
   // ---------- los candidatos ----------
   const candidatos = bb.filas.filter((f) => f.canal === 'FBM' && f.stock > 0)
@@ -203,7 +209,7 @@ async function leerEstudio(amazonClientId: string): Promise<RespuestaEstudio> {
     filas.push({
       connectionId: f.connectionId, mkt: f.mkt, sku: f.sku, asin: f.asin, titulo: f.titulo, moneda: f.moneda, stock: f.stock, precio: f.precio,
       buybox: f.buybox, precioBuybox: f.precioBuybox != null ? Math.round((f.precioBuybox + (f.envioBuybox ?? 0)) * 100) / 100 : null, canalBuybox: f.canalBuybox, vendedorBuybox: f.vendedorBuybox,
-      ...e, extraMesEur: Math.round((e.extraMes / fx) * 100) / 100, gananciaEnvioEur: Math.round((e.gananciaEnvio / fx) * 100) / 100, yaEnFba: yaFba, buybox30: km?.buybox30 ?? null, costeEur: f.coste,
+      ...e, extraMesEur: Math.round((e.extraMes / fx) * 100) / 100, gananciaEnvioEur: Math.round((e.gananciaEnvio / fx) * 100) / 100, yaEnFba: yaFba, skuFba: skuFbaDeAsin.get(`${f.connectionId}|${f.mkt}|${f.asin}`) ?? null, buybox30: km?.buybox30 ?? null, costeEur: f.coste,
     })
   }
 

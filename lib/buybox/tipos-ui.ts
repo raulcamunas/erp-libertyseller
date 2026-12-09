@@ -316,6 +316,8 @@ export interface FilaEstudio {
   fbmAmazon?: { precio: number; margenUd: number; udsMes: number; gananciaMes: number } | null
   /** El ASIN ya tiene un SKU por FBA en la cuenta: con stock (no hace falta) o sin él (reponer) */
   yaEnFba: 'con_stock' | 'sin_stock' | null
+  /** El SKU por FBA que ya tiene ese ASIN en la cuenta (el que hay que mandar al reponer). null = no hay: se manda el de FBM */
+  skuFba?: string | null
   /** Keepa: quién se llevó la Buy Box en 30 días */
   buybox30: Array<{ v: string; pct: number; fba: boolean }> | null
   /** Coste por unidad en euros (para lo que se invierte en mercancía) */
