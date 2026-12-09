@@ -38,6 +38,18 @@ export interface Novedad {
 /** De lo más nuevo a lo más viejo */
 export const NOVEDADES: Novedad[] = [
   {
+    id: 'precio-automatico-amazon', fecha: '2026-12-09', hora: '10:10', tipo: 'nuevo',
+    titulo: 'El precio automático de Amazon, producto a producto: se ve, se quita con un botón (comprobado) y pasa al motor',
+    resumen: 'Si un producto está en una regla de «Automatizar precios» de Amazon (por ejemplo, «Precio competitivo con la Buy Box»), en Productos sale el botón «Amazon» en vez del interruptor del dinámico. Al pulsarlo se le pide a Amazon que lo quite, se comprueba que de verdad lo ha quitado y, solo entonces, se enciende el dinámico de aquí. Migración 381.',
+    puntos: [
+      'Se mira una vez al día en qué regla de Amazon está cada oferta con stock (en segundo plano, sin quitar cupo al motor). Filtro nuevo «Precio de Amazon» en Productos y aviso en Puesta en marcha.',
+      'Amazon aplica el cambio con retraso: con un producto se espera hasta ~25 s; si no le da tiempo, queda «Quitando…» y el cron lo confirma en cuanto Amazon lo aplique (lo reenvía una vez a los 10 min y a los 45 se rinde con un aviso en el Registro). El dinámico no se enciende hasta que está comprobado.',
+      'Blindaje: si un producto en dinámico sigue en una regla de Amazon, el motor no escribe (se pisarían) y lo dice. «Activar» y el encendido automático tampoco encienden los que Amazon mueve.',
+      'En la ficha: con qué regla lo mueve Amazon y «Quitárselo y pasar al motor»; si se le quitó desde aquí, «Devolver a Amazon» (apaga el dinámico y lo vuelve a meter en su regla con el mínimo y el máximo que tenía).',
+      'La oferta para empresas (B2B) no se puede quitar desde aquí: Amazon no lo deja por la API. Se dice en la ficha.',
+    ],
+  },
+  {
     id: 'foep-para-todos', fecha: '2026-12-08', hora: '23:05', tipo: 'mejora',
     titulo: '«Para ganar» con el precio que da Amazon (FOEP) también sin el dinámico, y el FOEP como prueba de que FBM puede ganar',
     resumen: 'Hasta hoy el FOEP solo se pedía para los productos con el dinámico encendido, y no había ninguno: todos los «Para ganar» eran estimados con los precios de los rivales. Ahora se pide también para los que tienen stock y no tienen la Buy Box.',
@@ -463,6 +475,7 @@ export const PREGUNTAS: Array<{ p: string; r: string }> = [
 export const GLOSARIO: Array<{ termino: string; def: string }> = [
   { termino: 'Buy Box', def: 'La oferta destacada de la ficha de Amazon («Añadir a la cesta»). Casi todas las ventas van a ella.' },
   { termino: 'FOEP', def: 'Featured Offer Expected Price: el precio al que Amazon dice que la oferta destacada sería la nuestra, tal como está la oferta hoy (por FBM, si va por FBM). Se pide para los dinámicos cada 30 min y para el resto sin la Buy Box cada 6 h. Para mover precios solo vale uno de menos de 45 min.' },
+  { termino: 'Precio automático de Amazon', def: 'Las reglas de «Automatizar precios» de Seller Central: Amazon mueve el precio solo. Se mira una vez al día por oferta. Con el dinámico de aquí a la vez se pisarían, así que el motor no escribe en esos productos hasta que se le quita a Amazon (botón «Amazon» en Productos).' },
   { termino: 'Puesto en casa', def: 'Precio + envío: lo que paga de verdad el comprador. Es lo que se compara entre ofertas.' },
   { termino: 'Para ganar', def: 'El precio de listing al que la Buy Box sería nuestra: el FOEP (en Productos, con la marca «Amazon») o, sin él, la Buy Box puesta en casa menos un paso, menos nuestro envío (estimado).' },
   { termino: 'Suelo', def: 'El precio más bajo que puede poner el motor: el que deja exactamente el margen mínimo. Automático o a mano.' },
@@ -485,6 +498,7 @@ export const GLOSARIO: Array<{ termino: string; def: string }> = [
 ]
 
 export const LIMITES: string[] = [
+  'El precio automático de la oferta para empresas (B2B) no se puede quitar ni poner desde aquí: Amazon no lo deja por la API. Se hace en Seller Central.',
   'Amazon no da la tarifa FBA de algunos ASIN («InvalidParameterValue»): en esos el estudio FBA no puede calcular el margen por FBA.',
   'Keepa no tiene Países Bajos, Suecia, Polonia, Bélgica ni Irlanda: ahí el estudio FBA usa solo las visitas de Amazon.',
   'Amazon no publica su ID de vendedor: para «No competir con Amazon» hay que ponerlo en Ajustes › Vendedores cuando se identifique en Competencia.',

@@ -1242,6 +1242,13 @@ export interface OfertaListing {
   precioMaximo: number | null
   /** Una rebaja programada, si la hay */
   rebaja: { importe: number | null; desde: string | null; hasta: string | null } | null
+  /**
+   * La regla de «Automatizar precios» de Amazon en la que está la oferta del comprador normal (el `rule_id`, p. ej.
+   * «328182282407-COMPETITIVE_BUYBOX»). null = ninguna: Amazon no le mueve el precio.
+   */
+  reglaAutomatica: string | null
+  /** La de la oferta para empresas (B2B), si tiene. Esa no se puede quitar por API (Amazon no lo permite) */
+  reglaEmpresas: string | null
 }
 
 interface OfertaCruda {
@@ -1254,6 +1261,20 @@ interface OfertaCruda {
     schedule?: { value_with_tax?: unknown; start_at?: unknown; end_at?: unknown }[]
   }[]
   audience?: unknown
+  automated_pricing_merchandising_rule_plan?: { merchandising_rule?: { rule_id?: unknown } }[] | null
+}
+
+/**
+ * La regla de «Automatizar precios» de una oferta: el primer `rule_id` de `automated_pricing_merchandising_rule_plan`.
+ * Sin el atributo (o vacío), null: la oferta no está en ninguna regla.
+ */
+export function reglaDeOferta(plan: unknown): string | null {
+  if (!Array.isArray(plan)) return null
+  for (const x of plan) {
+    const id = (x as { merchandising_rule?: { rule_id?: unknown } } | null)?.merchandising_rule?.rule_id
+    if (typeof id === 'string' && id.trim()) return id.trim()
+  }
+  return null
 }
 
 function primerImporte(bloque: { schedule?: { value_with_tax?: unknown }[] }[] | undefined):
@@ -1310,8 +1331,9 @@ export async function fetchOfertas(
       const bloques = (item.attributes?.purchasable_offer ?? []).filter(
         (o) => o.marketplace_id === options.marketplaceId || o.marketplace_id === undefined
       )
-      // La de empresas lleva `audience`; la del comprador normal, no.
-      const oferta = bloques.find((o) => o.audience === undefined) ?? bloques[0]
+      // La de empresas lleva `audience: 'B2B'`; la del comprador normal, ninguna o 'ALL' (según la cuenta).
+      const oferta = bloques.find((o) => o.audience === undefined || o.audience === 'ALL') ?? bloques.find((o) => o.audience !== 'B2B') ?? bloques[0]
+      const empresas = bloques.find((o) => o.audience === 'B2B')
 
       const rebajaCruda = oferta?.discounted_price?.[0]?.schedule?.[0]
       ofertas.push({
@@ -1327,11 +1349,86 @@ export async function fetchOfertas(
               hasta: typeof rebajaCruda.end_at === 'string' ? rebajaCruda.end_at : null,
             }
           : null,
+        reglaAutomatica: oferta?.audience === 'B2B' ? null : reglaDeOferta(oferta?.automated_pricing_merchandising_rule_plan),
+        reglaEmpresas: reglaDeOferta(empresas?.automated_pricing_merchandising_rule_plan),
       })
     }
   }
 
   return { ofertas, noVinieron: options.skus.filter((s) => !vistos.has(s)), llamadas }
+}
+
+/**
+ * SACA UNA OFERTA DE LA REGLA DE «AUTOMATIZAR PRECIOS» DE AMAZON (en un país).
+ *
+ * Es lo que documenta Amazon («Manage automated pricing rules with SP-API»): un `merge` sobre `purchasable_offer`
+ * con el plan de reglas a null y el selector `audience: 'ALL'` (un merge necesita los selectores). `merge`, no
+ * `replace`: el mínimo, el máximo y la rebaja programada del vendedor se quedan como están. Se reenvía el precio
+ * de hoy tal cual (si se conoce), por lo mismo que en fijarLimitesPrecio: nunca una oferta sin `our_price`.
+ *
+ * Amazon lo aplica con retraso: un ACCEPTED solo dice que lo ha recibido. Hay que volver a leer la oferta
+ * (fetchOfertas → reglaAutomatica) para saber que ya no está en la regla. Las reglas de empresas (B2B) no se
+ * pueden quitar así: Amazon no lo permite por API.
+ */
+export function patchQuitarReglaAutomatica(marketplaceId: string, params: { currency: string; precio: number | null }): PatchOperation[] {
+  const oferta: Record<string, unknown> = {
+    marketplace_id: marketplaceId,
+    currency: params.currency,
+    audience: 'ALL',
+    automated_pricing_merchandising_rule_plan: null,
+  }
+  if (params.precio != null && Number.isFinite(params.precio) && params.precio > 0) {
+    oferta.our_price = [{ schedule: [{ value_with_tax: params.precio }] }]
+  }
+  return [{ op: 'merge', path: '/attributes/purchasable_offer', value: [oferta] }]
+}
+
+export async function quitarReglaAutomatica(
+  creds: AmazonCredentials,
+  target: ListingTarget,
+  params: { currency: string; precio: number | null }
+): Promise<SubmissionOutcome> {
+  if (params.precio != null) assertEditable(target, 'precio', params.precio)
+  else if (!target.productType) assertEditable(target, 'precio', 0)
+  return sendPatch(creds, target, patchQuitarReglaAutomatica(target.marketplaceId, params), false)
+}
+
+/**
+ * DEVUELVE UNA OFERTA A UNA REGLA DE «AUTOMATIZAR PRECIOS» DE AMAZON (la que tenía antes de pasarla al motor).
+ *
+ * Amazon exige los dos límites (mínimo y máximo) al meter un producto en una regla: son los que tenía la oferta
+ * cuando se le quitó. `merge` con el selector `audience: 'ALL'`, igual que al quitarla.
+ */
+export function patchPonerReglaAutomatica(
+  marketplaceId: string,
+  params: { currency: string; regla: string; minimo: number; maximo: number }
+): PatchOperation[] {
+  return [
+    {
+      op: 'merge',
+      path: '/attributes/purchasable_offer',
+      value: [
+        {
+          marketplace_id: marketplaceId,
+          currency: params.currency,
+          audience: 'ALL',
+          minimum_seller_allowed_price: [{ schedule: [{ value_with_tax: params.minimo }] }],
+          maximum_seller_allowed_price: [{ schedule: [{ value_with_tax: params.maximo }] }],
+          automated_pricing_merchandising_rule_plan: [{ merchandising_rule: { rule_id: params.regla } }],
+        },
+      ],
+    },
+  ]
+}
+
+export async function ponerReglaAutomatica(
+  creds: AmazonCredentials,
+  target: ListingTarget,
+  params: { currency: string; regla: string; minimo: number; maximo: number }
+): Promise<SubmissionOutcome> {
+  assertEditable(target, 'precio', params.minimo)
+  assertEditable(target, 'precio', params.maximo)
+  return sendPatch(creds, target, patchPonerReglaAutomatica(target.marketplaceId, params), false)
 }
 
 /**

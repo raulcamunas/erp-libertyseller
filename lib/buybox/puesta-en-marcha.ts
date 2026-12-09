@@ -51,11 +51,11 @@ export function perfilActual(c: ConfigUI): Perfil | null {
 }
 
 /** ¿Lo enciende «Activar»? Listo, apagado y no apagado a mano por una persona */
-export const seEnciende = (f: Pick<FilaBB, 'leidoAt' | 'stock' | 'coste' | 'feeRefPct' | 'dudoso' | 'canal' | 'feeFba' | 'precio' | 'error' | 'dinamico' | 'dinamicoPor'>) =>
+export const seEnciende = (f: Pick<FilaBB, 'leidoAt' | 'stock' | 'coste' | 'feeRefPct' | 'dudoso' | 'canal' | 'feeFba' | 'precio' | 'error' | 'dinamico' | 'dinamicoPor' | 'reglaAmazon'>) =>
   !f.dinamico && f.dinamicoPor !== 'persona' && motivoNoApto(f) == null
 
 /** Por qué un producto no puede ir en dinámico todavía. null = listo */
-export function motivoNoApto(f: Pick<FilaBB, 'leidoAt' | 'stock' | 'coste' | 'feeRefPct' | 'dudoso' | 'canal' | 'feeFba' | 'precio' | 'error'>): string | null {
+export function motivoNoApto(f: Pick<FilaBB, 'leidoAt' | 'stock' | 'coste' | 'feeRefPct' | 'dudoso' | 'canal' | 'feeFba' | 'precio' | 'error' | 'reglaAmazon'>): string | null {
   if (!f.leidoAt) return 'aún sin leer'
   if (f.precio == null) return 'sin oferta activa'
   if (!(f.stock > 0)) return 'sin stock'
@@ -63,12 +63,14 @@ export function motivoNoApto(f: Pick<FilaBB, 'leidoAt' | 'stock' | 'coste' | 'fe
   if (f.feeRefPct == null) return 'sin comisiones'
   if (f.canal === 'FBA' && !(Number(f.feeFba) > 0)) return 'sin tarifa FBA'
   if (f.dudoso) return 'dato que no cuadra'
+  // Amazon le mueve el precio: encenderlo sin más haría que los dos se pisaran. Se pasa con el botón «Pasar al motor»
+  if (f.reglaAmazon) return 'precio automático de Amazon'
   return null
 }
 
 export type EstadoPaso = 'hecho' | 'aviso' | 'falta'
 export interface Paso {
-  id: 'vigilar' | 'costes' | 'comisiones' | 'envio' | 'dudosos' | 'freno' | 'modo'
+  id: 'vigilar' | 'costes' | 'comisiones' | 'envio' | 'dudosos' | 'amazon' | 'freno' | 'modo'
   estado: EstadoPaso
   titulo: string
   detalle: string
@@ -116,6 +118,7 @@ export function revisarCuenta(cuenta: Pick<CuentaBB, 'config' | 'mercados'>, fil
   const ganables = aptos.filter(esGanable)
   const fbmSinEnvio = conStock.filter((f) => f.canal === 'FBM' && f.calc.envioFbm == null)
   const dudosos = conStock.filter((f) => f.dudoso)
+  const deAmazon = conStock.filter((f) => f.reglaAmazon)
   const frenado = c.frenadoHasta != null && Date.parse(c.frenadoHasta) > ahora
 
   const pasos: Paso[] = []
@@ -140,6 +143,7 @@ export function revisarCuenta(cuenta: Pick<CuentaBB, 'config' | 'mercados'>, fil
     pasos.push(dudosos.length > 0
       ? { id: 'dudosos', estado: 'aviso', n: dudosos.length, ir: 'productos', titulo: `${dudosos.length.toLocaleString('es-ES')} con un dato que no cuadra`, detalle: 'Coste o comisión rara: el motor no los toca hasta que se revisen. Los demás siguen.' }
       : { id: 'dudosos', estado: 'hecho', titulo: 'Ningún dato raro', detalle: 'Costes, comisiones y suelos con sentido frente al precio de mercado.' })
+    if (deAmazon.length > 0) pasos.push({ id: 'amazon', estado: 'aviso', n: deAmazon.length, ir: 'productos', titulo: `${deAmazon.length.toLocaleString('es-ES')} con el precio automático de Amazon`, detalle: 'Amazon les mueve el precio con «Automatizar precios»: «Activar» no los enciende (se pisarían). En Productos, el botón «Amazon» de cada uno se lo quita, comprueba que Amazon lo ha quitado y lo pasa al motor.' })
   }
   if (frenado) pasos.push({ id: 'freno', estado: 'falta', ir: 'ajustes', titulo: 'Freno de emergencia echado', detalle: c.frenadoMotivo ?? 'Amazon rechazó muchos precios seguidos.' })
   if (c.vigilar) {

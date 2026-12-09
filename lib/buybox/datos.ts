@@ -6,6 +6,7 @@ import { compararCanales, datoDudoso, FOEP_NO_ELEGIBLE, FOEP_VIGENCIA, foepVigen
 import { configDeFila, configPorDefecto, costesDelTablero, hay380, quitarFrenoEnMemoria, reglasConEnvio, reglasDe, type ConfigBB } from './servidor'
 import { perfilesDeEnvioDeCuenta } from '@/lib/ventas/panel-servidor'
 import type { PerfilEnvio } from '@/lib/ventas/envio'
+import { reglaVigente } from './regla-amazon-puro'
 import { perfilDeRival, type CompetidorBB, type ConfigUI, type CuentaBB, type EventoBB, type FilaBB, type PuntoEvolucion, type RespuestaBB, type VendedorInfo } from './tipos-ui'
 
 /**
@@ -178,6 +179,11 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
       dinamico: producto.dinamico, estrategia: producto.estrategia, margenMinPct: producto.margenMinPct, margenMinEur: producto.margenMinEur ?? null, gananciaMinima: gananciaMinima(producto, reglas),
       coste, costeOrigen: costeManual != null ? 'manual' : delTablero?.origen ?? null,
       dudoso, dinamicoPor: p?.dinamico_por === 'auto' || p?.dinamico_por === 'persona' ? p.dinamico_por : null,
+      // El precio automático de Amazon (migración 381): sin la columna, undefined y la pantalla no enseña nada
+      reglaAmazon: reglaVigente(e.regla_amazon as string | null | undefined, e.regla_amazon_at as string | null | undefined),
+      reglaAmazonB2b: e.regla_amazon_at ? ((e.regla_amazon_b2b as string | null) ?? null) : undefined,
+      reglaQuitada: (p?.regla_quitada as string | null | undefined) ?? null,
+      reglaQuitandoDesde: (p?.regla_quitando_desde as string | null | undefined) ?? null,
       feeRefPct: com.refPct, feeFba: com.fba, feeFbaSiFba: com.fbaSiFba,
       calc: { ivaPct: reglas.ivaPct, comisionesConIva: reglas.comisionesConIva, envioFbm: reglas.envioFbm, envioCobrado: lect.envioNuestro, tasaDigital: reglas.tasaDigital ?? 0, otras: num(e.fee_otras), costeLocal: producto.coste },
       prioridad: num(e.prioridad), precioOrigen: (e.precio_origen as string | null) ?? null, bajadasHoy: e.dia === hoyMadrid ? Number(e.dia_bajadas ?? 0) : 0, precioEnviado: num(e.precio_enviado),

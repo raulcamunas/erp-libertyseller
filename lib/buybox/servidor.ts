@@ -6,6 +6,7 @@ import { leerLoteOfertas, leerLoteFoep } from '@/lib/plataforma/buybox/lectura'
 import type { CanalOferta } from '@/lib/plataforma/buybox/tipos'
 import { leerTarifas, MAX_SKUS_TARIFAS, type PeticionTarifa } from '@/lib/plataforma/amazon/tarifas'
 import { fijarLimitesPrecio } from '@/lib/amazon/sp-api'
+import { nombreRegla } from './regla-amazon-puro'
 import { bucketFor } from '@/lib/amazon/throttle'
 import { AmazonApiError } from '@/lib/amazon/errors'
 import { IVA_DE_PAIS } from '@/lib/ventas/panel'
@@ -324,6 +325,15 @@ export async function hay380(s: Servicio): Promise<boolean> {
   return tiene380
 }
 
+/** ¿Está la migración 381 (el precio automático de Amazon de cada producto)? Sin ella, no se lee ni se quita nada. Solo se recuerda el «sí» */
+let tiene381 = false
+export async function hay381(s: Servicio): Promise<boolean> {
+  if (tiene381) return true
+  const { error } = await s.from('bb_productos').select('regla_quitando_desde').limit(1)
+  tiene381 = !error
+  return tiene381
+}
+
 /**
  * PUESTA EN MARCHA AUTOMÁTICA (bb_config.auto_dinamico, migración 380): lo que se vigila, tiene oferta, stock, comisiones leídas y COSTE (el de
  * Ventas › Productos, un lote o el puesto aquí) se pone en dinámico solo. Lo que una persona haya apagado a mano no se vuelve a encender.
@@ -334,8 +344,11 @@ export async function autoEncender(s: Servicio, connectionId: string, mercados: 
   if (!forzar && Date.now() - (autoEncendidoEn.get(connectionId) ?? 0) < 20 * 60_000) return 0
   autoEncendidoEn.set(connectionId, Date.now())
   if (mercados.length === 0 || !(await hay380(s))) return 0
-  const estados = await paginado<{ marketplace_id: string; sku: string; asin: string | null }>((d) =>
-    s.from('bb_estado').select('marketplace_id, sku, asin').eq('connection_id', connectionId).in('marketplace_id', mercados).eq('hay_oferta', true).gt('stock', 0).not('fee_ref_pct', 'is', null).order('marketplace_id').order('sku').range(d, d + 999), 60_000)
+  // Los que Amazon mueve con su precio automático (migración 381) no se encienden solos: se pisarían. Eso se hace con «Pasar al motor»
+  const con381 = await hay381(s)
+  const estados = (await paginado<{ marketplace_id: string; sku: string; asin: string | null; regla_amazon?: string | null }>((d) =>
+    s.from('bb_estado').select(con381 ? 'marketplace_id, sku, asin, regla_amazon' : 'marketplace_id, sku, asin').eq('connection_id', connectionId).in('marketplace_id', mercados).eq('hay_oferta', true).gt('stock', 0).not('fee_ref_pct', 'is', null).order('marketplace_id').order('sku').range(d, d + 999), 60_000))
+    .filter((e) => !e.regla_amazon)
   if (estados.length === 0) return 0
   const prods = await paginado<{ marketplace_id: string; sku: string; dinamico: boolean; dinamico_por: string | null; coste: number | null }>((d) =>
     s.from('bb_productos').select('marketplace_id, sku, dinamico, dinamico_por, coste').eq('connection_id', connectionId).order('marketplace_id').order('sku').range(d, d + 999), 60_000)
@@ -718,7 +731,14 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         const esperandoAmazon = precioEnviado != null && enviadoAt != null && ahora - Date.parse(enviadoAt) < 20 * 60_000
         // BLINDAJE: la barrera final vuelve a mirar el precio que se iría a Amazon (también en simulación, para que se vea)
         const barrera = d.precio != null && d.accion !== 'mantener' ? barreraEscritura(d, lect, reglas, { lectura: lo.moneda, pais: moneda }) : null
-        if (barrera) {
+        // BLINDAJE: si Amazon también lo mueve con su precio automático (lo leído en las últimas 48 h), el motor no escribe: se pisarían
+        const reglaAmazon = (est as unknown as { regla_amazon?: string | null; regla_amazon_at?: string | null })
+        const amazonLoMueve = dinamico && reglaAmazon.regla_amazon && reglaAmazon.regla_amazon_at && ahora - Date.parse(reglaAmazon.regla_amazon_at) < 2 * 86_400_000 ? reglaAmazon.regla_amazon : null
+        if (amazonLoMueve) {
+          decisionTexto = 'amazon'
+          motivo = `Amazon también le mueve el precio con su precio automático («${nombreRegla(amazonLoMueve)}»): el motor no lo toca para no pisarse. En Productos, el botón «Amazon» se lo quita y lo pasa al motor. Lo que haría: ${d.motivo}`
+          if (est.decision !== 'amazon') eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'aviso', precio_antes: lect.precioNuestro, motivo: `En dinámico pero Amazon también lo mueve («${nombreRegla(amazonLoMueve)}»): el motor no escribe hasta que se le quite (botón «Amazon» en Productos)`.slice(0, 600) })
+        } else if (barrera) {
           res.bloqueados = (res.bloqueados ?? 0) + 1
           decisionTexto = 'revisar'
           motivo = `Parado antes de mandarlo a Amazon: ${barrera}. El motor quería: ${d.motivo}`
@@ -926,7 +946,15 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
     const k = `${f.marketplace_id}|${f.sku}`
     unaPorSku.set(k, { ...(unaPorSku.get(k) ?? previoDe.get(k) ?? {}), ...f })
   }
-  const completas = [...unaPorSku.values()]
+  // La regla de Amazon la escribe la lectura de segundo plano (regla-amazon.ts) mientras esta pasada corre: si se reenviara lo leído al
+  // empezar, se pisaría lo nuevo con lo viejo. Fuera de todas las filas = Postgres no toca esas columnas
+  const completas = [...unaPorSku.values()].map((f) => {
+    const resto = { ...f } as Record<string, unknown>
+    delete resto.regla_amazon
+    delete resto.regla_amazon_b2b
+    delete resto.regla_amazon_at
+    return resto as typeof f
+  })
   let sinGuardar = 0
   for (let i = 0; i < completas.length; i += 200) {
     const trozo = completas.slice(i, i + 200)

@@ -1,7 +1,7 @@
 'use client'
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, Calculator, CheckSquare, Download, Hourglass, Crown, ExternalLink, Minus, Pause, Play, Search, ShieldAlert, Square, Tag, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Bot, Calculator, CheckSquare, Download, Hourglass, Crown, ExternalLink, Minus, Pause, Play, Search, ShieldAlert, Square, Tag, Undo2, X, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import { Boton } from '@/components/ui-ls/Boton'
 import { Confirmacion } from '@/components/ui-ls/Confirmacion'
@@ -14,6 +14,7 @@ import type { Oferta } from '@/lib/buybox/motor'
 import { bandera, cx, dinero, EstadoBuyBox, hace, Interruptor, MargenTexto, NombreVendedor, nombrePais, Pastilla, pct, urlOfertas, urlProducto, urlVendedor, useTextoMotor, useVendedor, Valoracion } from './piezas'
 import { FilaEvento } from './PestanaRegistro'
 import { HistorialProducto } from './HistorialProducto'
+import { nombreRegla } from '@/lib/buybox/regla-amazon-puro'
 import { cortoEnLinea, cuotaDia, distanciaPct, enReparto, FILTROS_DECIDIR, huecoSubida, noEsElPrecio, pasaFiltro, porQueNoEsPrecio, TEXTO_FILTRO, TEXTO_POR_QUE, TODOS_LOS_FILTROS, type FiltroBB, type Hueco } from '@/lib/buybox/decisiones'
 
 type Filtro = FiltroBB
@@ -22,6 +23,7 @@ const EXPLICA: Partial<Record<Filtro, string>> = {
   ganables_apagados: 'La tiene otro, se gana bajando a «Para ganar» sin pasar del margen mínimo y el dinámico está apagado. Márcalos («Marcar los … de esta vista») y pulsa «Activar».',
   hueco: 'Son nuestras (no compartidas) y el rival más barato va por encima: «Para ganar» dice hasta dónde se puede subir sin dejar de ser los más baratos (o hasta el FOEP de Amazon), sin pasar del techo. Con «Ganar y subir» en dinámico, el motor ya sube solo.',
   reparto: 'Hoy la Buy Box ha sido nuestra entre el 20 y el 80 % de las lecturas: Amazon la turna. Pequeños cambios de precio mueven mucho, y el motor no baja si el otro va casi igual.',
+  amazon: 'Amazon les mueve el precio con su «Automatizar precios» (se mira una vez al día). Con el dinámico de aquí a la vez, se pisarían: el motor no los toca. El botón «Amazon» se lo quita, comprueba que Amazon lo ha quitado y enciende el dinámico. Se puede devolver a Amazon desde la ficha.',
   perdiendo: 'Con stock y un precio de hoy que pierde dinero en cada venta. Revisa el coste o súbelos: el motor, en dinámico, nunca baja del suelo.',
   no_es_precio: 'Sin la Buy Box y ya somos los más baratos: bajar no la traería y el motor no lo hace. Si Amazon no enseña nuestra oferta en ese país (el precio sale del listing), suele estar inactiva o la plantilla de envío no llega allí: míralo en Seller Central. Si nadie la tiene, suele ser el precio de referencia o la ficha. Si la tiene otro más caro, gana por Prime, valoraciones o plazo de entrega: revisa el envío o el estudio «Mándalo a FBA».',
 }
@@ -47,7 +49,9 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar, inicial }
   const [elegidas, setElegidas] = useState<Set<string>>(new Set())
   const [abierta, setAbierta] = useState<string | null>(null)
   const [guardando, setGuardando] = useState(false)
-  const [confirmar, setConfirmar] = useState<null | { titulo: string; descripcion: string; accion: () => Promise<void> }>(null)
+  const [confirmar, setConfirmar] = useState<null | { titulo: string; descripcion: string; accion: () => Promise<void>; palabra?: string | null; textoConfirmar?: string }>(null)
+  /** Los que se están quitando a Amazon o devolviendo ahora mismo (la petición tarda hasta ~25 s: Amazon lo aplica con retraso) */
+  const [enAmazon, setEnAmazon] = useState<Set<string>>(new Set())
   // Cambios optimistas mientras el servidor contesta y se recarga
   const [local, setLocal] = useState<Record<string, Partial<FilaBB>>>({})
   const conLocal = useMemo(() => filas.map((f) => (local[clave(f)] ? { ...f, ...local[clave(f)] } : f)), [filas, local])
@@ -118,7 +122,68 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar, inicial }
     for (const [connectionId, fs] of porCuenta) await guardar({ connectionId, items: fs.map((f) => ({ mkt: f.mkt, sku: f.sku })), cambios }, ok)
   }
 
+  /**
+   * EL PRECIO AUTOMÁTICO DE AMAZON: quitárselo (y pasar al motor) o devolvérselo. Va por cuenta y de 100 en 100. Lo que Amazon no confirma
+   * a tiempo queda «Quitando de Amazon…» y lo termina el cron.
+   */
+  async function regla(lista: FilaBB[], accion: 'quitar' | 'devolver') {
+    const claves = lista.map(clave)
+    setEnAmazon((s) => new Set([...s, ...claves]))
+    const id = toast.loading(accion === 'quitar' ? (lista.length === 1 ? 'Quitándoselo a Amazon y comprobando que lo quita…' : `Quitándoselo a Amazon en ${lista.length} productos…`) : (lista.length === 1 ? 'Devolviéndolo a Amazon…' : `Devolviendo ${lista.length} productos a Amazon…`))
+    const res: Array<{ estado: 'hecho' | 'verificando' | 'error'; texto: string }> = []
+    try {
+      const porCuenta = new Map<string, FilaBB[]>()
+      for (const f of lista) porCuenta.set(f.connectionId, [...(porCuenta.get(f.connectionId) ?? []), f])
+      for (const [connectionId, fs] of porCuenta) {
+        for (let i = 0; i < fs.length; i += 100) {
+          const r = await fetch('/api/buybox/regla-amazon', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, connectionId, accion, items: fs.slice(i, i + 100).map((f) => ({ mkt: f.mkt, sku: f.sku })) }) })
+          const j = await r.json().catch(() => null)
+          if (!r.ok) throw new Error(j?.error ?? `Error ${r.status}`)
+          res.push(...(j.resultados ?? []))
+        }
+      }
+      if (res.length === 1) {
+        const r = res[0]
+        if (r.estado === 'error') toast.error(r.texto, { id, duration: 12_000 })
+        else if (r.estado === 'verificando') toast.info(r.texto, { id, duration: 10_000 })
+        else toast.success(r.texto, { id, duration: 8_000 })
+      } else {
+        const n = (e: string) => res.filter((r) => r.estado === e).length
+        const error = res.find((r) => r.estado === 'error')
+        const partes = [n('hecho') ? `${n('hecho')} hechos` : '', n('verificando') ? `${n('verificando')} esperando a que Amazon lo aplique (se encienden solos)` : '', n('error') ? `${n('error')} sin hacer: ${error?.texto ?? ''}` : ''].filter(Boolean)
+        ;(n('error') ? toast.error : toast.success)(partes.join(' · ') || 'Nada que hacer', { id, duration: 12_000 })
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se ha podido hacer', { id })
+    } finally {
+      setEnAmazon((s) => { const n = new Set(s); for (const k of claves) n.delete(k); return n })
+      alCambiar()
+    }
+  }
+  const enSimulacion = (lista: FilaBB[]) => lista.some((f) => cuentas.find((c) => c.connectionId === f.connectionId)?.config.modo !== 'activo')
+  function pedirQuitar(lista: FilaBB[]) {
+    const uno = lista.length === 1 ? lista[0] : null
+    setConfirmar({
+      titulo: uno ? 'Quitarle el precio automático de Amazon y pasarlo al motor' : `Quitarles el precio automático de Amazon a ${lista.length} productos`,
+      descripcion: `${uno ? `Amazon le mueve el precio con «${nombreRegla(uno.reglaAmazon)}».` : 'Amazon les mueve el precio con su «Automatizar precios».'} Se le pide a Amazon que lo quite, se comprueba que de verdad lo ha quitado (de unos segundos a unos minutos) y entonces se enciende el dinámico de aquí, con su suelo y su techo. Hasta que Amazon no lo confirme, el dinámico no se enciende. Se puede devolver a Amazon desde la ficha.${enSimulacion(lista) ? ' Ojo: la cuenta está en simulación, así que mientras no la pases a activo el precio se queda quieto (ya no lo mueve Amazon y el motor solo lo apunta).' : ''}`,
+      palabra: null,
+      textoConfirmar: 'Sí, quitárselo a Amazon',
+      accion: async () => { void regla(lista, 'quitar') },
+    })
+  }
+  function pedirDevolver(lista: FilaBB[]) {
+    const uno = lista.length === 1 ? lista[0] : null
+    setConfirmar({
+      titulo: 'Devolverlo al precio automático de Amazon',
+      descripcion: `Se apaga el dinámico de aquí y se vuelve a meter en ${uno?.reglaQuitada ? `«${nombreRegla(uno.reglaQuitada)}»` : 'la regla que tenía'} de Amazon, con el mínimo y el máximo que tenía. Desde ese momento el precio lo vuelve a llevar Amazon.`,
+      palabra: null,
+      textoConfirmar: 'Sí, devolverlo a Amazon',
+      accion: async () => { void regla(lista, 'devolver') },
+    })
+  }
+
   const seleccion = useMemo(() => (elegidas.size ? conLocal.filter((f) => elegidas.has(clave(f))) : []), [conLocal, elegidas])
+  const deAmazonMarcados = seleccion.filter((f) => f.reglaAmazon && !f.reglaQuitandoDesde && !enAmazon.has(clave(f)))
   const todasMarcadas = enPantalla.length > 0 && enPantalla.every((f) => elegidas.has(clave(f)))
   const cuentaUnica = cuentas.length === 1 ? cuentas[0].connectionId : null
 
@@ -139,6 +204,7 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar, inicial }
             { id: 'dinamicos', texto: 'Dinámicos', cuenta: cuentasFiltro.dinamicos },
             { id: 'sin_coste', texto: 'Sin coste', cuenta: cuentasFiltro.sin_coste },
             ...(cuentasFiltro.revisar > 0 || filtro === 'revisar' ? [{ id: 'revisar' as const, texto: 'Dato raro', cuenta: cuentasFiltro.revisar }] : []),
+            ...(cuentasFiltro.amazon > 0 || filtro === 'amazon' ? [{ id: 'amazon' as const, texto: 'Precio de Amazon', cuenta: cuentasFiltro.amazon }] : []),
           ]}
           valor={filtro}
           onCambio={(v) => { setFiltro(v); setPagina(1) }}
@@ -198,6 +264,7 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar, inicial }
             <b className="text-[12.5px] text-[var(--ls-t1)]">{seleccion.length} marcados</b>
             <Boton tamano="sm" icono={Play} disabled={guardando} onClick={() => void cambiar(seleccion, { dinamico: true }, 'Dinámico encendido en {n} productos')}>Activar</Boton>
             <Boton tamano="sm" variante="fantasma" icono={Pause} disabled={guardando} onClick={() => void cambiar(seleccion, { dinamico: false }, 'Dinámico apagado en {n} productos')}>Desactivar</Boton>
+            {deAmazonMarcados.length > 0 && <Boton tamano="sm" variante="secundario" icono={Bot} onClick={() => pedirQuitar(deAmazonMarcados)}>Pasar al motor ({deAmazonMarcados.length} de Amazon)</Boton>}
             <select aria-label="Estrategia de los marcados" defaultValue="" onChange={(e) => { if (e.target.value) void cambiar(seleccion, { estrategia: e.target.value }, 'Estrategia cambiada en {n} productos'); e.target.value = '' }} className="h-8 rounded-[9px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-2 text-[12.5px] text-[var(--ls-t1)]">
               <option value="">Estrategia…</option>
               {(Object.keys(ESTRATEGIAS) as Estrategia[]).map((k) => <option key={k} value={k}>{ESTRATEGIAS[k].nombre}</option>)}
@@ -315,7 +382,7 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar, inicial }
                       </select>
                     </td>
                     <td className="px-2 py-2 text-center" onClick={(e) => e.stopPropagation()}>
-                      <span className="inline-flex"><Interruptor valor={f.dinamico} etiqueta={f.dinamico ? 'Apagar el dinámico' : 'Encender el dinámico'} onCambio={(v) => void cambiar([f], { dinamico: v }, v ? 'Dinámico encendido' : 'Dinámico apagado')} /></span>
+                      <CeldaDinamico f={f} ocupado={enAmazon.has(clave(f))} onCambio={(v) => void cambiar([f], { dinamico: v }, v ? 'Dinámico encendido' : 'Dinámico apagado')} onQuitar={() => pedirQuitar([f])} onDevolver={() => pedirDevolver([f])} />
                     </td>
                     <td className="max-w-[260px] px-3 py-2"><Decision f={f} /></td>
                   </tr>
@@ -334,10 +401,10 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar, inicial }
         )}
       </div>
 
-      {filaAbierta && <FichaProducto f={filaAbierta} cliente={cliente} cuentas={cuentas} onCerrar={() => setAbierta(null)} onGuardar={(cambios) => cambiar([filaAbierta], cambios, 'Guardado')} />}
+      {filaAbierta && <FichaProducto f={filaAbierta} cliente={cliente} cuentas={cuentas} ocupado={enAmazon.has(clave(filaAbierta))} onCerrar={() => setAbierta(null)} onGuardar={(cambios) => cambiar([filaAbierta], cambios, 'Guardado')} onQuitar={() => pedirQuitar([filaAbierta])} onDevolver={() => pedirDevolver([filaAbierta])} />}
 
       {confirmar && (
-        <Confirmacion abierto onCambio={(a) => { if (!a) setConfirmar(null) }} titulo={confirmar.titulo} descripcion={confirmar.descripcion} textoConfirmar="Sí, hacerlo" onConfirmar={async () => { await confirmar.accion(); setConfirmar(null) }} />
+        <Confirmacion abierto onCambio={(a) => { if (!a) setConfirmar(null) }} titulo={confirmar.titulo} descripcion={confirmar.descripcion} palabra={confirmar.palabra} textoConfirmar={confirmar.textoConfirmar ?? 'Sí, hacerlo'} tono={confirmar.palabra === null ? 'normal' : undefined} onConfirmar={async () => { await confirmar.accion(); setConfirmar(null) }} />
       )}
     </div>
   )
@@ -381,9 +448,42 @@ function Distancia({ f }: { f: FilaBB }) {
   )
 }
 
+/**
+ * LA CELDA «DINÁMICO». Si Amazon le mueve el precio (su «Automatizar precios»), en vez del interruptor sale el botón «Amazon»: quitárselo y
+ * pasarlo al motor. Mientras Amazon lo quita, «Quitando…». Si se le quitó desde aquí y el dinámico está apagado, «Devolver a Amazon».
+ */
+function CeldaDinamico({ f, ocupado, onCambio, onQuitar, onDevolver }: { f: FilaBB; ocupado: boolean; onCambio: (v: boolean) => void; onQuitar: () => void; onDevolver: () => void }) {
+  const ambar = { color: 'var(--ls-e-ambar)', background: 'color-mix(in srgb, var(--ls-e-ambar) 12%, transparent)' }
+  if (ocupado || f.reglaQuitandoDesde) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium" style={ambar} title={f.reglaQuitandoDesde ? `Pedido a Amazon el ${new Date(f.reglaQuitandoDesde).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}. En cuanto Amazon lo aplique (suelen ser unos minutos), el dinámico se enciende solo` : 'Hablando con Amazon…'}>
+        <Hourglass className="h-3 w-3" />Quitando…
+      </span>
+    )
+  }
+  if (f.reglaAmazon) {
+    return (
+      <span className="inline-flex flex-col items-center gap-1">
+        <button type="button" onClick={onQuitar} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold hover:brightness-110" style={ambar} title={`Amazon le mueve el precio con su precio automático («${nombreRegla(f.reglaAmazon)}»). Púlsalo para quitárselo y pasarlo al motor`}>
+          <Bot className="h-3 w-3" />Amazon
+        </button>
+        {f.dinamico && <Interruptor valor etiqueta="Apagar el dinámico" onCambio={onCambio} />}
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex flex-col items-center gap-1">
+      <span className="inline-flex"><Interruptor valor={f.dinamico} etiqueta={f.dinamico ? 'Apagar el dinámico' : 'Encender el dinámico'} onCambio={onCambio} /></span>
+      {!f.dinamico && f.reglaQuitada && (
+        <button type="button" onClick={onDevolver} className="text-[10.5px] text-[var(--ls-t4)] hover:text-[var(--ls-acc)] hover:underline" title={`Se le quitó «${nombreRegla(f.reglaQuitada)}» de Amazon para pasarlo al motor`}>Devolver a Amazon</button>
+      )}
+    </span>
+  )
+}
+
 function Decision({ f }: { f: FilaBB }) {
   const legible = useTextoMotor()
-  const icono = f.decision === 'bajar' ? <ArrowDown className="h-3.5 w-3.5 text-[var(--ls-e-azul)]" /> : f.decision === 'subir' ? <ArrowUp className="h-3.5 w-3.5 text-[var(--ls-e-verde)]" /> : f.decision === 'fallo' ? <AlertTriangle className="h-3.5 w-3.5 text-[var(--ls-e-rojo)]" /> : f.decision === 'revisar' || f.decision === 'frenado' ? <ShieldAlert className="h-3.5 w-3.5 text-[var(--ls-e-ambar)]" /> : f.decision === 'esperando' || f.decision === 'pendiente' ? <Hourglass className="h-3.5 w-3.5 text-[var(--ls-e-ambar)]" /> : <Minus className="h-3.5 w-3.5 text-[var(--ls-t4)]" />
+  const icono = f.decision === 'amazon' ? <Bot className="h-3.5 w-3.5 text-[var(--ls-e-ambar)]" /> : f.decision === 'bajar' ? <ArrowDown className="h-3.5 w-3.5 text-[var(--ls-e-azul)]" /> : f.decision === 'subir' ? <ArrowUp className="h-3.5 w-3.5 text-[var(--ls-e-verde)]" /> : f.decision === 'fallo' ? <AlertTriangle className="h-3.5 w-3.5 text-[var(--ls-e-rojo)]" /> : f.decision === 'revisar' || f.decision === 'frenado' ? <ShieldAlert className="h-3.5 w-3.5 text-[var(--ls-e-ambar)]" /> : f.decision === 'esperando' || f.decision === 'pendiente' ? <Hourglass className="h-3.5 w-3.5 text-[var(--ls-e-ambar)]" /> : <Minus className="h-3.5 w-3.5 text-[var(--ls-t4)]" />
   return (
     <span className="flex min-w-0 items-start gap-1.5" title={legible(f.error ?? f.motivo) || undefined}>
       <span className="mt-[2px] shrink-0">{icono}</span>
@@ -400,7 +500,43 @@ function Decision({ f }: { f: FilaBB }) {
 /* La ficha de un producto                                              */
 /* ------------------------------------------------------------------ */
 
-function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB; cliente: string; cuentas: CuentaBB[]; onCerrar: () => void; onGuardar: (c: Record<string, unknown>) => Promise<void> }) {
+/** En la ficha: si Amazon le mueve el precio, se dice con qué regla y se ofrece pasarlo al motor; si se le quitó desde aquí, devolvérsela */
+function CajaReglaAmazon({ f, ocupado, onQuitar, onDevolver }: { f: FilaBB; ocupado: boolean; onQuitar: () => void; onDevolver: () => void }) {
+  const caja = 'flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[10px] px-2.5 py-1.5 text-[12px] leading-[1.45]'
+  const fondo = { background: 'color-mix(in srgb, var(--ls-e-ambar) 10%, transparent)' }
+  const b2b = f.reglaAmazonB2b ? <span className="basis-full text-[11.5px] text-[var(--ls-t3)]">La oferta para empresas sigue en «{nombreRegla(f.reglaAmazonB2b)}» de Amazon: esa no se puede quitar desde aquí y el motor no la toca.</span> : null
+  if (ocupado || f.reglaQuitandoDesde) {
+    return (
+      <p className={`${caja} text-[var(--ls-e-ambar)]`} style={fondo}>
+        <Hourglass className="h-3.5 w-3.5 shrink-0" />
+        <span className="min-w-0 flex-1">{f.reglaQuitandoDesde ? `Pedido a Amazon el ${new Date(f.reglaQuitandoDesde).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })} que le quite su precio automático. En cuanto lo aplique, el dinámico se enciende solo; si en 45 min no lo ha hecho, sale un aviso en el Registro.` : 'Hablando con Amazon…'}</span>
+      </p>
+    )
+  }
+  if (f.reglaAmazon) {
+    return (
+      <div className={`${caja} text-[var(--ls-e-ambar)]`} style={fondo}>
+        <Bot className="h-3.5 w-3.5 shrink-0" />
+        <span className="min-w-0 flex-1">Amazon le mueve el precio con su precio automático: «{nombreRegla(f.reglaAmazon)}».{f.dinamico ? ' El motor no lo toca para no pisarse.' : ''}</span>
+        <Boton tamano="sm" variante="secundario" icono={Zap} onClick={onQuitar}>Quitárselo y pasar al motor</Boton>
+        {b2b}
+      </div>
+    )
+  }
+  if (f.reglaQuitada) {
+    return (
+      <div className={`${caja} text-[var(--ls-t3)]`} style={{ background: 'var(--ls-sup2)' }}>
+        <Bot className="h-3.5 w-3.5 shrink-0" />
+        <span className="min-w-0 flex-1">Se le quitó «{nombreRegla(f.reglaQuitada)}» de Amazon para que lo lleve el motor.</span>
+        <Boton tamano="sm" variante="fantasma" icono={Undo2} onClick={onDevolver}>Devolver a Amazon</Boton>
+        {b2b}
+      </div>
+    )
+  }
+  return b2b ? <p className={`${caja} text-[var(--ls-t3)]`} style={{ background: 'var(--ls-sup2)' }}>{b2b}</p> : null
+}
+
+function FichaProducto({ f, cliente, cuentas, ocupado, onCerrar, onGuardar, onQuitar, onDevolver }: { f: FilaBB; cliente: string; cuentas: CuentaBB[]; ocupado: boolean; onCerrar: () => void; onGuardar: (c: Record<string, unknown>) => Promise<void>; onQuitar: () => void; onDevolver: () => void }) {
   const legible = useTextoMotor()
   const [suelo, setSuelo] = useState(f.sueloAuto ? '' : String(f.suelo ?? ''))
   const [techo, setTecho] = useState(f.techoAuto ? '' : String(f.techo ?? ''))
@@ -470,7 +606,8 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
       descripcion={`${nombrePais(f.mkt)} · ${f.asin ?? '—'} · ${f.sku}`}
       acento="marketing"
       ancho={760}
-      acciones={<Interruptor valor={f.dinamico} etiqueta="Precio dinámico" onCambio={(v) => void onGuardar({ dinamico: v })} />}
+      // Encenderlo con el precio automático de Amazon puesto haría que se pisaran: se ofrece quitárselo antes
+      acciones={<Interruptor valor={f.dinamico} etiqueta="Precio dinámico" onCambio={(v) => (v && f.reglaAmazon ? onQuitar() : void onGuardar({ dinamico: v }))} />}
     >
       <div className="space-y-4 text-[13px]">
         <div className="flex items-start gap-4">
@@ -484,6 +621,7 @@ function FichaProducto({ f, cliente, cuentas, onCerrar, onGuardar }: { f: FilaBB
                 <span>Dato raro: {f.dudoso}. Si lo pones en dinámico, el motor no tocará el precio hasta que esto cuadre.</span>
               </p>
             )}
+            <CajaReglaAmazon f={f} ocupado={ocupado} onQuitar={onQuitar} onDevolver={onDevolver} />
             {f.asin && (
               <p className="flex flex-wrap gap-3 text-[12px]">
                 <a href={urlProducto(f.mkt, f.asin)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[var(--ls-acc)] hover:underline">Ficha en Amazon <ExternalLink className="h-3 w-3" /></a>

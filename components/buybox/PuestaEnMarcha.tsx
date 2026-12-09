@@ -199,7 +199,7 @@ function PasoFila({ p, onIr }: { p: Paso; onIr: (t: PestanaBB, inicial?: { filtr
       {ir === 'ventas' ? (
         <Link href="/dashboard/ventas/productos" className="inline-flex shrink-0 items-center gap-1 text-[12px] text-[var(--ls-acc)] hover:underline">Ventas › Productos<ArrowRight className="h-3 w-3" /></Link>
       ) : ir ? (
-        <button type="button" onClick={() => onIr(ir, ir === 'productos' && p.id === 'dudosos' ? { filtro: 'revisar' } : undefined)} className="inline-flex shrink-0 items-center gap-1 text-[12px] text-[var(--ls-acc)] hover:underline">{ir === 'ajustes' ? 'Ajustes' : 'Productos'}<ArrowRight className="h-3 w-3" /></button>
+        <button type="button" onClick={() => onIr(ir, ir === 'productos' && p.id === 'dudosos' ? { filtro: 'revisar' } : ir === 'productos' && p.id === 'amazon' ? { filtro: 'amazon' } : undefined)} className="inline-flex shrink-0 items-center gap-1 text-[12px] text-[var(--ls-acc)] hover:underline">{ir === 'ajustes' ? 'Ajustes' : 'Productos'}<ArrowRight className="h-3 w-3" /></button>
       ) : p.estado !== 'hecho' && p.id === 'modo' ? (
         <Pastilla tono="ambar">Simulación</Pastilla>
       ) : null}

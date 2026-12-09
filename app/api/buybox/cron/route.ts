@@ -6,6 +6,7 @@ import { rellenarNombres } from '@/lib/buybox/vendedores'
 import { olvidarMemo } from '@/lib/buybox/datos'
 import { avanzarTrafico } from '@/lib/buybox/trafico'
 import { rellenarMercado } from '@/lib/buybox/mercado'
+import { avanzarReglasAmazon } from '@/lib/buybox/regla-amazon'
 
 /**
  * BUY BOX · LA PASADA DE CADA MINUTO (scripts/buybox.sh). Recorre las cuentas con «vigilar» encendido y, en cada una, lee lo que toca y decide
@@ -52,6 +53,25 @@ function lanzarFuentesFba(s: ReturnType<typeof createServiceClient>) {
   })()
 }
 
+/**
+ * EL PRECIO AUTOMÁTICO DE AMAZON (migración 381), también en segundo plano y con su candado: lee una vez al día en qué regla de Amazon está cada
+ * oferta con stock y termina los «Quitando de Amazon…» (confirmar, reenviar o avisar). Cada minuto, hasta 40 s.
+ */
+let reglasEnMarcha = false
+let reglasHecho: string[] = []
+function lanzarReglasAmazon(cuentas: string[]) {
+  if (reglasEnMarcha) return
+  reglasEnMarcha = true
+  void (async () => {
+    try {
+      const linea = await avanzarReglasAmazon(cuentas, Date.now() + 40_000).catch((e) => `precio automático de Amazon: ${String((e as Error)?.message ?? e).slice(0, 160)}`)
+      if (linea) reglasHecho.push(linea)
+    } finally {
+      reglasEnMarcha = false
+    }
+  })()
+}
+
 export async function POST(request: NextRequest) {
   const secret = process.env.CRON_SECRET
   if (!secret || request.headers.get('x-cron-secret') !== secret) return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
@@ -81,9 +101,11 @@ export async function POST(request: NextRequest) {
         }
         // Para el estudio «Mándalo a FBA»: las visitas de 30 días (informe de Ventas y tráfico, una vez al día por país) y lo que dice Keepa de los
         // candidatos. Cada 10 minutos como mucho y sin esperarlas
-        const fuentes = fuentesHecho
+        const fuentes = [...fuentesHecho, ...reglasHecho]
         fuentesHecho = []
+        reglasHecho = []
         lanzarFuentesFba(s)
+        lanzarReglasAmazon(cuentas)
         if (Date.now() - ultimaPurga > 86_400_000) {
           ultimaPurga = Date.now()
           await purgar(s).catch(() => undefined)

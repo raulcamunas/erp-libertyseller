@@ -125,9 +125,11 @@ console.log('\n=== filtros ===')
   ok('con la Buy Box nuestra, no aplica', !noEsElPrecio(F({ foepEstado: 'OFFER_NOT_ELIGIBLE' })))
   ok('la tarjeta lo cuenta aparte', acciones([noDest]).find((x) => x.id === 'no_es_precio')?.cifra === '1 que Amazon dice que no pueden ser la destacada')
   const muestra = [F(), ganable, sinRem, perdida, F({ coste: null }), F({ dinamico: true }), F({ diaLecturas: 10, diaGanadas: 5 }), F({ buybox: 'nadie' }), F({ buybox: null }), arriba]
-  const esperado: Record<FiltroBB, number> = { todos: 10, nuestra: 5, otro: 4, ganables: 2, sin_remedio: 1, dinamicos: 1, sin_coste: 1, revisar: 0, ganables_apagados: 2, hueco: 5, reparto: 1, perdiendo: 1, no_es_precio: 1 }
+  const esperado: Record<FiltroBB, number> = { todos: 10, nuestra: 5, otro: 4, ganables: 2, sin_remedio: 1, dinamicos: 1, sin_coste: 1, revisar: 0, amazon: 0, ganables_apagados: 2, hueco: 5, reparto: 1, perdiendo: 1, no_es_precio: 1 }
   const real = Object.fromEntries(TODOS_LOS_FILTROS.map((k) => [k, muestra.filter((f) => pasaFiltro(f, k)).length]))
   ok('los contadores de la muestra', TODOS_LOS_FILTROS.every((k) => real[k] === esperado[k]), real)
+  // El precio automático de Amazon (9 dic 2026): los que Amazon mueve y los que se le están quitando
+  ok('«Precio de Amazon»: con regla o quitándose', pasaFiltro(F({ reglaAmazon: '1-COMPETITIVE_BUYBOX' }), 'amazon') && pasaFiltro(F({ reglaQuitandoDesde: '2026-12-09T10:00:00Z' }), 'amazon') && !pasaFiltro(F({ reglaAmazon: null }), 'amazon') && !pasaFiltro(F(), 'amazon'))
 }
 
 console.log('\n=== euros ===')

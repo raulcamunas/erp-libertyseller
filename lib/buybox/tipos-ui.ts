@@ -109,6 +109,17 @@ export interface FilaBB {
   dudoso: string | null
   /** Quién encendió el dinámico: la puesta en marcha automática o una persona (migración 380) */
   dinamicoPor: 'auto' | 'persona' | null
+  /**
+   * La regla de «Automatizar precios» de Amazon en la que está la oferta (migración 381): string = Amazon le mueve el precio; null = ninguna;
+   * undefined = sin leer todavía (o la lectura es de hace más de 2 días)
+   */
+  reglaAmazon?: string | null
+  /** La de la oferta para empresas (B2B): el motor no la toca y no se puede quitar por API */
+  reglaAmazonB2b?: string | null
+  /** La regla que se le quitó desde aquí para pasarlo al motor (se puede devolver) */
+  reglaQuitada?: string | null
+  /** Se ha pedido a Amazon que la quite y aún no lo ha confirmado (ISO): el dinámico se enciende solo cuando lo confirme */
+  reglaQuitandoDesde?: string | null
   feeRefPct: number | null
   feeFba: number | null
   feeFbaSiFba: number | null

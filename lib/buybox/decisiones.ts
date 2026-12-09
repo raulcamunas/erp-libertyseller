@@ -24,10 +24,12 @@ import type { FilaBB } from './tipos-ui'
 
 export type FiltroBB =
   | 'todos' | 'nuestra' | 'otro' | 'ganables' | 'sin_remedio' | 'dinamicos' | 'sin_coste' | 'revisar'
+  // Amazon les mueve el precio con «Automatizar precios» (9 dic 2026, migración 381)
+  | 'amazon'
   // Para decidir (8 dic 2026)
   | 'hueco' | 'reparto' | 'perdiendo' | 'ganables_apagados' | 'no_es_precio'
 
-export const FILTROS_BASICOS: FiltroBB[] = ['todos', 'nuestra', 'otro', 'ganables', 'sin_remedio', 'dinamicos', 'sin_coste', 'revisar']
+export const FILTROS_BASICOS: FiltroBB[] = ['todos', 'nuestra', 'otro', 'ganables', 'sin_remedio', 'dinamicos', 'sin_coste', 'revisar', 'amazon']
 export const FILTROS_DECIDIR: FiltroBB[] = ['ganables_apagados', 'hueco', 'reparto', 'perdiendo', 'no_es_precio']
 export const TODOS_LOS_FILTROS: FiltroBB[] = [...FILTROS_BASICOS, ...FILTROS_DECIDIR]
 export const esFiltro = (x: unknown): x is FiltroBB => typeof x === 'string' && (TODOS_LOS_FILTROS as string[]).includes(x)
@@ -41,6 +43,7 @@ export const TEXTO_FILTRO: Record<FiltroBB, string> = {
   dinamicos: 'Dinámicos',
   sin_coste: 'Sin coste',
   revisar: 'Dato raro',
+  amazon: 'Precio automático de Amazon',
   ganables_apagados: 'Ganables sin dinámico',
   hueco: 'Puede subir sin perderla',
   reparto: 'Se la reparte',
@@ -382,6 +385,7 @@ export function pasaFiltro(f: F, filtro: FiltroBB): boolean {
     case 'dinamicos': return f.dinamico
     case 'sin_coste': return f.coste == null
     case 'revisar': return f.dudoso != null || f.decision === 'revisar'
+    case 'amazon': return Boolean(f.reglaAmazon) || Boolean(f.reglaQuitandoDesde)
     case 'ganables_apagados': return esGanable(f) && !f.dinamico
     case 'hueco': return huecoSubida(f) != null
     case 'reparto': return enReparto(f)
