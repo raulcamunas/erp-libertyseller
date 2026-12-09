@@ -351,7 +351,8 @@ async function guardarFicha(userId: string, d: DatosDelAcceso, adminId: string, 
   if (typeof d.ventasCostes === 'boolean') fila.ventas_costes = d.ventasCostes
   if (d.zohoContactos !== undefined) fila.zoho_contactos = lista(d.zohoContactos, (x) => /^\d{5,30}$/.test(x), 20)
   if (nueva) fila.creado_por = adminId
-  const { error } = await s.from('portal_accesos').upsert(fila, { onConflict: 'user_id' })
+  // Una ficha que ya existe se ACTUALIZA: un upsert sin el título (cortar el acceso, cambiar solo las cuentas) choca con su NOT NULL antes de ver que ya existe
+  const { error } = nueva ? await s.from('portal_accesos').upsert(fila, { onConflict: 'user_id' }) : await s.from('portal_accesos').update(fila).eq('user_id', userId)
   if (error) throw isMissingSchema(error) ? new ErrorDelPortal(FALTA_384, 409) : error
   if (d.informesClientes !== undefined) await ponerAccesos(userId, lista(d.informesClientes, (x) => UUID.test(x)), adminId)
 }
