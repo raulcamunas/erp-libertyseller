@@ -1,5 +1,6 @@
 import { HERRAMIENTAS, INSTRUCCIONES } from '../herramientas'
 import { HERRAMIENTAS_DE_CONTENIDO } from '../contenido/herramientas'
+import { HERRAMIENTAS_DE_VENTAS } from '../ventas/herramientas'
 import { HERRAMIENTAS_COMERCIALES, INSTRUCCIONES_COMERCIALES } from './herramientas'
 
 let fallos = 0
@@ -46,7 +47,10 @@ console.log('\n=== las del equipo comercial ===')
   ok('son las catorce que se anuncian, ni más ni menos', JSON.stringify([...nombres].sort()) === JSON.stringify([...NOMBRES_DE_LAS_COMERCIALES].sort()), nombres.join())
   ok('forman parte del catálogo del conector', HERRAMIENTAS_COMERCIALES.every((c) => HERRAMIENTAS.includes(c)))
   ok('NO piden `cliente`: no son de una cuenta de Amazon', HERRAMIENTAS_COMERCIALES.every((h) => !('cliente' in (h.esquema.properties ?? {}))))
-  ok('las de cuentas de Amazon siguen pidiéndolo', HERRAMIENTAS.filter((h) => !HERRAMIENTAS_COMERCIALES.includes(h) && !HERRAMIENTAS_DE_CONTENIDO.includes(h)).filter((h) => h.nombre !== 'listar_clientes' && h.nombre !== 'estado_procesos').every((h) => 'cliente' in (h.esquema.properties ?? {})))
+  ok('las de cuentas de Amazon siguen pidiéndolo', HERRAMIENTAS.filter((h) => !HERRAMIENTAS_COMERCIALES.includes(h) && !HERRAMIENTAS_DE_CONTENIDO.includes(h) && !HERRAMIENTAS_DE_VENTAS.includes(h)).filter((h) => h.nombre !== 'listar_clientes' && h.nombre !== 'estado_procesos').every((h) => 'cliente' in (h.esquema.properties ?? {})))
+  // Las del Sellerboard van por cuenta (una cuenta de Amazon del panel), obligatoria salvo la lista y el panel de todas
+  ok('las del Sellerboard piden `cuenta` (menos la lista y «Todas las cuentas»)', HERRAMIENTAS_DE_VENTAS.filter((h) => h.nombre !== 'ventas_cuentas' && h.nombre !== 'ventas_todas_las_cuentas').every((h) => (h.esquema.required ?? []).includes('cuenta')))
+  ok('las del Sellerboard están en el catálogo y en las instrucciones', HERRAMIENTAS_DE_VENTAS.every((h) => HERRAMIENTAS.includes(h) && (INSTRUCCIONES.includes(h.nombre) || h.nombre === 'ventas_pedido' || h.nombre === 'ventas_pedidos' || h.nombre === 'ventas_reembolsos' || h.nombre === 'ventas_flujo_de_caja' || h.nombre === 'ventas_resenas')))
   ok('las instrucciones del conector nombran cada una (si no, el modelo no sabe por dónde empezar)', NOMBRES_DE_LAS_COMERCIALES.every((n) => INSTRUCCIONES.includes(`\`${n}\``)), NOMBRES_DE_LAS_COMERCIALES.filter((n) => !INSTRUCCIONES.includes(`\`${n}\``)).join())
   ok('y no nombran una que no exista', [...INSTRUCCIONES_COMERCIALES.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]).filter((n) => /^(rendimiento|cold|correo|agenda)/.test(n)).every((n) => NOMBRES_DE_LAS_COMERCIALES.includes(n)))
   ok('las instrucciones avisan de que se leen los buzones de otros y queda rastro', /rastro de Correo/.test(INSTRUCCIONES))
