@@ -108,6 +108,8 @@ export interface CuentaDelPanel {
   /** Los ajustes de la página «Configuración» (migración 353; sin ella, los de siempre) */
   ajustes: AjustesCuenta
   mercados: string[]
+  /** Los mercados marcados como activos en la conexión (vacío = sin marcar): mandan para la moneda de la cuenta */
+  mercadosActivos?: string[]
   estado: {
     pedidosHasta: string | null
     dineroHasta: string | null
@@ -169,6 +171,7 @@ async function leerCuentasDelPanel(): Promise<CuentaDelPanel[]> {
         ivaPorPais: f.iva_por_pais === true,
         ajustes: normalizarAjustes(f.ajustes),
         mercados: c?.marketplace_ids ?? [],
+        mercadosActivos: c?.marketplaces_activos ?? [],
         estado: {
           pedidosHasta: (f.pedidos_leido_hasta as string) ?? null,
           dineroHasta: (f.finanzas_leido_hasta as string) ?? null,

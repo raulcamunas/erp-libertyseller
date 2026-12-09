@@ -2,6 +2,7 @@
 
 import { ivaDeLaCuenta, ivaDeVentas, ivaSinPais, totalizar, type FilaPanel, type Iva } from '@/lib/ventas/panel'
 import type { LineaDelPanel } from '@/lib/ventas/panel-servidor'
+import { factorDelPanel } from './piezas'
 
 /**
  * EXPORTAR EL DETALLE COMO LOS FICHEROS DE SELLERBOARD («Tablero · Productos» y «Tablero · Artículos del pedido»): las MISMAS columnas, separadas
@@ -12,6 +13,8 @@ import type { LineaDelPanel } from '@/lib/ventas/panel-servidor'
 type Titulos = Record<string, { titulo: string | null; asin: string | null }>
 
 const num = (n: number | null | undefined, dec = 2) => (n == null || !Number.isFinite(n) ? '' : (Math.abs(n) < 0.005 ? 0 : n).toLocaleString('es-ES', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: false }))
+/** El dinero, en la moneda que se ve en el panel (dólares en Portico): las cifras se guardan en euros */
+const din = (n: number | null | undefined) => num(n == null ? n : n * factorDelPanel())
 const celda = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
 const fila = (vs: unknown[]) => vs.map(celda).join(';')
 const fechaEs = (iso: string) => { const [a, m, d] = iso.slice(0, 10).split('-'); return `${d}.${m}.${a}` }
@@ -53,15 +56,15 @@ export function exportarProductos(o: { filas: readonly FilaPanel[]; iva: Iva; co
   for (const p of productos) {
     const t = p.t
     lineas.push(fila([
-      `${p.titulo}${p.coste != null ? ` COG: ${num(p.coste)}` : ''} / Price: ${num(t.precioMedio)}`,
-      p.asin, p.sku, t.unidades, t.reembolsos || '', num(t.ventas), t.promo ? num(-t.promo) : '', t.publicidad ? num(-t.publicidad) : '', t.publicidad ? num(-t.publicidad) : '',
-      t.tasaReembolso != null && t.reembolsos ? num(t.tasaReembolso * 100) : '', t.costeReembolso ? num(t.costeReembolso) : '', num(t.tarifas), t.cogs + t.perdidasEntrada ? num(-(t.cogs + t.perdidasEntrada)) : '', num(-t.iva), t.envio ? num(-t.envio) : '',
-      num(t.bruto), num(t.neto), num(t.pago), t.ajustes ? num(t.ajustes) : '', t.margen != null ? num(t.margen * 100) : '', t.roi != null ? num(t.roi * 100) : '', t.tacos != null && t.publicidad ? num(t.tacos * 100) : '', num(t.precioMedio),
+      `${p.titulo}${p.coste != null ? ` COG: ${din(p.coste)}` : ''} / Price: ${din(t.precioMedio)}`,
+      p.asin, p.sku, t.unidades, t.reembolsos || '', din(t.ventas), t.promo ? din(-t.promo) : '', t.publicidad ? din(-t.publicidad) : '', t.publicidad ? din(-t.publicidad) : '',
+      t.tasaReembolso != null && t.reembolsos ? num(t.tasaReembolso * 100) : '', t.costeReembolso ? din(t.costeReembolso) : '', din(t.tarifas), t.cogs + t.perdidasEntrada ? din(-(t.cogs + t.perdidasEntrada)) : '', din(-t.iva), t.envio ? din(-t.envio) : '',
+      din(t.bruto), din(t.neto), din(t.pago), t.ajustes ? din(t.ajustes) : '', t.margen != null ? num(t.margen * 100) : '', t.roi != null ? num(t.roi * 100) : '', t.tacos != null && t.publicidad ? num(t.tacos * 100) : '', din(t.precioMedio),
     ]))
   }
   // La fila del total: también lo que no es de ningún producto (tarifas de la cuenta, ajustes), como el pie de Sellerboard
   const T = totalizar(o.filas.filter((f) => !q || f.sku), o.iva, o.costes)
-  if (!q) lineas.push(fila(['TOTAL (con las tarifas de la cuenta)', '', '', T.unidades, T.reembolsos, num(T.ventas), num(-T.promo), num(-T.publicidad), num(-T.publicidad), T.tasaReembolso != null ? num(T.tasaReembolso * 100) : '', num(T.costeReembolso), num(T.tarifas), num(-(T.cogs + T.perdidasEntrada)), num(-T.iva), num(-T.envio), num(T.bruto), num(T.neto), num(T.pago), num(T.ajustes), T.margen != null ? num(T.margen * 100) : '', T.roi != null ? num(T.roi * 100) : '', T.tacos != null ? num(T.tacos * 100) : '', num(T.precioMedio)]))
+  if (!q) lineas.push(fila(['TOTAL (con las tarifas de la cuenta)', '', '', T.unidades, T.reembolsos, din(T.ventas), din(-T.promo), din(-T.publicidad), din(-T.publicidad), T.tasaReembolso != null ? num(T.tasaReembolso * 100) : '', din(T.costeReembolso), din(T.tarifas), din(-(T.cogs + T.perdidasEntrada)), din(-T.iva), din(-T.envio), din(T.bruto), din(T.neto), din(T.pago), din(T.ajustes), T.margen != null ? num(T.margen * 100) : '', T.roi != null ? num(T.roi * 100) : '', T.tacos != null ? num(T.tacos * 100) : '', din(T.precioMedio)]))
   descargar(nombreDe(o.cuenta, 'Productos', o.desde, o.hasta), lineas)
   return productos.length
 }
@@ -83,11 +86,11 @@ export function exportarPedidos(o: { lineas: readonly LineaDelPanel[]; iva: Iva;
     const neto = ventas - l.promo + tarifas - iva - cogs
     const estado = (l.estado ?? '').toLowerCase() === 'shipped' ? 'Shipped' : (l.estado ?? '').toLowerCase() === 'pending' ? 'Pending' : l.estado ?? ''
     lineas.push(fila([
-      `${l.pedido} / ${estado}${coste != null ? ` / COG: ${num(coste)}` : ''}`,
+      `${l.pedido} / ${estado}${coste != null ? ` / COG: ${din(coste)}` : ''}`,
       new Date(l.fecha).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' }).replace(/\//g, '.'),
-      `${o.titulos[l.sku]?.titulo ?? l.sku}${l.ventas != null && l.unidades ? ` / Price: ${num(ventas / l.unidades)}` : ''}`,
-      l.asin ?? o.titulos[l.sku]?.asin ?? '', l.sku, l.unidades, '', l.ventas == null ? '' : num(ventas), l.promo ? num(-l.promo) : '', '', num(tarifas), cogs ? num(-cogs) : '', num(-iva), '',
-      num(neto), '', num(neto), ventas > 0 ? num((neto / ventas) * 100) : '', cogs > 0 ? num((neto / cogs) * 100) : '', '', l.reales ? '' : 'Tarifas estimadas',
+      `${o.titulos[l.sku]?.titulo ?? l.sku}${l.ventas != null && l.unidades ? ` / Price: ${din(ventas / l.unidades)}` : ''}`,
+      l.asin ?? o.titulos[l.sku]?.asin ?? '', l.sku, l.unidades, '', l.ventas == null ? '' : din(ventas), l.promo ? din(-l.promo) : '', '', din(tarifas), cogs ? din(-cogs) : '', din(-iva), '',
+      din(neto), '', din(neto), ventas > 0 ? num((neto / ventas) * 100) : '', cogs > 0 ? num((neto / cogs) * 100) : '', '', l.reales ? '' : 'Tarifas estimadas',
     ]))
   }
   descargar(nombreDe(o.cuenta, 'Articulos_del_pedido', o.desde, o.hasta), lineas)

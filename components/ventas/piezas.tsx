@@ -47,6 +47,18 @@ export function ponerMonedaDelPanel(codigo: string, factor: number, locale = 'es
   monedaPanel = { codigo, factor: factor > 0 ? factor : 1, locale, fmt: formato(codigo, locale) }
 }
 export const monedaDelPanel = () => monedaPanel.codigo
+/**
+ * La moneda propia de una cuenta, para abrir su panel en ella. Mandan los mercados activos si la conexión los tiene marcados; si no, todos los suyos.
+ * Con algún mercado en euros = euros (las de Europa traen también Reino Unido, Polonia…). Sin euros y con EE. UU. = dólares (Portico: Norteamérica
+ * trae Canadá, México y Brasil, pero vende en EE. UU.). Si no, la única moneda que haya; mezcla o nada = euros
+ */
+export function monedaDeMercados(mercados: readonly string[] | null | undefined, activos?: readonly string[] | null): string {
+  const lista = activos?.length ? activos : (mercados ?? [])
+  const ms = new Set(lista.map((m) => marketplaceById(m)?.currency).filter((x): x is string => Boolean(x)))
+  if (!ms.size || ms.has('EUR')) return 'EUR'
+  if (ms.has('USD') && lista.includes('ATVPDKIKX0DER')) return 'USD'
+  return ms.size === 1 ? [...ms][0] : 'EUR'
+}
 /** Cuántas unidades de la moneda del panel vale 1 € (1 en euros): para pasar a euros lo que se escribe en la moneda que se ve */
 export const factorDelPanel = () => monedaPanel.factor
 /** El símbolo de la moneda del panel (€, $, £…) para ejes y etiquetas */
@@ -1081,12 +1093,14 @@ function EditarCoste({ coste, onGuardar }: { coste: number | null; onGuardar: (v
   const [texto, setTexto] = useState('')
   const [guardando, setGuardando] = useState(false)
   const guardar = async () => {
-    const limpio = texto.trim().replace(/\s|€/g, '').replace(',', '.')
-    const v = limpio === '' ? null : Number(limpio)
-    if (v !== null && (!Number.isFinite(v) || v < 0)) return
-    if (v === coste) return setEditando(false)
+    const limpio = texto.trim().replace(/[\s€$£]/g, '').replace(',', '.')
+    // Se escribe en la moneda que se ve (dólares en Portico) y se guarda en euros, como todo
+    const escrito = limpio === '' ? null : Number(limpio)
+    if (escrito !== null && (!Number.isFinite(escrito) || escrito < 0)) return
+    const v = escrito === null ? null : Math.round((escrito / factorDelPanel()) * 100) / 100
+    if (v === coste || (v != null && coste != null && Math.abs(v - coste) < 0.005)) return setEditando(false)
     setGuardando(true)
-    const ok = await onGuardar(v === null ? null : Math.round(v * 100) / 100)
+    const ok = await onGuardar(v)
     setGuardando(false)
     if (ok) setEditando(false)
   }
@@ -1094,7 +1108,7 @@ function EditarCoste({ coste, onGuardar }: { coste: number | null; onGuardar: (v
     return (
       <button
         type="button"
-        onClick={(e) => (e.stopPropagation(), setTexto(coste == null ? '' : String(coste).replace('.', ',')), setEditando(true))}
+        onClick={(e) => (e.stopPropagation(), setTexto(coste == null ? '' : String(Math.round(coste * factorDelPanel() * 100) / 100).replace('.', ',')), setEditando(true))}
         className="rounded-[4px] px-[2px] text-[var(--ls-acc)] underline decoration-dotted underline-offset-2 hover:bg-[var(--ls-sup2)]"
         title="Cambiar el COGS"
       >
@@ -1118,7 +1132,7 @@ function EditarCoste({ coste, onGuardar }: { coste: number | null; onGuardar: (v
         className="h-[20px] w-[70px] rounded-[5px] border border-[var(--ls-acc)] bg-[var(--ls-sup)] px-1 text-right text-[11px] text-[var(--ls-t1)] outline-none"
         placeholder="0,00"
       />
-      €
+      {simboloDelPanel()}
     </span>
   )
 }

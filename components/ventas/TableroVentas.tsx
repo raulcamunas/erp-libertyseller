@@ -17,7 +17,7 @@ import { SelectorDeProductos, type ProductoElegible } from './SelectorDeProducto
 import { VistaGrafico } from './VistaGrafico'
 import { VistaPyG } from './VistaPyG'
 import { VistaForecast } from './VistaForecast'
-import { AltoEstable, SERIES_GRAFICA, type SerieGrafica, Buscador, Chip, CuentaDeResultados, Desglose, MotivosDeReembolso, entero, euros, ponerMonedaDelPanel, fechaCorta, GraficaVentas, pais, bandera, pct, RepartoDelDinero, RepartoPorCanal, ROJO, TablaPedidos, TablaProductos, VERDE } from './piezas'
+import { AltoEstable, SERIES_GRAFICA, type SerieGrafica, Buscador, Chip, CuentaDeResultados, Desglose, MotivosDeReembolso, entero, euros, monedaDeMercados, ponerMonedaDelPanel, fechaCorta, GraficaVentas, pais, bandera, pct, RepartoDelDinero, RepartoPorCanal, ROJO, TablaPedidos, TablaProductos, VERDE } from './piezas'
 import { ponerApiDeVentas, rutaVentas } from './api'
 import { monedaDeDemo, SelectorDemo, useModoDemo } from './demo'
 import { useRecordarCuenta } from '@/lib/ventas/cuenta-actual'
@@ -272,24 +272,30 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
   const demo = useModoDemo(!cliente)
   // «Habilitar el cambio de moneda en el panel» (Configuración): las cifras se enseñan en la moneda elegida, con el cambio del día
   const conCambio = Boolean(cuenta?.ajustes?.cambioMoneda)
-  const [moneda, setMoneda] = useState('EUR')
-  const [porEuro, setPorEuro] = useState<Record<string, number> | null>(null)
+  // LA MONEDA DE LA CUENTA (Raúl, 9 dic 2026: «si es $ ponmelo en $»): una cuenta que solo vende en dólares (Portico, EE. UU.) se abre en dólares, con
+  // el cambio del día; las cifras se siguen guardando en euros (Amazon se lee y se pasa a euros al leerlo). Se puede volver a euros con el selector
+  const monedaPropia = monedaDeMercados(cuenta?.mercados, cuenta?.mercadosActivos)
+  // Lo elegido a mano en ESTA cuenta (null = su moneda). Con «cambio de moneda» en Configuración vale también la elección de siempre, para todas
+  const [moneda, setMoneda] = useState<string | null>(null)
   useEffect(() => {
     try {
-      const m = localStorage.getItem('ventas-moneda')
-      if (m) setMoneda(m)
+      setMoneda((cuentaId && localStorage.getItem(`ventas-moneda:${cuentaId}`)) || (conCambio ? localStorage.getItem('ventas-moneda') : null))
     } catch {
-      /* sin preferencia */
+      setMoneda(null)
     }
-  }, [])
+  }, [cuentaId, conCambio])
+  const [porEuro, setPorEuro] = useState<Record<string, number> | null>(null)
+  const necesitaCambio = conCambio || monedaPropia !== 'EUR' || Boolean(monedaDeDemo(demo))
   useEffect(() => {
-    if ((!conCambio && !monedaDeDemo(demo)) || porEuro) return
+    if (!necesitaCambio || porEuro) return
     fetch(rutaVentas('?que=cambios'), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { porEuro?: Record<string, number> } | null) => j?.porEuro && setPorEuro(j.porEuro))
       .catch(() => undefined)
-  }, [conCambio, demo, porEuro])
-  const monedaVista = conCambio && porEuro && (moneda === 'EUR' || porEuro[moneda]) ? moneda : 'EUR'
+  }, [necesitaCambio, porEuro])
+  const pedida = moneda ?? monedaPropia
+  const monedasDelSelector = conCambio ? ['EUR', 'USD', 'GBP', 'PLN', 'SEK', 'MXN', 'CAD'] : monedaPropia !== 'EUR' ? ['EUR', monedaPropia] : []
+  const monedaVista = porEuro && monedasDelSelector.includes(pedida) && (pedida === 'EUR' || porEuro[pedida]) ? pedida : 'EUR'
   const enDemo = monedaDeDemo(demo)
   const factorDemo = enDemo ? (porEuro?.[enDemo.codigo] ?? null) : null
   if (enDemo && factorDemo) ponerMonedaDelPanel(enDemo.codigo, factorDemo, enDemo.locale)
@@ -408,24 +414,25 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
             <span className="hidden sm:inline">Todas las cuentas</span>
           </Link>}
           {!cliente && <SelectorDemo modo={demo} className="hidden sm:inline-flex" />}
-          {conCambio && !enDemo && (
+          {monedasDelSelector.length > 0 && !enDemo && (
             <select
               value={monedaVista}
               onChange={(e) => {
                 setMoneda(e.target.value)
                 try {
-                  localStorage.setItem('ventas-moneda', e.target.value)
+                  if (cuentaId) localStorage.setItem(`ventas-moneda:${cuentaId}`, e.target.value)
+                  if (conCambio) localStorage.setItem('ventas-moneda', e.target.value)
                 } catch {
                   /* da igual */
                 }
               }}
               aria-label="Moneda del panel"
-              title="Moneda en la que se enseñan las cifras (cambio del día)"
+              title={monedaVista !== 'EUR' && porEuro?.[monedaVista] ? `Cifras en ${monedaVista} con el cambio de hoy: 1 € = ${porEuro[monedaVista].toLocaleString('es-ES', { maximumFractionDigits: 4 })} ${monedaVista}` : 'Moneda en la que se enseñan las cifras (cambio del día)'}
               className="h-10 shrink-0 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-2 text-[16px] text-[var(--ls-t1)] sm:h-11 sm:text-[13px]"
             >
-              {['EUR', 'USD', 'GBP', 'PLN', 'SEK', 'MXN', 'CAD'].filter((m) => m === 'EUR' || porEuro?.[m]).map((m) => (
+              {monedasDelSelector.filter((m) => m === 'EUR' || porEuro?.[m]).map((m) => (
                 <option key={m} value={m}>
-                  {m}
+                  {({ EUR: '€', USD: '$', GBP: '£', MXN: '$', CAD: '$', PLN: 'zł', SEK: 'kr' } as Record<string, string>)[m] ?? ''} {m}
                 </option>
               ))}
             </select>
