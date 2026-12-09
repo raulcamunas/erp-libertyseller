@@ -4,6 +4,7 @@ import { isAmazonConfigured } from '@/lib/amazon/lwa'
 import { pasadaVentas } from '@/lib/ventas/lectura-servidor'
 import { enviarInformesDiarios } from '@/lib/ventas/informe-diario-servidor'
 import { pasadaCostesPorReglas } from '@/lib/ventas/costes-reglas-servidor'
+import { pasadaCostesErp } from '@/lib/ventas/costes-erp-servidor'
 import { conRegistro, lanzadoPorDe, tocaAhora } from '@/lib/sistema/cron'
 
 /**
@@ -32,7 +33,9 @@ export async function POST(request: NextRequest) {
     const informes = await enviarInformesDiarios().catch((e) => [`informes: ${e instanceof Error ? e.message : String(e)}`])
     // El COGS por reglas (ShoesF, migración 372), cada 6 horas por cuenta: lee la tienda unos segundos, así que solo si la pasada ha dejado tiempo
     const costes = Date.now() - inicio < PRESUPUESTO_MS - 20_000 ? await pasadaCostesPorReglas().catch((e) => [`costes por reglas: ${e instanceof Error ? e.message : String(e)}`]) : []
-    const hechos = [...r.hechos, ...informes, ...costes]
+    // El COGS desde el fichero del ERP (Shoplamp, migración 382), también cada 6 horas: trae el fichero del correo (unos segundos)
+    const costesErp = Date.now() - inicio < PRESUPUESTO_MS - 20_000 ? await pasadaCostesErp().catch((e) => [`costes del ERP: ${e instanceof Error ? e.message : String(e)}`]) : []
+    const hechos = [...r.hechos, ...informes, ...costes, ...costesErp]
     return { ...r, hechos, resumen: `${r.cuentas} cuentas: ${hechos.length ? hechos.join(' | ').slice(0, 400) : 'nada que hacer'}` }
   })
   return NextResponse.json({ ok: true, ...salida })

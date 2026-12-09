@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { buzonesParaInforme } from '@/lib/ventas/informe-diario-servidor'
 import { calcularCostesPorReglas, encenderCostesPorReglas, estadoCostesPorReglas, guardarReglasDeCoste, MIGRACION_COSTES_REGLAS } from '@/lib/ventas/costes-reglas-servidor'
 import { reglasDelExcel } from '@/lib/ventas/costes-reglas'
+import { calcularCostesErp, encenderCostesErp, estadoCostesErp, MIGRACION_COSTES_ERP } from '@/lib/ventas/costes-erp-servidor'
+import { OrigenError } from '@/lib/stock-sync/origenes'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { errorResponse, fail, requireAmazonAdmin, UUID } from '@/lib/amazon/api'
 import { canalesDeVentas, borrarPerfilEnvio, costoDeEnvio, guardarPerfilEnvio, importarEnvioPedidos, anadirCuenta, cambiarIva, cambiarIvaPorPais, guardarAjustes, lotesDeCoste, guardarLotes, borrarLote, cuentasDelPanel, cuentasParaAnadir, filasDelPanel, guardarCoste, guardarCostes, lineasDelPanel, motivosDeReembolso, pedidoDelPanel, productosDelPanel, resumenDeCuentas, sesionesDelPanel } from '@/lib/ventas/panel-servidor'
@@ -23,6 +25,10 @@ import { canalesDeVentas, borrarPerfilEnvio, costoDeEnvio, guardarPerfilEnvio, i
  *   POST { accion: 'costes-reglas-probar', cuenta }    calcula sin escribir y devuelve todas las filas (para el CSV)
  *   POST { accion: 'costes-reglas-aplicar', cuenta }   calcula y escribe los costes que cambian
  *   POST { accion: 'costes-reglas-activo', cuenta, activo }  enciende (y aplica en el acto) o apaga el cálculo cada 6 horas
+ *   GET ?que=costes-erp&cuenta=                        el COGS desde el fichero del ERP: el perfil de stock del que sale, si está encendido y la última pasada (382)
+ *   POST { accion: 'costes-erp-probar', cuenta }       lee el último fichero y calcula sin escribir; devuelve todas las filas (para el CSV)
+ *   POST { accion: 'costes-erp-aplicar', cuenta }      calcula y escribe los costes que cambian
+ *   POST { accion: 'costes-erp-activo', cuenta, activo }  enciende (y aplica en el acto) o apaga el cálculo cada 6 horas
  * Solo lee de la base, nunca de Amazon (eso lo hace el cron). El COGS por reglas lee además la tienda PrestaShop del cliente (solo lectura).
  */
 export const dynamic = 'force-dynamic'
@@ -50,6 +56,12 @@ export async function GET(request: NextRequest) {
       const c = q.get('cuenta') ?? ''
       if (!UUID.test(c)) return fail(400, 'Falta la cuenta.')
       return NextResponse.json(await estadoCostesPorReglas(c))
+    }
+    // El COGS desde el fichero del ERP (Shoplamp, migración 382)
+    if (q.get('que') === 'costes-erp') {
+      const c = q.get('cuenta') ?? ''
+      if (!UUID.test(c)) return fail(400, 'Falta la cuenta.')
+      return NextResponse.json(await estadoCostesErp(c))
     }
     // Los lotes de COGS (FIFO) de una cuenta
     if (q.get('que') === 'lotes') {
@@ -203,6 +215,24 @@ export async function POST(request: NextRequest) {
         const m = e instanceof Error ? e.message : String(e)
         if (m === MIGRACION_COSTES_REGLAS || /^Esta cuenta no tiene reglas|^Este cliente no tiene su tienda|^La tienda no ha devuelto/.test(m)) return fail(409, m)
         if (/^(products|combinations|manufacturers|tax_rules|taxes):/.test(m)) return fail(502, `La tienda no deja leer los precios: ${m}`)
+        throw e
+      }
+    }
+    // El COGS desde el fichero del ERP (migración 382): probar, aplicar y encender el cálculo cada 6 horas
+    if (typeof b.accion === 'string' && b.accion.startsWith('costes-erp')) {
+      try {
+        if (b.accion === 'costes-erp-probar') return NextResponse.json({ ok: true, ...(await calcularCostesErp(b.cuenta, { aplicar: false, filas: true })) })
+        if (b.accion === 'costes-erp-aplicar') return NextResponse.json({ ok: true, ...(await calcularCostesErp(b.cuenta, { aplicar: true })) })
+        if (b.accion === 'costes-erp-activo') {
+          const activo = (b as { activo?: unknown }).activo === true
+          await encenderCostesErp(b.cuenta, activo, sesion.userId)
+          const pasada = activo ? (await calcularCostesErp(b.cuenta, { aplicar: true })).pasada : null
+          return NextResponse.json({ ok: true, pasada, estado: await estadoCostesErp(b.cuenta) })
+        }
+      } catch (e) {
+        const m = e instanceof Error ? e.message : String(e)
+        if (m === MIGRACION_COSTES_ERP || /^Esta cuenta no tiene ningún perfil|^El perfil de stock|^El fichero «/.test(m)) return fail(409, m)
+        if (e instanceof OrigenError) return fail(502, `No se ha podido traer el fichero del ERP: ${m}`)
         throw e
       }
     }

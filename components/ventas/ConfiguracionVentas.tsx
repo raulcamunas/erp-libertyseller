@@ -11,6 +11,7 @@ import { Marco, TARJETA } from './TableroVentas'
 import { Inicial } from './SelectorDeCuenta'
 import { euros, fechaCorta } from './piezas'
 import type { EstadoCostesReglas, FilaCalculo, PasadaCostes } from '@/lib/ventas/costes-reglas-servidor'
+import type { EstadoCostesErp, FilaCosteErp, PasadaCostesErp } from '@/lib/ventas/costes-erp-servidor'
 
 /**
  * VENTAS · CONFIGURACIÓN (como «General → Cuentas» de Sellerboard, sin las conexiones de eBay, TikTok…): todas las cuentas del panel y, al pulsar
@@ -339,6 +340,7 @@ function AjustesDeCuenta({ cuenta, onCerrar, onGuardado }: { cuenta: CuentaDelPa
           </Seccion>
           {cuenta && <LotesDeCoste cuenta={cuenta.id} />}
           {cuenta && <CostesPorReglas cuenta={cuenta.id} />}
+          {cuenta && <CostesDelErp cuenta={cuenta.id} />}
         </div>
       )}
 
@@ -712,6 +714,191 @@ function CostesPorReglas({ cuenta }: { cuenta: string }) {
         {aviso && <p className="text-[12px] text-[var(--ls-t3)]">{aviso}</p>}
       </div>
     </Seccion>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* COGS desde el fichero del ERP (Shoplamp, migración 382)             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * El COGS que sale del coste por unidad del fichero que el cliente manda cada día para el stock («Coste Med.Pond.» en Shoplamp), cruzado como el stock y
+ * multiplicado por las unidades del pack que diga el título (lib/ventas/costes-erp.ts). Solo se enseña en las cuentas con perfil de stock.
+ */
+function CostesDelErp({ cuenta }: { cuenta: string }) {
+  const [estado, setEstado] = useState<EstadoCostesErp | null>(null)
+  const [pasada, setPasada] = useState<PasadaCostesErp | null>(null)
+  const [filas, setFilas] = useState<FilaCosteErp[] | null>(null)
+  const [ocupado, setOcupado] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
+  const cargar = useCallback(() => {
+    pedir<EstadoCostesErp>(`/api/ventas?que=costes-erp&cuenta=${cuenta}`)
+      .then((e) => {
+        setEstado(e)
+        setPasada((p) => p ?? e.ultimaPasada)
+      })
+      .catch((e) => setAviso(e instanceof Error ? e.message : String(e)))
+  }, [cuenta])
+  useEffect(() => cargar(), [cargar])
+
+  const hacer = async (que: string, fn: () => Promise<void>) => {
+    setOcupado(que)
+    setAviso(null)
+    try {
+      await fn()
+    } catch (e) {
+      setAviso(e instanceof Error ? e.message : String(e))
+    } finally {
+      setOcupado(null)
+    }
+  }
+  const probar = () =>
+    hacer('probar', async () => {
+      const r = await enviar<{ pasada: PasadaCostesErp; filas: FilaCosteErp[] }>({ accion: 'costes-erp-probar', cuenta })
+      setPasada(r.pasada)
+      setFilas(r.filas)
+    })
+  const aplicar = () =>
+    hacer('aplicar', async () => {
+      if (!window.confirm('¿Escribir los costes que cambian? Es el COGS que usan el tablero, Productos, el P&L y la Buy Box.')) return
+      const r = await enviar<{ pasada: PasadaCostesErp }>({ accion: 'costes-erp-aplicar', cuenta })
+      setPasada(r.pasada)
+      setFilas(null)
+      cargar()
+    })
+  const encender = (activo: boolean) =>
+    hacer('activo', async () => {
+      if (activo && !window.confirm('Al encenderlo se escriben ya los costes que cambian y después se recalculan solos cada 6 horas con el último fichero. ¿Seguir?')) return
+      const r = await enviar<{ pasada: PasadaCostesErp | null; estado: EstadoCostesErp }>({ accion: 'costes-erp-activo', cuenta, activo })
+      setEstado(r.estado)
+      if (r.pasada) {
+        setPasada(r.pasada)
+        setFilas(null)
+      }
+    })
+  const csv = () => {
+    if (!filas) return
+    const celda = (v: unknown) => (typeof v === 'number' ? String(v).replace('.', ',') : `"${String(v ?? '').replace(/"/g, '""')}"`)
+    const texto = ['sku;artículo del ERP;título;coste unidad ERP;unidades;coste actual;coste nuevo;qué pasa;motivo', ...filas.map((f) => f.map(celda).join(';'))].join('\n')
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob(['\uFEFF' + texto], { type: 'text/csv;charset=utf-8' }))
+    a.download = `cogs-del-erp-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+
+  if (!estado?.perfil) return null
+  const boton = 'inline-flex h-9 items-center gap-2 rounded-[10px] border border-[var(--ls-linea)] px-3 text-[12.5px] text-[var(--ls-t2)] hover:text-[var(--ls-t1)] disabled:opacity-40'
+  return (
+    <Seccion titulo="COGS desde el fichero del ERP">
+      <div className="flex flex-col gap-3 p-4">
+        <p className="text-[12px] leading-snug text-[var(--ls-t4)]">
+          El coste por unidad sale del fichero que el cliente manda para el stock (perfil «{estado.perfil.nombre}», columna «Coste Med.Pond.»), cruzado con el
+          diccionario igual que el stock. Si el título del producto dice que es un pack («Pack 25x», «Lote de 5», «10 unidades»…), el coste se multiplica por
+          esas unidades; si así costaría más que su precio de venta, no se toca y queda para revisar. Los SKU que no casan conservan su coste, y un coste cambiado
+          a mano después de encenderlo se respeta.
+        </p>
+        {!estado.tabla && <Nota>Falta lanzar la migración 382 (COGS desde el fichero del ERP) en Supabase. Probar funciona igual.</Nota>}
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={Boolean(ocupado)} onClick={probar} className={boton}>
+            {ocupado === 'probar' ? <Loader2 className="h-[14px] w-[14px] animate-spin" /> : <FlaskConical className="h-[14px] w-[14px]" />} Probar sin guardar
+          </button>
+          {estado.tabla && (
+            <button type="button" disabled={Boolean(ocupado)} onClick={aplicar} className={boton}>
+              {ocupado === 'aplicar' && <Loader2 className="h-[14px] w-[14px] animate-spin" />} Aplicar ahora
+            </button>
+          )}
+          {filas && (
+            <button type="button" onClick={csv} className={boton}>
+              <Download className="h-[14px] w-[14px]" /> CSV ({filas.length.toLocaleString('es-ES')})
+            </button>
+          )}
+        </div>
+        {estado.tabla && (
+          <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--ls-linea)] px-3 py-2">
+            <div className="text-[12.5px] text-[var(--ls-t1)]">
+              Recalcular solo cada {estado.cadaHoras} horas
+              <div className="text-[11.5px] text-[var(--ls-t4)]">
+                Con el último fichero del cliente: los productos nuevos y los cambios de coste del ERP entran sin tocar nada.
+                {estado.desde && <> Encendido desde el {fechaCorta(estado.desde.slice(0, 10))}.</>}
+              </div>
+            </div>
+            {ocupado === 'activo' ? <Loader2 className="h-[16px] w-[16px] animate-spin text-[var(--ls-t3)]" /> : <Casilla valor={estado.activo} onCambio={encender} />}
+          </div>
+        )}
+        {pasada && <ResultadoCostesErp p={pasada} />}
+        {aviso && <p className="text-[12px] text-[var(--ls-t3)]">{aviso}</p>}
+      </div>
+    </Seccion>
+  )
+}
+
+function ResultadoCostesErp({ p }: { p: PasadaCostesErp }) {
+  const n = (x: number) => x.toLocaleString('es-ES')
+  const dato = (valor: number, texto: string, fuerte = false) => (
+    <div className="rounded-[10px] bg-[var(--ls-sup2)] px-3 py-2">
+      <div className={`text-[15px] font-semibold tabular-nums ${fuerte ? 'text-[#F26212]' : 'text-[var(--ls-t1)]'}`}>{n(valor)}</div>
+      <div className="text-[11px] leading-tight text-[var(--ls-t4)]">{texto}</div>
+    </div>
+  )
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="text-[11.5px] text-[var(--ls-t4)]">
+        {p.aplicada ? 'Última pasada aplicada' : 'Prueba sin guardar'} · {new Date(p.at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+        {p.fichero && (
+          <>
+            {' '}
+            · {p.fichero}
+            {p.ficheroDe && ` del ${new Date(p.ficheroDe).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`}
+          </>
+        )}
+      </div>
+      {p.error ? (
+        <p className="rounded-[10px] border border-[#F87171]/40 px-3 py-2 text-[12px] text-[#F87171]">{p.error}</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {dato(p.cambian, p.aplicada ? 'cambiados' : 'cambiarían', true)}
+            {dato(p.nuevos, 'nuevos', true)}
+            {dato(p.iguales, 'ya estaban bien')}
+            {dato(p.revisar.length, 'para revisar')}
+            {dato(p.aMano, 'puestos a mano')}
+            {dato(p.packs, 'packs (× unidades)')}
+          </div>
+          <div className="text-[11.5px] leading-relaxed text-[var(--ls-t4)]">
+            {n(p.casados)} de {n(p.skus)} SKU del catálogo casan con un artículo del fichero{p.porSku > 0 && <> ({n(p.porSku)} por tener de SKU la referencia)</>}.
+            {p.sinCruce > 0 && <> {n(p.sinCruce)} no casan y conservan su coste.</>}
+            {p.sinCosteErp > 0 && <> {n(p.sinCosteErp)} tienen coste 0 en el ERP y conservan el suyo.</>}
+          </div>
+          {p.revisar.length > 0 && (
+            <div className="rounded-[10px] border border-[#F26212]/40 px-3 py-2 text-[12px] leading-relaxed text-[var(--ls-t2)]">
+              <div className="mb-1 text-[var(--ls-t1)]">Para revisar (no se tocan; ponles el coste a mano en Productos):</div>
+              {p.revisar.map((r) => (
+                <div key={r.sku}>
+                  <span className="text-[var(--ls-t1)]">{r.sku}</span> · {r.motivo}
+                </div>
+              ))}
+            </div>
+          )}
+          {p.ejemplos.length > 0 && (
+            <div className="max-h-[260px] overflow-y-auto rounded-[10px] border border-[var(--ls-linea)]">
+              {p.ejemplos.slice(0, 60).map((e) => (
+                <div key={e.sku} className="flex items-center gap-3 border-b border-[var(--ls-linea)] px-3 py-[7px] text-[12px] last:border-0" title={e.titulo}>
+                  <span className="min-w-0 flex-1 truncate text-[var(--ls-t1)]">
+                    {e.sku} <span className="text-[var(--ls-t4)]">· {e.titulo}</span>
+                  </span>
+                  {e.unidades > 1 && <span className="rounded-full bg-[#F26212]/15 px-2 py-[1px] text-[11px] tabular-nums text-[#F26212]">×{e.unidades}</span>}
+                  <span className="tabular-nums text-[var(--ls-t4)]">{e.antes == null ? 'sin coste' : euros(e.antes)}</span>
+                  <span className="text-[var(--ls-t4)]">→</span>
+                  <span className="w-[64px] text-right tabular-nums text-[var(--ls-t1)]">{euros(e.ahora)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {p.avisos.length > 0 && <div className="text-[11px] leading-snug text-[var(--ls-t4)]">{p.avisos.join(' ')}</div>}
+        </>
+      )}
+    </div>
   )
 }
 

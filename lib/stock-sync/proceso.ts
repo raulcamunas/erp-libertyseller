@@ -1355,6 +1355,45 @@ export function resolverMapeo(
   return { filas, origen: 'catalogo' }
 }
 
+/**
+ * EL MISMO CRUCE DEL STOCK, PARA SACAR EL COSTE (lib/ventas/costes-erp-servidor.ts, 9 dic 2026).
+ *
+ * Trae el último fichero del perfil, lo lee con las columnas de coste que se le pidan y lo cruza con el diccionario y los EAN EXACTAMENTE como el
+ * ciclo del stock: así un SKU tiene el coste del mismo artículo del que saca el stock. Solo lee: no publica nada en Amazon, no marca el perfil y
+ * no registra ejecución. Sin reglas de negocio (descartar familias o líneas sin stock no tiene sentido para el coste).
+ *
+ * `listings` solo hace falta si el cliente no tiene diccionario (el catálogo hace de diccionario, como en el stock).
+ */
+export async function cruceParaCostes(
+  perfil: StockReadProfile,
+  columnasCoste: string[],
+  listings: Array<Pick<AmazonListing, 'sku' | 'asin'>>,
+  /** Los ficheros subidos a mano, en vez del último del origen (como en el stock) */
+  subidas?: { stock: SubidaManual; ean: SubidaManual | null }
+): Promise<{
+  fichero: { nombre: string; modificadoAt: string | null; huella: string }
+  lineas: LecturaStock['lineas']
+  cruce: ReturnType<typeof crossStock>
+  origenMapeo: 'tabla' | 'catalogo'
+  avisos: string[]
+}> {
+  // Una subida a mano solo la entiende el conector «manual», venga de donde venga el perfil
+  const fichero = subidas ? await traerFichero({ ...perfil, origen: 'manual' }, subidas.stock) : await traerFichero(perfil)
+  const base = perfilDesdeFila(perfil)
+  const lectura = leerStock(fichero.bytes, { ...base, columnas: { ...base.columnas, coste: columnasCoste } })
+  const ean = await construirEanIndex(perfil, subidas?.ean ?? null, fichero.idExterno)
+  // resolverMapeo solo mira el SKU y el ASIN de cada listing
+  const mapeo = resolverMapeo(await cargarMapeo(perfil.client_id), listings as AmazonListing[])
+  const cruce = crossStock({ mappings: mapeo.filas, stockLines: lectura.lineas, eanIndex: ean.indice })
+  return {
+    fichero: { nombre: fichero.nombre, modificadoAt: fichero.modificadoAt, huella: fichero.huellaContenido },
+    lineas: lectura.lineas,
+    cruce,
+    origenMapeo: mapeo.origen,
+    avisos: [...ean.avisos],
+  }
+}
+
 /** Las filas de mapeo activas del cliente, que es el diccionario referencia -> SKU */
 async function cargarMapeo(clientId: string): Promise<CrossMapping[]> {
   const service = createServiceClient()
