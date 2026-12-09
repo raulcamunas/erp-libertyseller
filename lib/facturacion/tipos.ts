@@ -81,6 +81,11 @@ export interface FilaFacturacion {
   cobradoEnTesoreria: boolean
   estado: EstadoFila
   factura: FacturaZoho | null
+  /**
+   * Para «Recordar» desde Facturar (solo en las que quedan por cobrar): desde qué día se puede (3 días laborables después de emitirla), los días
+   * laborables de retraso desde el vencimiento, si toca y los recordatorios ya mandados (el último y cuántos)
+   */
+  recordar?: { desde: string | null; diasLaborables: number; toca: boolean; ultimo: string | null; cuantos: number } | null
   /** Otras facturas vivas del mismo cliente y mes */
   otrasFacturas: number
   /** Lo que se propone como número: «Creative Toys | Noviembre 2026» */

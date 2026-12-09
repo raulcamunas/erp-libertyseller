@@ -1,6 +1,8 @@
 import {
   agruparFilas,
   diasLaborablesDeRetraso,
+  primerDiaParaRecordar,
+  sePuedeRecordar,
   tocaRecordar,
   textoAntesDeVencer,
   esPlantillaDeRecordatorio,
@@ -232,6 +234,21 @@ igual('la plantilla de recordatorio solo lleva marcadores de Zoho que existen', 
   igual('con <strong> también', textoAntesDeVencer('la factura venció el <strong>1/12/2026</strong> y todavía no nos consta el pago.', false).html, 'la factura vence el <strong>1/12/2026</strong> y te la recordamos para que la tenga a mano.'.replace('tenga', 'tengas'))
   const propia = textoAntesDeVencer('<p>Hola, te recordamos la factura.</p>', false)
   igual('plantilla retocada: no se toca y se avisa', [propia.cambiado, propia.html], [false, '<p>Hola, te recordamos la factura.</p>'])
+}
+
+console.log('Recordar desde Facturar: 3 días laborables después de emitirla')
+{
+  const fiestas = new Set(['2026-12-08', '2026-12-25'])
+  igual('emitida lunes 30/11 → jueves 3/12', primerDiaParaRecordar('2026-11-30', fiestas), '2026-12-03')
+  igual('emitida viernes 4/12 (fiesta el 8) → jueves 10/12', primerDiaParaRecordar('2026-12-04', fiestas), '2026-12-10')
+  igual('sin fiestas, viernes 4/12 → miércoles 9/12', primerDiaParaRecordar('2026-12-04'), '2026-12-09')
+  igual('emitida domingo 6/12 → jueves 10/12', primerDiaParaRecordar('2026-12-06', fiestas), '2026-12-10')
+  igual('con hora en la fecha', primerDiaParaRecordar('2026-11-30T10:00:00', fiestas), '2026-12-03')
+  igual('el día justo, sí', sePuedeRecordar({ fecha: '2026-12-04', hoy: '2026-12-10', festivos: fiestas }), true)
+  igual('el día antes, no', sePuedeRecordar({ fecha: '2026-12-04', hoy: '2026-12-09', festivos: fiestas }), false)
+  igual('el mismo día de emitirla, no', sePuedeRecordar({ fecha: '2026-12-09', hoy: '2026-12-09', festivos: fiestas }), false)
+  igual('sin fecha, sí', sePuedeRecordar({ fecha: null, hoy: '2026-12-09' }), true)
+  igual('las de diciembre de la captura (emitidas el 1): ya se puede el 9', sePuedeRecordar({ fecha: '2026-12-01', hoy: '2026-12-09', festivos: fiestas }), true)
 }
 
 console.log(`\n${comprobaciones - fallos}/${comprobaciones} bien`)

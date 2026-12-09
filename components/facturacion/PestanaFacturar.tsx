@@ -7,6 +7,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
+  BellRing,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -22,8 +23,9 @@ import {
 } from 'lucide-react'
 import { BarraDeCarga } from '@/components/rendimiento/ui'
 import { BOTON, CAMPO, COLOR_ESTADO, PANTALLA, TABLA, TEXTO, TEXTO_ESTADO, TIPO, TITULO, type TonoEstado } from '@/lib/estilo/denso'
-import { AVISO_SIN_INFORME, GRUPOS_FACTURACION, agruparFilas, diasDesde, lineasDeFila, mesDelPeriodo, repartoDelMes, sumarDias, type IdGrupo } from '@/lib/facturacion/logica'
-import type { FilaFacturacion, Tablero } from '@/lib/facturacion/tipos'
+import { AVISO_SIN_INFORME, DIAS_LABORABLES_TRAS_EMITIR, GRUPOS_FACTURACION, agruparFilas, diasDesde, lineasDeFila, mesDelPeriodo, repartoDelMes, sumarDias, type IdGrupo } from '@/lib/facturacion/logica'
+import type { FacturaPendiente, FilaFacturacion, Tablero } from '@/lib/facturacion/tipos'
+import { DialogoRecordatorio } from './DialogoRecordatorio'
 import { Aviso, BarraDeReparto, CasillaDeResumen, Cuenta, dinero, EsqueletoDePestana, fechaCorta, hoyISO, pedir, tonoComoEstilo } from './comun'
 
 /**
@@ -98,6 +100,7 @@ export function PestanaFacturar({
   onCobrar: (facturaId: string) => void
 }) {
   const [creando, setCreando] = useState(false)
+  const [recordando, setRecordando] = useState<FacturaPendiente | null>(null)
   const [paso, setPaso] = useState<IdGrupo | null>(null)
   const [cambiados, setCambiados] = useState<Set<IdGrupo>>(new Set())
   const [recien, setRecien] = useState<Set<string>>(new Set())
@@ -272,6 +275,7 @@ export function PestanaFacturar({
                             contactos={tablero?.contactos ?? []}
                             onAbrir={() => onAbrir(f)}
                             onCobrar={onCobrar}
+                            onRecordar={setRecordando}
                             onCambio={() => void onActualizar()}
                           />
                         ))}
@@ -306,7 +310,53 @@ export function PestanaFacturar({
           </div>
         </>
       )}
+      {recordando && (
+        <DialogoRecordatorio
+          factura={recordando}
+          onCerrar={() => setRecordando(null)}
+          onHecho={() => {
+            setRecordando(null)
+            void onActualizar()
+          }}
+        />
+      )}
     </div>
+  )
+}
+
+/**
+ * «RECORDAR» EN UNA FACTURA POR COBRAR. Se puede a partir del 3.er día laborable después de emitirla (antes sale apagado con el día en que
+ * se podrá). Abre el mismo correo de recordatorio que Cobros: antes de vencer, el texto no dice «venció».
+ */
+function BotonRecordar({ fila, onRecordar }: { fila: FilaFacturacion; onRecordar: (factura: FacturaPendiente) => void }) {
+  const f = fila.factura
+  const r = fila.recordar
+  if (!f || !r) return null
+  const hoy = hoyISO()
+  // El día lo calcula el servidor con las fiestas (lib/facturacion/tablero.ts); sin fecha de emisión, no se bloquea
+  const puede = !r.desde || hoy >= r.desde
+  const titulo = !puede
+    ? `Se podrá recordar desde el ${fechaCorta(r.desde)} (${DIAS_LABORABLES_TRAS_EMITIR} días laborables después de emitirla)`
+    : r.ultimo
+      ? `Ya se le ${r.cuantos === 1 ? 'mandó un recordatorio' : `mandaron ${r.cuantos} recordatorios`}, el último el ${fechaCorta(r.ultimo)}`
+      : 'Mandarle un recordatorio de pago con la factura'
+  const abrir = () =>
+    onRecordar({
+      ...f,
+      clienteId: fila.contactoId ?? '',
+      cliente: fila.nombre,
+      diasVencida: f.vence ? Math.max(0, diasDesde(f.vence, hoy)) : 0,
+      diasLaborables: r.diasLaborables,
+      ultimoRecordatorio: r.ultimo,
+      recordatorios: r.cuantos,
+      // Antes de vencer no «toca» por retraso, pero si no se le ha recordado nunca no hay por qué preguntar «¿mandar otro?»
+      tocaRecordar: r.toca || !r.ultimo,
+    })
+  return (
+    <button type="button" disabled={!puede} onClick={abrir} title={titulo} className={`${BOTON.base} ${BOTON.secundario}`}>
+      <BellRing className="h-3 w-3" style={{ color: COLOR_ESTADO.ambar }} />
+      {r.ultimo ? `Recordada ${fechaCorta(r.ultimo)}` : 'Recordar'}
+    </button>
   )
 }
 
@@ -447,6 +497,7 @@ function FilaCliente({
   contactos,
   onAbrir,
   onCobrar,
+  onRecordar,
   onCambio,
 }: {
   fila: FilaFacturacion
@@ -459,6 +510,7 @@ function FilaCliente({
   contactos: { id: string; nombre: string }[]
   onAbrir: () => void
   onCobrar: (id: string) => void
+  onRecordar: (factura: FacturaPendiente) => void
   onCambio: () => void
 }) {
   const f = fila.factura
@@ -546,6 +598,7 @@ function FilaCliente({
           </span>
         ) : f ? (
           <span className="inline-flex items-center gap-1.5">
+            {f.saldo > 0 && (fila.estado === 'enviada' || fila.estado === 'parcial' || fila.estado === 'vencida') && <BotonRecordar fila={fila} onRecordar={onRecordar} />}
             {f.saldo > 0 && (
               <button type="button" onClick={() => onCobrar(f.id)} className={`${BOTON.base} ${BOTON.secundario}`}>
                 Registrar cobro

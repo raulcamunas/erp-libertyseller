@@ -267,6 +267,29 @@ export function diasLaborablesDeRetraso(vence: string | null, hoy: string, festi
   return n
 }
 
+/** Desde Facturar, un recordatorio se puede mandar a partir de estos días laborables después de emitir la factura (Raúl, 9 dic 2026) */
+export const DIAS_LABORABLES_TRAS_EMITIR = 3
+
+/**
+ * EL PRIMER DÍA EN QUE SE PUEDE RECORDAR UNA FACTURA DESDE FACTURAR: el 3.er día laborable después de la fecha de emisión (sin sábados,
+ * domingos ni las fiestas que se pasen). Emitida el viernes 4 → lunes 7, martes 8 (fiesta) no cuenta, miércoles 9, jueves 10: el jueves 10.
+ */
+export function primerDiaParaRecordar(fecha: string, festivos: ReadonlySet<string> = new Set()): string {
+  let d = fecha.slice(0, 10)
+  for (let n = 0, i = 0; n < DIAS_LABORABLES_TRAS_EMITIR && i < 60; i++) {
+    d = sumarDias(d, 1)
+    const s = diaSemanaUTC(d)
+    if (s !== 0 && s !== 6 && !festivos.has(d)) n++
+  }
+  return d
+}
+
+/** ¿Han pasado los 3 días laborables desde que se emitió? Sin fecha, sí (no hay con qué contar y no se bloquea) */
+export function sePuedeRecordar(args: { fecha: string | null; hoy: string; festivos?: ReadonlySet<string> }): boolean {
+  if (!args.fecha) return true
+  return args.hoy.slice(0, 10) >= primerDiaParaRecordar(args.fecha, args.festivos)
+}
+
 /**
  * ¿TOCA MANDARLE UN RECORDATORIO?
  *

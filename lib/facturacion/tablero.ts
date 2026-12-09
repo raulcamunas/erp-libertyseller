@@ -1,9 +1,14 @@
 import { GRUPOS_DE_CLIENTES } from '@/lib/comisiones-puente/tipos'
 import { createServiceClient } from '@/lib/supabase/service'
+import { recordatoriosDe } from './recordatorios'
+import { festivosNacionales } from '@/lib/festivos/festivos'
 import { errorComoRespuesta, zohoConfigurado, zohoTodo } from '@/lib/zoho/books'
 import {
   avisosDeFila,
   claveDeContacto,
+  diasLaborablesDeRetraso,
+  primerDiaParaRecordar,
+  tocaRecordar,
   emparejarContacto,
   estadoDesdeZoho,
   estadoParaElReflejo,
@@ -317,6 +322,28 @@ export async function cargarTablero(period: string): Promise<Tablero> {
   }
 
   if (zohoOk && !faltaMigracion) await actualizarReflejo(period, filas, delMes, meses, subencargos)
+
+  // «Recordar» en las que quedan por cobrar: desde cuándo se puede (3 días laborables tras emitirla) y los recordatorios ya mandados. Aquí y no
+  // en el navegador: el calendario de fiestas pesa
+  const porCobrar = filas.map((f) => f.factura).filter((f): f is FacturaZoho => f != null && f.saldo > 0.005)
+  if (porCobrar.length > 0) {
+    const recordadas = await recordatoriosDe(porCobrar.map((f) => f.id)).catch(() => new Map<string, { ultimo: string; cuantos: number }>())
+    const festivos = festivosNacionales()
+    const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
+    for (const fila of filas) {
+      const f = fila.factura
+      if (!f || !(f.saldo > 0.005)) continue
+      const r = recordadas.get(f.id)
+      const diasLaborables = diasLaborablesDeRetraso(f.vence, hoy, festivos)
+      fila.recordar = {
+        desde: f.fecha ? primerDiaParaRecordar(f.fecha, festivos) : null,
+        diasLaborables,
+        toca: tocaRecordar({ diasLaborables, ultimoRecordatorio: r?.ultimo ?? null, hoy, festivos }),
+        ultimo: r?.ultimo ?? null,
+        cuantos: r?.cuantos ?? 0,
+      }
+    }
+  }
 
   const contactosLista: ContactoZoho[] = contactos
     .map((c) => ({ id: c.contact_id, nombre: c.contact_name ?? c.company_name ?? c.contact_id }))
