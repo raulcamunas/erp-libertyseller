@@ -35,9 +35,10 @@ export const NARANJA2 = '#FF8A3D'
 export const VERDE = COLOR_ESTADO.verde
 export const ROJO = COLOR_ESTADO.rojo
 
-// SIEMPRE con dos decimales y punto de miles también en las de 4 cifras (en es-ES, 1322 € saldría sin punto). `_dec` se ignora: Raúl quiere los céntimos en todas partes
+// SIEMPRE con dos decimales y punto de miles también en las de 4 cifras (en es-ES, 1322 € saldría sin punto). `_dec` se ignora: Raúl quiere los céntimos en todas partes.
+// Símbolo corto: «180,52 $», no «US$» (con el euro es «€» igual)
 const formato = (moneda: string, locale = 'es-ES') =>
-  new Intl.NumberFormat(locale, { style: 'currency', currency: moneda, currencyDisplay: locale === 'es-MX' || locale === 'es-US' ? 'narrowSymbol' : 'symbol', minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' } as Intl.NumberFormatOptions)
+  new Intl.NumberFormat(locale, { style: 'currency', currency: moneda, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' } as Intl.NumberFormatOptions)
 // «Habilitar el cambio de moneda en el panel» (Configuración) y el modo «Demostración MX» (components/ventas/demo.tsx): todas las cifras están en euros y se
 // enseñan en la moneda elegida con el cambio del día. Lo pone la pantalla mientras está abierta (`ponerMonedaDelPanel`) y lo quita al salir: el resto de
 // pantallas siguen en euros. `locale` = cómo se escriben los números: «es-MX» para la demostración de México ($1,234.50 · 12,345 · 27.1 %)
