@@ -60,11 +60,11 @@ const DURACION_NUEVA_CITA_MS = DURACION_CITA_MS
 /**
  * La hora de fin con la que nace una cita: una hora más tarde, SIN PASARSE DEL final del día.
  *
- * El tope importa porque la rejilla deja empezar a las 20:30 y el día acaba a las 21:00: una hora entera desde ahí terminaría a las 21:30, o sea media hora por debajo del
- * último tramo pintado. Se recorta el fin, no se mueve el inicio: quien ha pinchado en las 20:30 ha dicho a qué hora empieza, y eso no se le toca.
+ * El tope importa porque la rejilla deja empezar a las 22:30 y el día acaba a las 23:00: una hora entera desde ahí terminaría a las 23:30, o sea media hora por debajo del
+ * último tramo pintado. Se recorta el fin, no se mueve el inicio: quien ha pinchado en las 22:30 ha dicho a qué hora empieza, y eso no se le toca.
  *
  * Y EL TOPE NO PUEDE DEJAR EL FIN ANTES QUE EL INICIO. El botón «Nueva cita» redondea la hora de AHORA al siguiente :00 o :30 y no la obliga a caer dentro del horario: a
- * las 20:40 el inicio sale a las 21:00 y recortar al cierre devolvía fin igual que inicio, y la ficha se negaba a guardarse. El recorte solo tiene sentido si el cierre va
+ * las 22:40 el inicio sale a las 23:00 y recortar al cierre devolvía fin igual que inicio, y la ficha se negaba a guardarse. El recorte solo tiene sentido si el cierre va
  * DESPUÉS del inicio; para una cita que empieza fuera del horario, la hora entera y en paz.
  */
 function finPorDefecto(start: Date) {

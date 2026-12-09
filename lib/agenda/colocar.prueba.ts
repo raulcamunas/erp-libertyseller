@@ -28,15 +28,18 @@ console.log('\n=== la posición de una cita ===')
 
 console.log('\n=== las que se salen de la rejilla se recortan ===')
 {
-  const total = (REJILLA.finDia - REJILLA.inicioDia) * REJILLA.alturaHora // 832
-  const [larga] = colocarCitas([c('l', '2026-10-28T08:00:00Z', '2026-10-28T21:00:00Z')])
-  ok('una de 13 horas llega hasta el final de la rejilla y no más', larga.top + larga.height === total, `${larga.top + larga.height} vs ${total}`)
-  const [tarde] = colocarCitas([c('t', '2026-10-28T19:30:00Z', '2026-10-28T20:30:00Z')])
-  ok('la que acaba a las 21:30 se corta a las 21:00', tarde.top + tarde.height === total, String(tarde.top + tarde.height))
+  const total = (REJILLA.finDia - REJILLA.inicioDia) * REJILLA.alturaHora // 960
+  ok('la rejilla acaba a las 23:00', REJILLA.finDia === 23 && total === 960, String(total))
+  const [larga] = colocarCitas([c('l', '2026-10-28T07:00:00Z', '2026-10-28T23:00:00Z')])
+  ok('una de 08:00 a 00:00 llega hasta el final de la rejilla y no más', larga.top + larga.height === total, `${larga.top + larga.height} vs ${total}`)
+  const [tarde] = colocarCitas([c('t', '2026-10-28T21:30:00Z', '2026-10-28T22:30:00Z')])
+  ok('la que acaba a las 23:30 se corta a las 23:00', tarde.top + tarde.height === total, String(tarde.top + tarde.height))
   const [madrugada] = colocarCitas([c('m', '2026-10-28T05:00:00Z', '2026-10-28T08:00:00Z')])
   ok('la que empieza a las 06:00 y acaba a las 09:00 arranca arriba del todo', madrugada.top === 0 && madrugada.height === 64, `${madrugada.top}/${madrugada.height}`)
   ok('la que cae entera antes de las 08:00 no se pinta', colocarCitas([c('x', '2026-10-28T03:00:00Z', '2026-10-28T05:00:00Z')]).length === 0)
-  ok('ni la que cae entera después de las 21:00', colocarCitas([c('y', '2026-10-28T20:30:00Z', '2026-10-28T22:00:00Z')]).length === 0)
+  ok('ni la que empieza a las 23:00 o después', colocarCitas([c('y', '2026-10-28T22:00:00Z', '2026-10-28T22:45:00Z')]).length === 0)
+  const [nocturna] = colocarCitas([c('z', '2026-10-28T20:30:00Z', '2026-10-28T21:30:00Z')])
+  ok('una de 21:30 a 22:30 ya se pinta entera', !!nocturna && nocturna.top === 13.5 * 64 && nocturna.height === 64, nocturna ? `${nocturna.top}/${nocturna.height}` : 'no se pinta')
   const [noche] = colocarCitas([c('n', '2026-10-28T19:00:00Z', '2026-10-28T23:30:00Z')])
   ok('la que cruza la medianoche llega al final y no se va a una hora negativa', noche.top + noche.height === total && noche.height > 0, `${noche.top}/${noche.height}`)
 }
@@ -66,7 +69,7 @@ console.log('\n=== pinchar en la rejilla ===')
   ok('a 64 px (una hora): las 09:00', h(64) === JSON.stringify({ hour: 9, minute: 0 }))
   ok('a las 10:20 (rejilla 160 + 21 px) se redondea al más cercano: las 10:30', h(64 * 2 + 21) === JSON.stringify({ hour: 10, minute: 30 }))
   ok('a las 10:10 se queda en las 10:00', h(64 * 2 + 10) === JSON.stringify({ hour: 10, minute: 0 }))
-  ok('por debajo de la rejilla, el último hueco: las 20:30', h(5000) === JSON.stringify({ hour: 20, minute: 30 }))
+  ok('por debajo de la rejilla, el último hueco: las 22:30', h(5000) === JSON.stringify({ hour: 22, minute: 30 }))
   ok('por encima (un arrastre que sale), el primero: las 08:00', h(-300) === JSON.stringify({ hour: 8, minute: 0 }))
   ok('la altura de una hora vuelve a su sitio', alturaDeLaHora(10, 30) === 160 && alturaDeLaHora(8, 0) === 0)
 }

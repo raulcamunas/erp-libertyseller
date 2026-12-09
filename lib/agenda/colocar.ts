@@ -6,8 +6,8 @@
  *
  * Salió de AgendaCalendar, donde se calculaba mezclado con el pintado. Separado se comprueba entero, y se arreglan dos cosas que antes se resolvían a ojo:
  *
- *   · UNA CITA QUE SE SALE DE LA REJILLA SE RECORTA, no se dibuja fuera. La rejilla va de las 08:00 a las 21:00; en producción hay una cita de 13 horas que acababa
- *     después de las 21:00, y antes su bloque se salía por debajo de la columna y se montaba encima de lo que hubiera. Una que cae entera fuera del horario no se pinta
+ *   · UNA CITA QUE SE SALE DE LA REJILLA SE RECORTA, no se dibuja fuera. La rejilla va de las 08:00 a las 23:00 (hasta el 9 dic 2026, a las 21:00); en producción hubo una cita de 13 horas que acababa
+ *     después del final, y antes su bloque se salía por debajo de la columna y se montaba encima de lo que hubiera. Una que cae entera fuera del horario no se pinta
  *     (no cabe), en vez de salir con altura negativa y colocarse en cualquier sitio.
  *   · LAS QUE CRUZAN LA MEDIANOCHE llegan hasta el final de la rejilla, no hasta una hora negativa.
  *
@@ -21,7 +21,7 @@ import { layoutOverlappingEvents } from '@/lib/calendar-layout'
 export interface Rejilla {
   /** Primera hora que se pinta (08 = a las 08:00) */
   inicioDia: number
-  /** Hora en la que acaba la rejilla (21 = a las 21:00) */
+  /** Hora en la que acaba la rejilla (23 = a las 23:00) */
   finDia: number
   /** Píxeles que mide una hora */
   alturaHora: number
@@ -29,7 +29,7 @@ export interface Rejilla {
   alturaMinima: number
 }
 
-export const REJILLA: Rejilla = { inicioDia: 8, finDia: 21, alturaHora: 64, alturaMinima: 26 }
+export const REJILLA: Rejilla = { inicioDia: 8, finDia: 23, alturaHora: 64, alturaMinima: 26 }
 
 export interface Colocada<T> {
   cita: T
@@ -92,7 +92,7 @@ export function colocarCitas<T extends { start_time: string; end_time: string }>
 
 /**
  * A qué hora de la rejilla corresponde un punto de la columna (en píxeles desde su borde de arriba), redondeado al tramo de media hora MÁS CERCANO — pinchar a
- * las 10:20 agenda a las 10:30, como siempre. Nunca sale de la rejilla: el último hueco que se puede elegir es el de las 20:30.
+ * las 10:20 agenda a las 10:30, como siempre. Nunca sale de la rejilla: el último hueco que se puede elegir es el de las 22:30.
  *
  * La rejilla sigue en tramos de media hora a propósito aunque las citas de un comercial duren una hora (lib/agenda/duracion.ts): eso es dónde EMPIEZA una cita.
  */
