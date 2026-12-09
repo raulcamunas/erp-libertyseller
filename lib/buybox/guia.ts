@@ -38,6 +38,15 @@ export interface Novedad {
 /** De lo más nuevo a lo más viejo */
 export const NOVEDADES: Novedad[] = [
   {
+    id: 'sin-freno-de-stock', fecha: '2026-12-09', hora: '19:50', tipo: 'mejora',
+    titulo: 'El precio dinámico sigue aunque quede poco stock',
+    resumen: 'El freno «Quedan 1 unidad: con tan poco stock no se baja» venía puesto a 2 unidades y dejaba quietos los productos con 1 o 2 unidades. Ahora está apagado de partida (0) y se ha quitado en las tres cuentas que vigilan la Buy Box.',
+    puntos: [
+      'Sigue en Ajustes › Blindaje › «Stock mínimo para bajar», por si en alguna cuenta se quiere volver a poner.',
+      'Los perfiles de la puesta en marcha (prudente, equilibrado y agresivo) ya no lo vuelven a encender.',
+    ],
+  },
+  {
     id: 'al-mismo-precio', fecha: '2026-12-09', hora: '19:35', tipo: 'arreglo',
     titulo: '«Ya vamos más baratos» ya no sale cuando vamos al mismo precio, y avisa si Amazon pide bajar',
     resumen: 'En Productos, bajo la Buy Box de otro, salía «ya vamos más baratos» también cuando íbamos unos céntimos más caros (45,44 frente a 33,42 + 12,00). Ahora dice «al mismo precio» si la diferencia es de un 0,05 % o menos, y «ya vamos más baratos» solo cuando lo somos de verdad.',
@@ -308,7 +317,7 @@ export const FUNCIONES: Area[] = [
       { titulo: 'Bajadas máximas al día', texto: 'Por producto y país (6 de partida). Si un rival responde a cada bajada, a la sexta se para hasta mañana.' },
       { titulo: 'Bajada máxima del día', texto: 'Sobre el precio más alto de hoy (25 %). Aunque el suelo lo permita, no baja más que esto en un día.' },
       { titulo: 'Subida máxima del día', texto: 'Con la Buy Box, no más de un 10 % sobre el precio más bajo de hoy.' },
-      { titulo: 'Stock mínimo', texto: 'Con 2 unidades o menos no se baja: las últimas no se malvenden.' },
+      { titulo: 'Stock mínimo', texto: 'Apagado de partida (0): el precio dinámico sigue aunque quede una unidad. Si se pone un número en Ajustes, con esas unidades o menos no se baja.' },
       { titulo: 'Tope por pasada', texto: '150 precios por minuto como mucho: si algo va mal, el daño queda acotado.' },
       { titulo: 'Dato raro', texto: 'Coste a cero o disparatado, comisión fuera de rango, tarifa FBA rara o suelo muy por encima del mercado: el producto se queda en «revisar» y no se toca.' },
       { titulo: 'Barrera final', texto: 'Justo antes de escribir se vuelve a comprobar todo (suelo, techo, dirección, salto máximo, céntimos, moneda). Lo que no pasa, no se manda.' },

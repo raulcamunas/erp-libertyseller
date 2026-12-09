@@ -113,7 +113,7 @@ function AjustesCuenta({ cliente, cuenta, alGuardar, unica }: { cliente: string;
         <div className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-4">
           <Num t="Bajadas máximas al día" v={c.maxBajadasDia} on={n('maxBajadasDia')} ayuda="Por producto y país. Si un rival responde a cada bajada, a la sexta se para hasta mañana. Recomendado: 6." />
           <Num t="Bajada máxima en el día (%)" v={c.bajadaMaxDiaPct} on={n('bajadaMaxDiaPct')} ayuda="Sobre el precio más alto de hoy. Aunque el suelo lo permita, no baja más que esto en un día. Recomendado: 25." />
-          <Num t="Stock mínimo para bajar" v={c.stockMinimo} on={n('stockMinimo')} ayuda="Con estas unidades o menos no se baja: las últimas no se malvenden (subir sí). 0 = sin freno. Recomendado: 2." />
+          <Num t="Stock mínimo para bajar" v={c.stockMinimo} on={n('stockMinimo')} ayuda="Con estas unidades o menos no se baja (subir sí). 0 = sin freno: el precio dinámico sigue aunque quede una unidad. De partida, 0." />
           <Num t="Precios por pasada (máx.)" v={c.maxCambiosPasada} on={n('maxCambiosPasada')} ayuda="Cuántos precios como mucho se mandan a Amazon cada minuto. Si algo va mal, el daño se queda acotado. Recomendado: 150." />
         </div>
         <p className="flex gap-2 border-t border-[var(--ls-linea)] px-4 py-3 text-[12px] leading-[1.5] text-[var(--ls-t3)]">

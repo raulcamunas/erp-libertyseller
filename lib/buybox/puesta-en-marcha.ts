@@ -19,17 +19,17 @@ export const PERFILES: Record<Perfil, { nombre: string; resumen: string; ajustes
   prudente: {
     nombre: 'Prudente',
     resumen: 'Margen mínimo del 15 %, bajadas de como mucho un 8 % de golpe y 4 al día, 20 min entre cambios. Para empezar o con productos delicados.',
-    ajustes: { margenMinPct: 15, maxCambioPct: 8, maxBajadasDia: 4, bajadaMaxDiaPct: 15, esperaCambioMin: 20, esperaSubidaMin: 60, pasoSubidaPct: 1.5, techoExtraPct: 20, siNoAlcanza: 'mantener', noCompetirAmazon: true, stockMinimo: 2 },
+    ajustes: { margenMinPct: 15, maxCambioPct: 8, maxBajadasDia: 4, bajadaMaxDiaPct: 15, esperaCambioMin: 20, esperaSubidaMin: 60, pasoSubidaPct: 1.5, techoExtraPct: 20, siNoAlcanza: 'mantener', noCompetirAmazon: true, stockMinimo: 0 },
   },
   equilibrado: {
     nombre: 'Equilibrado',
     resumen: 'Margen mínimo del 10 %, bajadas de hasta un 15 % de golpe y 6 al día, 10 min entre cambios. Lo de partida del motor.',
-    ajustes: { margenMinPct: 10, maxCambioPct: 15, maxBajadasDia: 6, bajadaMaxDiaPct: 25, esperaCambioMin: 10, esperaSubidaMin: 45, pasoSubidaPct: 2, techoExtraPct: 25, siNoAlcanza: 'mantener', noCompetirAmazon: true, stockMinimo: 2 },
+    ajustes: { margenMinPct: 10, maxCambioPct: 15, maxBajadasDia: 6, bajadaMaxDiaPct: 25, esperaCambioMin: 10, esperaSubidaMin: 45, pasoSubidaPct: 2, techoExtraPct: 25, siNoAlcanza: 'mantener', noCompetirAmazon: true, stockMinimo: 0 },
   },
   agresivo: {
     nombre: 'Agresivo',
     resumen: 'Margen mínimo del 6 %, bajadas de hasta un 20 % de golpe y 10 al día, 5 min entre cambios; si no alcanza, se queda en el suelo. Para ganar Buy Box a toda costa (sin perder dinero).',
-    ajustes: { margenMinPct: 6, maxCambioPct: 20, maxBajadasDia: 10, bajadaMaxDiaPct: 35, esperaCambioMin: 5, esperaSubidaMin: 30, pasoSubidaPct: 2.5, techoExtraPct: 30, siNoAlcanza: 'suelo', noCompetirAmazon: true, stockMinimo: 1 },
+    ajustes: { margenMinPct: 6, maxCambioPct: 20, maxBajadasDia: 10, bajadaMaxDiaPct: 35, esperaCambioMin: 5, esperaSubidaMin: 30, pasoSubidaPct: 2.5, techoExtraPct: 30, siNoAlcanza: 'suelo', noCompetirAmazon: true, stockMinimo: 0 },
   },
 }
 

@@ -103,9 +103,13 @@ console.log('\nDecisiones')
 
 console.log('\nBlindajes')
 {
-  const poco = decidir(P(), L({ stock: 2 }), COM, R, T)
-  ok('con 2 unidades no baja', poco.accion === 'mantener' && /stock/.test(poco.motivo), poco)
-  ok('con 3 unidades sí', decidir(P(), L({ stock: 3 }), COM, R, T).accion === 'bajar')
+  // De partida el freno de stock está apagado (9 dic 2026): con 1 unidad también baja
+  ok('de partida, con 1 unidad también baja', decidir(P(), L({ stock: 1 }), COM, R, T).accion === 'bajar')
+  // Si una cuenta lo pone en Ajustes, sigue funcionando
+  const RS = { ...R, stockMinimo: 2 }
+  const poco = decidir(P(), L({ stock: 2 }), COM, RS, T)
+  ok('con el freno a 2, con 2 unidades no baja', poco.accion === 'mantener' && /stock/.test(poco.motivo), poco)
+  ok('con el freno a 2, con 3 unidades sí', decidir(P(), L({ stock: 3 }), COM, RS, T).accion === 'bajar')
   const guerra = decidir(P(), L(), COM, R, { ...T, bajadasHoy: 6 })
   ok('6 bajadas hoy: freno a la guerra', guerra.accion === 'mantener' && /guerra/.test(guerra.motivo), guerra)
   const dia = decidir(P({ sueloAuto: false, suelo: 10 }), L({ precioNuestro: 26, precioBuybox: 18, ofertas: [] }), COM, R, { ...T, precioMaxHoy: 30 })

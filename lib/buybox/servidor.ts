@@ -120,7 +120,7 @@ export function configDeFila(f: Record<string, unknown>): ConfigBB {
     mercados: (f.mercados as string[] | null) ?? [],
     maxBajadasDia: num(f.max_bajadas_dia) ?? 6,
     bajadaMaxDiaPct: num(f.bajada_max_dia_pct) ?? 25,
-    stockMinimo: num(f.stock_minimo) ?? 2,
+    stockMinimo: num(f.stock_minimo) ?? 0,
     maxCambiosPasada: num(f.max_cambios_pasada) ?? 150,
     // Migración 380: sin ella no vienen y quedan en sus valores de partida
     autoDinamico: f.auto_dinamico === true,

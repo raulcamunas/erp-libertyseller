@@ -109,7 +109,8 @@ export const REGLAS_POR_DEFECTO: Omit<Reglas, 'ivaPct' | 'envioFbm'> = {
   comisionesConIva: false,
   maxBajadasDia: 6,
   bajadaMaxDiaPct: 25,
-  stockMinimo: 2,
+  // 9 dic 2026, Raúl: «aunque haya poco stock, hay que seguir poniendo precios dinámicos». De partida sin freno (antes, 2)
+  stockMinimo: 0,
 }
 
 export interface Producto {
