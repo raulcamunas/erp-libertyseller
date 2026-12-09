@@ -16,6 +16,7 @@ import { RegistroDeActividad } from '@/components/actividad/RegistroDeActividad'
 import { debeCerrarseLaSesion, limiteDeInactividadMin } from '@/lib/actividad/inactividad'
 import { ultimoEventoDe } from '@/lib/actividad/inactividad-servidor'
 import { Toaster } from '@/components/ui/sonner'
+import { accesoDelCliente } from '@/lib/portal/servidor'
 
 export default async function DashboardLayout({
   children,
@@ -56,13 +57,33 @@ export default async function DashboardLayout({
     }
   }
 
+  // UN CLIENTE (portal, migración 384): gente de fuera. Ni chat, ni avisos, ni teléfono, ni las apps que se quedan abiertas, ni los nombres y colores del
+  // equipo (AparienciaProvider los manda al navegador): solo su menú con sus apartados y la página. Con el acceso cortado, ni eso
+  const esCliente = profile.role === 'cliente'
+  const portal = esCliente ? await accesoDelCliente(user.id) : null
+  if (esCliente && !portal) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-color)] p-6">
+        <div className="max-w-[420px] rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-6 text-center">
+          <p className="text-[16px] font-semibold text-[var(--ls-t1)]">Tu acceso está desactivado</p>
+          <p className="mt-2 text-[13.5px] text-[var(--ls-t3)]">Si crees que es un error, habla con tu gestor de Liberty Seller.</p>
+          <a href="/auth/inactividad" className="mt-4 inline-flex h-10 items-center rounded-[10px] border border-[var(--ls-linea)] px-4 text-[13px] font-medium text-[var(--ls-t2)] hover:text-[var(--ls-t1)]">
+            Salir
+          </a>
+        </div>
+      </div>
+    )
+  }
+
   // El chat a mano en cualquier pantalla (un dock pequeño y ampliable): solo para quien tiene el chat
-  const [puedeChat, apariencias] = await Promise.all([exigirChat().then((p) => p.ok), leerApariencias()])
+  const [puedeChat, apariencias] = esCliente
+    ? [false, { mapa: {}, disponible: false, nombres: {} }]
+    : await Promise.all([exigirChat().then((p) => p.ok), leerApariencias()])
 
   const contenido = (
       <div className="min-h-screen bg-[var(--bg-color)] flex relative">
         {/* El rol y el nombre ya los tiene el servidor: con ellos la barra pinta desde el primer momento el menú de quien es, sin esperar a preguntarlo */}
-        <AppSidebar perfil={{ id: profile.id, role: profile.role, email: profile.email, full_name: profile.full_name, puesto: profile.puesto ?? null }} />
+        <AppSidebar perfil={{ id: profile.id, role: profile.role, email: profile.email, full_name: profile.full_name, puesto: profile.puesto ?? null, ...(portal ? { apartados: portal.apartados, conRemesas: portal.conRemesas } : {}) }} />
         {/* min-w-0: sin esto, un hijo ancho (una tabla de muchas columnas)
             estira el main y arrastra toda la página en horizontal, barra
             lateral incluida. Con esto, quien scrollea es la propia tabla.
@@ -78,14 +99,14 @@ export default async function DashboardLayout({
           </div>
           {/* Las aplicaciones que se quedan abiertas (Cold Calling, Correo): se ocultan colocándolas en absoluto dentro de `main`, sin altura ni
               espacio, para conservar la posición del scroll. Ver components/layout/AppsPersistentes.tsx */}
-          <AppsPersistentes perfil={profile} />
+          {!esCliente && <AppsPersistentes perfil={profile} />}
         </main>
         <Toaster position="top-right" richColors />
         {/* Correo nuevo y noticias del equipo, abajo a la derecha, en cualquier pantalla. Fuera del recuadro animado de arriba a propósito:
             ahí dentro `fixed` sería relativo a ese recuadro y no a la ventana */}
-        <AvisosEnVivo perfil={profile} />
+        {!esCliente && <AvisosEnVivo perfil={profile} />}
         {/* El teléfono de México (Zadarma): fuera de las apps, para que una llamada no se corte al cambiar de pantalla */}
-        <TelefonoZadarma />
+        {!esCliente && <TelefonoZadarma />}
         {/* «Nueva actualización disponible»: la pestaña compara la versión con la que se pintó con la de ahora (components/layout/AvisoDeVersion.tsx) */}
         <AvisoDeVersion idInicial={idDeLaVersion()} />
         {puedeChat && <DockDelChat />}

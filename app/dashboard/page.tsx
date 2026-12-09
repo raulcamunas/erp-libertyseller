@@ -2,7 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getUserProfile } from '@/lib/supabase/get-user-profile'
 import { redirect } from 'next/navigation'
 import { esCeo } from '@/lib/usuarios/ceo'
-import { apps, APPS_FUERA_DEL_MENU, APPS_OCULTAS_A_ADMIN, APPS_SOLO_ADMIN, APP_CRM, APP_GROWTH, puedeVerCrm, puedeVerGrowth } from '@/lib/config/apps'
+import { apps, APPS_DEL_PORTAL, APPS_FUERA_DEL_MENU, APPS_OCULTAS_A_ADMIN, APPS_SOLO_ADMIN, APP_CRM, APP_GROWTH, puedeVerCrm, puedeVerGrowth } from '@/lib/config/apps'
 import { InicioApps } from '@/components/inicio/InicioApps'
 import { primerNombre } from '@/lib/inicio/saludo'
 import { leerMenuPersonal } from '@/lib/layout/menu-personal-servidor'
@@ -59,9 +59,10 @@ export default async function DashboardPage() {
     // El rol 'cliente' es gente de fuera: ve Remesas a FBA y absolutamente nada
     // más, ni el Inicio. El middleware ya le cierra las rutas; esto es para que
     // el menú no le enseñe puertas que no puede abrir.
-    if (profile.role === 'cliente') return app.id === 'remesas' || app.id === 'mis-informes'
-    // «Mis informes» es la pantalla de los clientes: la agencia los ve en Informes Clientes
-    if (app.id === 'mis-informes') return false
+    // (Un cliente no llega aquí: el middleware le lleva a su portal, /dashboard/portal)
+    if (profile.role === 'cliente') return false
+    // Las pantallas del portal son de los clientes: la agencia las gestiona en Portal de clientes e Informes Clientes
+    if (APPS_DEL_PORTAL.has(app.id)) return false
 
     // Home siempre visible
     if (app.id === 'home') return true

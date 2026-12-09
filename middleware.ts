@@ -186,6 +186,19 @@ export async function middleware(request: NextRequest) {
     }
 
     const userRole = profile?.role || 'employee'
+
+    /**
+     * EL CLIENTE Y LA API (portal de clientes, migración 384). Un usuario con rol 'cliente' es gente de fuera con sesión de verdad: casi todas
+     * las rutas de /api se protegen solas mirando si hay sesión, y se escribieron cuando todo el que tenía sesión era del equipo. Así que para
+     * él la API está CERRADA salvo lo suyo: el portal, sus informes, sus remesas y las páginas con enlace (que ya llevan su propia credencial).
+     * Lo que ve dentro de cada una lo decide la propia ruta (portal_accesos, informes_accesos, fba_accesos).
+     */
+    if (userRole === 'cliente' && pathname.startsWith('/api/')) {
+      const suyas = ['/api/portal/', '/api/mis-informes', '/api/informes-clientes/acciones', '/api/fba', '/api/version', '/api/ventas-cliente/', '/api/auth/']
+      if (!suyas.some((r) => pathname === r.replace(/\/$/, '') || pathname.startsWith(r))) {
+        return NextResponse.json({ error: 'No tienes acceso a esto.' }, { status: 403 })
+      }
+    }
     // Un CEO (administrador con puesto 'ceo', lib/usuarios/ceo.ts) entra solo a las pantallas con casilla que tenga marcada, como un empleado. Inline: el middleware no importa la configuración de apps
     const esCeoUsuario = profile?.role === 'admin' && profile?.puesto === 'ceo'
 
@@ -201,27 +214,44 @@ export async function middleware(request: NextRequest) {
     // Ruta /dashboard/* - Admins, employees, partners… y clientes, a UNA sola.
     if (pathname.startsWith('/dashboard')) {
       /**
-       * EL ROL 'cliente' SOLO EXISTE PARA REMESAS A FBA.
+       * EL ROL 'cliente': GENTE DE FUERA DE LA AGENCIA (nació para Remesas a FBA; desde el 9 dic 2026 es el portal de clientes, migración 384).
        *
-       * Es gente de fuera de la agencia. Ve /dashboard/remesas y nada más:
-       * cualquier otra dirección del ERP —el escritorio, otra app, una URL
-       * guardada— le rebota a su única pantalla, sin mensaje y sin llegar a
-       * pedir nada. No se le manda al login porque SÍ tiene sesión; se le manda
-       * a donde puede estar.
+       * Ve sus pantallas del portal y nada más: cualquier otra dirección del
+       * ERP —el escritorio, otra app, una URL guardada— le rebota a su Inicio
+       * del portal, sin mensaje y sin llegar a pedir nada. No se le manda al
+       * login porque SÍ tiene sesión; se le manda a donde puede estar.
        *
        * Qué DATOS ve ahí dentro no lo decide esto: lo deciden fba_accesos y el
        * guardián de cada ruta (lib/fba/acceso.ts). Esto solo cierra el resto
        * del edificio.
        */
       if (userRole === 'cliente') {
-        // Y sus informes (4 dic 2026, migración 375): qué informes ve lo decide informes_accesos en /api/mis-informes
-        if (!pathname.startsWith('/dashboard/remesas') && !pathname.startsWith('/dashboard/mis-informes')) {
+        // Y sus informes (4 dic 2026, migración 375): qué informes ve lo decide informes_accesos en /api/mis-informes.
+        // Y el PORTAL (9 dic 2026, migración 384): su inicio, su Sellerboard y sus facturas; qué datos ve lo decide portal_accesos en /api/portal
+        const suyas = ['/dashboard/portal', '/dashboard/mi-sellerboard', '/dashboard/mis-facturas', '/dashboard/mis-informes', '/dashboard/remesas']
+        if (!suyas.some((r) => pathname === r || pathname.startsWith(`${r}/`))) {
           const url = request.nextUrl.clone()
-          url.pathname = '/dashboard/remesas'
+          url.pathname = '/dashboard/portal'
           url.search = ''
           return NextResponse.redirect(url)
         }
         return supabaseResponse
+      }
+
+      // El portal es de los clientes: si entra alguien del equipo, a su Inicio (los administradores lo gestionan en /dashboard/portal-clientes)
+      if (pathname === '/dashboard/portal' || pathname.startsWith('/dashboard/mi-sellerboard') || pathname.startsWith('/dashboard/mis-facturas')) {
+        const url = request.nextUrl.clone()
+        url.pathname = userRole === 'admin' ? '/dashboard/portal-clientes' : '/dashboard'
+        url.search = ''
+        return NextResponse.redirect(url)
+      }
+
+      // Portal de clientes (alta de usuarios cliente y qué ven): solo administradores. El filtro de verdad está en /api/portal-clientes
+      if (pathname.startsWith('/dashboard/portal-clientes') && userRole !== 'admin') {
+        const url = request.nextUrl.clone()
+        url.pathname = '/dashboard'
+        url.search = ''
+        return NextResponse.redirect(url)
       }
 
       if (userRole !== 'admin' && userRole !== 'employee' && userRole !== 'partner') {

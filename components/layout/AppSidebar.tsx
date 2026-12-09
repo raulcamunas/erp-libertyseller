@@ -10,7 +10,7 @@ import { NotificationsBell } from '@/components/layout/NotificationsBell'
 import { leerAvisosSinLeer, leerChatSinLeer, leerCorreoSinLeer, ponerWebLeadsSinVer, suscribirContadores } from '@/lib/avisos/contadores'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
 import { esCeo } from '@/lib/usuarios/ceo'
-import { apps, getAppById, nombreCortoDe, APPS_EN_EL_PIE, APPS_FUERA_DEL_MENU, APPS_OCULTAS_A_ADMIN, APPS_SOLO_ADMIN, APP_CHAT, APP_CRM, APP_GROWTH, APP_TAREAS_CLIENTES, gruposDelMenuPara, puedeVerCrm, puedeVerGrowth, type AppConfig } from '@/lib/config/apps'
+import { apps, appDelPortalVisible, getAppById, nombreCortoDe, APPS_DEL_PORTAL, APPS_EN_EL_PIE, APPS_FUERA_DEL_MENU, APPS_OCULTAS_A_ADMIN, APPS_SOLO_ADMIN, APP_CHAT, APP_CRM, APP_GROWTH, APP_TAREAS_CLIENTES, gruposDelMenuPara, puedeVerCrm, puedeVerGrowth, type AppConfig } from '@/lib/config/apps'
 import { etiquetaDeRol } from '@/lib/inicio/saludo'
 import { esRutaInmersiva, EVENTO_ABRIR_MENU } from '@/lib/layout/inmersivo'
 import { etiquetaDeInsignia, inicialesDe, rutaActivaDelMenu } from '@/lib/layout/barra'
@@ -45,6 +45,9 @@ export interface PerfilDeLaBarra {
   full_name: string | null
   /** El puesto: 'ceo' = administrador cuyo acceso a cada aplicación lo deciden las casillas (lib/usuarios/ceo.ts) */
   puesto?: string | null
+  /** Solo un cliente (portal, migración 384): sus apartados ('ventas', 'facturas', 'informes') y si tiene remesas */
+  apartados?: string[]
+  conRemesas?: boolean
 }
 
 // Antes de pintar, medir dónde está la entrada encendida; en el servidor no hay nada que medir y `useLayoutEffect` avisa
@@ -225,9 +228,10 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
     // El rol 'cliente' es gente de fuera: ve Remesas a FBA y absolutamente nada
     // más, ni el Inicio. El middleware ya le cierra las rutas; esto es para que
     // el menú no le enseñe puertas que no puede abrir.
-    if (userRole === 'cliente') return app.id === 'remesas' || app.id === 'mis-informes'
-    // «Mis informes» es la pantalla de los clientes: la agencia los ve en Informes Clientes
-    if (app.id === 'mis-informes') return false
+    // Desde el portal (migración 384): su Inicio y los apartados que le ha dado un administrador. Remesas solo si tiene alguna (fba_accesos)
+    if (userRole === 'cliente') return appDelPortalVisible(app.id, perfil?.apartados ?? []) || (app.id === 'remesas' && Boolean(perfil?.conRemesas))
+    // Las pantallas del portal son de los clientes: la agencia las gestiona en Portal de clientes e Informes Clientes
+    if (APPS_DEL_PORTAL.has(app.id)) return false
 
     // Home siempre visible
     if (app.id === 'home') return true
@@ -643,8 +647,8 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
       {!inmersivo && (
         <CabeceraMovil
           titulo={appActual?.name ?? 'Liberty Hub'}
-          // Un cliente solo tiene Remesas: allí no hay a dónde volver (el middleware lo devolvería a la misma página), así que se ve el logo
-          enInicio={enInicio || (userRole === 'cliente' && (pathname ?? '').startsWith('/dashboard/remesas'))}
+          // Un cliente tiene su propio Inicio, el del portal: allí no hay a dónde volver, así que se ve el logo
+          enInicio={enInicio || (userRole === 'cliente' && (pathname ?? '') === '/dashboard/portal')}
           avisos={avisosSinLeer}
           alVolver={volver}
           alAbrirAvisos={() => {
@@ -863,7 +867,8 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
           )}
 
           <div className="lat-acciones">
-            <NotificationsBell colapsado={isCollapsed} conTareas={puedeVerTareas} />
+            {/* Los avisos son del equipo: un cliente (portal) no tiene */}
+            {userRole !== 'cliente' && <NotificationsBell colapsado={isCollapsed} conTareas={puedeVerTareas} />}
             <ThemeToggle />
           </div>
         </div>

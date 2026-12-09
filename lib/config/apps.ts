@@ -48,6 +48,8 @@ import {
   ImagePlus,
   FileChartColumn,
   BookOpenCheck,
+  UserRoundCheck,
+  LayoutDashboard,
 } from 'lucide-react'
 import { LucideIcon } from 'lucide-react'
 import type { GrupoParaElMenu } from '@/lib/layout/menu'
@@ -405,6 +407,48 @@ export const apps: AppConfig[] = [
     icon: FileChartColumn,
     route: '/dashboard/informes-clientes',
     status: 'new',
+    category: 'core'
+  },
+  {
+    // PORTAL DE CLIENTES (migración 384, 9 dic 2026): aquí un administrador da a un cliente su usuario del ERP (correo y contraseña) y marca qué ve:
+    // el Sellerboard de las cuentas que le vincule, sus facturas de Zoho y sus informes. Solo administradores (APPS_SOLO_ADMIN): da datos a gente de fuera
+    id: 'portal-clientes',
+    name: 'Portal de clientes',
+    nombreCorto: 'Portal',
+    description: 'Usuarios para que cada cliente entre al ERP y vea su Sellerboard, sus facturas y sus informes',
+    icon: UserRoundCheck,
+    route: '/dashboard/portal-clientes',
+    status: 'new',
+    category: 'core'
+  },
+  {
+    // LAS PANTALLAS DEL CLIENTE en el portal (rol 'cliente'): su inicio, su Sellerboard y sus facturas. No salen en el menú de la agencia (APPS_DEL_PORTAL)
+    id: 'portal',
+    name: 'Inicio',
+    description: 'Tu resumen con Liberty Seller',
+    icon: LayoutDashboard,
+    route: '/dashboard/portal',
+    status: 'active',
+    category: 'core'
+  },
+  {
+    id: 'mi-sellerboard',
+    name: 'Ventas y beneficio',
+    nombreCorto: 'Ventas',
+    description: 'Tus ventas, tarifas, publicidad y beneficio en Amazon, al día',
+    icon: Coins,
+    route: '/dashboard/mi-sellerboard',
+    status: 'active',
+    category: 'core'
+  },
+  {
+    id: 'mis-facturas',
+    name: 'Mis facturas',
+    nombreCorto: 'Facturas',
+    description: 'Tus facturas de Liberty Seller, con su estado y el PDF',
+    icon: Receipt,
+    route: '/dashboard/mis-facturas',
+    status: 'active',
     category: 'core'
   },
   {
@@ -809,6 +853,8 @@ export const APPS_SOLO_ADMIN: ReadonlySet<string> = new Set([
   'ventas-envio',
   // Crea los enlaces con clave que dan a un cliente sus cifras de negocio
   'ventas-accesos',
+  // Da a un cliente su usuario del ERP y decide qué ve (migración 384)
+  'portal-clientes',
   // 'marketing-test', 'seo-test' y 'cumplimiento' ESTUVIERON AQUÍ hasta el 14 nov 2026: desde ese día las cuentas
   // de los clientes las llevan los administrativos, persona a persona con la casilla (lib/cuentas/acceso.ts).
   // 'tax-reports' ESTUVO AQUÍ Y SE HA QUITADO. No porque el fichero haya dejado
@@ -1083,6 +1129,9 @@ export const PERMISOS_SUELTOS: ReadonlyArray<{ id: string; name: string; descrip
  */
 export const APPS_SIN_EFECTO: ReadonlyMap<string, string> = new Map([
   ['mis-informes', 'Es la pantalla de los clientes (rol «Cliente»): qué informes ve cada uno se decide en Informes Clientes › Accesos de clientes.'],
+  ['portal', 'Es la pantalla de los clientes (rol «Cliente»): qué ve cada uno se decide en Gestión de cuentas › Portal de clientes.'],
+  ['mi-sellerboard', 'Es la pantalla de los clientes (rol «Cliente»): qué cuentas ve cada uno se decide en Gestión de cuentas › Portal de clientes.'],
+  ['mis-facturas', 'Es la pantalla de los clientes (rol «Cliente»): qué facturas ve cada uno se decide en Gestión de cuentas › Portal de clientes.'],
   [
     APP_GROWTH,
     'Growth Partner es solo para administradores. Para dar acceso al mapeo de stock, usa la casilla «Mapeo de stock».',
@@ -1144,7 +1193,7 @@ export const GRUPOS_DEL_MENU: readonly GrupoDelMenu[] = [
     // Remesas a FBA vive aquí desde el 24 nov 2026 (Raúl): es parte del día a día de quien lleva la cuenta
     description: 'Cuentas de clientes, Informes Clientes, Remesas a FBA, PPC, SEO de fichas, Cumplimiento y Buy Box',
     icon: BriefcaseBusiness,
-    apps: ['cuentas', 'informes-clientes', 'remesas', 'marketing-test', 'seo-test', 'cumplimiento', 'buybox'],
+    apps: ['cuentas', 'informes-clientes', 'portal-clientes', 'remesas', 'marketing-test', 'seo-test', 'cumplimiento', 'buybox'],
     despuesDe: 'correo',
   },
   {
@@ -1175,6 +1224,22 @@ export const GRUPOS_DEL_MENU: readonly GrupoDelMenu[] = [
  *     pantalla trae un botón para volver. Mientras se mira, el menú enciende Mi rendimiento (lib/layout/menu.ts: PANTALLAS_QUE_CUELGAN_DE).
  */
 export const APPS_FUERA_DEL_MENU: ReadonlySet<string> = new Set(['actividad'])
+
+/**
+ * LAS PANTALLAS DEL PORTAL DE CLIENTES (rol 'cliente', migración 384). Solo las ve un cliente, y de ellas solo las de sus apartados (el Inicio siempre);
+ * nunca salen en el menú ni en el Inicio de la agencia. Qué datos hay dentro lo deciden /api/portal y /api/mis-informes, no esto.
+ */
+export const APPS_DEL_PORTAL: ReadonlyMap<string, 'inicio' | 'ventas' | 'facturas' | 'informes'> = new Map([
+  ['portal', 'inicio'],
+  ['mi-sellerboard', 'ventas'],
+  ['mis-facturas', 'facturas'],
+  ['mis-informes', 'informes'],
+])
+/** ¿Ve un cliente esta pantalla en su menú? (`apartados` = los suyos, de lib/portal/servidor.ts) */
+export function appDelPortalVisible(appId: string, apartados: readonly string[]): boolean {
+  const a = APPS_DEL_PORTAL.get(appId)
+  return a === 'inicio' || (a !== undefined && apartados.includes(a))
+}
 
 /**
  * APLICACIONES QUE VAN EN EL PIE DE LA BARRA LATERAL (entre tu nombre y los avisos) y no en la lista de arriba. Siguen en la rejilla del Inicio.
