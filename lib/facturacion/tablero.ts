@@ -79,14 +79,18 @@ export function baseDelSitio(): string {
  * copia que no se entera enseñaría una factura que ya no existe. Lo único que se
  * escribe aquí es el reflejo que necesitan Comisiones y Tesorería.
  */
-export async function cargarTablero(period: string): Promise<Tablero> {
+export async function cargarTablero(period: string, leido?: { contactos: ContactoCrudo[]; facturas: FacturaCruda[] }): Promise<Tablero> {
   const service = createServiceClient()
 
   let contactos: ContactoCrudo[] = []
   let facturas: FacturaCruda[] = []
   let errorZoho: string | null = null
 
-  if (!zohoConfigurado()) {
+  if (leido) {
+    // Ya leído de Zoho para varios meses de una vez (sincronizarConZoho): se ahorran las dos llamadas
+    contactos = leido.contactos
+    facturas = leido.facturas
+  } else if (!zohoConfigurado()) {
     errorZoho = 'Faltan las claves de Zoho en el servidor (ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_REFRESH_TOKEN y ZOHO_ORGANIZATION_ID).'
   } else {
     try {
@@ -440,4 +444,35 @@ async function actualizarReflejo(
   } catch (e) {
     console.error('No se ha podido actualizar el reflejo de Zoho:', e)
   }
+}
+
+/**
+ * TESORERÍA AL DÍA CON ZOHO SIN ABRIR «FACTURAS Y COBROS».
+ *
+ * Las marcas «Enviada» y «Cobrada» de Tesorería las pone el reflejo de cargarTablero, y ese solo corría al abrir el mes en Facturar: lo que se
+ * cobraba en Zoho directamente (o se casaba con el banco allí) no llegaba a Tesorería hasta entonces. Esto lo corre para varios meses con una sola
+ * lectura de Zoho (contactos y facturas de todo el tramo) y devuelve cuántas marcas ha puesto. Solo pone marcas, nunca las quita (como el reflejo).
+ */
+export async function sincronizarConZoho(periodos: string[]): Promise<{ ok: boolean; error: string | null; periodos: string[] }> {
+  const lista = [...new Set(periodos.filter((p) => /^\d{4}-\d{2}-01$/.test(p)))].sort()
+  if (lista.length === 0) return { ok: true, error: null, periodos: [] }
+  if (!zohoConfigurado()) return { ok: false, error: 'Faltan las claves de Zoho en el servidor', periodos: lista }
+  let leido: { contactos: ContactoCrudo[]; facturas: FacturaCruda[] }
+  try {
+    const [contactos, facturas] = await Promise.all([
+      zohoTodo<ContactoCrudo>('contacts', 'contacts', { contact_type: 'customer' }),
+      zohoTodo<FacturaCruda>('invoices', 'invoices', {
+        date_start: sumarMeses(lista[0], -2),
+        date_end: sumarMeses(lista[lista.length - 1], 3),
+        sort_column: 'date',
+        sort_order: 'D',
+      }),
+    ])
+    leido = { contactos, facturas }
+  } catch (e) {
+    return { ok: false, error: errorComoRespuesta(e).mensaje, periodos: lista }
+  }
+  // Uno detrás de otro: cada mes escribe su reflejo y no hay prisa
+  for (const p of lista) await cargarTablero(p, leido)
+  return { ok: true, error: null, periodos: lista }
 }

@@ -10,6 +10,25 @@ import {
 } from '@/lib/types/treasury'
 import { buildCostResponse, loadEmployeesData } from '@/lib/employees/data'
 import { addMonths, currentMonthKey, monthSeries } from '@/lib/types/employees'
+import { createServiceClient } from '@/lib/supabase/service'
+import { aparienciaDeClientes, type Apariencia } from '@/lib/tesoreria/apariencia'
+
+/**
+ * El emoticono y el color de cada cliente, los de Tareas Clientes. Con el cliente de servicio: son solo nombres y emoticonos, y a un socio
+ * con Tareas Clientes limitado a unos clientes le saldrían los demás con iniciales. Si algo falla, todos con iniciales como antes.
+ */
+async function leerApariencia(): Promise<{ erp: { name: string; treasury_client_id: string | null }[]; tareas: { nombre: string; icono: string | null; color: string | null }[] }> {
+  try {
+    const service = createServiceClient()
+    const [erp, tareas] = await Promise.all([
+      service.from('clients').select('name, treasury_client_id').not('treasury_client_id', 'is', null),
+      service.from('tc_clientes').select('nombre, icono, color').eq('activo', true),
+    ])
+    return { erp: (erp.data ?? []) as { name: string; treasury_client_id: string | null }[], tareas: (tareas.data ?? []) as { nombre: string; icono: string | null; color: string | null }[] }
+  } catch {
+    return { erp: [], tareas: [] }
+  }
+}
 
 /**
  * Meses de coste de equipo que se precalculan al abrir la página.
@@ -67,7 +86,7 @@ export default async function TreasuryPage() {
   // lanza cuando una consulta falla —devuelve `{ error }`—, así que las cuatro
   // primeras no pueden rechazar la promesa; loadEmployeesData sí puede lanzar,
   // igual que antes, y el fallo sube exactamente igual porque era la última.
-  const [clientsRes, monthsRes, expensesRes, settingsRes, employeesData] = await Promise.all([
+  const [clientsRes, monthsRes, expensesRes, settingsRes, employeesData, paraApariencia] = await Promise.all([
     supabase
       .from('treasury_clients')
       .select('*')
@@ -85,6 +104,7 @@ export default async function TreasuryPage() {
      * ese ciclo, no el mes natural del 1 al 30.
      */
     loadEmployeesData(costPeriods, { base: 'ciclo' }),
+    leerApariencia(),
   ])
 
   const clients = clientsRes.data
@@ -96,6 +116,7 @@ export default async function TreasuryPage() {
   const partners = Number(settings?.find((s) => s.key === 'treasury_partners')?.value ?? 2)
 
   const employeeCost = buildCostResponse(employeesData, costPeriods, profile.role === 'admin')
+  const apariencia: Record<string, Apariencia> = aparienciaDeClientes((clients as TreasuryClient[]) || [], paraApariencia.erp, paraApariencia.tareas)
 
   return (
     // En el móvil, altura natural y la página entera hace scroll (con altura fija solo se movía una caja interior que se quedaba sin sitio: no había forma de bajar)
@@ -117,6 +138,7 @@ export default async function TreasuryPage() {
           initialEmployeeCost={employeeCost}
           usdEur={usdEur}
           partners={partners}
+          apariencia={apariencia}
         />
       </div>
     </div>

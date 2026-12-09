@@ -24,6 +24,8 @@ export interface TreasuryClient {
   updated_at: string
   /** En qué moneda se le factura (migración 374). Antes de lanzarla no viene: EUR */
   currency?: string
+  /** Su contacto de Zoho, si está enlazado (Facturas y cobros): sus marcas de enviada y cobrada se ponen solas */
+  zoho_contact_id?: string | null
 }
 
 export interface TreasuryClientMonth {

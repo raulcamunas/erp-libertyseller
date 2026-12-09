@@ -1,6 +1,9 @@
 'use client'
 
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import { motion, AnimatePresence } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
@@ -21,9 +24,12 @@ import {
   ChevronDown,
   Undo2,
   Search,
-  HandCoins,
   History,
   Repeat,
+  GripVertical,
+  RefreshCw,
+  Send,
+  BadgeCheck,
   type LucideIcon,
 } from 'lucide-react'
 import { BarraReparto, CabeceraTarjeta, Iniciales, Pastilla, Tarjeta, velo } from '@/components/contabilidad/ui'
@@ -56,6 +62,7 @@ import { EmployeesMonthBlock } from './EmployeesMonthBlock'
 import { ApuntesComisiones } from './ApuntesComisiones'
 import { EvolucionModal } from './EvolucionModal'
 import { FilasDeSubencargos } from './Subencargos'
+import { EMOJI_DE_CATEGORIA, emojiDeGasto, posicionesTrasMover, type Apariencia } from '@/lib/tesoreria/apariencia'
 
 interface TreasuryBoardProps {
   clients: TreasuryClient[]
@@ -69,6 +76,8 @@ interface TreasuryBoardProps {
   initialEmployeeCost: EmployeesCostResponse
   usdEur: number
   partners: number
+  /** El emoticono y el color de cada cliente, los de Tareas Clientes (sin él, iniciales) */
+  apariencia?: Record<string, Apariencia>
 }
 
 
@@ -88,6 +97,7 @@ export function TreasuryBoard({
   initialEmployeeCost,
   usdEur,
   partners,
+  apariencia = {},
 }: TreasuryBoardProps) {
   const supabase = createClient()
   const [clients, setClients] = useState(initialClients)
@@ -751,6 +761,125 @@ export function TreasuryBoard({
   const normal = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   const encontrados = (lista: TreasuryClient[]) => (buscar.trim() ? lista.filter((c) => normal(c.name).includes(normal(buscar.trim()))) : lista)
 
+  // ---------- Al día con Zoho ----------
+  /**
+   * «ENVIADA» Y «COBRADA» SE PONEN SOLAS. Al abrir, al cambiar de mes y al volver a la pestaña se le pide al servidor que lea Zoho para el mes
+   * que se mira y para los que tienen algo sin cobrar (app/api/tesoreria/zoho, el mismo reflejo que Facturar): lo que se envió o se cobró allí se
+   * marca aquí sin tocar nada. Solo pone marcas, nunca las quita; las casillas siguen sirviendo para lo que no pasa por Zoho.
+   */
+  const [zoho, setZoho] = useState<{ estado: 'leyendo' | 'ok' | 'error'; a: Date | null; error: string | null }>({ estado: 'leyendo', a: null, error: null })
+  const periodosParaZoho = useRef<string[]>([])
+  periodosParaZoho.current = [period, ...new Set(pendientesAnteriores.map((p) => p.period))].slice(0, 8)
+  const ultimaZoho = useRef(0)
+  const mesesRef = useRef(months)
+  mesesRef.current = months
+  const extrasRef = useRef(extras)
+  extrasRef.current = extras
+  const clientesRef = useRef(clients)
+  clientesRef.current = clients
+
+  const sincronizarZoho = useCallback(async (forzar = false) => {
+    ultimaZoho.current = Date.now()
+    setZoho((z) => ({ ...z, estado: 'leyendo' }))
+    try {
+      const r = await fetch('/api/tesoreria/zoho', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ periodos: periodosParaZoho.current, forzar }),
+      })
+      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string | null; meses?: TreasuryClientMonth[]; extras?: TreasuryExtra[] | null }
+      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`)
+
+      // Lo que Zoho ha marcado y aquí aún no: se dice quién (y solo se tocan las dos marcas, nada de lo que se esté escribiendo)
+      const nombre = (id: string) => clientesRef.current.find((c) => c.id === id)?.name ?? 'Un cliente'
+      const avisos: string[] = []
+      const antesMes = new Map(mesesRef.current.map((m) => [m.id, m]))
+      for (const f of d.meses ?? []) {
+        const a = antesMes.get(f.id)
+        if (a && f.paid && !a.paid) avisos.push(`${nombre(f.client_id)} · cobrada`)
+        else if (a && f.invoice_sent && !a.invoice_sent) avisos.push(`${nombre(f.client_id)} · enviada`)
+      }
+      const antesExtra = new Map(extrasRef.current.map((x) => [x.id, x]))
+      for (const x of d.extras ?? []) {
+        const a = antesExtra.get(x.id)
+        if (a && x.paid && !a.paid) avisos.push(`${x.concept} · cobrado`)
+        else if (a && x.invoice_sent && !a.invoice_sent) avisos.push(`${x.concept} · enviado`)
+      }
+
+      setMonths((prev) => {
+        const porId = new Map(prev.map((m) => [m.id, m]))
+        for (const f of d.meses ?? []) {
+          const a = porId.get(f.id)
+          if (!a) porId.set(f.id, f)
+          else if ((f.invoice_sent && !a.invoice_sent) || (f.paid && !a.paid)) porId.set(f.id, { ...a, invoice_sent: a.invoice_sent || f.invoice_sent, paid: a.paid || f.paid })
+        }
+        return [...porId.values()]
+      })
+      if (Array.isArray(d.extras)) {
+        const llegados = d.extras
+        setExtras((prev) => {
+          const porId = new Map(prev.map((x) => [x.id, x]))
+          for (const x of llegados) {
+            const a = porId.get(x.id)
+            if (!a) porId.set(x.id, x)
+            else if ((x.invoice_sent && !a.invoice_sent) || (x.paid && !a.paid)) porId.set(x.id, { ...a, invoice_sent: a.invoice_sent || x.invoice_sent, paid: a.paid || x.paid })
+          }
+          return [...porId.values()]
+        })
+      }
+      if (avisos.length > 0) toast.success(`Marcado solo desde Zoho: ${avisos.join(', ')}`)
+      setZoho({ estado: d.ok ? 'ok' : 'error', a: new Date(), error: d.ok ? null : (d.error ?? 'Zoho no responde') })
+    } catch (e) {
+      setZoho({ estado: 'error', a: new Date(), error: e instanceof Error ? e.message : 'Zoho no responde' })
+    }
+  }, [])
+
+  // Al abrir y al cambiar de mes (con un respiro, por si se pasan varios meses seguidos)
+  useEffect(() => {
+    const t = setTimeout(() => void sincronizarZoho(), 400)
+    return () => clearTimeout(t)
+  }, [period, sincronizarZoho])
+  // Al volver a la pestaña (de «Facturas y cobros», de Zoho…), si hace más de un minuto
+  useEffect(() => {
+    const alVolver = () => {
+      if (document.visibilityState === 'visible' && Date.now() - ultimaZoho.current > 60_000) void sincronizarZoho()
+    }
+    document.addEventListener('visibilitychange', alVolver)
+    window.addEventListener('focus', alVolver)
+    return () => {
+      document.removeEventListener('visibilitychange', alVolver)
+      window.removeEventListener('focus', alVolver)
+    }
+  }, [sincronizarZoho])
+
+  // ---------- Ordenar arrastrando ----------
+  /**
+   * El orden es el de `position`, el mismo que usa «Facturas y cobros». Se arrastra por el asa de la izquierda; solo con «Todos» y sin buscar,
+   * porque con media lista a la vista no se sabe dónde caen los que no se ven.
+   */
+  const sePuedeOrdenar = filtroReal === 'todos' && !buscar.trim()
+  const filasVisibles = encontrados(shownClients)
+  const sensores = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  )
+  async function alSoltar(e: DragEndEvent) {
+    const destino = e.over?.id
+    if (!destino || destino === e.active.id) return
+    const orden = [...clients].sort((a, b) => (a.position ?? 999) - (b.position ?? 999))
+    const cambios = posicionesTrasMover(orden, String(e.active.id), String(destino))
+    if (cambios.length === 0) return
+    const antes = clients
+    const nueva = new Map(cambios.map((c) => [c.id, c.position]))
+    setClients((prev) => prev.map((c) => (nueva.has(c.id) ? { ...c, position: nueva.get(c.id) ?? c.position } : c)))
+    const resultados = await Promise.all(cambios.map((c) => supabase.from('treasury_clients').update({ position: c.position }).eq('id', c.id)))
+    if (resultados.some((r) => r.error)) {
+      setClients(antes)
+      toast.error('No se ha podido guardar el orden')
+    }
+  }
+
   const conFactura = visibleClients.filter((c) => totalDe(c) > 0).length
   const pctCobrado = cobro.total > 0 ? Math.round((cobro.cobrado / cobro.total) * 100) : 0
   const filtrosVisibles = (
@@ -834,6 +963,32 @@ export function TreasuryBoard({
               className="h-9 w-[170px] rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup)] pl-8 pr-2 text-[12.5px] text-[var(--ls-t1)] outline-none transition-colors placeholder:text-[var(--ls-t4)] focus:border-[var(--ls-acc)]"
             />
           </label>
+          {/* Si está al día con Zoho: las marcas de enviada y cobrada se ponen solas. Pulsar vuelve a leer */}
+          <button
+            type="button"
+            onClick={() => void sincronizarZoho(true)}
+            disabled={zoho.estado === 'leyendo'}
+            title={
+              zoho.estado === 'error'
+                ? `No se ha podido leer Zoho: ${zoho.error}. Pulsa para reintentar`
+                : 'Enviada y Cobrada se marcan solas con lo que diga Zoho (se lee al abrir, al cambiar de mes y al volver a esta pestaña). Pulsa para leerlo ya'
+            }
+            className={`${boton} disabled:opacity-100`}
+            style={
+              zoho.estado === 'error'
+                ? { borderColor: velo('rojo', 45), color: COLOR_ESTADO.rojo, background: velo('rojo', 8) }
+                : zoho.estado === 'ok'
+                  ? { borderColor: velo('verde', 35), color: COLOR_ESTADO.verde, background: velo('verde', 7) }
+                  : undefined
+            }
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${zoho.estado === 'leyendo' ? 'animate-spin' : ''}`} />
+            {zoho.estado === 'leyendo'
+              ? 'Leyendo Zoho…'
+              : zoho.estado === 'error'
+                ? 'Zoho no responde'
+                : `Al día con Zoho · ${zoho.a ? zoho.a.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : ''}`}
+          </button>
           <button type="button" onClick={() => setEvolucionAbierta(true)} title="Ingresos, gastos y beneficio de los últimos 12 meses" className={boton}>
             <BarChart3 className="h-4 w-4 text-[var(--ls-acc)]" />
             Evolución
@@ -858,6 +1013,7 @@ export function TreasuryBoard({
       <div className="grid flex-shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
         <Cifra
           icono={TrendingUp}
+          emoji="💶"
           tono="verde"
           titulo="Ingresos"
           valor={dinero(income, { decimales: 0 })}
@@ -874,6 +1030,7 @@ export function TreasuryBoard({
         />
         <Cifra
           icono={TrendingDown}
+          emoji="💸"
           tono="rojo"
           titulo="Gastos"
           valor={dinero(expenseTotal, { decimales: 0 })}
@@ -889,7 +1046,8 @@ export function TreasuryBoard({
         />
         <Cifra
           icono={Wallet}
-          tono={profit >= 0 ? 'gris' : 'rojo'}
+          emoji={profit >= 0 ? '📈' : '📉'}
+          tono={profit >= 0 ? 'azul' : 'rojo'}
           titulo="Beneficio"
           valor={dinero(profit, { decimales: 0 })}
           apagada={employeesPartial}
@@ -899,6 +1057,7 @@ export function TreasuryBoard({
         />
         <Cifra
           icono={Users}
+          emoji="🤝"
           tono="naranja"
           destacada
           titulo={`Para cada socio (÷${partners})`}
@@ -912,28 +1071,33 @@ export function TreasuryBoard({
 
       {/* ---------------- Cómo va el cobro ---------------- */}
       {(cobro.total > 0 || pendientesAnteriores.length > 0) && (
-        <Tarjeta className="flex-shrink-0 px-4 py-3">
+        <Tarjeta acento="verde" className="flex-shrink-0 px-4 py-3.5">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
-            <div className="flex items-center gap-2">
-              <span className="grid h-7 w-7 place-items-center rounded-lg" style={{ background: velo('verde', 14), color: COLOR_ESTADO.verde }}>
-                <HandCoins className="h-[15px] w-[15px]" />
+            <div className="flex items-center gap-2.5">
+              <span
+                className="grid h-9 w-9 place-items-center rounded-xl text-[18px] leading-none"
+                style={{ background: velo('verde', 18), boxShadow: `inset 0 0 0 1px ${velo('verde', 30)}` }}
+              >
+                💰
               </span>
               <div className="leading-tight">
-                <p className="text-[13px] font-semibold text-[var(--ls-t1)]">Cobro de {mesCorto(period)}</p>
-                <p className="text-[11.5px] tabular-nums text-[var(--ls-t3)]">{cobro.total > 0 ? `${pctCobrado} % cobrado` : 'Nada que cobrar'}</p>
+                <p className="text-[14px] font-semibold text-[var(--ls-t1)]">Cobro de {mesCorto(period)}</p>
+                <p className="text-[12px] font-medium tabular-nums" style={{ color: pctCobrado >= 100 ? COLOR_ESTADO.verde : 'var(--ls-t2)' }}>
+                  {cobro.total > 0 ? (pctCobrado >= 100 ? '¡Todo cobrado! 🎉' : `${pctCobrado} % cobrado`) : 'Nada que cobrar'}
+                </p>
               </div>
             </div>
             {cobro.total > 0 && (
               <div className="min-w-[220px] flex-1">
                 <BarraReparto
-                  alto={8}
+                  alto={10}
                   partes={[
                     { valor: cobro.cobrado, tono: 'verde', titulo: `Cobrado: ${dinero(cobro.cobrado)}` },
                     { valor: cobro.enviado, tono: 'ambar', titulo: `Enviado, sin cobrar: ${dinero(cobro.enviado)}` },
                     { valor: cobro.porEnviar, tono: 'gris', titulo: `Por enviar: ${dinero(cobro.porEnviar)}` },
                   ]}
                 />
-                <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-[var(--ls-t3)]">
+                <div className="mt-2 flex flex-wrap gap-x-5 gap-y-0.5 text-[12.5px] text-[var(--ls-t2)]">
                   {(
                     [
                       ['verde', 'Cobrado', cobro.cobrado],
@@ -942,7 +1106,7 @@ export function TreasuryBoard({
                     ] as const
                   ).map(([t, rotulo, v]) => (
                     <span key={rotulo} className="inline-flex items-center gap-1.5">
-                      <span className="h-2 w-2 rounded-full" style={{ background: COLOR_ESTADO[t] }} />
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: COLOR_ESTADO[t], boxShadow: `0 0 0 3px ${velo(t, 18)}` }} />
                       {rotulo} <strong className="font-semibold tabular-nums text-[var(--ls-t1)]">{dinero(v, { decimales: 0 })}</strong>
                     </span>
                   ))}
@@ -996,7 +1160,7 @@ export function TreasuryBoard({
 
       <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1.6fr)_minmax(340px,1fr)]">
         {/* ---------------- Clientes ---------------- */}
-        <Tarjeta>
+        <Tarjeta acento="naranja">
           <CabeceraTarjeta
             icono={Users}
             tonoIcono="naranja"
@@ -1018,11 +1182,11 @@ export function TreasuryBoard({
                   type="button"
                   onClick={() => setFiltro(id)}
                   title={id === 'quitados' ? `Clientes quitados de ${periodLabel(period)}: desde aquí se devuelven` : undefined}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-semibold transition-colors hover:bg-[var(--ls-sup2)]"
                   style={
                     activo
-                      ? { background: id === 'todos' ? 'var(--ls-sup3)' : velo(tonoF, 15), color: id === 'todos' ? 'var(--ls-t1)' : COLOR_ESTADO[tonoF] }
-                      : { color: 'var(--ls-t3)' }
+                      ? { background: id === 'todos' ? 'var(--ls-sup3)' : velo(tonoF, 18), color: id === 'todos' ? 'var(--ls-t1)' : COLOR_ESTADO[tonoF], boxShadow: `inset 0 0 0 1px ${id === 'todos' ? 'var(--ls-linea2)' : velo(tonoF, 40)}` }
+                      : { color: 'var(--ls-t2)' }
                   }
                 >
                   {label}
@@ -1030,236 +1194,282 @@ export function TreasuryBoard({
                 </button>
               )
             })}
+            <span className="ml-auto inline-flex items-center gap-1 text-[11.5px] text-[var(--ls-t3)]">
+              <GripVertical className="h-3.5 w-3.5" />
+              {sePuedeOrdenar ? 'Arrastra para ordenar' : 'Para ordenar, vuelve a «Todos» sin buscar'}
+            </span>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] border-collapse text-[12.5px]">
-              <thead>
-                <tr className="border-y border-[var(--ls-linea)] bg-[var(--ls-sup2)] text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ls-t4)]">
-                  <th className="px-3 py-2 text-left font-semibold">Cliente</th>
-                  <th className="w-[52px] px-1 py-2 text-center font-semibold" title="Día del mes en que paga">Día</th>
-                  <th className="w-[92px] px-1 py-2 text-right font-semibold">Fee</th>
-                  <th className="w-[92px] px-1 py-2 text-right font-semibold">Comisión</th>
-                  <th className="w-[112px] px-2 py-2 text-right font-semibold">Total</th>
-                  <th className="w-[176px] px-2 py-2 text-left font-semibold">Factura</th>
-                  <th className="w-[40px]" />
-                </tr>
-              </thead>
-              <tbody>
-                {encontrados(shownClients).length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-[12.5px] text-[var(--ls-t3)]">
-                      {buscar.trim() ? `Nadie se llama «${buscar.trim()}» este mes` : 'Nadie en este filtro'}
-                    </td>
+            <DndContext sensors={sensores} collisionDetection={closestCenter} onDragEnd={(e) => void alSoltar(e)}>
+              <table className="w-full min-w-[820px] border-collapse text-[13px]">
+                <thead>
+                  <tr className="border-y border-[var(--ls-linea)] bg-[var(--ls-sup2)] text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--ls-t3)]">
+                    <th className="w-[30px]" aria-label="Ordenar" />
+                    <th className="px-2 py-2.5 text-left font-semibold">Cliente</th>
+                    <th className="w-[64px] px-1 py-2.5 text-center font-semibold" title="Día del mes en que paga">
+                      Día
+                    </th>
+                    <th className="w-[92px] px-1 py-2.5 text-right font-semibold">Fee</th>
+                    <th className="w-[92px] px-1 py-2.5 text-right font-semibold">Comisión</th>
+                    <th className="w-[118px] px-2 py-2.5 text-right font-semibold">Total</th>
+                    <th className="w-[210px] px-2 py-2.5 text-left font-semibold">Factura</th>
+                    <th className="w-[40px]" />
                   </tr>
-                )}
-                {encontrados(shownClients).map((c) => {
-                  const m = monthByClient.get(c.id)
-                  const total = totalDe(c)
-                  const susExtras = extrasDelMes.get(c.id) ?? []
-                  const abierto = desplegados.has(c.id)
-                  const venc = vencimientoDe(c)
-                  const prev = prevMonthByClient.get(c.id)
-                  const prevTotal = (Number(prev?.fee) || 0) + (Number(prev?.commission) || 0)
-                  const cambio = prev && totalDelMes(c) > 0 && prevTotal > 0 ? totalDelMes(c) - prevTotal : 0
-                  const tonoFila: TonoEstado = m?.paid ? 'verde' : m?.invoice_sent ? 'ambar' : 'gris'
-                  return (
-                    <Fragment key={c.id}>
-                      {/* Verde al marcar cobrado, ámbar al enviar: al repasar el mes se ve de un vistazo lo que ya ha entrado */}
-                      <tr
-                        className={`group border-b border-[var(--ls-linea)] transition-colors hover:bg-[var(--ls-sup2)] ${total === 0 ? 'opacity-60 hover:opacity-100' : ''}`}
-                        style={m?.paid ? { background: velo('verde', 5) } : m?.invoice_sent ? { background: velo('ambar', 5) } : undefined}
-                      >
-                        <td className="py-1.5 pl-2 pr-1">
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => desplegar(c.id)}
-                              className="grid h-5 w-5 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--ls-sup3)]"
-                              style={{ color: susExtras.length > 0 ? 'var(--ls-acc)' : 'var(--ls-t4)' }}
-                              title={abierto ? 'Plegar los subencargos' : 'Subencargos: creatividades, packaging, estudios… que se facturan aparte'}
-                            >
-                              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${abierto ? '' : '-rotate-90'}`} />
-                            </button>
-                            <Iniciales nombre={c.name || '?'} tono={tonoFila} tam={26} />
-                            <input
-                              defaultValue={c.name}
-                              key={`name-${c.id}`}
-                              onBlur={(e) => {
-                                const v = e.target.value.trim()
-                                if (v && v !== c.name) saveClient(c.id, { name: v })
-                              }}
-                              placeholder="Sin nombre"
-                              className={`${campoEnLinea} min-w-[90px] flex-1 font-medium`}
-                            />
-                            {c.currency === 'USD' && (
-                              <Pastilla tono="azul" title="Se factura en dólares: fee y comisión van en $">
-                                USD
-                              </Pastilla>
-                            )}
-                            {susExtras.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => desplegar(c.id)}
-                                title={susExtras.map((x) => `${x.concept}: ${dinero(Number(x.amount), { moneda: c.currency })}`).join('\n')}
-                              >
-                                <Pastilla tono="naranja">+{susExtras.length} {susExtras.length === 1 ? 'subencargo' : 'subencargos'}</Pastilla>
-                              </button>
-                            )}
-                          </span>
-                        </td>
-                        <td className="px-1 py-1.5">
-                          <input
-                            defaultValue={c.payment_day != null ? String(c.payment_day) : ''}
-                            key={`day-${c.id}`}
-                            onBlur={(e) => {
-                              const v = e.target.value.trim()
-                              const parsed = v === '' ? null : Math.round(Number(v))
-                              if (parsed !== null && (Number.isNaN(parsed) || parsed < 1 || parsed > 31)) {
-                                toast.error('El día de pago va del 1 al 31')
-                                e.target.value = c.payment_day != null ? String(c.payment_day) : ''
-                                return
-                              }
-                              if ((c.payment_day ?? null) === parsed) return
-                              saveClient(c.id, { payment_day: parsed })
-                            }}
-                            inputMode="numeric"
-                            placeholder="—"
-                            title={venc ? `Paga el día ${c.payment_day}: ${venc.texto}` : 'Día del mes en que paga'}
-                            className={`${campoEnLinea} w-full text-center tabular-nums ${venc ? 'font-semibold' : 'text-[var(--ls-t3)]'}`}
-                            style={venc ? { background: velo(venc.tono, 15), color: COLOR_ESTADO[venc.tono] } : undefined}
-                          />
-                        </td>
-                        <td className="px-1 py-1.5">
-                          <input
-                            defaultValue={m?.fee != null ? conComa(m.fee) : ''}
-                            key={`fee-${c.id}-${period}`}
-                            onBlur={(e) => {
-                              const v = e.target.value.trim()
-                              const parsed = v === '' ? null : Number(v.replace(',', '.'))
-                              if (parsed !== null && Number.isNaN(parsed)) return
-                              if ((m?.fee ?? null) === parsed) return
-                              saveMonth(c.id, { fee: parsed })
-                            }}
-                            inputMode="decimal"
-                            placeholder="—"
-                            className={`${campoNumero} w-full`}
-                          />
-                        </td>
-                        <td className="px-1 py-1.5">
-                          <input
-                            defaultValue={m?.commission != null ? conComa(m.commission) : ''}
-                            key={`com-${c.id}-${period}`}
-                            onBlur={(e) => {
-                              const v = e.target.value.trim()
-                              const parsed = v === '' ? null : Number(v.replace(',', '.'))
-                              if (parsed !== null && Number.isNaN(parsed)) return
-                              if ((m?.commission ?? null) === parsed) return
-                              saveMonth(c.id, { commission: parsed })
-                            }}
-                            inputMode="decimal"
-                            placeholder="—"
-                            className={`${campoNumero} w-full`}
-                          />
-                        </td>
-                        <td
-                          className="px-2 py-1.5 text-right"
-                          title={c.currency === 'USD' && total > 0 ? `Se factura en dólares. En los totales: ${dinero(total * usdEur)} (cambio ${usdEur})` : undefined}
-                        >
-                          {total > 0 ? (
-                            <span className="block text-[13px] font-semibold tabular-nums text-[var(--ls-t1)]">{dinero(total, { moneda: c.currency })}</span>
-                          ) : (
-                            <span className="text-[var(--ls-t4)]">—</span>
-                          )}
-                          {Math.abs(cambio) >= 1 && (
-                            <span
-                              className="block whitespace-nowrap text-[10.5px] font-medium tabular-nums"
-                              style={{ color: cambio > 0 ? COLOR_ESTADO.verde : COLOR_ESTADO.rojo }}
-                              title={`En ${periodLabel(prevPeriod)}: ${dinero(prevTotal, { moneda: c.currency })}`}
-                            >
-                              {cambio > 0 ? '▲' : '▼'} {dinero(Math.abs(cambio), { decimales: 0, moneda: c.currency })} vs {mesCorto(prevPeriod).slice(0, 3)}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-2 py-1.5">
-                          {/* Sin nada que facturar este mes no hay factura que enviar ni cobrar: no se enseñan, salvo que ya estén marcadas */}
-                          {total > 0 || m?.invoice_sent || m?.paid ? (
-                          <span className="flex items-center gap-1">
-                            <BotonEstado
-                              activo={Boolean(m?.invoice_sent)}
-                              tono="ambar"
-                              onClick={() => saveMonth(c.id, { invoice_sent: !m?.invoice_sent })}
-                              title={m?.invoice_sent ? 'Factura enviada. Pulsa para desmarcar' : 'Marcar la factura como enviada'}
-                            >
-                              Enviada
-                            </BotonEstado>
-                            <BotonEstado
-                              activo={Boolean(m?.paid)}
-                              tono="verde"
-                              onClick={() => saveMonth(c.id, { paid: !m?.paid })}
-                              title={m?.paid ? 'Cobrado. Pulsa para desmarcar' : 'Marcar como cobrado'}
-                            >
-                              Cobrada
-                            </BotonEstado>
-                          </span>
-                          ) : (
-                            <span className="pl-1 text-[11.5px] text-[var(--ls-t4)]">Nada este mes</span>
-                          )}
-                        </td>
-                        <td className="px-1 py-1.5 text-center">
-                          {filtroReal === 'quitados' ? (
-                            <button
-                              type="button"
-                              onClick={() => void devolverAlMes(c)}
-                              className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[11px] font-medium text-[var(--ls-acc)] transition-colors hover:bg-[var(--ls-acc-suave)]"
-                              title={`Volver a poner a ${c.name} en ${periodLabel(period)}`}
-                            >
-                              <Undo2 className="h-3.5 w-3.5" />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => void quitarDelMes(c)}
-                              className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ls-t4)] opacity-0 transition hover:bg-[var(--ls-sup3)] hover:text-[var(--ls-e-rojo)] focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-                              title={`Quitar a ${c.name} de ${periodLabel(period)} (el cliente no se borra)`}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                </thead>
+                <SortableContext items={filasVisibles.map((c) => c.id)} strategy={verticalListSortingStrategy}>
+                  <tbody>
+                    {filasVisibles.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="px-4 py-10 text-center text-[13px] text-[var(--ls-t3)]">
+                          {buscar.trim() ? `Nadie se llama «${buscar.trim()}» este mes 🤷` : 'Nadie en este filtro ✨'}
                         </td>
                       </tr>
-                      {abierto && (
-                        <FilasDeSubencargos
-                          subencargos={susExtras}
-                          moneda={c.currency}
-                          onGuardar={(id, cambio) => void guardarSubencargo(id, cambio)}
-                          onAnadir={(concepto, importe) => anadirSubencargo(c.id, concepto, importe)}
-                          onBorrar={(x) => void borrarSubencargo(x)}
-                        />
-                      )}
-                    </Fragment>
-                  )
-                })}
-              </tbody>
-              <tfoot>
-                <tr className="bg-[var(--ls-sup2)]">
-                  <td colSpan={4} className="px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--ls-t4)]">
-                    Total facturado
-                  </td>
-                  <td className="px-2 py-2.5 text-right text-[14px] font-bold tabular-nums" style={{ color: COLOR_ESTADO.verde }}>
-                    {dinero(income)}
-                  </td>
-                  <td colSpan={2} className="px-2 py-2.5 text-[11.5px] text-[var(--ls-t3)]">
-                    {income > 0 ? (pending > 0 ? `${dinero(pending)} por cobrar` : 'Todo cobrado') : ''}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
+                    )}
+                    {filasVisibles.map((c) => {
+                      const m = monthByClient.get(c.id)
+                      const total = totalDe(c)
+                      const susExtras = extrasDelMes.get(c.id) ?? []
+                      const abierto = desplegados.has(c.id)
+                      const venc = vencimientoDe(c)
+                      const prev = prevMonthByClient.get(c.id)
+                      const prevTotal = (Number(prev?.fee) || 0) + (Number(prev?.commission) || 0)
+                      const cambio = prev && totalDelMes(c) > 0 && prevTotal > 0 ? totalDelMes(c) - prevTotal : 0
+                      const tonoFila: TonoEstado = m?.paid ? 'verde' : m?.invoice_sent ? 'ambar' : 'gris'
+                      const cara = apariencia[c.id]
+                      const conZoho = Boolean(c.zoho_contact_id)
+                      return (
+                        <Fragment key={c.id}>
+                          {/* Verde al cobrar, ámbar al enviar: la franja de la izquierda y el fondo dicen de un vistazo lo que ya ha entrado */}
+                          <FilaOrdenable
+                            id={c.id}
+                            ordenable={sePuedeOrdenar}
+                            className={`group border-b border-[var(--ls-linea)] transition-colors hover:bg-[var(--ls-sup2)] ${total === 0 ? 'opacity-55 hover:opacity-100' : ''}`}
+                            style={m?.paid ? { background: velo('verde', 7) } : m?.invoice_sent ? { background: velo('ambar', 6) } : undefined}
+                          >
+                            {(asa) => (
+                              <>
+                                <td className="py-2 pl-1.5 pr-0" style={{ boxShadow: `inset 3px 0 0 ${total > 0 ? COLOR_ESTADO[tonoFila] : 'transparent'}` }}>
+                                  {asa}
+                                </td>
+                                <td className="py-2 pl-1 pr-1">
+                                  <span className="flex min-w-0 items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => desplegar(c.id)}
+                                      className="grid h-6 w-6 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--ls-sup3)]"
+                                      style={{ color: susExtras.length > 0 ? 'var(--ls-acc)' : 'var(--ls-t4)' }}
+                                      title={abierto ? 'Plegar los subencargos' : 'Subencargos: creatividades, packaging, estudios… que se facturan aparte'}
+                                    >
+                                      <ChevronDown className={`h-3.5 w-3.5 transition-transform ${abierto ? '' : '-rotate-90'}`} />
+                                    </button>
+                                    {cara ? (
+                                      <span
+                                        className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-[17px] leading-none"
+                                        style={{ background: velo(cara.tono, 18), boxShadow: `inset 0 0 0 1px ${velo(cara.tono, 35)}` }}
+                                        title="El de Tareas Clientes"
+                                      >
+                                        {cara.emoji}
+                                      </span>
+                                    ) : (
+                                      <Iniciales nombre={c.name || '?'} tono={total > 0 ? tonoFila : 'gris'} tam={32} />
+                                    )}
+                                    <input
+                                      defaultValue={c.name}
+                                      key={`name-${c.id}`}
+                                      onBlur={(e) => {
+                                        const v = e.target.value.trim()
+                                        if (v && v !== c.name) saveClient(c.id, { name: v })
+                                      }}
+                                      placeholder="Sin nombre"
+                                      className={`${campoEnLinea} min-w-[90px] flex-1 text-[13.5px] font-semibold`}
+                                    />
+                                    {c.currency === 'USD' && (
+                                      <Pastilla tono="azul" title="Se factura en dólares: fee y comisión van en $">
+                                        🇺🇸 USD
+                                      </Pastilla>
+                                    )}
+                                    {susExtras.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => desplegar(c.id)}
+                                        title={susExtras.map((x) => `${x.concept}: ${dinero(Number(x.amount), { moneda: c.currency })}`).join('\n')}
+                                      >
+                                        <Pastilla tono="naranja">+{susExtras.length} {susExtras.length === 1 ? 'subencargo' : 'subencargos'}</Pastilla>
+                                      </button>
+                                    )}
+                                  </span>
+                                </td>
+                                <td className="px-1 py-2">
+                                  <input
+                                    defaultValue={c.payment_day != null ? String(c.payment_day) : ''}
+                                    key={`day-${c.id}`}
+                                    onBlur={(e) => {
+                                      const v = e.target.value.trim()
+                                      const parsed = v === '' ? null : Math.round(Number(v))
+                                      if (parsed !== null && (Number.isNaN(parsed) || parsed < 1 || parsed > 31)) {
+                                        toast.error('El día de pago va del 1 al 31')
+                                        e.target.value = c.payment_day != null ? String(c.payment_day) : ''
+                                        return
+                                      }
+                                      if ((c.payment_day ?? null) === parsed) return
+                                      saveClient(c.id, { payment_day: parsed })
+                                    }}
+                                    inputMode="numeric"
+                                    placeholder="—"
+                                    title={venc ? `Paga el día ${c.payment_day}: ${venc.texto}` : 'Día del mes en que paga'}
+                                    className={`${campoEnLinea} w-full text-center font-semibold tabular-nums ${venc ? '' : 'text-[var(--ls-t2)]'}`}
+                                    style={venc ? { background: velo(venc.tono, 18), color: COLOR_ESTADO[venc.tono] } : { background: c.payment_day != null ? 'var(--ls-sup2)' : undefined }}
+                                  />
+                                </td>
+                                <td className="px-1 py-2">
+                                  <input
+                                    defaultValue={m?.fee != null ? conComa(m.fee) : ''}
+                                    key={`fee-${c.id}-${period}`}
+                                    onBlur={(e) => {
+                                      const v = e.target.value.trim()
+                                      const parsed = v === '' ? null : Number(v.replace(',', '.'))
+                                      if (parsed !== null && Number.isNaN(parsed)) return
+                                      if ((m?.fee ?? null) === parsed) return
+                                      saveMonth(c.id, { fee: parsed })
+                                    }}
+                                    inputMode="decimal"
+                                    placeholder="—"
+                                    className={`${campoNumero} w-full text-[var(--ls-t2)]`}
+                                  />
+                                </td>
+                                <td className="px-1 py-2">
+                                  <input
+                                    defaultValue={m?.commission != null ? conComa(m.commission) : ''}
+                                    key={`com-${c.id}-${period}`}
+                                    onBlur={(e) => {
+                                      const v = e.target.value.trim()
+                                      const parsed = v === '' ? null : Number(v.replace(',', '.'))
+                                      if (parsed !== null && Number.isNaN(parsed)) return
+                                      if ((m?.commission ?? null) === parsed) return
+                                      saveMonth(c.id, { commission: parsed })
+                                    }}
+                                    inputMode="decimal"
+                                    placeholder="—"
+                                    className={`${campoNumero} w-full text-[var(--ls-t2)]`}
+                                  />
+                                </td>
+                                <td
+                                  className="px-2 py-2 text-right"
+                                  title={c.currency === 'USD' && total > 0 ? `Se factura en dólares. En los totales: ${dinero(total * usdEur)} (cambio ${usdEur})` : undefined}
+                                >
+                                  {total > 0 ? (
+                                    <span className="block text-[14.5px] font-bold tabular-nums text-[var(--ls-t1)]">{dinero(total, { moneda: c.currency })}</span>
+                                  ) : (
+                                    <span className="text-[var(--ls-t4)]">—</span>
+                                  )}
+                                  {Math.abs(cambio) >= 1 && (
+                                    <span
+                                      className="mt-0.5 inline-block whitespace-nowrap rounded-full px-1.5 text-[10.5px] font-semibold tabular-nums"
+                                      style={{ color: cambio > 0 ? COLOR_ESTADO.verde : COLOR_ESTADO.rojo, background: velo(cambio > 0 ? 'verde' : 'rojo', 12) }}
+                                      title={`En ${periodLabel(prevPeriod)}: ${dinero(prevTotal, { moneda: c.currency })}`}
+                                    >
+                                      {cambio > 0 ? '▲' : '▼'} {dinero(Math.abs(cambio), { decimales: 0, moneda: c.currency })} vs {mesCorto(prevPeriod).slice(0, 3)}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-2 py-2">
+                                  {/* Sin nada que facturar este mes no hay factura que enviar ni cobrar: no se enseñan, salvo que ya estén marcadas */}
+                                  {total > 0 || m?.invoice_sent || m?.paid ? (
+                                    <span className="flex items-center gap-1.5">
+                                      <BotonEstado
+                                        activo={Boolean(m?.invoice_sent)}
+                                        tono="ambar"
+                                        icono={Send}
+                                        onClick={() => saveMonth(c.id, { invoice_sent: !m?.invoice_sent })}
+                                        title={
+                                          m?.invoice_sent
+                                            ? 'Factura enviada. Pulsa para desmarcar'
+                                            : conZoho
+                                              ? 'Se marca sola cuando la factura sale de Zoho (desde «Facturas y cobros» o desde Zoho). También puedes marcarla tú'
+                                              : 'Marcar la factura como enviada'
+                                        }
+                                      >
+                                        Enviada
+                                      </BotonEstado>
+                                      <BotonEstado
+                                        activo={Boolean(m?.paid)}
+                                        tono="verde"
+                                        icono={BadgeCheck}
+                                        onClick={() => saveMonth(c.id, { paid: !m?.paid })}
+                                        title={
+                                          m?.paid
+                                            ? 'Cobrada. Pulsa para desmarcar'
+                                            : conZoho
+                                              ? 'Se marca sola cuando la factura queda pagada en Zoho. También puedes marcarla tú'
+                                              : 'Marcar como cobrada'
+                                        }
+                                      >
+                                        Cobrada
+                                      </BotonEstado>
+                                    </span>
+                                  ) : (
+                                    <span className="pl-1 text-[12px] text-[var(--ls-t3)]">Nada este mes</span>
+                                  )}
+                                </td>
+                                <td className="px-1 py-2 text-center">
+                                  {filtroReal === 'quitados' ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => void devolverAlMes(c)}
+                                      className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[11px] font-medium text-[var(--ls-acc)] transition-colors hover:bg-[var(--ls-acc-suave)]"
+                                      title={`Volver a poner a ${c.name} en ${periodLabel(period)}`}
+                                    >
+                                      <Undo2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => void quitarDelMes(c)}
+                                      className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ls-t4)] opacity-0 transition hover:bg-[var(--ls-sup3)] hover:text-[var(--ls-e-rojo)] focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                                      title={`Quitar a ${c.name} de ${periodLabel(period)} (el cliente no se borra)`}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </td>
+                              </>
+                            )}
+                          </FilaOrdenable>
+                          {abierto && (
+                            <FilasDeSubencargos
+                              subencargos={susExtras}
+                              moneda={c.currency}
+                              onGuardar={(id, cambio) => void guardarSubencargo(id, cambio)}
+                              onAnadir={(concepto, importe) => anadirSubencargo(c.id, concepto, importe)}
+                              onBorrar={(x) => void borrarSubencargo(x)}
+                            />
+                          )}
+                        </Fragment>
+                      )
+                    })}
+                  </tbody>
+                </SortableContext>
+                <tfoot>
+                  <tr style={{ background: `linear-gradient(90deg, var(--ls-sup2), ${velo('verde', 10)})` }}>
+                    <td colSpan={5} className="px-3 py-3 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ls-t2)]">
+                      Total facturado
+                    </td>
+                    <td className="px-2 py-3 text-right text-[16px] font-bold tabular-nums" style={{ color: COLOR_ESTADO.verde }}>
+                      {dinero(income)}
+                    </td>
+                    <td colSpan={2} className="px-2 py-3 text-[12px] font-medium text-[var(--ls-t2)]">
+                      {income > 0 ? (pending > 0 ? `${dinero(pending)} por cobrar` : 'Todo cobrado 🎉') : ''}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </DndContext>
           </div>
         </Tarjeta>
 
         {/* ---------------- Gastos ---------------- */}
-        <Tarjeta>
+        <Tarjeta acento="rojo">
           <CabeceraTarjeta
             icono={TrendingDown}
             tonoIcono="rojo"
@@ -1276,13 +1486,15 @@ export function TreasuryBoard({
           {expenseTotal > 0 && (
             <div className="px-4 pb-3">
               <BarraReparto alto={8} partes={repartoGastos.map((r) => ({ valor: r.valor, tono: r.tono, titulo: `${r.etiqueta}: ${dinero(r.valor)}` }))} />
-              <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
+              <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5">
                 {repartoGastos.map((r) => (
-                  <span key={r.clave} className="flex items-center gap-1.5 text-[11.5px] text-[var(--ls-t3)]">
-                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: COLOR_ESTADO[r.tono] }} />
-                    <span className="truncate">{r.etiqueta}</span>
+                  <span key={r.clave} className="flex items-center gap-1.5 text-[12.5px] text-[var(--ls-t2)]">
+                    <span className="text-[13px] leading-none">{EMOJI_DE_CATEGORIA[r.clave] ?? '•'}</span>
+                    <span className="truncate font-medium">{r.etiqueta}</span>
                     <span className="ml-auto font-semibold tabular-nums text-[var(--ls-t1)]">{dinero(r.valor, { decimales: 0 })}</span>
-                    <span className="w-[34px] text-right tabular-nums text-[var(--ls-t4)]">{Math.round((r.valor / expenseTotal) * 100)} %</span>
+                    <span className="w-[38px] rounded-full text-center text-[11px] font-semibold tabular-nums" style={{ background: velo(r.tono, 16), color: COLOR_ESTADO[r.tono] }}>
+                      {Math.round((r.valor / expenseTotal) * 100)}%
+                    </span>
                   </span>
                 ))}
               </div>
@@ -1291,7 +1503,10 @@ export function TreasuryBoard({
 
           <div className="space-y-2 px-3 pb-3">
             {/* Va el primero: es el gasto más grande del mes y lo primero que se mira. No son filas, es un cálculo de Control empleados. */}
-            <div className="rounded-xl border border-[var(--ls-linea)] p-2.5" style={{ borderLeft: `3px solid ${COLOR_ESTADO.azul}` }}>
+            <div
+              className="rounded-xl border p-2.5"
+              style={{ borderColor: velo('azul', 28), borderLeft: `3px solid ${COLOR_ESTADO.azul}`, background: `linear-gradient(135deg, ${velo('azul', 9)}, transparent 70%)` }}
+            >
               <EmployeesMonthBlock
                 period={period}
                 total={employeeTotals[period] ?? null}
@@ -1343,28 +1558,52 @@ export function TreasuryBoard({
               const subtotal = rows.reduce((s, e) => s + expenseInEuros(e, usdEur), 0)
               const tonoCat = TONO_GASTO[cat]
               return (
-                <div key={cat} className="rounded-xl border border-[var(--ls-linea)] p-2.5" style={{ borderLeft: `3px solid ${COLOR_ESTADO[tonoCat]}` }}>
-                  <div className="mb-1 flex items-center justify-between gap-2 px-1">
-                    <span className="text-[12.5px] font-semibold text-[var(--ls-t1)]">{EXPENSE_LABELS[cat]}</span>
+                <div
+                  key={cat}
+                  className="rounded-xl border p-2.5"
+                  style={{ borderColor: velo(tonoCat, 25), borderLeft: `3px solid ${COLOR_ESTADO[tonoCat]}`, background: `linear-gradient(135deg, ${velo(tonoCat, 8)}, transparent 70%)` }}
+                >
+                  <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
                     <span className="flex items-center gap-2">
-                      <span className="text-[12.5px] font-semibold tabular-nums text-[var(--ls-t2)]">{dinero(subtotal)}</span>
+                      <span
+                        className="grid h-7 w-7 place-items-center rounded-lg text-[15px] leading-none"
+                        style={{ background: velo(tonoCat, 18), boxShadow: `inset 0 0 0 1px ${velo(tonoCat, 32)}` }}
+                      >
+                        {EMOJI_DE_CATEGORIA[cat]}
+                      </span>
+                      <span className="text-[13.5px] font-semibold text-[var(--ls-t1)]">{EXPENSE_LABELS[cat]}</span>
+                      {rows.length > 0 && <span className="text-[11.5px] tabular-nums text-[var(--ls-t3)]">{rows.length}</span>}
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <span className="text-[13.5px] font-bold tabular-nums" style={{ color: subtotal > 0 ? COLOR_ESTADO[tonoCat] : 'var(--ls-t3)' }}>
+                        {dinero(subtotal)}
+                      </span>
                       <button
                         type="button"
                         onClick={() => addExpense(cat)}
-                        className="grid h-6 w-6 place-items-center rounded-md text-[var(--ls-t3)] transition-colors hover:bg-[var(--ls-acc-suave)] hover:text-[var(--ls-acc)]"
+                        className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ls-t2)] transition-colors hover:bg-[var(--ls-acc-suave)] hover:text-[var(--ls-acc)]"
                         title={`Añadir gasto de ${EXPENSE_LABELS[cat].toLowerCase()}`}
                       >
-                        <Plus className="h-3.5 w-3.5" />
+                        <Plus className="h-4 w-4" />
                       </button>
                     </span>
                   </div>
 
                   {rows.length === 0 ? (
-                    <p className="px-1 text-[11.5px] text-[var(--ls-t4)]">Sin gastos · pulsa + para añadir uno</p>
+                    <button
+                      type="button"
+                      onClick={() => addExpense(cat)}
+                      className="w-full rounded-lg border border-dashed border-[var(--ls-linea2)] px-2 py-1.5 text-left text-[12px] text-[var(--ls-t3)] transition-colors hover:border-[var(--ls-acc)] hover:text-[var(--ls-acc)]"
+                    >
+                      Sin gastos · pulsa para añadir uno
+                    </button>
                   ) : (
-                    <div className="space-y-px">
+                    <div className="space-y-0.5">
                       {rows.map((e) => (
-                        <div key={e.id} className="group flex items-center gap-1 rounded-lg transition-colors hover:bg-[var(--ls-sup2)]">
+                        <div key={e.id} className="group flex items-center gap-1.5 rounded-lg py-0.5 pl-0.5 transition-colors hover:bg-[var(--ls-sup2)]">
+                          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[var(--ls-sup2)] text-[15px] leading-none" title={EXPENSE_LABELS[cat]}>
+                            {emojiDeGasto(e.concept, e.category)}
+                          </span>
                           <input
                             defaultValue={e.concept}
                             onBlur={(ev) => {
@@ -1372,7 +1611,7 @@ export function TreasuryBoard({
                               if (v && v !== e.concept) saveExpense(e.id, { concept: v })
                             }}
                             placeholder="Concepto"
-                            className={`${campoEnLinea} min-w-[80px] flex-1 text-[var(--ls-t2)]`}
+                            className={`${campoEnLinea} min-w-[80px] flex-1 font-medium`}
                           />
                           {/* Si se repite cada mes: es lo que copia «Traer del mes anterior» */}
                           <button
@@ -1391,7 +1630,7 @@ export function TreasuryBoard({
                               if (parsed !== Number(e.amount)) saveExpense(e.id, { amount: parsed })
                             }}
                             inputMode="decimal"
-                            className={`${campoNumero} w-[78px] shrink-0`}
+                            className={`${campoNumero} w-[78px] shrink-0 font-semibold`}
                           />
                           <button
                             type="button"
@@ -1422,9 +1661,12 @@ export function TreasuryBoard({
             })}
           </div>
 
-          <div className="flex items-center justify-between border-t border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-4 py-2.5">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--ls-t4)]">Total gastos</span>
-            <span className="text-[15px] font-bold tabular-nums" style={{ color: COLOR_ESTADO.rojo }}>
+          <div
+            className="flex items-center justify-between border-t border-[var(--ls-linea)] px-4 py-3"
+            style={{ background: `linear-gradient(90deg, var(--ls-sup2), ${velo('rojo', 10)})` }}
+          >
+            <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ls-t2)]">Total gastos</span>
+            <span className="text-[16px] font-bold tabular-nums" style={{ color: COLOR_ESTADO.rojo }}>
               {dinero(expenseTotal)}
             </span>
           </div>
@@ -1450,9 +1692,59 @@ export function TreasuryBoard({
 /** «894,47»: el número tal cual, con la coma de aquí (al guardar se vuelve a leer con coma o con punto) */
 const conComa = (n: number | string) => String(n).replace('.', ',')
 
+/**
+ * UNA FILA DE CLIENTE QUE SE PUEDE ARRASTRAR. Se coge por el asa (los campos de la fila siguen escribiéndose normal); `ordenable` apagado
+ * deja el asa gris y quieta. Mientras se arrastra, la fila va opaca y por encima de las demás.
+ */
+function FilaOrdenable({
+  id,
+  ordenable,
+  className,
+  style,
+  children,
+}: {
+  id: string
+  ordenable: boolean
+  className: string
+  style?: CSSProperties
+  children: (asa: ReactNode) => ReactNode
+}) {
+  const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id, disabled: !ordenable })
+  const estilo: CSSProperties = {
+    ...style,
+    transform: CSS.Translate.toString(transform),
+    transition,
+    position: 'relative',
+    ...(isDragging ? { zIndex: 5, background: 'var(--ls-sup3)', boxShadow: '0 10px 28px rgba(0,0,0,0.35)', opacity: 0.95 } : {}),
+  }
+  const asa = (
+    <button
+      type="button"
+      ref={setActivatorNodeRef}
+      {...attributes}
+      {...listeners}
+      disabled={!ordenable}
+      aria-label="Arrastrar para ordenar"
+      title={ordenable ? 'Arrastra para cambiar el orden (también cambia en «Facturas y cobros»)' : 'Para ordenar, vuelve a «Todos» sin buscar'}
+      className={`grid h-7 w-5 place-items-center rounded-md transition-colors ${
+        ordenable ? 'cursor-grab text-[var(--ls-t4)] hover:bg-[var(--ls-sup3)] hover:text-[var(--ls-t1)] active:cursor-grabbing group-hover:text-[var(--ls-t2)]' : 'cursor-default text-[var(--ls-t4)] opacity-30'
+      }`}
+      style={{ touchAction: 'none' }}
+    >
+      <GripVertical className="h-4 w-4" />
+    </button>
+  )
+  return (
+    <tr ref={setNodeRef} className={className} style={estilo}>
+      {children(asa)}
+    </tr>
+  )
+}
+
 /** Una de las cuatro cifras del mes. `apagada`: le falta el coste del equipo. `aviso`: es cierta, pero el mes sigue corriendo */
 function Cifra({
   icono: Icono,
+  emoji,
   titulo,
   valor,
   tono,
@@ -1463,6 +1755,8 @@ function Cifra({
   destacada,
 }: {
   icono: LucideIcon
+  /** Si viene, va en el cuadrado en vez del icono */
+  emoji?: string
   titulo: string
   valor: string
   tono: TonoEstado
@@ -1473,12 +1767,21 @@ function Cifra({
   destacada?: boolean
 }) {
   return (
-    <Tarjeta acento={tono} className="px-4 py-3.5" style={destacada ? { borderColor: velo(tono, 45) } : undefined}>
+    <Tarjeta
+      className="px-4 py-3.5"
+      style={{
+        backgroundImage: `linear-gradient(135deg, ${velo(tono, destacada ? 22 : 16)} 0%, ${velo(tono, 5)} 55%, transparent 100%)`,
+        borderColor: velo(tono, destacada ? 50 : 28),
+      }}
+    >
       <div className="flex items-center gap-2">
-        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg" style={{ background: velo(tono, 15), color: COLOR_ESTADO[tono] }}>
-          <Icono className="h-[15px] w-[15px]" />
+        <span
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-[16px] leading-none"
+          style={{ background: velo(tono, 20), color: COLOR_ESTADO[tono], boxShadow: `inset 0 0 0 1px ${velo(tono, 30)}` }}
+        >
+          {emoji ?? <Icono className="h-[15px] w-[15px]" />}
         </span>
-        <span className="min-w-0 truncate text-[12px] font-medium text-[var(--ls-t3)]">{titulo}</span>
+        <span className="min-w-0 truncate text-[12.5px] font-semibold text-[var(--ls-t2)]">{titulo}</span>
       </div>
       <div
         className={`mt-2.5 truncate text-[22px] font-semibold leading-none tracking-[-0.02em] tabular-nums sm:text-[28px] ${apagada ? 'opacity-50' : ''}`}

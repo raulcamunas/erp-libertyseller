@@ -52,7 +52,7 @@ export function FilasDeSubencargos({
     <>
       {subencargos.map((x) => (
         <tr key={x.id} className="group border-b border-[var(--ls-linea)] bg-[var(--ls-sup2)]">
-          <td className={`${celda} pl-9`} colSpan={3}>
+          <td className={`${celda} pl-14`} colSpan={4}>
             <span className="flex items-center gap-1.5">
               <span className="-mt-2 h-3 w-3 shrink-0 rounded-bl border-b border-l border-[var(--ls-linea2)]" aria-hidden />
               <input
@@ -118,7 +118,7 @@ export function FilasDeSubencargos({
         </tr>
       ))}
       <tr className="border-b border-[var(--ls-linea)] bg-[var(--ls-sup2)]">
-        <td className={`${celda} pl-9`} colSpan={3}>
+        <td className={`${celda} pl-14`} colSpan={4}>
           <span className="flex items-center gap-1.5">
             <Plus className="h-3 w-3 shrink-0 text-[var(--ls-t4)]" />
             <input

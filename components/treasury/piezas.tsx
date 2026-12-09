@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { Check } from 'lucide-react'
+import { Check, type LucideIcon } from 'lucide-react'
 import { COLOR_ESTADO, type TonoEstado } from '@/lib/estilo/denso'
 import { velo } from '@/components/contabilidad/ui'
 
@@ -20,23 +20,28 @@ export function dinero(n: number, opciones: { decimales?: number; moneda?: strin
 
 /** El campo en línea de la tabla: se lee como texto y se edita al pulsar */
 export const campoEnLinea =
-  'bg-transparent hover:bg-[var(--ls-sup3)] focus:bg-[var(--ls-sup2)] border border-transparent focus:border-[var(--ls-acc)] rounded-md px-1.5 py-1 text-[12.5px] text-[var(--ls-t1)] outline-none transition-colors placeholder:text-[var(--ls-t4)]'
+  'bg-transparent hover:bg-[var(--ls-sup3)] focus:bg-[var(--ls-sup2)] border border-transparent focus:border-[var(--ls-acc)] rounded-lg px-1.5 py-1 text-[13px] text-[var(--ls-t1)] outline-none transition-colors placeholder:text-[var(--ls-t4)]'
 
 export const campoNumero = `${campoEnLinea} text-right tabular-nums`
 
-/** Un interruptor con nombre: «Enviada», «Cobrada». Apagado se ve como un contorno; encendido, relleno de su color */
+/**
+ * Un interruptor con nombre: «Enviada», «Cobrada». Apagado, gris claro y legible (no un contorno que no se ve); encendido, relleno de su
+ * color con su icono. `icono`: el de encendido (por defecto, la marca).
+ */
 export function BotonEstado({
   activo,
   tono,
   children,
   onClick,
   title,
+  icono: Icono = Check,
 }: {
   activo: boolean
   tono: TonoEstado
   children: ReactNode
   onClick: () => void
   title?: string
+  icono?: LucideIcon
 }) {
   return (
     <button
@@ -44,14 +49,14 @@ export function BotonEstado({
       onClick={onClick}
       title={title}
       aria-pressed={activo}
-      className="inline-flex h-[22px] items-center gap-1 rounded-full border px-2 text-[11px] font-semibold transition-colors"
+      className="inline-flex h-[26px] items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-semibold transition-all hover:brightness-110 active:scale-95"
       style={
         activo
-          ? { background: velo(tono, 16), borderColor: velo(tono, 40), color: COLOR_ESTADO[tono] }
-          : { borderColor: 'var(--ls-linea2)', color: 'var(--ls-t4)' }
+          ? { background: velo(tono, 22), borderColor: velo(tono, 55), color: COLOR_ESTADO[tono], boxShadow: `0 0 0 3px ${velo(tono, 7)}` }
+          : { background: 'var(--ls-sup2)', borderColor: 'var(--ls-linea2)', color: 'var(--ls-t3)' }
       }
     >
-      <Check className={`h-3 w-3 ${activo ? '' : 'opacity-40'}`} />
+      {activo ? <Icono className="h-3.5 w-3.5" /> : <span className="h-2 w-2 rounded-full border-[1.5px]" style={{ borderColor: 'var(--ls-t4)' }} />}
       {children}
     </button>
   )
