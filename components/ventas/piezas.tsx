@@ -47,6 +47,8 @@ export function ponerMonedaDelPanel(codigo: string, factor: number, locale = 'es
   monedaPanel = { codigo, factor: factor > 0 ? factor : 1, locale, fmt: formato(codigo, locale) }
 }
 export const monedaDelPanel = () => monedaPanel.codigo
+/** Cuántas unidades de la moneda del panel vale 1 € (1 en euros): para pasar a euros lo que se escribe en la moneda que se ve */
+export const factorDelPanel = () => monedaPanel.factor
 /** El símbolo de la moneda del panel (€, $, £…) para ejes y etiquetas */
 export const simboloDelPanel = () => monedaPanel.fmt.formatToParts(1).find((x) => x.type === 'currency')?.value ?? '€'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars

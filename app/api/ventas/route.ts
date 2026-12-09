@@ -4,6 +4,7 @@ import { calcularCostesPorReglas, encenderCostesPorReglas, estadoCostesPorReglas
 import { reglasDelExcel } from '@/lib/ventas/costes-reglas'
 import { calcularCostesErp, encenderCostesErp, estadoCostesErp, MIGRACION_COSTES_ERP } from '@/lib/ventas/costes-erp-servidor'
 import { OrigenError } from '@/lib/stock-sync/origenes'
+import { datosForecast, guardarObjetivos, MIGRACION_OBJETIVOS } from '@/lib/ventas/forecast-servidor'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { errorResponse, fail, requireAmazonAdmin, UUID } from '@/lib/amazon/api'
 import { canalesDeVentas, borrarPerfilEnvio, costoDeEnvio, guardarPerfilEnvio, importarEnvioPedidos, anadirCuenta, cambiarIva, cambiarIvaPorPais, guardarAjustes, lotesDeCoste, guardarLotes, borrarLote, cuentasDelPanel, cuentasParaAnadir, filasDelPanel, guardarCoste, guardarCostes, lineasDelPanel, motivosDeReembolso, pedidoDelPanel, productosDelPanel, resumenDeCuentas, sesionesDelPanel } from '@/lib/ventas/panel-servidor'
@@ -29,6 +30,8 @@ import { canalesDeVentas, borrarPerfilEnvio, costoDeEnvio, guardarPerfilEnvio, i
  *   POST { accion: 'costes-erp-probar', cuenta }       lee el último fichero y calcula sin escribir; devuelve todas las filas (para el CSV)
  *   POST { accion: 'costes-erp-aplicar', cuenta }      calcula y escribe los costes que cambian
  *   POST { accion: 'costes-erp-activo', cuenta, activo }  enciende (y aplica en el acto) o apaga el cálculo cada 6 horas
+ *   GET ?que=forecast&cuenta=                          la pestaña «Forecast»: el pronóstico del mes, los días, los meses de 2 años y los objetivos (383)
+ *   POST { accion: 'objetivos', cuenta, objetivos: [{ mes, ventas, neto, unidades, tacosMax, nota }] }  guarda los de uno o varios meses
  * Solo lee de la base, nunca de Amazon (eso lo hace el cron). El COGS por reglas lee además la tienda PrestaShop del cliente (solo lectura).
  */
 export const dynamic = 'force-dynamic'
@@ -62,6 +65,12 @@ export async function GET(request: NextRequest) {
       const c = q.get('cuenta') ?? ''
       if (!UUID.test(c)) return fail(400, 'Falta la cuenta.')
       return NextResponse.json(await estadoCostesErp(c))
+    }
+    // El Forecast: pronóstico del mes, objetivos y lo que hay que hacer cada día (lib/ventas/forecast-servidor.ts)
+    if (q.get('que') === 'forecast') {
+      const c = q.get('cuenta') ?? ''
+      if (!UUID.test(c)) return fail(400, 'Falta la cuenta.')
+      return NextResponse.json(await datosForecast(c))
     }
     // Los lotes de COGS (FIFO) de una cuenta
     if (q.get('que') === 'lotes') {
@@ -233,6 +242,17 @@ export async function POST(request: NextRequest) {
         const m = e instanceof Error ? e.message : String(e)
         if (m === MIGRACION_COSTES_ERP || /^Esta cuenta no tiene ningún perfil|^El perfil de stock|^El fichero «/.test(m)) return fail(409, m)
         if (e instanceof OrigenError) return fail(502, `No se ha podido traer el fichero del ERP: ${m}`)
+        throw e
+      }
+    }
+    // Los objetivos del Forecast (migración 383)
+    if (b.accion === 'objetivos') {
+      try {
+        return NextResponse.json({ ok: true, objetivos: await guardarObjetivos(b.cuenta, (b as { objetivos?: unknown }).objetivos, sesion.userId) })
+      } catch (e) {
+        const m = e instanceof Error ? e.message : String(e)
+        if (m === MIGRACION_OBJETIVOS) return fail(409, m)
+        if (/^(Faltan los objetivos|Mes no válido|Una cifra del objetivo)/.test(m)) return fail(400, m)
         throw e
       }
     }

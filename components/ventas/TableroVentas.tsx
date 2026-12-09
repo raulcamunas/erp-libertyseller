@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { AlertTriangle, ArrowLeft, ArrowRight, ChartColumnBig, LayoutGrid, Rows3, Calendar, CalendarDays, Check, ChevronDown, Coins, Download, Globe, Loader2, Megaphone, Plus, Receipt, RefreshCw, ShoppingBag } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, ChartColumnBig, LayoutGrid, Rows3, Target, Calendar, CalendarDays, Check, ChevronDown, Coins, Download, Globe, Loader2, Megaphone, Plus, Receipt, RefreshCw, ShoppingBag } from 'lucide-react'
 import { CabeceraDeModulo, CifraAnimada, PanelLateral, Segmentado } from '@/components/ui-ls'
 import { ajustarPeriodo, hoyEnMadrid, PREAJUSTES, rangoDePreajuste, type Preajuste, periodosDe, rangoAComparar, sumarDias, TANDAS, totalizar, enRango, type AjusteBaldosa, type Comparar, type FilaPanel, type Periodo, type Rango, type Tanda, type Totales } from '@/lib/ventas/panel'
 import type { InventarioDelProducto, BsrDelProducto, CuentaDelPanel, LineaDelPanel } from '@/lib/ventas/panel-servidor'
@@ -16,6 +16,7 @@ import { exportarPedidos, exportarProductos } from './exportar'
 import { SelectorDeProductos, type ProductoElegible } from './SelectorDeProductos'
 import { VistaGrafico } from './VistaGrafico'
 import { VistaPyG } from './VistaPyG'
+import { VistaForecast } from './VistaForecast'
 import { AltoEstable, SERIES_GRAFICA, type SerieGrafica, Buscador, Chip, CuentaDeResultados, Desglose, MotivosDeReembolso, entero, euros, ponerMonedaDelPanel, fechaCorta, GraficaVentas, pais, bandera, pct, RepartoDelDinero, RepartoPorCanal, ROJO, TablaPedidos, TablaProductos, VERDE } from './piezas'
 import { ponerApiDeVentas, rutaVentas } from './api'
 import { monedaDeDemo, SelectorDemo, useModoDemo } from './demo'
@@ -53,7 +54,7 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
   const [cuentaId, setCuentaId] = useState<string | null>(cuentaInicial)
   const [tanda, setTanda] = useState<Tanda>('clasica')
   const [rango, setRango] = useState<{ desde: string; hasta: string } | null>(null)
-  const [vista, setVista] = useState<'baldosas' | 'grafico' | 'pyg'>('baldosas')
+  const [vista, setVista] = useState<'baldosas' | 'grafico' | 'pyg' | 'forecast'>('baldosas')
   const [reparto, setReparto] = useState<'euro' | 'canal'>('euro')
   const [seleccion, setSeleccion] = useState<Set<string> | null>(null)
   // De qué cuenta son los datos que se están enseñando: al cambiar de cliente (o de filtros) las cifras cambian, pero eso NO es una venta nueva
@@ -456,7 +457,7 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
         <div className="flex w-full items-center gap-2 sm:contents">
           {/* En el móvil solo los iconos (Baldosas, Gráfico, P&L): la fila tiene que dejar sitio al periodo y a los países */}
           <Segmentado
-            etiqueta="Vista: baldosas, gráfico o P&L"
+            etiqueta="Vista: baldosas, gráfico, P&L o forecast"
             valor={vista}
             onCambio={setVista}
             tamano="sm"
@@ -465,6 +466,8 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
               { id: 'baldosas', texto: '', icono: LayoutGrid },
               { id: 'grafico', texto: '', icono: ChartColumnBig },
               { id: 'pyg', texto: 'P&L', icono: undefined },
+              // El Forecast (objetivos del mes) es del ERP: no sale en el enlace del cliente
+              ...(cliente ? [] : [{ id: 'forecast' as const, texto: '', icono: Target }]),
             ]}
           />
           <Segmentado
@@ -476,16 +479,19 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
               { id: 'baldosas', texto: 'Baldosas', icono: LayoutGrid },
               { id: 'grafico', texto: 'Gráfico', icono: ChartColumnBig },
               { id: 'pyg', texto: 'P&L', icono: Rows3 },
+              ...(cliente ? [] : [{ id: 'forecast' as const, texto: 'Forecast', icono: Target }]),
             ]}
           />
           {vista === 'baldosas' && <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:hidden">{filtrosBaldosas}</div>}
         </div>
-        {cuenta && <SelectorDeProductos productos={elegibles} seleccion={seleccion} onCambio={setSeleccion} className="w-full sm:w-auto sm:min-w-[260px] sm:flex-1" />}
+        {/* El Forecast es de la cuenta entera: sin selector de productos */}
+        {cuenta && vista !== 'forecast' && <SelectorDeProductos productos={elegibles} seleccion={seleccion} onCambio={setSeleccion} className="w-full sm:w-auto sm:min-w-[260px] sm:flex-1" />}
         {vista === 'baldosas' && <div className="hidden items-center gap-2 sm:contents">{filtrosBaldosas}</div>}
       </div>
       <AltoEstable clave={vista}>
       {cuenta && vista === 'grafico' && <VistaGrafico cuenta={cuenta} hoy={hoy} skus={seleccion} />}
       {cuenta && vista === 'pyg' && <VistaPyG cuenta={cuenta} hoy={hoy} skus={seleccion} />}
+      {cuenta && vista === 'forecast' && !cliente && <VistaForecast cuenta={cuenta} hoy={hoy} />}
       {vista === 'baldosas' && (
         <>
       {cuenta && !cuenta.estado.primeraLectura && (
