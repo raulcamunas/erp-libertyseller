@@ -3,6 +3,8 @@ import { citasDelMes, diasDeLaRejilla, periodoPropuesto, planDelAnio, semanaDelA
 import { aplicarEdiciones, esMesNatural, limpiarEdiciones, limpiarModulos, modulosPorDefecto, motorDePrecios, seccionAplica, type InformeCliente } from './tipos'
 import { dentroDelPeriodo, mismoCliente, ordenarCandidatas, type TareaCandidata } from './tareas'
 import { clasificarAccion, desgloseDe, motivoParaElCliente, type FilaDelRegistro } from './acciones'
+import { diasEspeciales, type BusquedaMercado } from './tipos'
+import { ahorroDeExclusiones, precioFrenteAlMercado, seoSinCambio, textoSeoParaCliente, textoDeSeo, textoDelResultadoSeo } from './calculos'
 
 let fallos = 0
 const ok = (que: string, v: boolean) => {
@@ -61,7 +63,7 @@ ok('aplicar: sin ediciones, el mismo objeto', aplicarEdiciones(base, null) === b
 /* ---------- módulos por cliente (378) ---------- */
 ok('marca propia: sin Buy Box ni rentabilidad por defecto', !modulosPorDefecto('marca_propia').includes('buybox') && !modulosPorDefecto('marca_propia').includes('rentabilidad'))
 ok('reventa: sin visibilidad, competencia ni desglose de acciones por defecto', ['mercado', 'competencia', 'acciones'].every((m) => !modulosPorDefecto('reventa').includes(m as never)))
-ok('mixto: lo lleva todo', modulosPorDefecto('mixto').length === 11)
+ok('mixto: lo lleva todo (12 módulos con «Fichas trabajadas»)', modulosPorDefecto('mixto').length === 12)
 ok('la serie de 12 meses solo en el mensual', seccionAplica('serie', 'mensual', 'mixto') && !seccionAplica('serie', 'quincenal', 'mixto'))
 ok('el stock de una marca propia, solo en el mensual; el de reventa también en el quincenal', !seccionAplica('stock', 'quincenal', 'marca_propia') && seccionAplica('stock', 'quincenal', 'reventa') && seccionAplica('stock', 'mensual', 'marca_propia'))
 ok('el desglose de acciones va en todos los tipos', seccionAplica('acciones', 'semanal', 'marca_propia') && seccionAplica('acciones', 'mensual', 'mixto'))
@@ -109,6 +111,66 @@ const bb = { ofertas: 10, nuestras: 4, pct: 0.4, ganadas: 756, perdidas: 700, ca
 ok('motor en simulación: no es nuestro aunque haya cambios de precio', !motorDePrecios({ ...bb, motorActivo: false }))
 ok('motor activo: sí', motorDePrecios({ ...bb, motorActivo: true }))
 ok('informes de antes (sin el dato): cuenta si hubo cambios', motorDePrecios(bb) && !motorDePrecios({ ...bb, cambiosPrecio: 0 }) && !motorDePrecios(null))
+
+/* ---------- 10 dic 2026: lo que se arregla tras el mensual de noviembre de Solter ---------- */
+const bf = diasEspeciales('2026-11-01', '2026-11-30')
+ok('Black Friday 2026 es el 27 nov y Cyber Monday el 30', bf.map((x) => `${x.dia}:${x.nombre}`).join() === '2026-11-27:Black Friday,2026-11-30:Cyber Monday')
+ok('Cyber Monday de 2025 cae el 1 dic (fuera de noviembre)', diasEspeciales('2025-11-01', '2025-11-30').length === 1 && diasEspeciales('2025-12-01', '2025-12-07')[0]?.dia === '2025-12-01')
+ok('un periodo sin noviembre no tiene días especiales', diasEspeciales('2026-12-01', '2026-12-31').length === 0)
+
+const foto = (campaign_id: string, termino: string, hasta: string, gasto: number, pedidos: number) => ({ campaign_id, termino, semana: hasta, hasta, gasto, pedidos })
+const fotos = [
+  foto('c1', 'lampara roja', '2026-11-08', 4.2, 0),
+  foto('c1', 'lampara roja', '2026-11-15', 6.5, 0),
+  foto('c1', 'lampara azul', '2026-11-08', 3, 1),
+  foto('c2', 'flexo', '2026-11-08', 2, 0),
+]
+const ah = ahorroDeExclusiones(
+  [
+    { campaignId: 'c1', termino: 'Lampara Roja', fecha: '2026-11-12' },
+    { campaignId: 'c1', termino: 'lampara roja', fecha: '2026-11-20' },
+    { campaignId: 'c1', termino: 'lampara azul', fecha: '2026-11-12' },
+    { campaignId: 'c2', termino: 'flexo', fecha: '2026-11-12' },
+    { campaignId: 'c3', termino: 'sin foto', fecha: '2026-11-12' },
+  ],
+  fotos,
+)
+ok('ahorro de exclusiones: cada búsqueda con SU gasto, una vez, de la última foto anterior, y sin las que vendían', ah?.gasto === 6.2 && ah?.busquedas === 2)
+ok('ahorro de exclusiones: menos de 1 € no se dice', ahorroDeExclusiones([{ campaignId: 'c1', termino: 'x', fecha: '2026-11-20' }], [foto('c1', 'x', '2026-11-08', 0.4, 0)]) === null)
+
+const bm = (x: Partial<BusquedaMercado>): BusquedaMercado => ({ consulta: 'q', volumen: 100, comprasSector: 10, cuotaImpresiones: null, cuotaClics: null, cuotaCompras: null, precioSector: 20, precioNuestro: 15, etiqueta: 'Búsqueda ganada', ...x }) as BusquedaMercado
+const pr = precioFrenteAlMercado([bm({ comprasSector: 30 }), bm({ comprasSector: 10, precioNuestro: 20, precioSector: 20, etiqueta: 'Convierte por encima de la media' }), bm({ etiqueta: 'No nos eligen' as BusquedaMercado['etiqueta'], precioNuestro: 99 })])
+ok('precio frente al mercado: ponderado por compras y solo donde ganamos o convertimos', pr?.busquedas === 2 && pr.nuestro === 16.25 && pr.mercado === 20 && pr.masBaratas === 1)
+ok('precio frente al mercado: la ventaja es la media de las diferencias, no la diferencia de las medias', pr?.ventaja === 0.188)
+ok('precio frente al mercado: si no somos más baratos, no se dice nada', precioFrenteAlMercado([bm({ precioNuestro: 19.9 })]) === null)
+ok('precio frente al mercado: un producto caro y barato a la vez no engaña', precioFrenteAlMercado([bm({ precioNuestro: 150, precioSector: 140 }), bm({ precioNuestro: 10, precioSector: 30 })])?.ventaja === 0.298)
+
+ok('texto de SEO: sin primera persona', textoDeSeo('He dejado el título en 75 caracteres. He movido la marca al final') === 'Se ha dejado el título en 75 caracteres. Se ha movido la marca al final')
+ok('texto de SEO: los campos con su nombre de cliente', textoDeSeo('Item Highlights y backend nuevos; bullets reordenados') === 'Aspectos destacados y palabras clave ocultas nuevos; viñetas reordenados')
+ok(
+  'texto de SEO para el cliente: fuera las reglas de la IA y los datos que no tuvo',
+  textoSeoParaCliente('El título conserva la marca y el modelo. Sin búsquedas válidas del producto, la ficha mantiene el foco en sus características. No hay búsquedas válidas con compras que justifiquen otra prioridad.') ===
+    'El título conserva la marca y el modelo.',
+)
+ok('texto de SEO para el cliente: fuera lo «señalado» y la primera persona', textoSeoParaCliente('Se retiró el término señalado de los procesos.') === null && textoSeoParaCliente('Mantengo la CR2450 reemplazable.') === null)
+ok('texto de SEO para el cliente: lo útil queda', textoSeoParaCliente('La búsqueda «pinza masa soldadura» registra 11 compras en 264 búsquedas.') === 'La búsqueda «pinza masa soldadura» registra 11 compras en 264 búsquedas.')
+ok('texto de SEO para el cliente: lo que sigue a un trozo quitado en minúscula se va con él (suele hablar de lo quitado)', textoSeoParaCliente('repetirlas no aporta cobertura; amplía el uso a taller') === null && textoSeoParaCliente('Sirve para taller; amplía el uso') === 'Sirve para taller; amplía el uso.')
+ok(
+  'texto de SEO para el cliente: sin primera persona ni «solo N compras», y su continuación tampoco',
+  textoSeoParaCliente('El título mantiene la marca y el modelo. Se retira la sigla señalada; quitarlas exigiría alterar esos datos. Reparto color y medidas entre las viñetas. Las búsquedas suman solo 8 compras, así que mantengo lo visible.') ===
+    'El título mantiene la marca y el modelo.',
+)
+ok('texto de SEO para el cliente: «consulta válida» y «de volumen» en cristiano', textoSeoParaCliente('La consulta válida «arrancador 24v» registra 5 compras y 622 de volumen.') === 'La consulta «arrancador 24v» registra 5 compras y 622 búsquedas.')
+ok('lo que no cambia no se cuenta, tampoco con «también»', seoSinCambio('También se mantiene la redacción clara'))
+ok('texto de SEO para el cliente: el pretérito en primera persona también se va', textoSeoParaCliente('Dejé marca, modelo y categoría; pasé el color a las viñetas.') === null && textoSeoParaCliente('Se ha reformulado la aplicación, y he precisado el uso.') === null)
+ok('texto de SEO para el cliente: nada que nos deje caros ni lo que «no es posible»', textoSeoParaCliente('Identifica el producto, cuyos precios sectoriales parten de 25 € frente a 785 €.') === null && textoSeoParaCliente('No es posible quitar la marca.') === null)
+ok('lo que se mantuvo tampoco se cuenta', seoSinCambio('Se mantuvieron la marca y el nombre') && seoSinCambio('Se ha conservado sinónimos') && seoSinCambio('Se conservó la variante'))
+ok('lo que no cambia no se cuenta', seoSinCambio('Se mantienen los cuatro modelos compatibles') && seoSinCambio('Se conserva la estructura') && !seoSinCambio('Se ha añadido el amperaje'))
+ok('texto de SEO: vacío es null', textoDeSeo('  ') === null && textoDeSeo(null) === null)
+const rs = (estado: string, medida: 'compras' | 'impresiones' | null) =>
+  textoDelResultadoSeo({ estado, medida, antes: { cuotaCompras: 0.05, cuotaImpresiones: 0.02 }, despues: { cuotaCompras: 0.12, cuotaImpresiones: 0.04 } } as unknown as Parameters<typeof textoDelResultadoSeo>[0])
+ok('resultado de SEO: solo si mejora', rs('empeora', 'compras') === null && rs('igual', 'compras') === null)
+ok('resultado de SEO: la frase de compras', rs('mejora', 'compras')?.replace(/\s/g, ' ') === 'En sus búsquedas, su parte de las compras pasa del 5,0 % al 12 % en las tres semanas siguientes.')
 
 if (fallos) {
   console.error(`${fallos} fallos`)

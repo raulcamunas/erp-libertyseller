@@ -139,6 +139,13 @@ export interface ProductoInforme {
   resenasNuevas?: number | null
   /** Precio medio de venta en el periodo */
   precioMedio?: number | null
+  /**
+   * El tráfico del producto en las búsquedas de Amazon (Brand Analytics del periodo): cuántas veces se enseña, cuántos clics y cuántas compras se lleva, y lo
+   * mismo de todo el mercado en esas búsquedas (para comparar su conversión con la media). Null sin Brand Analytics.
+   */
+  busquedas?: { impresiones: number; clics: number; compras: number; impresionesMercado: number; clicsMercado: number; comprasMercado: number } | null
+  /** Su puesto en la categoría con el nombre de la categoría (para compararlo con los rivales de la misma) */
+  categoria?: string | null
 }
 
 /** Reseñas de los productos (mensual) */
@@ -245,6 +252,55 @@ export interface MovimientoRival {
   que: string
 }
 
+/**
+ * UN PRODUCTO FRENTE A SUS RIVALES DIRECTOS (los que se siguen en SEO para ese producto). Solo lo que suma (Raúl, 10 dic 2026): a cuántos supera en el ranking
+ * de su misma categoría y de cuántos es más barato. Los rivales que van por delante o son más baratos no se enseñan uno a uno.
+ */
+export interface FrenteARivales {
+  asin: string
+  producto: string
+  imagen: string | null
+  precio: number | null
+  ranking: number | null
+  categoria: string | null
+  /** Rivales directos que se siguen */
+  rivales: number
+  /** De los que tienen ranking en la misma categoría, cuántos van por detrás */
+  conRanking: number
+  porDetras: number
+  /** De los que tienen precio a la vista, cuántos son más caros */
+  conPrecio: number
+  masCaros: number
+  /** Algunos rivales a los que supera (por detrás en el ranking o más caros), con su marca */
+  supera: Array<{ marca: string; precio: number | null; ranking: number | null }>
+}
+
+/**
+ * UNA FICHA TRABAJADA EN SEO (seo_ediciones aplicadas): qué se cambió, por qué y, si ya se puede medir, cómo ha ido. El «por qué» sale del razonamiento de la
+ * propuesta (seo_propuestas) o, en un cambio a mano, de las búsquedas que el cambio mete en la ficha. Raúl, 10 dic 2026: «que chupe los cambios SEO… con sus explicaciones».
+ */
+export interface FichaTrabajada {
+  asin: string
+  producto: string
+  mercado: string
+  imagen: string | null
+  fecha: string
+  /** Los campos cambiados, en lenguaje de cliente: «título», «viñetas»… */
+  campos: string[]
+  tituloAntes: string | null
+  tituloDespues: string | null
+  /** El porqué general, en una o dos frases */
+  porque: string | null
+  /** Campo a campo: qué se hizo y por qué */
+  detalle: Array<{ campo: string; que: string; porQue: string | null }>
+  /** Búsquedas que el cambio mete enteras en la ficha (o en el título), con las compras semanales que mueven en Amazon */
+  entran: Array<{ consulta: string; compras: number | null; donde: 'titulo' | 'ficha' }>
+  /** Palabras nuevas que se añaden para que la ficha salga en más búsquedas */
+  palabrasNuevas: string[]
+  /** A las tres semanas, solo si mejora: «su parte de las compras en sus búsquedas pasa del 4,1 % al 6,3 %» */
+  resultado: string | null
+}
+
 export interface InformeCliente {
   version: 2
   /** El periodo es un mes natural entero (del 1 al último día): se titula «Noviembre 2026» y se compara con el mes anterior. Si no, con los mismos días de antes */
@@ -294,6 +350,8 @@ export interface InformeCliente {
     busquedasConVenta: number
     /** Las semanas que cubren las búsquedas (Amazon las da por semana) */
     busquedasPeriodo: string | null
+    /** Lo invertido en el periodo en campañas creadas en el propio periodo (están arrancando: su coste por venta se lee con ese contexto). Desde el 10 dic 2026 */
+    gastoCampanasNuevas?: number | null
   }
 
   trabajo: {
@@ -311,6 +369,19 @@ export interface InformeCliente {
     periodo: string
     embudo: Embudo
     busquedas: BusquedaMercado[]
+    /**
+     * El precio como argumento (10 dic 2026): en las búsquedas que ganamos o donde convertimos por encima de la media, nuestro precio medio frente a la mediana
+     * del mercado, ponderado por las compras. Solo si somos más baratos (un 3 % o más); si no, null y no se dice nada.
+     */
+    precio?: {
+      busquedas: number
+      nuestro: number
+      mercado: number
+      /** Cuánto más barato de media, búsqueda a búsqueda (0,18 = un 18 %). Los informes de antes no lo traen: 1 − nuestro / mercado */
+      ventaja?: number
+      /** En cuántas de esas búsquedas el precio es más bajo que la mediana */
+      masBaratas?: number
+    } | null
   } | null
 
   /** La competencia que se sigue. Null en el semanal */
@@ -318,6 +389,18 @@ export interface InformeCliente {
     rivales: Rival[]
     movimientos: MovimientoRival[]
     seguidos: number
+    /** Desde el 10 dic 2026: cada producto que vende frente a sus rivales directos (los informes de antes no lo traen) */
+    directos?: FrenteARivales[]
+  } | null
+
+  /** Las fichas trabajadas en SEO en el periodo, con su porqué (desde el 10 dic 2026). Null sin cambios o sin el módulo */
+  seo?: {
+    fichas: FichaTrabajada[]
+    /** Cambios aplicados en el periodo y productos distintos */
+    cambios: number
+    productos: number
+    /** Mensual: fichas cambiadas en las semanas de antes que ya se pueden medir y han mejorado */
+    medidas: Array<{ producto: string; fecha: string; texto: string }>
   } | null
 
   /** Fichas: avisos de Amazon. Null si no hay revisión */
@@ -354,7 +437,7 @@ export interface InformeCliente {
  * Cada módulo sale solo en los informes que le tocan (`tipos`) y solo si tiene datos: lo que no tiene datos no se enseña.
  * El gestor, además, puede quitar cualquiera en un informe concreto (`Ediciones.ocultas`).
  */
-export type Seccion = 'serie' | 'productos' | 'trabajo' | 'acciones' | 'publicidad' | 'mercado' | 'resenas' | 'competencia' | 'buybox' | 'stock' | 'rentabilidad'
+export type Seccion = 'serie' | 'productos' | 'trabajo' | 'seo' | 'acciones' | 'publicidad' | 'mercado' | 'resenas' | 'competencia' | 'buybox' | 'stock' | 'rentabilidad'
 
 const TODOS_LOS_TIPOS: readonly TipoInforme[] = ['semanal', 'quincenal', 'mensual']
 const TODOS_LOS_ENFOQUES: readonly Enfoque[] = ['marca_propia', 'reventa', 'mixto']
@@ -375,6 +458,7 @@ export const SECCIONES: ReadonlyArray<DefSeccion> = [
   { id: 'serie', nombre: 'Los últimos 12 meses', explica: 'Ventas e inversión mes a mes y el día a día del mes', tipos: ['mensual'], porDefecto: TODOS_LOS_ENFOQUES },
   { id: 'productos', nombre: 'Producto a producto', explica: 'Las referencias que más venden: 3 en el semanal, 5 en el quincenal y 10 en el mensual', tipos: TODOS_LOS_TIPOS, porDefecto: TODOS_LOS_ENFOQUES },
   { id: 'trabajo', nombre: 'Lo que hemos hecho', explica: 'El trabajo agrupado en bloques, con su impacto en euros', tipos: TODOS_LOS_TIPOS, porDefecto: TODOS_LOS_ENFOQUES },
+  { id: 'seo', nombre: 'Fichas trabajadas (SEO)', explica: 'Cada ficha cambiada en el periodo: qué se cambió, por qué y, a las tres semanas, cómo ha ido', tipos: ['quincenal', 'mensual'], porDefecto: ['marca_propia', 'mixto'] },
   { id: 'acciones', nombre: 'Desglose de acciones de PPC', explica: 'Negativas, pujas y presupuestos uno a uno, con el Excel de todas', tipos: TODOS_LOS_TIPOS, porDefecto: ['marca_propia', 'mixto'] },
   { id: 'publicidad', nombre: 'Publicidad', explica: 'Inversión frente a ventas, las búsquedas que más venden y el reparto por tipo de campaña', tipos: ['quincenal', 'mensual'], porDefecto: TODOS_LOS_ENFOQUES },
   { id: 'mercado', nombre: 'Visibilidad en las búsquedas', explica: 'Brand Analytics: el embudo, las búsquedas ganadas y las que tienen recorrido', tipos: ['quincenal', 'mensual'], porDefecto: ['marca_propia', 'mixto'] },
@@ -528,6 +612,22 @@ export function esMesNatural(desde: string, hasta: string): boolean {
 /* ------------------------------------------------------------------ */
 /* Cálculos pequeños, iguales en la web, el PDF y el correo            */
 /* ------------------------------------------------------------------ */
+
+/**
+ * PURO. Los días especiales de Amazon que caen en el periodo, para marcarlos en la gráfica del día a día y contarlos en la lectura: Black Friday (el día después del
+ * cuarto jueves de noviembre) y Cyber Monday (el lunes siguiente). Prime Day no: su fecha cambia cada año y Amazon la anuncia tarde.
+ */
+export function diasEspeciales(desde: string, hasta: string): Array<{ dia: string; nombre: string }> {
+  const salida: Array<{ dia: string; nombre: string }> = []
+  for (let anio = Number(desde.slice(0, 4)); anio <= Number(hasta.slice(0, 4)); anio++) {
+    const primero = new Date(Date.UTC(anio, 10, 1)).getUTCDay()
+    const jueves = 1 + ((4 - primero + 7) % 7) + 21
+    const dia = (n: number) => `${anio}-11-${String(n).padStart(2, '0')}`
+    for (const x of [{ dia: dia(jueves + 1), nombre: 'Black Friday' }, { dia: jueves + 4 <= 30 ? dia(jueves + 4) : `${anio}-12-0${jueves + 4 - 30}`, nombre: 'Cyber Monday' }])
+      if (x.dia >= desde && x.dia <= hasta) salida.push(x)
+  }
+  return salida
+}
 
 /** ¿La Buy Box de esta cuenta la mueve nuestro motor de precios? Los informes de antes no traen `motorActivo`: activo si cambió algún precio */
 export const motorDePrecios = (bb: DatosReventa['buybox'] | null | undefined): boolean => Boolean(bb && (bb.motorActivo ?? bb.cambiosPrecio > 0))

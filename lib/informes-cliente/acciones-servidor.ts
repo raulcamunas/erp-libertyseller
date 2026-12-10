@@ -16,6 +16,30 @@ export interface AccionesLeidas {
   acciones: AccionPpc[]
   /** Por campaña tocada: qué tipo de acción y cuándo (para medir lo que vendió después) */
   campanas: Array<{ tipo: TipoAccion; campaignId: string; fecha: string }>
+  /** La campaña de cada acción, en el mismo orden que `acciones` (null si el registro no la trae): para separar el montaje de una campaña nueva de las optimizaciones */
+  campanaDe: Array<string | null>
+  /** Las búsquedas excluidas (negativas de búsqueda), con su campaña y su cuenta: para leer lo que gastaban sin vender en el informe de búsquedas */
+  exclusiones: Array<{ perfilId: string; campaignId: string; termino: string; fecha: string }>
+}
+
+const ASIN_EN_NOMBRE = /\b(B0[A-Z0-9]{8})\b/i
+
+/**
+ * El nombre del producto de cada campaña, con el título de su ficha (el ASIN va en el nombre: «B0FZLB6QGX | FBA10442 | SOLTER GORRO CAPUCHA | AUTO RADAR»).
+ * Así el cliente lee «Solter Gorro de Soldador Ignífugo…» y no el resumen interno de la campaña («Solter Gorro Capucha»). Lo que no se encuentra se queda como estaba.
+ */
+async function titulosDeAsins(asins: string[]): Promise<Map<string, string>> {
+  const salida = new Map<string, string>()
+  const s = createServiceClient()
+  for (let i = 0; i < asins.length; i += 150) {
+    const { data, error } = await s.from('amazon_listings').select('asin, title').in('asin', asins.slice(i, i + 150)).not('title', 'is', null).limit(1000)
+    if (error) break
+    for (const l of (data ?? []) as Array<{ asin: string | null; title: string | null }>) {
+      const t = (l.title ?? '').replace(/\s+/g, ' ').trim()
+      if (l.asin && t && !salida.has(l.asin.toUpperCase())) salida.set(l.asin.toUpperCase(), t)
+    }
+  }
+  return salida
 }
 
 /** Las cuentas de publicidad en euros del cliente (las mismas que usa el informe) */
@@ -24,7 +48,7 @@ export async function perfilesDelCliente(amazonClientId: string): Promise<Array<
 }
 
 export async function leerAcciones(perfiles: ReadonlyArray<{ id: string; pais: string | null }>, desde: string, hasta: string): Promise<AccionesLeidas> {
-  if (!perfiles.length) return { acciones: [], campanas: [] }
+  if (!perfiles.length) return { acciones: [], campanas: [], campanaDe: [], exclusiones: [] }
   const s = createServiceClient()
   const pais = new Map(perfiles.map((p) => [p.id, p.pais]))
   const filas: FilaDelRegistro[] = []
@@ -46,13 +70,25 @@ export async function leerAcciones(perfiles: ReadonlyArray<{ id: string; pais: s
   }
   const acciones: AccionPpc[] = []
   const campanas: AccionesLeidas['campanas'] = []
+  const campanaDe: AccionesLeidas['campanaDe'] = []
+  const exclusiones: AccionesLeidas['exclusiones'] = []
+  const asinDe: Array<string | null> = []
   for (const f of filas) {
     const a = clasificarAccion(f, pais.get(f.perfil_id ?? '') ?? null)
     if (!a) continue
     acciones.push(a)
+    campanaDe.push(f.campaign_id ? String(f.campaign_id) : null)
+    asinDe.push(ASIN_EN_NOMBRE.exec(f.nombre_campana ?? '')?.[1]?.toUpperCase() ?? null)
     if (f.campaign_id) campanas.push({ tipo: a.tipo, campaignId: String(f.campaign_id), fecha: a.fecha })
+    const termino = (f.valor_nuevo ?? '').trim()
+    if (a.tipo === 'negativa' && f.campaign_id && f.perfil_id && termino) exclusiones.push({ perfilId: f.perfil_id, campaignId: String(f.campaign_id), termino: termino.toLowerCase(), fecha: a.fecha })
   }
-  return { acciones, campanas }
+  const titulos = await titulosDeAsins([...new Set(asinDe.filter((x): x is string => Boolean(x)))]).catch(() => new Map<string, string>())
+  acciones.forEach((a, i) => {
+    const t = asinDe[i] ? titulos.get(asinDe[i]!) : undefined
+    if (t) a.producto = t
+  })
+  return { acciones, campanas, campanaDe, exclusiones }
 }
 
 /** El Excel con todas las acciones: una hoja de resumen y otra con una fila por acción */

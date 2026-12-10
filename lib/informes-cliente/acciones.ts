@@ -199,7 +199,7 @@ export function motivoParaElCliente(tipo: TipoAccion, motivo: string | null): st
   }
   if ((x = /se lleva clics en \d+ búsquedas? del producto \(«([^»]+)»/i.exec(m))) return `Competidor que aparece en las búsquedas del producto («${x[1]}»)`
   if (/brand analytics|desde seo/i.test(m)) return 'Búsqueda con potencial en los datos de búsqueda de Amazon'
-  if ((x = /estructura de arranque de .+\(.+?, ([\d.,]+) ?% del presupuesto\)/i.exec(m))) return `Estructura de campañas del producto (${x[1]} % del presupuesto)`
+  // Sin el «(17.65 % del presupuesto)» del registro: es el reparto interno del presupuesto entre las campañas del arranque y al cliente no le dice nada
   if (/estructura de arranque/i.test(m)) return PORQUE['campana-nueva']
   if (/cambio a mano|edición a mano|lo cambia una persona/i.test(m)) return 'Ajuste del gestor de la cuenta'
   return PORQUE[tipo]

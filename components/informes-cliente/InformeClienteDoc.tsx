@@ -11,6 +11,7 @@ import type { ReactNode } from 'react'
 import {
   TITULO,
   acosDe,
+  diasEspeciales,
   entero,
   euros,
   fecha,
@@ -25,6 +26,7 @@ import {
   type ProductoInforme,
   type Seccion,
   type BusquedaMercado,
+  type FichaTrabajada,
 } from '@/lib/informes-cliente/tipos'
 import { NOMBRE_ACCION } from '@/lib/informes-cliente/acciones'
 
@@ -114,12 +116,22 @@ function Seccion({ n, kicker, titulo, entradilla, children, salto, junto }: { n:
   )
 }
 
+/**
+ * ¿Se ve la marca de la publicidad dentro de las barras? Solo si la cuenta anuncia y lo invertido llega a un 4 % de las ventas del mejor mes: por debajo es una raya
+ * de un píxel y la leyenda habla de algo que no se ve (Solter, noviembre 2026: 203 € frente a 11.118 €).
+ */
+function publicidadVisible(serie: InformeCliente['negocio']['serie']): boolean {
+  const datos = serie.filter((s) => s.ventas > 0).slice(-12)
+  const max = Math.max(0, ...datos.map((d) => d.ventas))
+  return max > 0 && datos.some((d) => d.publicidad >= max * 0.04)
+}
+
 /** Barras de ventas por mes: el mes del informe en naranja, los demás en gris */
 function SerieMeses({ serie, mesActual }: { serie: InformeCliente['negocio']['serie']; mesActual: string }) {
   const datos = serie.filter((s) => s.ventas > 0).slice(-12)
   if (datos.length < 2) return null
-  // La marca de lo invertido en publicidad, solo en una cuenta que anuncia (en ShoesF no hay publicidad y la marca era una raya sin sentido)
-  const conPublicidad = datos.some((d) => d.publicidad > 0)
+  // La marca de lo invertido en publicidad, solo si se ve (en ShoesF no hay publicidad y la marca era una raya sin sentido)
+  const conPublicidad = publicidadVisible(serie)
   const max = Math.max(...datos.map((d) => d.ventas))
   const W = 640
   const H = 190
@@ -152,20 +164,45 @@ function SerieMeses({ serie, mesActual }: { serie: InformeCliente['negocio']['se
   )
 }
 
-/** Barras día a día del periodo */
+/** Barras día a día del periodo, con el mejor día y su cifra, y Black Friday o Cyber Monday marcados si caen dentro */
 function Diario({ diario }: { diario: InformeCliente['negocio']['diario'] }) {
   if (diario.length < 5) return null
   const max = Math.max(...diario.map((d) => d.ventas), 1)
   const W = 640
-  const H = 110
+  const H = 130
+  const ARRIBA = 42
   const ancho = W / diario.length
+  const iMejor = diario.findIndex((d) => d.ventas === max)
+  const especiales = diasEspeciales(diario[0].dia, diario[diario.length - 1].dia)
+  const xDe = (i: number) => i * ancho + ancho / 2
   return (
-    <svg viewBox={`0 0 ${W} ${H + 22}`} className="lsi-grafico" role="img" aria-label="Ventas por día">
+    <svg viewBox={`0 ${-ARRIBA} ${W} ${H + 22 + ARRIBA}`} className="lsi-grafico" role="img" aria-label="Ventas por día">
       <line x1="0" y1={H} x2={W} y2={H} stroke="#E5E1DB" />
+      {especiales.map((e, k) => {
+        const i = diario.findIndex((d) => d.dia === e.dia)
+        if (i < 0) return null
+        // Black Friday y Cyber Monday caen a tres días: si están cerca, la segunda etiqueta va en otra fila para no pisarse
+        const anterior = k > 0 ? diario.findIndex((d) => d.dia === especiales[k - 1].dia) : -1
+        const fila = anterior >= 0 && Math.abs(xDe(i) - xDe(anterior)) < 120 ? 1 : 0
+        const y = -ARRIBA + 10 + fila * 13
+        return (
+          <g key={e.dia}>
+            <line x1={xDe(i)} y1={y + 4} x2={xDe(i)} y2={H} stroke="#9C9289" strokeDasharray="3 3" />
+            <text x={xDe(i)} y={y} textAnchor={i > diario.length * 0.75 ? 'end' : 'middle'} className="lsi-g-eje">
+              {e.nombre}
+            </text>
+          </g>
+        )
+      })}
       {diario.map((d, i) => {
         const h = Math.max(1.5, (d.ventas / max) * (H - 8))
-        return <rect key={d.dia} x={i * ancho + ancho * 0.15} y={H - h} width={ancho * 0.7} height={h} rx="1.5" fill="#F26212" opacity={d.ventas === max ? 1 : 0.7} />
+        return <rect key={d.dia} x={i * ancho + ancho * 0.15} y={H - h} width={ancho * 0.7} height={h} rx="1.5" fill="#F26212" opacity={i === iMejor ? 1 : 0.62} />
       })}
+      {iMejor >= 0 && max > 1 && (
+        <text x={xDe(iMejor)} y={H - (max / max) * (H - 8) - 6} textAnchor={iMejor > diario.length * 0.8 ? 'end' : iMejor < diario.length * 0.2 ? 'start' : 'middle'} className="lsi-g-valor">
+          {euros(max)} · {Number(diario[iMejor].dia.slice(8, 10))}/{Number(diario[iMejor].dia.slice(5, 7))}
+        </text>
+      )}
       {[0, Math.floor(diario.length / 2), diario.length - 1].map((i, k) => (
         <text key={i} x={k === 0 ? i * ancho + ancho * 0.15 : k === 2 ? i * ancho + ancho * 0.85 : i * ancho + ancho / 2} y={H + 16} textAnchor={k === 0 ? 'start' : k === 2 ? 'end' : 'middle'} className="lsi-g-eje">
           {Number(diario[i].dia.slice(8, 10))}/{Number(diario[i].dia.slice(5, 7))}
@@ -206,6 +243,121 @@ function Embudo({ e }: { e: NonNullable<InformeCliente['mercado']>['embudo'] }) 
 
 function Etiqueta({ texto }: { texto: string }) {
   return <span className={`lsi-etq lsi-etq-${ETIQUETAS[texto]?.clase ?? 'media'}`}>{texto}</span>
+}
+
+/**
+ * EL PRODUCTO ESTRELLA (10 dic 2026): el que más vende, en grande, con lo que suma de él. Solo cifras que suman: lo que crece, su puesto, su nota si es buena,
+ * lo que vende sin anuncio y si convierte mejor que el mercado en sus búsquedas. Lo que baja no sale.
+ */
+function Estrella({ p, total, etiquetaAnterior }: { p: ProductoInforme; total: number; etiquetaAnterior: string }) {
+  const crece = p.ventasAntes > 0 && p.ventas > p.ventasAntes * 1.03 ? p.ventas / p.ventasAntes - 1 : null
+  const t = p.busquedas
+  const conv = t && t.clics > 0 ? t.compras / t.clics : null
+  const convMercado = t && t.clicsMercado > 0 ? t.comprasMercado / t.clicsMercado : null
+  const datos: Array<[string, string]> = [
+    [entero(p.unidades), p.unidades === 1 ? 'unidad vendida' : 'unidades vendidas'] as [string, string],
+    ...(crece != null ? [[`+${porcentaje(crece, 0)}`, `de ventas frente a ${etiquetaAnterior}`] as [string, string]] : []),
+    ...(p.bsr ? [[`n.º ${entero(p.bsr)}`, p.bsrAntes && p.bsr < p.bsrAntes ? `en su categoría (sube ${entero(p.bsrAntes - p.bsr)} puestos)` : 'en su categoría de Amazon'] as [string, string]] : []),
+    ...(p.valoracion != null && p.valoracion >= 4 && (p.numResenas ?? 0) > 0 ? [[`${p.valoracion.toFixed(1).replace('.', ',')} ★`, `con ${entero(p.numResenas)} ${p.numResenas === 1 ? 'reseña' : 'reseñas'}`] as [string, string]] : []),
+    ...(p.pesoPublicidad != null && p.pesoPublicidad < 0.5 ? [[porcentaje(1 - p.pesoPublicidad, 0), 'de su venta llega sin anuncio'] as [string, string]] : []),
+    ...(conv != null && convMercado != null && convMercado > 0 && conv > convMercado * 1.1
+      ? [[`${(conv / convMercado).toFixed(1).replace('.', ',')}×`, `la conversión media del mercado en sus búsquedas`] as [string, string]]
+      : []),
+  ].slice(0, 4)
+  return (
+    <div className="lsi-estrella">
+      {p.imagen ? <img src={p.imagen} alt="" /> : <span className="lsi-prod-sin" />}
+      <div className="lsi-estrella-cuerpo">
+        <div className="lsi-estrella-kicker">Producto estrella</div>
+        <div className="lsi-estrella-nombre">{corto(p.nombre, 90)}</div>
+        <div className="lsi-prod-sub">
+          {p.mercado} · {p.asin}
+        </div>
+        <div className="lsi-estrella-cifras">
+          <div className="lsi-estrella-hero">
+            <b>{euros(p.ventas)}</b>
+            <span>{total > 0 ? `el ${porcentaje(p.ventas / total, 0)} de la venta de la cuenta` : 'vendidos'}</span>
+          </div>
+          {datos.map(([v, t2]) => (
+            <div key={t2}>
+              <b>{v}</b>
+              <span>{t2}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Una ficha trabajada en SEO: qué se cambió, el título de antes y el de ahora, por qué y, si ya se mide, cómo ha ido */
+function FichaSeo({ f }: { f: FichaTrabajada }) {
+  return (
+    <div className="lsi-seo">
+      <div className="lsi-seo-cab">
+        {f.imagen ? <img src={f.imagen} alt="" /> : <span className="lsi-prod-sin" />}
+        <div>
+          <div className="lsi-prod-nombre">{corto(f.producto, 90)}</div>
+          <div className="lsi-prod-sub">
+            {f.mercado} · {f.asin} · actualizada el {fecha(f.fecha)}
+          </div>
+          <div className="lsi-seo-campos">
+            {f.campos.map((c) => (
+              <span key={c}>{capital(c)}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+      {f.tituloAntes && f.tituloDespues && (
+        <div className="lsi-seo-titulos">
+          <div>
+            <span>Título antes</span>
+            {f.tituloAntes}
+          </div>
+          <div className="lsi-seo-ahora">
+            <span>Título ahora</span>
+            {f.tituloDespues}
+          </div>
+        </div>
+      )}
+      {f.porque && <p className="lsi-seo-porque">{f.porque}</p>}
+      {f.detalle.length > 0 && (
+        <ul className="lsi-seo-detalle">
+          {f.detalle.map((c, i) => (
+            <li key={i}>
+              <b>{capital(c.campo)}.</b> {c.que}
+              {c.porQue ? <span> {c.porQue}</span> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {(f.entran.length > 0 || f.palabrasNuevas.length > 0) && (
+        <div className="lsi-seo-entran">
+          {f.entran.length > 0 && (
+            <div>
+              <span className="lsi-seo-etq">Búsquedas que entran en la ficha</span>
+              {f.entran.map((x) => (
+                <span key={x.consulta} className="lsi-seo-chip">
+                  «{x.consulta}»{x.compras ? ` · ${entero(x.compras)} ${x.compras === 1 ? 'compra' : 'compras'} a la semana en Amazon` : ''}
+                </span>
+              ))}
+            </div>
+          )}
+          {f.palabrasNuevas.length > 0 && (
+            <div>
+              <span className="lsi-seo-etq">Palabras nuevas para salir en más búsquedas</span>
+              {f.palabrasNuevas.map((x) => (
+                <span key={x} className="lsi-seo-chip">
+                  {x}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {f.resultado && <div className="lsi-trabajo-res">{f.resultado}</div>}
+    </div>
+  )
 }
 
 type ElementoKpi = { id: string; el: ReactNode } | null
@@ -251,7 +403,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
     unidades: { id: 'unidades', el: <Kpi etiqueta="Unidades" valor={entero(a.unidades)} nota={<Delta actual={a.unidades} anterior={b.unidades} etiqueta={etiquetaAnterior} formato={entero} />} /> },
     pub100:
       a.publicidad > 0 && a.tacos != null
-        ? { id: 'pub100', el: <Kpi etiqueta="Publicidad por cada 100 € vendidos" valor={euros(a.tacos * 100, 2)} nota={<Delta actual={a.tacos * 100} anterior={b.tacos != null ? b.tacos * 100 : null} etiqueta={etiquetaAnterior} formato={(x) => euros(x, 2)} menorEsMejor />} /> }
+        ? { id: 'pub100', el: <Kpi etiqueta="Publicidad por cada 100 € de venta total" valor={euros(a.tacos * 100, 2)} nota={<Delta actual={a.tacos * 100} anterior={b.tacos != null ? b.tacos * 100 : null} etiqueta={etiquetaAnterior} formato={(x) => euros(x, 2)} menorEsMejor />} /> }
         : null,
     estrella: estrella ? { id: 'estrella', el: <Kpi etiqueta="Producto estrella" valor={euros(estrella.ventas)} nota={<span className="lsi-delta">{corto(estrella.nombre, 38)}</span>} /> } : null,
     // Beneficio, margen y ROI solo cuando suman (lo que resta no se destaca: se omite, nunca se maquilla la cifra)
@@ -262,7 +414,8 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
     buybox: motor && bb?.pct != null && bb.pct >= 0.5 ? { id: 'buybox', el: <Kpi etiqueta="Buy Box ahora" valor={porcentaje(bb.pct, 0)} nota={<span className="lsi-delta">{`${entero(bb.nuestras)} de ${entero(bb.ofertas)} ofertas`}</span>} /> } : null,
     precios: bb && bb.cambiosPrecio > 0 ? { id: 'precios', el: <Kpi etiqueta="Precios ajustados" valor={entero(bb.cambiosPrecio)} nota={<span className="lsi-delta">{`${entero(bb.subidas)} subidas · ${entero(bb.bajadas)} bajadas`}</span>} /> } : null,
     pedidos: { id: 'pedidos', el: <Kpi etiqueta="Pedidos" valor={entero(a.pedidos)} nota={<Delta actual={a.pedidos} anterior={b.pedidos} etiqueta={etiquetaAnterior} formato={entero} />} /> },
-    ticket: a.ticketMedio != null ? { id: 'ticket', el: <Kpi etiqueta="Ticket medio" valor={euros(a.ticketMedio, 2)} nota={<Delta actual={a.ticketMedio} anterior={b.ticketMedio} etiqueta={etiquetaAnterior} formato={(x) => euros(x, 2)} />} /> } : null,
+    // El ticket medio, solo si no baja (Solter, noviembre 2026: «octubre: 73,15 €» al lado de 32,63 € abre una pregunta que no suma)
+    ticket: a.ticketMedio != null && (b.ticketMedio == null || a.ticketMedio >= b.ticketMedio * 0.95) ? { id: 'ticket', el: <Kpi etiqueta="Ticket medio" valor={euros(a.ticketMedio, 2)} nota={<Delta actual={a.ticketMedio} anterior={b.ticketMedio} etiqueta={etiquetaAnterior} formato={(x) => euros(x, 2)} />} /> } : null,
     // Las devoluciones, solo si son pocas y bajan (una tasa alta, aunque baje, abre preguntas)
     devueltas: a.tasaDevolucion != null && a.tasaDevolucion <= 0.08 && (b.tasaDevolucion == null || a.tasaDevolucion <= b.tasaDevolucion) ? { id: 'devueltas', el: <Kpi etiqueta="Unidades devueltas" valor={porcentaje(a.tasaDevolucion)} nota={<Delta actual={a.tasaDevolucion} anterior={b.tasaDevolucion} etiqueta={etiquetaAnterior} formato={(x) => porcentaje(x)} menorEsMejor />} /> } : null,
     conAnuncio: pa.ventas > 0 ? { id: 'conAnuncio', el: <Kpi etiqueta="Vendido con anuncio" valor={euros(pa.ventas)} nota={<Delta actual={pa.ventas} anterior={pb.ventas} etiqueta={etiquetaAnterior} formato={(x) => euros(x)} />} /> } : null,
@@ -281,8 +434,12 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
   }
 
   /* ---------- la cabecera negra: cuatro cifras ---------- */
-  // Los envíos a Amazon se enseñan en su tarjeta, pero no cuentan como optimizaciones
-  const nOptimizaciones = d.trabajo.hecho.filter((h) => h.clave !== 'envios').reduce((t, h) => t + h.cantidad, 0)
+  // Los envíos a Amazon y el montaje de campañas nuevas se enseñan en su tarjeta, pero no cuentan como optimizaciones (10 dic 2026)
+  const nOptimizaciones = d.trabajo.hecho.filter((h) => h.clave !== 'envios' && h.clave !== 'montaje').reduce((t, h) => t + h.cantidad, 0)
+  const montaje = d.trabajo.hecho.find((h) => h.clave === 'montaje' && h.cantidad > 0) ?? null
+  // Las fichas trabajadas: productos distintos (no envíos a Amazon de la misma ficha)
+  const nFichas = d.seo?.productos ?? new Set(d.trabajo.fichas.map((f) => f.asin)).size
+  const verSeo = ve('seo') && Boolean(d.seo && (d.seo.fichas.length || d.seo.medidas.length))
   // Cuatro cifras que suman: lo que sale a cero o va mal no entra (ShoesF salía con «0 ajustes y optimizaciones» y un 37 % de Buy Box que no es nuestra)
   const cabecera = (
     [
@@ -291,6 +448,8 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
       enfoque !== 'marca_propia' && motor && bb?.pct != null && bb.pct >= 0.5 ? [porcentaje(bb.pct, 0), 'con la Buy Box'] : null,
       enfoque !== 'reventa' && a.publicidad > 0 ? [euros(a.publicidad), 'en publicidad'] : null,
       nOptimizaciones > 0 ? [entero(nOptimizaciones), enfoque === 'reventa' ? 'ajustes y optimizaciones' : 'optimizaciones'] : null,
+      montaje ? [entero(montaje.cantidad), montaje.cantidad === 1 ? 'campaña nueva' : 'campañas nuevas'] : null,
+      nFichas > 0 ? [entero(nFichas), nFichas === 1 ? 'ficha trabajada' : 'fichas trabajadas'] : null,
       tareas.length > 0 ? [entero(tareas.length), tareas.length === 1 ? 'tarea del equipo' : 'tareas del equipo'] : null,
       a.beneficio != null && a.beneficio > 0 ? [euros(a.beneficio), 'de beneficio neto'] : null,
       [entero(a.pedidos), 'pedidos'],
@@ -370,7 +529,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
             <th className="lsi-num">Uds.</th>
             {col.bsr && <th className="lsi-num" title="Puesto del producto en su categoría de Amazon (cuanto más bajo, mejor)">Ranking</th>}
             {col.conv && <th className="lsi-num">Conversión</th>}
-            {col.pub && <th className="lsi-num" title="Lo gastado en anuncios sobre lo que el producto vende con anuncio">ACoS</th>}
+            {col.pub && <th className="lsi-num" title="Lo invertido en anuncios por cada 100 € que la referencia vende con anuncio">Anuncio / 100 €</th>}
             {col.nota && <th className="lsi-num">Nota</th>}
             {col.margen && <th className="lsi-num">Margen / ud.</th>}
             {col.bb && <th className="lsi-num">Buy Box</th>}
@@ -399,7 +558,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                 </td>
               )}
               {col.conv && <td className="lsi-num">{p.conversion != null ? porcentaje(p.conversion) : '—'}</td>}
-              {col.pub && <td className="lsi-num">{p.acos != null ? porcentaje(p.acos, p.acos < 0.1 ? 1 : 0) : '—'}</td>}
+              {col.pub && <td className="lsi-num">{p.acos != null ? euros(p.acos * 100, p.acos < 0.1 ? 2 : 0) : '—'}</td>}
               {col.nota && (
                 <td className="lsi-num">
                   {p.valoracion != null ? `${p.valoracion.toFixed(1).replace('.', ',')} ★` : '—'}
@@ -418,10 +577,12 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
   const SECCION: Record<Seccion, () => ReactNode> = {
     serie: () =>
       mensual && d.negocio.serie.filter((s) => s.ventas > 0).length >= 2 ? (
-        <Seccion key="serie" n={sig()} kicker="Los últimos 12 meses" titulo="Cómo viene la cuenta mes a mes" entradilla={d.negocio.serie.some((x) => x.ventas > 0 && x.publicidad > 0) ? 'Ventas totales de cada mes; la marca oscura de dentro es lo invertido en publicidad ese mes.' : 'Ventas totales de cada mes.'}>
+        <Seccion key="serie" n={sig()} kicker="Los últimos 12 meses" titulo="Cómo viene la cuenta mes a mes" entradilla={publicidadVisible(d.negocio.serie) ? 'Ventas totales de cada mes; la marca oscura de dentro es lo invertido en publicidad ese mes.' : 'Ventas totales de cada mes.'}>
           <SerieMeses serie={d.negocio.serie} mesActual={d.hasta.slice(0, 7)} />
-          <h3 className="lsi-h2">Día a día</h3>
-          <Diario diario={d.negocio.diario} />
+          <div className="lsi-junto">
+            <h3 className="lsi-h2">Día a día</h3>
+            <Diario diario={d.negocio.diario} />
+          </div>
         </Seccion>
       ) : null,
 
@@ -432,13 +593,16 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
       const pieProductos = (
         <p className="lsi-pie">
           {enfoque !== 'reventa' && (dos ? propias : lista).some((p) => p.acos != null && p.propia !== false)
-            ? '«ACoS»: lo invertido en anuncios sobre lo que la referencia vende con anuncio (un 40 % son 40 € de publicidad por cada 100 € vendidos con anuncio). '
+            ? '«Anuncio / 100 €»: lo invertido en anuncios por cada 100 € que la referencia vende con anuncio. '
             : ''}
           {enfoque !== 'marca_propia' && conCostes && vendidos.some((p) => p.margenUnidad != null && p.margenUnidad > 0)
             ? `«Margen / ud.»: lo que deja cada unidad tras el coste del producto, las tarifas de Amazon${conPublicidad ? ', la publicidad' : ''} y el IVA.`
             : ''}
         </p>
       )
+      const top = lista[0]
+      // Solo los que compran en sus búsquedas: una fila con 0 compras y «0,0 %» de conversión no suma
+      const conTrafico = (dos ? propias : lista).filter((p) => p.busquedas && p.busquedas.clics > 0 && p.busquedas.compras > 0).slice(0, mensual ? 8 : 5)
       return (
         <Seccion
           key="productos"
@@ -448,6 +612,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
           salto={mensual}
           junto={
             <>
+              {!semanal && top && enfoque !== 'reventa' && <Estrella p={top} total={a.ventas} etiquetaAnterior={etiquetaAnterior} />}
               {dos ? (
                 <>
                   <h3 className="lsi-h2">Marca propia</h3>
@@ -466,6 +631,49 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
               {tablaProductos(reventas, 'reventa')}
               {pieProductos}
             </>
+          )}
+          {!semanal && conTrafico.length > 0 && (
+            <div className="lsi-junto">
+              <h3 className="lsi-h2">Tráfico y conversión en las búsquedas</h3>
+              <p className="lsi-pie">
+                Lo que cada producto se lleva en las búsquedas de Amazon donde aparece{d.mercado ? ` (${periodoEnTexto(d.mercado.periodo.split('|')[0], d.mercado.periodo.split('|')[1])})` : ''}: cuántas veces se enseña, cuántos clics recibe y cuántos acaban en compra.
+              </p>
+              <table className="lsi-tabla lsi-tabla-entera">
+                <thead>
+                  <tr>
+                    <th>Producto</th>
+                    <th className="lsi-num">Se enseña</th>
+                    <th className="lsi-num">Clics</th>
+                    <th className="lsi-num">Compras</th>
+                    <th className="lsi-num" title="De cada 100 clics en sus búsquedas, cuántos acaban en compra">Conversión</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {conTrafico.map((p) => {
+                    const t = p.busquedas!
+                    const conv = t.clics > 0 ? t.compras / t.clics : null
+                    const convMercado = t.clicsMercado > 0 ? t.comprasMercado / t.clicsMercado : null
+                    return (
+                      <tr key={`${p.mercado}${p.asin}`}>
+                        <td>
+                          <div className="lsi-fuerte">{corto(p.nombre, 60)}</div>
+                          <div className="lsi-prod-sub">{p.mercado}</div>
+                        </td>
+                        <td className="lsi-num">{entero(t.impresiones)}</td>
+                        <td className="lsi-num">{entero(t.clics)}</td>
+                        <td className="lsi-num lsi-fuerte">{entero(t.compras)}</td>
+                        <td className="lsi-num">
+                          {conv != null ? porcentaje(conv) : '—'}
+                          {conv != null && convMercado != null && convMercado > 0 && conv > convMercado * 1.1 ? (
+                            <div className="lsi-prod-sub lsi-naranja">▲ {(conv / convMercado).toFixed(1).replace('.', ',')}× la media del mercado</div>
+                          ) : null}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
           {!semanal && d.negocio.mercados.filter((m) => m.actual.ventas > 0).length > 1 && (
             <>
@@ -501,9 +709,15 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
       const fichas = d.trabajo.fichas
       const resultadosFichas = d.trabajo.resultadosFichas ?? []
       if (!hecho.length && !fichas.length && !resultadosFichas.length && !d.trabajo.total && !tareas.length) return null
-      const tituloT = nOptimizaciones
-        ? `${entero(nOptimizaciones)} ${enfoque === 'reventa' ? 'ajustes y optimizaciones' : 'optimizaciones'}${fichas.length ? ` y ${fichas.length} ${fichas.length === 1 ? 'ficha actualizada' : 'fichas actualizadas'}` : ''}`
-        : tituloDelTrabajo(hecho, tareas.length)
+      const partesTitulo = [
+        nOptimizaciones ? `${entero(nOptimizaciones)} ${enfoque === 'reventa' ? 'ajustes y optimizaciones' : 'optimizaciones'}` : null,
+        montaje ? `${entero(montaje.cantidad)} ${montaje.cantidad === 1 ? 'campaña nueva' : 'campañas nuevas'}` : null,
+        nFichas ? `${entero(nFichas)} ${nFichas === 1 ? 'ficha actualizada' : 'fichas actualizadas'}` : null,
+      ].filter((x): x is string => Boolean(x))
+      const tituloT = nOptimizaciones || montaje ? capital(partesTitulo.length > 1 ? `${partesTitulo.slice(0, -1).join(', ')} y ${partesTitulo[partesTitulo.length - 1]}` : partesTitulo[0]) : tituloDelTrabajo(hecho, tareas.length)
+      // Una tarjeta por producto (no por envío a Amazon de la ficha), con su nombre aunque el registro solo traiga el ASIN
+      const nombreSeo = new Map((d.seo?.fichas ?? []).map((f) => [f.asin, f.producto]))
+      const fichasUnicas = [...new Map(fichas.map((f) => [f.asin, { ...f, producto: nombreSeo.get(f.asin) ?? f.producto }])).values()]
       const bloqueTareas =
         tareas.length > 0 ? (
           <div className="lsi-trabajo-item lsi-tareas">
@@ -537,7 +751,6 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                 ? 'Liberty Seller analiza la cuenta todos los días con su sistema de optimización y su equipo. Este es el trabajo del periodo, agrupado, con el motivo y, cuando ya se puede medir, su resultado en euros.'
                 : 'Lo que Liberty Seller ha hecho en la cuenta en el periodo, con el motivo de cada cosa.'
           }
-          salto={mensual}
         >
           {semanal ? (
             <div className="lsi-trabajo-lineas">
@@ -591,29 +804,91 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
               {(fichas.length > 0 || resultadosFichas.length > 0) && (
                 <div className="lsi-trabajo-item">
                   <div className="lsi-trabajo-cab">
-                    <span className="lsi-trabajo-n">{fichas.length || resultadosFichas.length}</span>
+                    <span className="lsi-trabajo-n">{fichasUnicas.length || resultadosFichas.length}</span>
                     <div>
-                      <div className="lsi-trabajo-titulo">{fichas.length ? (fichas.length === 1 ? 'Ficha actualizada' : 'Fichas actualizadas') : 'Fichas trabajadas: cómo van'}</div>
-                      <div className="lsi-trabajo-porque">Textos trabajados para aparecer en las búsquedas que compran este producto.</div>
+                      <div className="lsi-trabajo-titulo">{fichasUnicas.length ? (fichasUnicas.length === 1 ? 'Ficha actualizada' : 'Fichas actualizadas') : 'Fichas trabajadas: cómo van'}</div>
+                      <div className="lsi-trabajo-porque">
+                        Textos trabajados para aparecer en las búsquedas que compran cada producto.{verSeo ? ' Qué se ha cambiado en cada una y por qué, en «Fichas trabajadas».' : ''}
+                      </div>
                     </div>
                   </div>
-                  {fichas.length > 0 && (
+                  {fichasUnicas.length > 0 && (
                     <div className="lsi-trabajo-ej">
-                      {fichas.slice(0, 6).map((f, i) => (
-                        <span key={i}>
-                          {corto(f.producto, 50)}: {f.campos.join(', ')}
-                        </span>
+                      {fichasUnicas.slice(0, 6).map((f, i) => (
+                        <span key={i}>{verSeo ? corto(f.producto.replace(/ · [^·]+$/, ''), 46) : `${corto(f.producto, 50)}: ${f.campos.join(', ')}`}</span>
                       ))}
+                      {fichasUnicas.length > 6 && <span className="lsi-gris">y {fichasUnicas.length - 6} más</span>}
                     </div>
                   )}
-                  {[...fichas.filter((f) => f.resultado).map((f) => ({ producto: f.producto, texto: f.resultado as string })), ...resultadosFichas].slice(0, 4).map((r, i) => (
-                    <div key={i} className="lsi-trabajo-res">
-                      <b>{corto(r.producto, 46)}</b>: {r.texto}
-                    </div>
-                  ))}
+                  {!verSeo &&
+                    [...fichas.filter((f) => f.resultado).map((f) => ({ producto: f.producto, texto: f.resultado as string })), ...resultadosFichas].slice(0, 4).map((r, i) => (
+                      <div key={i} className="lsi-trabajo-res">
+                        <b>{corto(r.producto, 46)}</b>: {r.texto}
+                      </div>
+                    ))}
                 </div>
               )}
               {bloqueTareas}
+            </div>
+          )}
+        </Seccion>
+      )
+    },
+
+    seo: () => {
+      const x = d.seo
+      if (!x || (!x.fichas.length && !x.medidas.length)) return null
+      const detalladas = x.fichas.slice(0, mensual ? 8 : 5)
+      const resto = x.fichas.slice(detalladas.length)
+      return (
+        <Seccion
+          key="seo"
+          n={sig()}
+          kicker="SEO de las fichas"
+          titulo={x.fichas.length ? `${entero(x.productos)} ${x.productos === 1 ? 'ficha trabajada' : 'fichas trabajadas'} para salir en más búsquedas` : 'Las fichas trabajadas, a las tres semanas'}
+          entradilla="Cada ficha se reescribe con los datos de búsqueda de Amazon: qué busca la gente, qué compra y qué palabras le faltaban al producto. Esto es lo que se ha cambiado en cada una y por qué; cuando ya han pasado tres semanas, también cómo ha ido."
+        >
+          <div className="lsi-seo-lista">
+            {detalladas.map((f) => (
+              <FichaSeo key={`${f.mercado}${f.asin}`} f={f} />
+            ))}
+          </div>
+          {resto.length > 0 && (
+            <div className="lsi-junto">
+              <h3 className="lsi-h2">Otras fichas actualizadas</h3>
+              <table className="lsi-tabla">
+                <thead>
+                  <tr>
+                    <th>Producto</th>
+                    <th>Qué se ha cambiado</th>
+                    <th className="lsi-num">Fecha</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {resto.map((f) => (
+                    <tr key={`${f.mercado}${f.asin}`}>
+                      <td>
+                        <div className="lsi-fuerte">{corto(f.producto, 60)}</div>
+                        <div className="lsi-prod-sub">{f.porque ? corto(f.porque, 140) : f.mercado}</div>
+                      </td>
+                      <td className="lsi-prod-sub">{capital(f.campos.join(', '))}</td>
+                      <td className="lsi-num">{`${Number(f.fecha.slice(8, 10))}/${Number(f.fecha.slice(5, 7))}`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {x.medidas.length > 0 && (
+            <div className="lsi-junto">
+              <h3 className="lsi-h2">Fichas de las semanas anteriores que ya dan resultado</h3>
+              <ul className="lsi-lista">
+                {x.medidas.map((m, i) => (
+                  <li key={i}>
+                    <b>{corto(m.producto, 60)}</b> (actualizada el {fecha(m.fecha)}): {m.texto}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </Seccion>
@@ -763,8 +1038,9 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
       if (!st) return null
       // Solo lo que suma: lo que hay en Amazon y lo que va de camino. Nada de lo que falta ni de «conviene enviar» (Raúl, 7 dic 2026: lo que falta nos perjudica)
       // Las que más stock tienen de las que se venden (una referencia que vende mucho con 1 unidad en Amazon no luce)
+      // Ni las de muy poco stock: «1 unidad en Amazon» se lee como que falta (Solter, noviembre 2026)
       const conStock = (enfoque === 'mixto' && reventas.length ? reventas : vendidos)
-        .filter((p) => p.stock != null && p.stock > 0)
+        .filter((p) => p.stock != null && p.stock >= 5 && (p.diasStock == null || p.diasStock >= 14))
         .sort((x, y) => (y.stock ?? 0) - (x.stock ?? 0) || y.ventas - x.ventas)
         .slice(0, topN)
       if (!(st.vendibles > 0)) return null
@@ -848,12 +1124,23 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
 
     publicidad: () =>
       pa.gasto > 0 && !semanal ? (
-        <Seccion key="publicidad" n={sig()} kicker="Publicidad" titulo="Lo invertido y lo que ha traído">
+        <Seccion
+          key="publicidad"
+          n={sig()}
+          kicker="Publicidad"
+          titulo="Lo invertido y lo que ha traído"
+          entradilla={
+            // Contexto de las campañas que acaban de arrancar (Solter, noviembre 2026: casi toda la inversión era de campañas montadas ese mes)
+            (d.publicidad.gastoCampanasNuevas ?? 0) >= pa.gasto * 0.4
+              ? `El ${porcentaje(Math.min(1, (d.publicidad.gastoCampanasNuevas ?? 0) / pa.gasto), 0)} de la inversión del periodo ha ido a campañas puestas en marcha en el propio periodo: en sus primeras semanas, una campaña está descubriendo qué búsquedas venden.`
+              : undefined
+          }
+        >
           <div className="lsi-kpis">
             <Kpi hero etiqueta="Ventas por anuncio" valor={euros(pa.ventas)} nota={<Delta actual={pa.ventas} anterior={pb.ventas} etiqueta={etiquetaAnterior} formato={(x) => euros(x)} />} />
             <Kpi etiqueta="Inversión" valor={euros(pa.gasto)} nota={<Delta actual={pa.gasto} anterior={pb.gasto} etiqueta={etiquetaAnterior} formato={(x) => euros(x)} menorEsMejor />} />
             <Kpi
-              etiqueta="Coste por cada 100 € vendidos"
+              etiqueta="Coste por cada 100 € vendidos con anuncio"
               valor={euros((acosDe(pa) ?? 0) * 100)}
               nota={<Delta actual={acosDe(pa) != null ? acosDe(pa)! * 100 : null} anterior={acosDe(pb) != null ? acosDe(pb)! * 100 : null} etiqueta={etiquetaAnterior} formato={(x) => euros(x)} menorEsMejor />}
             />
@@ -867,7 +1154,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                   <th className="lsi-num">Inversión</th>
                   <th className="lsi-num">Ventas</th>
                   <th className="lsi-num">Pedidos</th>
-                  <th className="lsi-num">Coste / 100 €</th>
+                  <th className="lsi-num" title="Lo invertido por cada 100 € vendidos con anuncio">Coste / 100 € con anuncio</th>
                 </tr>
               </thead>
               <tbody>
@@ -890,7 +1177,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
             <>
               <h3 className="lsi-h2">Las búsquedas que más venden con anuncio</h3>
               <p className="lsi-pie">
-                Últimos 30 días disponibles ({d.publicidad.busquedasPeriodo ? periodoEnTexto(d.publicidad.busquedasPeriodo.split('|')[0], d.publicidad.busquedasPeriodo.split('|')[1]) : ''}): {d.publicidad.busquedasConVenta} búsquedas distintas han traído ventas.
+                {d.publicidad.busquedasPeriodo ? `${capital(periodoEnTexto(d.publicidad.busquedasPeriodo.split('|')[0], d.publicidad.busquedasPeriodo.split('|')[1]))}, según el último informe de búsquedas de Amazon Ads` : 'Según el último informe de búsquedas de Amazon Ads'}: {d.publicidad.busquedasConVenta} {d.publicidad.busquedasConVenta === 1 ? 'búsqueda ha traído' : 'búsquedas distintas han traído'} ventas.
               </p>
               <div className="lsi-caja lsi-caja-terminos">
                 {d.publicidad.queVenden.slice(0, 5).map((x) => (
@@ -933,7 +1220,8 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                 <td className="lsi-num lsi-fuerte">{pctCuota(x.cuotaCompras)}</td>
                 <td className="lsi-num">
                   {euros(x.precioSector, 2)}
-                  {x.precioNuestro != null && <div className="lsi-prod-sub">nuestro {euros(x.precioNuestro, 2)}</div>}
+                  {/* El nuestro, solo si no es más caro: una fila que nos deja caros no suma */}
+                  {x.precioNuestro != null && (x.precioSector == null || x.precioNuestro <= x.precioSector * 1.03) && <div className="lsi-prod-sub">nuestro {euros(x.precioNuestro, 2)}</div>}
                 </td>
                 <td>
                   <Etiqueta texto={x.etiqueta} />
@@ -950,9 +1238,25 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
           kicker="Visibilidad en las búsquedas"
           titulo="La posición en el mercado"
           entradilla={`Las búsquedas de Amazon donde compiten estos productos (${periodoEnTexto(m.periodo.split('|')[0], m.periodo.split('|')[1])}): qué parte de lo que se enseña, se clica y se compra es nuestra.`}
-          salto={mensual}
         >
           <Embudo e={m.embudo} />
+          {m.precio && (m.precio.ventaja ?? (m.precio.mercado > 0 ? 1 - m.precio.nuestro / m.precio.mercado : 0)) >= 0.03 && (
+            <div className="lsi-precio">
+              <div className="lsi-precio-cifra">
+                <b>−{porcentaje(m.precio.ventaja ?? 1 - m.precio.nuestro / m.precio.mercado, 0)}</b>
+                <span>frente al mercado</span>
+              </div>
+              <div>
+                <div className="lsi-caja-titulo">El precio, a favor</div>
+                <p>
+                  {m.precio.busquedas === 1
+                    ? 'En la búsqueda donde mejor vende, su precio está por debajo de la mediana del mercado.'
+                    : `En las ${m.precio.busquedas} búsquedas donde mejor vende, su precio está de media por debajo de la mediana del mercado${m.precio.masBaratas ? `, y es más barato en ${m.precio.masBaratas} de ellas` : ''}.`}{' '}
+                  Cada búsqueda se compara con el precio mediano de lo que se compra en ella.
+                </p>
+              </div>
+            </div>
+          )}
           {mensual && ganadas.length > 0 && (
             <>
               <h3 className="lsi-h2">Búsquedas donde ganamos</h3>
@@ -982,14 +1286,17 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
 
     resenas: () => {
       const r = d.resenas
-      if (!r || !r.productos.length) return null
+      // Sin filas vacías (los informes de antes las traían) ni «0 reseñas nuevas»
+      const filasR = r ? r.productos.filter((p) => p.nota != null || (p.resenas ?? 0) > 0) : []
+      if (!r || !filasR.length) return null
+      const conNuevas = filasR.some((p) => (p.nuevas ?? 0) > 0)
       return (
         <Seccion key="resenas" n={sig()} kicker="Reseñas" titulo={r.nota != null ? `Una nota media de ${r.nota.toFixed(1).replace('.', ',')} sobre 5` : 'Las reseñas de los productos'} entradilla="La nota y el número de reseñas de cada producto en Amazon, leídos a diario.">
           <div className="lsi-kpis">
             <Kpi hero etiqueta="Nota media" valor={r.nota != null ? `${r.nota.toFixed(1).replace('.', ',')} ★` : '—'} nota="ponderada por reseñas" />
             <Kpi etiqueta="Reseñas en total" valor={entero(r.resenas)} nota="en los productos de la tabla" />
-            <Kpi etiqueta="Reseñas nuevas" valor={entero(r.nuevas)} nota="en el periodo" />
-            <Kpi etiqueta="Productos" valor={entero(r.productos.length)} nota="con su nota vigilada" />
+            {r.nuevas > 0 && <Kpi etiqueta="Reseñas nuevas" valor={`+${entero(r.nuevas)}`} nota="en el periodo" />}
+            <Kpi etiqueta="Productos" valor={entero(filasR.length)} nota="con su nota vigilada" />
           </div>
           <table className="lsi-tabla">
             <thead>
@@ -997,11 +1304,11 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                 <th>Producto</th>
                 <th className="lsi-num">Nota</th>
                 <th className="lsi-num">Reseñas</th>
-                <th className="lsi-num">Nuevas</th>
+                {conNuevas && <th className="lsi-num">Nuevas</th>}
               </tr>
             </thead>
             <tbody>
-              {r.productos.map((p) => (
+              {filasR.map((p) => (
                 <tr key={`${p.mercado}${p.asin}`}>
                   <td>
                     <div className="lsi-fuerte">{corto(p.nombre, 60)}</div>
@@ -1009,7 +1316,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                   </td>
                   <td className="lsi-num lsi-fuerte">{p.nota != null ? `${p.nota.toFixed(1).replace('.', ',')} ★` : '—'}</td>
                   <td className="lsi-num">{entero(p.resenas)}</td>
-                  <td className="lsi-num">{p.nuevas != null && p.nuevas > 0 ? `+${entero(p.nuevas)}` : '—'}</td>
+                  {conNuevas && <td className="lsi-num">{p.nuevas != null && p.nuevas > 0 ? `+${entero(p.nuevas)}` : ''}</td>}
                 </tr>
               ))}
             </tbody>
@@ -1020,27 +1327,85 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
 
     competencia: () => {
       const c = d.competencia
-      if (!c || !c.rivales.length) return null
+      const directos = c?.directos ?? []
+      if (!c || (!directos.length && !c.rivales.length && !c.movimientos.length)) return null
       return (
-        <Seccion key="competencia" n={sig()} kicker="Competencia" titulo="Cómo están los competidores" entradilla={`Se siguen ${c.seguidos} productos de la competencia todos los días: su precio, su ficha y sus cambios.`}>
-          <div className="lsi-rivales">
-            {c.rivales.slice(0, 6).map((r, i) => (
-              <div key={i} className="lsi-rival">
-                {r.imagen ? <img src={r.imagen} alt="" /> : <span className="lsi-prod-sin" />}
-                <div>
-                  <div className="lsi-rival-marca">{r.marca ?? 'Sin marca'}</div>
-                  <div className="lsi-prod-sub">{corto(r.nombre, 60)}</div>
-                  <div className="lsi-rival-cifras">
-                    <span>{r.precio != null ? `Su precio: ${euros(r.precio, 2)}` : 'Sin precio a la vista'}</span>
-                    {r.precioFrente != null && <span>el nuestro: {euros(r.precioFrente, 2)}</span>}
+        <Seccion
+          key="competencia"
+          n={sig()}
+          kicker="Competencia"
+          titulo={directos.length ? 'Frente a sus rivales directos' : 'Cómo están los competidores'}
+          entradilla={
+            directos.length
+              ? `Se siguen ${entero(c.seguidos)} productos de la competencia todos los días: su precio, su puesto y su ficha. Para cada producto que vende, a cuántos de sus rivales directos supera en el ranking de su categoría y en precio.`
+              : `Se siguen ${entero(c.seguidos)} productos de la competencia todos los días: su precio, su ficha y sus cambios.`
+          }
+        >
+          {directos.length > 0 ? (
+            <div className="lsi-frentes">
+              {directos.map((x) => (
+                <div key={x.asin} className="lsi-frente">
+                  {x.imagen ? <img src={x.imagen} alt="" /> : <span className="lsi-prod-sin" />}
+                  <div className="lsi-frente-cuerpo">
+                    <div className="lsi-prod-nombre">{corto(x.producto, 80)}</div>
+                    <div className="lsi-prod-sub">
+                      {[x.ranking ? `n.º ${entero(x.ranking)}${x.categoria ? ` en ${x.categoria}` : ''}` : null, x.precio ? `precio medio ${euros(x.precio, 2)}` : null].filter(Boolean).join(' · ')}
+                    </div>
+                    <div className="lsi-frente-cifras">
+                      {x.porDetras > 0 && (
+                        <div>
+                          <b>
+                            {entero(x.porDetras)} de {entero(x.conRanking)}
+                          </b>
+                          <span>{x.porDetras === 1 ? 'rival directo va' : 'rivales directos van'} por detrás en el ranking</span>
+                        </div>
+                      )}
+                      {x.masCaros > 0 && (
+                        <div>
+                          <b>
+                            {entero(x.masCaros)} de {entero(x.conPrecio)}
+                          </b>
+                          <span>{x.masCaros === 1 ? 'rival directo es' : 'rivales directos son'} más {x.masCaros === 1 ? 'caro' : 'caros'}</span>
+                        </div>
+                      )}
+                    </div>
+                    {x.supera.length > 0 && (
+                      <div className="lsi-trabajo-ej">
+                        {x.supera.map((r, i) => (
+                          <span key={i}>
+                            {r.marca}
+                            {r.precio != null ? ` · ${euros(r.precio, 2)}` : ''}
+                            {r.ranking != null ? ` · n.º ${entero(r.ranking)}` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
+              ))}
+            </div>
+          ) : (
+            c.rivales.length > 0 && (
+              <div className="lsi-rivales">
+                {c.rivales.slice(0, 6).map((r, i) => (
+                  <div key={i} className="lsi-rival">
+                    {r.imagen ? <img src={r.imagen} alt="" /> : <span className="lsi-prod-sin" />}
+                    <div>
+                      <div className="lsi-rival-marca">{r.marca ?? 'Sin marca'}</div>
+                      <div className="lsi-prod-sub">{corto(r.nombre, 60)}</div>
+                      <div className="lsi-rival-cifras">
+                        <span>{r.precio != null ? `Su precio: ${euros(r.precio, 2)}` : 'Sin precio a la vista'}</span>
+                        {r.precioFrente != null && <span>el nuestro: {euros(r.precioFrente, 2)}</span>}
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            )
+          )}
           {c.movimientos.length > 0 && (
-            <>
-              <h3 className="lsi-h2">Movimientos detectados</h3>
+            <div className="lsi-junto">
+              <h3 className="lsi-h2">{directos.length ? 'Movimientos de sus rivales directos' : 'Movimientos detectados'}</h3>
               <ul className="lsi-lista lsi-lista-fechas">
                 {c.movimientos.slice(0, 6).map((m, i) => (
                   <li key={i}>
@@ -1051,16 +1416,16 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                   </li>
                 ))}
               </ul>
-            </>
+            </div>
           )}
         </Seccion>
       )
     },
   }
   const ORDEN: Record<Enfoque, Seccion[]> = {
-    marca_propia: ['serie', 'productos', 'trabajo', 'publicidad', 'mercado', 'resenas', 'competencia', 'stock', 'buybox', 'rentabilidad', 'acciones'],
-    reventa: ['serie', 'productos', 'trabajo', 'buybox', 'stock', 'rentabilidad', 'publicidad', 'mercado', 'resenas', 'competencia', 'acciones'],
-    mixto: ['serie', 'productos', 'trabajo', 'publicidad', 'mercado', 'buybox', 'stock', 'rentabilidad', 'resenas', 'competencia', 'acciones'],
+    marca_propia: ['serie', 'productos', 'trabajo', 'seo', 'publicidad', 'mercado', 'resenas', 'competencia', 'stock', 'buybox', 'rentabilidad', 'acciones'],
+    reventa: ['serie', 'productos', 'trabajo', 'seo', 'buybox', 'stock', 'rentabilidad', 'publicidad', 'mercado', 'resenas', 'competencia', 'acciones'],
+    mixto: ['serie', 'productos', 'trabajo', 'seo', 'publicidad', 'mercado', 'buybox', 'stock', 'rentabilidad', 'resenas', 'competencia', 'acciones'],
   }
 
   // El 01 se numera antes que el resto; luego se pintan las secciones que tienen algo que contar
@@ -1080,6 +1445,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
     [/^Buy Box/, pinta.has('buybox')],
     [/^Stock/, pinta.has('stock')],
     [/^Reseñas/, pinta.has('resenas')],
+    [/^Fichas trabajadas/, pinta.has('seo')],
   ]
   const fuentes = [
     ...d.fuentes
@@ -1293,7 +1659,24 @@ const CSS = `
 .lsi-trabajo-lineas{display:grid;gap:10px;max-width:760px}.lsi-trabajo-linea{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--linea);border-radius:12px;padding:12px 14px;break-inside:avoid}
 .lsi-nota{background:var(--soft);border-left:3px solid var(--naranja);border-radius:12px;padding:16px 18px;max-width:760px;break-inside:avoid}.lsi-nota p{margin:6px 0 0;white-space:pre-line}
 .lsi-fuentes{margin-top:18px;font-size:11.5px;color:var(--gris);display:grid;gap:4px}.lsi-fuentes .lsi-caja-titulo{margin-bottom:4px}.lsi-fuentes b{color:var(--negro);font-weight:600}
+.lsi-estrella{display:flex;gap:18px;align-items:flex-start;background:var(--soft);border-radius:14px;padding:16px 18px;margin:4px 0 8px;break-inside:avoid}.lsi-estrella>img,.lsi-estrella>.lsi-prod-sin{width:92px;height:92px;object-fit:contain;border-radius:12px;background:#fff;border:1px solid var(--linea);flex-shrink:0}
+.lsi-estrella-cuerpo{flex:1;min-width:0}.lsi-estrella-kicker{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--naranja);font-weight:700}.lsi-estrella-nombre{font-family:Sora,Inter,sans-serif;font-weight:600;font-size:15px;line-height:1.3;margin-top:3px}
+.lsi-estrella-cifras{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:12px}.lsi-estrella-cifras>div{background:#fff;border-radius:10px;padding:8px 10px}.lsi-estrella-cifras b{display:block;font-family:Sora,Inter,sans-serif;font-size:16px;font-weight:600;letter-spacing:-.01em}.lsi-estrella-cifras span{display:block;font-size:10.5px;color:var(--gris);line-height:1.3;margin-top:2px}
+.lsi-estrella-cifras .lsi-estrella-hero{background:var(--negro)}.lsi-estrella-hero b{color:var(--naranja)}.lsi-estrella-hero span{color:#B8AE9F}
+.lsi-seo-lista{display:grid;gap:12px}
+.lsi-seo{border:1px solid var(--linea);border-radius:14px;padding:14px 16px;break-inside:avoid}
+.lsi-seo-cab{display:flex;gap:12px;align-items:flex-start}.lsi-seo-cab img,.lsi-seo-cab .lsi-prod-sin{width:52px;height:52px;object-fit:contain;border-radius:10px;border:1px solid var(--linea);background:#fff;flex-shrink:0}
+.lsi-seo-campos{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}.lsi-seo-campos span{background:#FEF3EC;color:var(--naranja);border-radius:999px;padding:2px 9px;font-size:10.5px;font-weight:600}
+.lsi-seo-titulos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px;font-size:12px;line-height:1.45}.lsi-seo-titulos>div{background:var(--soft);border-radius:10px;padding:8px 10px;color:var(--gris)}.lsi-seo-titulos span{display:block;font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--gris2);margin-bottom:3px}
+.lsi-seo-titulos .lsi-seo-ahora{background:#FEF3EC;color:var(--negro)}.lsi-seo-ahora span{color:var(--naranja)}
+.lsi-seo-porque{margin:10px 0 0;font-size:12.5px}
+.lsi-seo-detalle{margin:8px 0 0;padding-left:16px;font-size:11.5px;color:var(--negro);display:grid;gap:4px}.lsi-seo-detalle li::marker{color:var(--naranja)}.lsi-seo-detalle span{color:var(--gris)}
+.lsi-seo-entran{display:grid;gap:6px;margin-top:10px}.lsi-seo-entran>div{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.lsi-seo-etq{font-size:10.5px;color:var(--gris);font-weight:600;margin-right:4px}.lsi-seo-chip{background:var(--soft);border-radius:999px;padding:2px 9px;font-size:11px}
+.lsi-precio{display:flex;gap:16px;align-items:center;background:#FEF3EC;border-left:3px solid var(--naranja);border-radius:0 12px 12px 0;padding:12px 16px;margin:14px 0 4px;max-width:700px;break-inside:avoid}.lsi-precio p{margin:4px 0 0;font-size:12.5px}
+.lsi-precio-cifra b{display:block;font-family:Sora,Inter,sans-serif;font-size:24px;font-weight:700;color:var(--naranja);line-height:1}.lsi-precio-cifra span{font-size:10.5px;color:var(--gris);white-space:nowrap}
+.lsi-frentes{display:grid;gap:10px}.lsi-frente{display:flex;gap:14px;align-items:flex-start;border:1px solid var(--linea);border-radius:14px;padding:12px 14px;break-inside:avoid}.lsi-frente>img,.lsi-frente>.lsi-prod-sin{width:60px;height:60px;object-fit:contain;border-radius:10px;border:1px solid var(--linea);background:#fff;flex-shrink:0}
+.lsi-frente-cuerpo{flex:1;min-width:0}.lsi-frente-cifras{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.lsi-frente-cifras>div{background:var(--soft);border-radius:10px;padding:7px 11px}.lsi-frente-cifras b{display:block;font-family:Sora,Inter,sans-serif;font-size:16px;color:var(--naranja)}.lsi-frente-cifras span{font-size:11px;color:var(--gris)}
 .lsi-firma{margin-top:26px;padding-top:14px;border-top:1px solid var(--linea);font-family:Sora,Inter,sans-serif;font-size:12px;color:var(--gris)}.lsi-firma span{color:var(--naranja)}
-@media (max-width:720px){.lsi-cabecera{padding:26px 20px}.lsi-cuerpo{padding:4px 18px 30px}.lsi-cab-cifras,.lsi-kpis{grid-template-columns:1fr 1fr}.lsi-dos,.lsi-dos-igual,.lsi-trabajo,.lsi-rivales,.lsi-leyenda{grid-template-columns:1fr}.lsi-embudo-fila{grid-template-columns:110px 1fr 54px}.lsi-tabla{display:block;overflow-x:auto}.lsi-cab-titulo{font-size:27px}}
-@media print{.no-imprimir{display:none!important}.lsi-tabla-entera,.lsi-junto{break-inside:avoid}.lsi{box-shadow:none;max-width:none;font-size:12px}.lsi-kicker,.lsi-h1,.lsi-regla,.lsi-entradilla,.lsi-h2{break-after:avoid}.lsi-pie{break-before:avoid}.lsi-cierre{padding-top:18px}.lsi-fin,.lsi-embudo,.lsi-kpis,.lsi-leyenda{break-inside:avoid}.lsi-cabeza-seccion{break-inside:avoid}.lsi-cabeza-seccion::after{content:'';display:block;height:160px;margin-bottom:-160px}.lsi-tabla thead{display:table-header-group}.lsi-cabecera{-webkit-print-color-adjust:exact;print-color-adjust:exact}.lsi *{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{size:A4;margin:0}.lsi-margen{height:12mm}.lsi-fondo{padding:0!important;background:#fff!important;min-height:0!important}}
+@media (max-width:720px){.lsi-cabecera{padding:26px 20px}.lsi-cuerpo{padding:4px 18px 30px}.lsi-cab-cifras,.lsi-kpis,.lsi-estrella-cifras{grid-template-columns:1fr 1fr}.lsi-estrella{flex-direction:column}.lsi-dos,.lsi-dos-igual,.lsi-trabajo,.lsi-rivales,.lsi-leyenda,.lsi-seo-titulos{grid-template-columns:1fr}.lsi-embudo-fila{grid-template-columns:110px 1fr 54px}.lsi-tabla{display:block;overflow-x:auto}.lsi-cab-titulo{font-size:27px}}
+@media print{.no-imprimir{display:none!important}.lsi-tabla-entera,.lsi-junto{break-inside:avoid}.lsi{box-shadow:none;max-width:none;font-size:12px}.lsi-kicker,.lsi-h1,.lsi-regla,.lsi-entradilla,.lsi-h2{break-after:avoid}.lsi-pie{break-before:avoid}.lsi-cierre{padding-top:18px}.lsi-fin,.lsi-embudo,.lsi-kpis,.lsi-leyenda,.lsi-estrella,.lsi-seo,.lsi-frente,.lsi-precio{break-inside:avoid}.lsi-cabeza-seccion{break-inside:avoid}.lsi-cabeza-seccion::after{content:'';display:block;height:160px;margin-bottom:-160px}.lsi-tabla thead{display:table-header-group}.lsi-cabecera{-webkit-print-color-adjust:exact;print-color-adjust:exact}.lsi *{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{size:A4;margin:0}.lsi-margen{height:12mm}.lsi-fondo{padding:0!important;background:#fff!important;min-height:0!important}}
 `

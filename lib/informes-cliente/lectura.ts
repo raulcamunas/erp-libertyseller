@@ -8,7 +8,7 @@
  *   · Nada que abra preguntas innecesarias: sin «lo que señalan los datos» ni avisos (se quitaron el 4 dic 2026).
  *   · Sin jerga: ni ACoS, ni TACOS, ni «negativizar», ni nombres de campaña internos.
  */
-import { acosDe, entero, euros, motorDePrecios, porcentaje, variacion, mesLargo, type InformeCliente } from './tipos'
+import { acosDe, diasEspeciales, entero, euros, fecha, motorDePrecios, porcentaje, variacion, mesLargo, type InformeCliente } from './tipos'
 
 const pctAbs = (v: number | null) => (v == null ? '—' : porcentaje(Math.abs(v), 0))
 const lista = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`)
@@ -43,8 +43,12 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
 
   /* ---------- titular: siempre con lo que suma ---------- */
   // Las optimizaciones son lo que se cambia en la cuenta; los envíos a Amazon se cuentan aparte (no son «optimizaciones de la publicidad»)
-  const optimizaciones = d.trabajo.hecho.filter((h) => h.clave !== 'envios')
+  // Ni el montaje de campañas nuevas (ponerlas en marcha no es optimizarlas: 10 dic 2026, mensual de Solter con «260 optimizaciones»)
+  const optimizaciones = d.trabajo.hecho.filter((h) => h.clave !== 'envios' && h.clave !== 'montaje')
   const envios = d.trabajo.hecho.find((h) => h.clave === 'envios') ?? null
+  const montaje = d.trabajo.hecho.find((h) => h.clave === 'montaje' && h.cantidad > 0) ?? null
+  const montajeTxt = montaje ? (montaje.desglose?.[0]?.match(/campañas? para/) ? montaje.desglose[0].replace(/^(\d[\d.]*) (campañas?) para/, (_, k: string, c: string) => `${k} ${c} ${c === 'campaña' ? 'nueva' : 'nuevas'} para`) : `${entero(montaje.cantidad)} ${montaje.cantidad === 1 ? 'campaña nueva' : 'campañas nuevas'}`) : null
+  const nFichas = d.seo?.productos ?? new Set(d.trabajo.fichas.map((f) => f.asin)).size
   const n = optimizaciones.reduce((t, h) => t + h.cantidad, 0)
   const reventa = d.enfoque === 'reventa' || d.enfoque === 'mixto'
   const donde = reventa ? 'en la cuenta' : 'en la publicidad'
@@ -67,6 +71,7 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
   const puntos: string[] = []
 
   // 1 · El trabajo, lo primero
+  const ademas = [montajeTxt ? `ha puesto en marcha ${montajeTxt}` : null, nFichas ? `ha actualizado ${nFichas} ${nFichas === 1 ? 'ficha' : 'fichas'}` : null].filter((x): x is string => Boolean(x))
   if (n > 0) {
     // Los bloques (7 dic 2026) traen su desglose («312 búsquedas excluidas», «7 pujas bajadas»): hasta cuatro líneas, de lo más numeroso
     const partes = [...optimizaciones]
@@ -75,9 +80,9 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
       .slice(0, 4)
     const ahorro = optimizaciones.find((h) => h.ahorro != null)?.ahorro ?? null
     puntos.push(
-      `Liberty Seller ha ${reventa ? 'vigilado la cuenta' : 'analizado la publicidad'} a diario y ha aplicado ${n} ${n === 1 ? 'optimización' : 'optimizaciones'}${partes.length ? `: ${lista(partes)}` : ''}${d.trabajo.fichas.length ? `, además de actualizar ${d.trabajo.fichas.length} ${d.trabajo.fichas.length === 1 ? 'ficha' : 'fichas'}` : ''}.${ahorro ? ` Solo con las búsquedas excluidas se dejan de gastar unos ${euros(ahorro)} cada dos semanas en clics que no vendían.` : ''}`,
+      `Liberty Seller ha ${reventa ? 'vigilado la cuenta' : 'analizado la publicidad'} a diario y ha aplicado ${n} ${n === 1 ? 'optimización' : 'optimizaciones'}${partes.length ? ` (${lista(partes)})` : ''}${ademas.length ? `; además, ${lista(ademas)}` : ''}.${ahorro ? ` Las búsquedas excluidas habían gastado ${euros(ahorro)} en el mes anterior sin traer ninguna venta: ese dinero queda para lo que vende.` : ''}`,
     )
-  }
+  } else if (ademas.length) puntos.push(`Liberty Seller ${lista(ademas)}.`)
   // Sin optimizaciones no se dice nada: «no ha hecho falta aplicar cambios» suena a que no se ha hecho nada (Raúl, 7 dic 2026: «la 1 no la ponemos»)
   if (envios && envios.cantidad > 0)
     puntos.push(`${envios.cantidad === 1 ? 'Ha salido 1 envío' : `Han salido ${envios.cantidad} envíos`} a los almacenes de Amazon${envios.desglose?.length ? ` (${envios.desglose[0]})` : ''}.`)
@@ -88,8 +93,42 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
   if (e && e.impresiones.sector > 0 && e.compras.sector > 0) {
     const ci = e.impresiones.nuestro / e.impresiones.sector
     const cc = e.compras.nuestro / e.compras.sector
+    // «El producto» solo si hay uno: con un catálogo, son los productos de la marca (Solter, 10 dic 2026)
+    const varios = d.negocio.productos.filter((p) => p.ventas > 0).length > 1
     if (ci > 0 && cc > ci * 1.3)
-      logros.push({ peso: 90, texto: `En las búsquedas de su sector, el producto se lleva el ${porcentaje(cc)} de las compras con el ${porcentaje(ci)} de lo que se enseña: quien lo ve, lo compra ${(cc / ci).toFixed(1).replace('.', ',')} veces más que la media del mercado.` })
+      logros.push({
+        peso: 90,
+        texto: varios
+          ? `En las búsquedas de su sector, los productos de ${d.cliente} se llevan el ${porcentaje(cc)} de las compras con el ${porcentaje(ci)} de lo que se enseña: quien los ve, los compra ${(cc / ci).toFixed(1).replace('.', ',')} veces más que la media del mercado.`
+          : `En las búsquedas de su sector, el producto se lleva el ${porcentaje(cc)} de las compras con el ${porcentaje(ci)} de lo que se enseña: quien lo ve, lo compra ${(cc / ci).toFixed(1).replace('.', ',')} veces más que la media del mercado.`,
+      })
+  }
+  // El precio como argumento: más barato que el mercado donde mejor vende
+  const pm = d.mercado?.precio
+  const ventaja = pm ? (pm.ventaja ?? (pm.mercado > 0 ? 1 - pm.nuestro / pm.mercado : 0)) : 0
+  if (pm && ventaja >= 0.03)
+    logros.push({
+      peso: 78,
+      texto:
+        pm.busquedas === 1
+          ? `En la búsqueda donde mejor vende, su precio está un ${porcentaje(ventaja, 0)} por debajo de la mediana del mercado.`
+          : `En las ${pm.busquedas} búsquedas donde mejor vende, su precio está de media un ${porcentaje(ventaja, 0)} por debajo de la mediana del mercado${pm.masBaratas ? ` (más barato en ${pm.masBaratas} de ellas)` : ''}.`,
+    })
+  // El contexto del mes: el mejor día, y si cae en Black Friday o Cyber Monday, se dice
+  const dias = d.negocio.diario.filter((x) => x.ventas > 0)
+  const mejorDia = dias.reduce<(typeof dias)[number] | null>((m, x) => (!m || x.ventas > m.ventas ? x : m), null)
+  const mediaDia = d.dias > 0 ? a.ventas / d.dias : 0
+  if (mejorDia && d.dias >= 7 && mediaDia > 0 && mejorDia.ventas >= mediaDia * 1.8) {
+    const especial = diasEspeciales(d.desde, d.hasta).find((x) => x.dia === mejorDia.dia)
+    logros.push({ peso: 58, texto: `El mejor día fue el ${fecha(mejorDia.dia)}${especial ? ` (${especial.nombre})` : ''}, con ${euros(mejorDia.ventas)} vendidos: ${(mejorDia.ventas / mediaDia).toFixed(1).replace('.', ',')} veces la media diaria.` })
+  }
+  // SEO: una ficha trabajada que ya ha dado resultado
+  const medida = [...(d.seo?.fichas ?? []).filter((f) => f.resultado).map((f) => ({ producto: f.producto, texto: f.resultado! })), ...(d.seo?.medidas ?? [])][0]
+  if (medida) {
+    const nombre = medida.producto.replace(/ · [^·]+$/, '')
+    // «de 1,2 a 2,0 unidades al día…» (las unidades) lleva verbo; la frase de Brand Analytics ya lo trae
+    const t = /^de /.test(medida.texto) ? `pasa ${medida.texto}` : `${medida.texto.charAt(0).toLowerCase()}${medida.texto.slice(1)}`
+    logros.push({ peso: 72, texto: `Tras actualizar la ficha de «${nombre.length > 50 ? `${nombre.slice(0, 49).trim()}…` : nombre}», ${t.replace(/\.?$/, '.')}` })
   }
   const acA = acosDe(pa)
   const acB = acosDe(pb)

@@ -10,8 +10,12 @@
  */
 import { createServiceClient } from '@/lib/supabase/service'
 import { cuentasDeCliente } from '@/lib/ads/cuenta'
-import { consultasGuardadas, cuentasSeoDeClientes } from '@/lib/seo/datos'
+import { consultasGuardadas, cuentasSeoDeClientes, historialDeConsultas, type ConsultaHistorica } from '@/lib/seo/datos'
 import { diagnosticarTodas } from '@/lib/seo/embudo'
+import { resultadoDelCambio, type ResultadoDelCambio } from '@/lib/seo/resultado-cambio'
+import { sinVentasPorAsin } from '@/lib/seo/sin-stock-servidor'
+import type { TramoSinVentas } from '@/lib/seo/sin-stock'
+import type { TextosFicha } from '@/lib/seo/edicion'
 import { costesDelPanel, cuentasDelPanel, filasDelPanel, productosDelPanel, sesionesDelPanel } from '@/lib/ventas/panel-servidor'
 import { sumarTotales, totalizar, type FilaPanel, type Totales } from '@/lib/ventas/panel'
 import { AMAZON_MARKETPLACES } from '@/lib/types/amazon'
@@ -19,6 +23,7 @@ import { construirLectura } from './lectura'
 import { datosReventa, type BuyBoxPorSku } from './reventa-servidor'
 import { NOMBRE_ACCION, desgloseDe, tipoDeCampana, type TipoAccion } from './acciones'
 import { leerAcciones } from './acciones-servidor'
+import { ahorroDeExclusiones, precioFrenteAlMercado, seoSinCambio, textoSeoParaCliente, textoDeSeo, textoDelResultadoSeo } from './calculos'
 import {
   DIAS,
   esMesNatural,
@@ -28,6 +33,8 @@ import {
   type CifrasNegocio,
   type CifrasPublicidad,
   type Embudo,
+  type FichaTrabajada,
+  type FrenteARivales,
   type InformeCliente,
   type Mercado,
   type MovimientoRival,
@@ -132,37 +139,34 @@ const BLOQUES: Array<{ clave: string; titulo: string; singular: string; porque: 
   },
   {
     clave: 'captacion',
-    titulo: 'Búsquedas nuevas captadas',
-    singular: 'búsqueda nueva captada',
-    porque: 'Palabras clave y fichas de la competencia nuevas, y las búsquedas que ya venden pasan a tener su propia campaña',
-    // También el montaje (grupos, anuncios) y las exclusiones que ordenan las campañas nuevas: así la cifra de optimizaciones es la misma que la del desglose de acciones
-    tipos: ['promovida', 'keyword-nueva', 'producto-nuevo', 'campana-nueva', 'segmentacion', 'negativa-orden', 'estructura'],
+    titulo: 'Búsquedas y competidores nuevos',
+    singular: 'búsqueda o competidor nuevo',
+    porque: 'Palabras clave y fichas de la competencia nuevas en las campañas, y las búsquedas que ya venden pasan a tener su propia campaña',
+    tipos: ['promovida', 'keyword-nueva', 'producto-nuevo', 'segmentacion'],
+  },
+  /**
+   * EL MONTAJE DE CAMPAÑAS NUEVAS, aparte (10 dic 2026, revisión del mensual de Solter): los grupos, los anuncios, la segmentación automática y la activación de una
+   * campaña recién creada son ponerla en marcha, no optimizarla. Contados como optimizaciones inflaban la cifra («260 optimizaciones» con 112 grupos y anuncios).
+   * La tarjeta cuenta CAMPAÑAS (no acciones) y su resultado es lo que han vendido desde que arrancaron; ese dinero ya no se cuenta en ningún otro bloque.
+   */
+  {
+    clave: 'montaje',
+    titulo: 'Campañas nuevas en marcha',
+    singular: 'campaña nueva en marcha',
+    porque: 'Cada producto recibe su estructura de campañas: búsquedas exactas, amplias, automáticas y en fichas de la competencia, con su presupuesto y las exclusiones que evitan que compitan entre sí',
+    tipos: ['campana-nueva', 'estructura', 'negativa-orden'],
   },
 ]
+
+/** Tipos que, en una campaña creada en el periodo y en sus dos primeros días, son parte de ponerla en marcha (no una optimización) */
+const DEL_ARRANQUE: ReadonlySet<TipoAccion> = new Set(['activa', 'segmentacion', 'keyword-nueva', 'producto-nuevo'])
 
 interface Medida { dias: number; clics: number; gasto: number; ventas: number; pedidos: number }
 interface EfectoFila { clase: string; antes: { unidad?: Medida } | null; provisional: { metricas?: Medida | null } | null; despues: { metricas?: Medida | null } | null }
 
-/** Lo que se habían gastado sin vender las búsquedas excluidas en las dos semanas anteriores */
-function ahorroDeExclusiones(efectos: readonly EfectoFila[]): number | null {
-  const g = efectos
-    .filter((e) => e.clase === 'negativizar')
-    .map((e) => e.antes?.unidad)
-    .filter((u): u is Medida => Boolean(u && u.pedidos === 0))
-    .reduce((a, u) => a + u.gasto, 0)
-  return g >= 1 ? g : null
-}
-
 /** El resultado medido de un tipo de cambio, en una frase. Null si todavía no hay días suficientes */
 function resultadoDe(clase: string, efectos: readonly EfectoFila[]): string | null {
   const conClase = (cs: string[]) => efectos.filter((e) => cs.includes(e.clase))
-  if (clase === 'negativizar') {
-    const xs = conClase(['negativizar']).map((e) => e.antes?.unidad).filter((u): u is Medida => Boolean(u))
-    const sinVenta = xs.filter((u) => u.pedidos === 0)
-    const gasto = sinVenta.reduce((a, u) => a + u.gasto, 0)
-    if (gasto < 1) return null
-    return `Se dejan de gastar unos ${euros(gasto)} cada dos semanas en clics que no vendían: ese dinero queda para las búsquedas que sí venden.`
-  }
   if (clase === 'puja-baja') {
     const pares = conClase(['puja_bajar', 'puja_bajar_sin_pedidos'])
       // Solo la medición cerrada (14 días después): la provisional de 7 días cayó en Black Friday y no es comparable
@@ -218,6 +222,148 @@ export function resultadoDeFicha(serie: ReadonlyMap<string, number> | undefined,
   return `de ${f(antes)} a ${f(despues)} unidades al día en las tres semanas siguientes (+${Math.round((despues / antes - 1) * 100)} %)`
 }
 
+/* ------------------------------------------------------------------ */
+/* SEO: las fichas trabajadas                                          */
+/* ------------------------------------------------------------------ */
+
+const CAMPO_FICHA: Record<string, string> = { titulo: 'título', bullets: 'viñetas', highlights: 'aspectos destacados', backend: 'palabras clave ocultas', descripcion: 'descripción' }
+
+type Razonamiento = { resumen?: string; cambios?: Array<{ campo?: string; que?: string; porQue?: string }>; palabrasNuevas?: string[] }
+type EdicionLeida = { id: string; connection_id: string; asin: string; marketplace_id: string; campos: string[] | null; antes: Partial<TextosFicha> | null; despues: Partial<TextosFicha> | null; propuesta_id: string | null; created_at: string }
+
+/**
+ * LAS FICHAS TRABAJADAS EN SEO (Raúl, 10 dic 2026: «que chupe los cambios SEO hechos del módulo SEO, con sus explicaciones»). De seo_ediciones aplicadas:
+ *   · una tarjeta por producto (los cambios del mismo producto en el periodo se juntan: el título de antes del primero y el de después del último);
+ *   · el porqué, del razonamiento de la propuesta de la IA (seo_propuestas) o, en un cambio a mano, de las búsquedas que el cambio mete en la ficha;
+ *   · el resultado a las tres semanas con la misma vara que la pestaña «Cambios» de SEO (lib/seo/resultado-cambio.ts, Brand Analytics), solo si mejora.
+ * El mensual cuenta además cómo han ido las fichas cambiadas en las semanas de antes que ya se pueden medir.
+ */
+async function fichasTrabajadas(
+  s: ReturnType<typeof createServiceClient>,
+  conexiones: string[],
+  productos: ReadonlyMap<string, ProductoInforme>,
+  unidadesDia: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  desde: string,
+  hasta: string,
+  tipo: TipoInforme,
+): Promise<NonNullable<InformeCliente['seo']> | null> {
+  const mensual = tipo === 'mensual'
+  const inicio = masDias(desde, -35)
+  const ed = await todas<EdicionLeida>((i) =>
+    s
+      .from('seo_ediciones')
+      .select('id, connection_id, asin, marketplace_id, campos, antes, despues, propuesta_id, created_at')
+      .in('connection_id', conexiones)
+      .eq('estado', 'aplicada')
+      .gte('created_at', `${inicio}T00:00:00Z`)
+      .lt('created_at', `${masDias(hasta, 1)}T00:00:00Z`)
+      .order('created_at')
+      .range(i, i + 999),
+  )
+  if (!ed.some((e) => e.created_at.slice(0, 10) >= desde) && !mensual) return null
+  if (!ed.length) return null
+
+  const razon = new Map<string, Razonamiento>()
+  const ids = [...new Set(ed.map((e) => e.propuesta_id).filter((x): x is string => Boolean(x)))]
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data } = await s.from('seo_propuestas').select('id, razonamiento').in('id', ids.slice(i, i + 100))
+    for (const r of (data ?? []) as Array<{ id: string; razonamiento: Razonamiento | null }>) if (r.razonamiento) razon.set(r.id, r.razonamiento)
+  }
+
+  // Un grupo por producto: los cambios del periodo juntos; los de antes del periodo (solo el mensual los mide) aparte
+  const grupos = new Map<string, { periodo: boolean; eds: EdicionLeida[] }>()
+  for (const e of ed) {
+    const periodo = e.created_at.slice(0, 10) >= desde
+    if (!periodo && !mensual) continue
+    const k = `${e.connection_id}|${e.marketplace_id}|${e.asin}|${periodo ? 'p' : 'a'}`
+    const g = grupos.get(k) ?? { periodo, eds: [] }
+    g.eds.push(e)
+    grupos.set(k, g)
+  }
+
+  // Brand Analytics semanal de cada producto (solo hasta el final del periodo) y sus días sin venta (roturas de stock: lo que ensucia la medida)
+  const historial = new Map<string, ConsultaHistorica[]>()
+  const productosSeo = [...new Set([...grupos.keys()].map((k) => k.split('|').slice(0, 3).join('|')))]
+  for (let i = 0; i < productosSeo.length; i += 5)
+    await Promise.all(
+      productosSeo.slice(i, i + 5).map(async (k) => {
+        const [conn, mkt, asin] = k.split('|')
+        const filas = await historialDeConsultas(conn, mkt, { asin, semanas: 16 }).catch(() => [] as ConsultaHistorica[])
+        historial.set(k, filas.filter((f) => f.hasta <= hasta))
+      }),
+    )
+  const sinVentas = new Map<string, Record<string, TramoSinVentas[]>>()
+  for (const conn of new Set(productosSeo.map((k) => k.split('|')[0])))
+    sinVentas.set(conn, await sinVentasPorAsin(conn, productosSeo.filter((k) => k.startsWith(`${conn}|`)).map((k) => k.split('|')[2]), Date.parse(`${hasta}T23:59:59Z`)).catch(() => ({})))
+
+  const fichas: FichaTrabajada[] = []
+  const medidas: NonNullable<InformeCliente['seo']>['medidas'] = []
+  let cambios = 0
+  for (const [k, g] of grupos) {
+    const [conn, mkt, asin] = k.split('|')
+    const eds = g.eds
+    if (g.periodo) cambios += eds.length
+    const ultima = eds[eds.length - 1]
+    const fecha = ultima.created_at.slice(0, 10)
+    const antes = eds[0].antes ?? {}
+    const despues = eds.reduce<Partial<TextosFicha>>((a, e) => ({ ...a, ...(e.despues ?? {}) }), { ...antes })
+    const p = productos.get(`${mkt}|${asin}`)
+    const nombre = p?.nombre ?? despues.titulo ?? asin
+    // Los cambios del mismo producto con más de 3 días de diferencia son «otro cambio» (ensucian la medida); los de la misma tanda, no
+    const otros = ed.filter((e) => e.asin === asin && e.marketplace_id === mkt && Math.abs(Date.parse(e.created_at.slice(0, 10)) - Date.parse(fecha)) > 3 * DIA).map((e) => e.created_at.slice(0, 10))
+    let r: ResultadoDelCambio | null = null
+    const filas = historial.get(`${conn}|${mkt}|${asin}`) ?? []
+    if (filas.length)
+      try {
+        r = resultadoDelCambio({ asin, fecha, antes, despues, filas, sinVentas: sinVentas.get(conn)?.[asin] ?? null, otrosCambios: otros, hoy: hasta })
+      } catch {
+        r = null
+      }
+    const resultado = (r ? textoDelResultadoSeo(r) : null) ?? (mensual ? resultadoDeFicha(unidadesDia.get(`${mkt}|${asin}`), fecha, hasta) : null)
+    if (!g.periodo) {
+      if (resultado) medidas.push({ producto: `${nombre} · ${NOMBRE_MERCADO[mkt] ?? mkt}`, fecha, texto: resultado })
+      continue
+    }
+    const conRazon = [...eds].reverse().map((e) => (e.propuesta_id ? razon.get(e.propuesta_id) : undefined)).find(Boolean)
+    const entran = (r?.tocadas ?? [])
+      .filter((t) => t.cambio === 'entra')
+      .slice(0, 3)
+      .map((t) => ({ consulta: t.consulta, compras: t.comprasMercado > 0 ? Math.round(t.comprasMercado) : null, donde: t.donde }))
+    let porque = textoSeoParaCliente(conRazon?.resumen)
+    if (!porque && entran.length) {
+      const compras = entran.reduce((a, t) => a + (t.compras ?? 0), 0)
+      const dondeTxt = entran.some((t) => t.donde === 'titulo') ? 'El título' : 'La ficha'
+      porque = `${dondeTxt} recoge ahora ${entran.map((t) => `«${t.consulta}»`).join(entran.length === 2 ? ' y ' : ', ')}${compras >= 3 ? `, ${entran.length === 1 ? 'una búsqueda que mueve' : 'búsquedas que mueven'} unas ${entero(compras)} compras a la semana en Amazon` : ''}.`
+    }
+    const campos = [...new Set(eds.flatMap((e) => e.campos ?? []))]
+    const tituloCambia = campos.includes('titulo') && (antes.titulo ?? '').trim() !== (despues.titulo ?? '').trim()
+    fichas.push({
+      asin,
+      producto: nombre,
+      mercado: NOMBRE_MERCADO[mkt] ?? mkt,
+      imagen: p?.imagen ?? null,
+      fecha,
+      campos: campos.map((c) => CAMPO_FICHA[c] ?? c),
+      tituloAntes: tituloCambia ? (antes.titulo ?? null) : null,
+      tituloDespues: tituloCambia ? (despues.titulo ?? null) : null,
+      porque,
+      detalle: (conRazon?.cambios ?? [])
+        .map((c) => ({ campo: CAMPO_FICHA[c.campo ?? ''] ?? textoDeSeo(c.campo) ?? '', que: textoSeoParaCliente(c.que) ?? '', porQue: textoSeoParaCliente(c.porQue) }))
+        // Solo lo que cambia, y sin la cocina de la IA (si el «qué» se queda vacío al limpiarlo, la línea no sale)
+        .filter((c) => c.que && !seoSinCambio(c.que))
+        .slice(0, 5),
+      entran,
+      palabrasNuevas: (conRazon?.palabrasNuevas ?? []).filter((x) => typeof x === 'string' && x.trim()).slice(0, 8),
+      resultado,
+    })
+  }
+  if (!fichas.length && !medidas.length) return null
+  // Primero los productos que más venden
+  const ventasDe = (f: FichaTrabajada) => [...productos.values()].find((x) => x.asin === f.asin)?.ventas ?? 0
+  fichas.sort((a, b) => ventasDe(b) - ventasDe(a) || a.fecha.localeCompare(b.fecha))
+  return { fichas: fichas.slice(0, mensual ? 24 : 12), cambios, productos: fichas.length, medidas: medidas.slice(0, 6) }
+}
+
 /** Las reseñas de los productos (resenas_valoraciones, una foto al día de Keepa): nota, cuántas y cuántas nuevas en el periodo */
 async function resenasDe(s: ReturnType<typeof createServiceClient>, amazonClientId: string, prods: ReadonlyArray<[string, ProductoInforme]>, desde: string, hasta: string): Promise<ResenasInforme | null> {
   const asins = [...new Set(prods.map(([, p]) => p.asin.toUpperCase()))].slice(0, 300)
@@ -244,6 +390,8 @@ async function resenasDe(s: ReturnType<typeof createServiceClient>, amazonClient
     p.valoracion = nota
     p.numResenas = total
     p.resenasNuevas = nuevas
+    // Un producto sin nota ni reseñas no sale en la tabla: una fila de rayas no dice nada (Solter, noviembre 2026: 6 de 8 filas vacías)
+    if (nota == null && !(total && total > 0)) continue
     lista.push({ nombre: p.nombre, asin: p.asin, mercado: p.mercado, nota, resenas: total, nuevas })
   }
   if (!lista.length) return null
@@ -572,49 +720,104 @@ export async function informeCliente(
   const busquedasPeriodo = semanas.length ? `${semanas[0].split('|')[0]}|${semanas.at(-1)!.split('|')[1]}` : null
 
   /* ---------- trabajo hecho: el registro de cambios, traducido (lib/informes-cliente/acciones.ts) ---------- */
-  const { acciones, campanas } =
-    perfiles.length && (quiere('trabajo') || quiere('acciones')) ? await leerAcciones(anunciantes.map((a) => ({ id: a.id, pais: a.pais ? a.pais.toUpperCase() : null })), desde, hasta) : { acciones: [], campanas: [] }
+  const { acciones, campanas, campanaDe, exclusiones } =
+    perfiles.length && (quiere('trabajo') || quiere('acciones'))
+      ? await leerAcciones(anunciantes.map((a) => ({ id: a.id, pais: a.pais ? a.pais.toUpperCase() : null })), desde, hasta)
+      : { acciones: [], campanas: [], campanaDe: [], exclusiones: [] }
   const efectos = perfiles.length
     ? await todas<EfectoFila>((i) => s.from('ads_efectos').select('clase, antes, provisional, despues').in('perfil_id', perfiles).gte('aplicada_dia', desde).lte('aplicada_dia', hasta).range(i, i + 999))
     : []
-  /** Lo que han vendido por anuncio unas campañas desde que se tocaron (la primera vez en el periodo) hasta el final */
-  const vendidoDesde = (tipos: TipoAccion[]) => {
-    const primera = new Map<string, string>()
-    for (const x of campanas) if (tipos.includes(x.tipo) && (!primera.has(x.campaignId) || x.fecha < primera.get(x.campaignId)!)) primera.set(x.campaignId, x.fecha)
-    if (!primera.size) return 0
-    return filasAds.reduce((a, r) => {
-      const d = primera.get(String(r.campaign_id ?? ''))
-      return d && r.fecha >= d && r.fecha <= hasta ? a + n(r.ventas) : a
-    }, 0)
+  // Las campañas creadas en el periodo y el día en que se crearon
+  const nuevas = new Map<string, string>()
+  for (const x of campanas) if (x.tipo === 'campana-nueva' && (!nuevas.has(x.campaignId) || x.fecha < nuevas.get(x.campaignId)!)) nuevas.set(x.campaignId, x.fecha)
+  /** El bloque de cada acción: lo del arranque de una campaña nueva va al montaje aunque su tipo sea de otro bloque */
+  const bloqueDe = (i: number): string | null => {
+    const t = acciones[i].tipo
+    const cid = campanaDe[i]
+    const creada = cid ? nuevas.get(cid) : undefined
+    if (creada && DEL_ARRANQUE.has(t) && acciones[i].fecha <= masDias(creada, 2)) return 'montaje'
+    return BLOQUES.find((b) => b.tipos.includes(t))?.clave ?? null
   }
-  const cuentaTipos = new Map<TipoAccion, number>()
-  for (const x of acciones) cuentaTipos.set(x.tipo, (cuentaTipos.get(x.tipo) ?? 0) + 1)
+  const porBloque = new Map<string, number[]>()
+  acciones.forEach((_, i) => {
+    const b = bloqueDe(i)
+    if (b) porBloque.set(b, [...(porBloque.get(b) ?? []), i])
+  })
+  /** Lo que han vendido por anuncio unas campañas desde un día (cada campaña, su día) hasta el final. Cada campaña cuenta una sola vez */
+  const vendidoDesde = (desdeCampana: ReadonlyMap<string, string>) =>
+    desdeCampana.size
+      ? filasAds.reduce((a, r) => {
+          const d = desdeCampana.get(String(r.campaign_id ?? ''))
+          return d && r.fecha >= d && r.fecha <= hasta ? a + n(r.ventas) : a
+        }, 0)
+      : 0
+  // El ahorro de las exclusiones: el gasto sin venta de cada búsqueda excluida, de su foto de 30 días anterior
+  let ahorroExcl: { gasto: number; busquedas: number } | null = null
+  if (exclusiones.length) {
+    const cids = [...new Set(exclusiones.map((x) => x.campaignId))]
+    const fotosExcl: Array<{ campaign_id: string | number | null; termino: string; semana: string; hasta: string; gasto: number; pedidos: number }> = []
+    for (let i = 0; i < cids.length; i += 100) {
+      const lote = cids.slice(i, i + 100)
+      fotosExcl.push(
+        ...(await todas<(typeof fotosExcl)[number]>((k) =>
+          s.from('ads_terminos_semana').select('campaign_id, termino, semana, hasta, gasto, pedidos').in('perfil_id', [...new Set(exclusiones.map((x) => x.perfilId))]).in('campaign_id', lote).gte('hasta', masDias(desde, -40)).lte('hasta', hasta).order('semana').order('termino').range(k, k + 999),
+        ).catch(() => [])),
+      )
+    }
+    ahorroExcl = ahorroDeExclusiones(exclusiones, fotosExcl)
+  }
   const hecho: TrabajoHecho[] = []
   for (const bq of BLOQUES) {
-    const partes = bq.tipos.filter((t) => cuentaTipos.get(t)).sort((x, y) => cuentaTipos.get(y)! - cuentaTipos.get(x)!)
-    const cantidad = partes.reduce((a, t) => a + cuentaTipos.get(t)!, 0)
-    if (!cantidad) continue
-    const desglose = partes.map((t) => `${entero(cuentaTipos.get(t)!)} ${NOMBRE_ACCION[t][cuentaTipos.get(t)! === 1 ? 0 : 1]}`)
+    const indices = porBloque.get(bq.clave) ?? []
+    if (!indices.length) continue
+    const cuentaTipos = new Map<TipoAccion, number>()
+    for (const i of indices) cuentaTipos.set(acciones[i].tipo, (cuentaTipos.get(acciones[i].tipo) ?? 0) + 1)
+    const partes = [...cuentaTipos.keys()].sort((x, y) => cuentaTipos.get(y)! - cuentaTipos.get(x)!)
+    let cantidad = indices.length
+    let desglose = partes.map((t) => `${entero(cuentaTipos.get(t)!)} ${NOMBRE_ACCION[t][cuentaTipos.get(t)! === 1 ? 0 : 1]}`)
     let resultado: string | null = null
     let impacto: number | null = null
     let ahorro: number | null = null
     if (bq.clave === 'recorte') {
-      ahorro = ahorroDeExclusiones(efectos)
-      if (ahorro) {
-        impacto = ahorro
-        resultado = `Las búsquedas excluidas gastaban unos ${euros(ahorro)} cada dos semanas sin vender: ese dinero queda para lo que sí vende.`
+      // Solo si es una cifra que diga algo (10 € o más): «4 € que ya no se gastan» no suma
+      if (ahorroExcl && ahorroExcl.gasto >= 10) {
+        const totalExcl = new Set(exclusiones.map((x) => `${x.campaignId}|${x.termino}`)).size
+        ahorro = ahorroExcl.gasto
+        impacto = ahorroExcl.gasto
+        const quien =
+          ahorroExcl.busquedas >= totalExcl
+            ? ahorroExcl.busquedas === 1
+              ? 'La búsqueda excluida había gastado'
+              : `Las ${entero(ahorroExcl.busquedas)} búsquedas excluidas habían gastado`
+            : `${entero(ahorroExcl.busquedas)} de las búsquedas excluidas ${ahorroExcl.busquedas === 1 ? 'había' : 'habían'} gastado`
+        resultado = `${quien} ${euros(ahorroExcl.gasto)} en los 30 días anteriores sin traer ninguna venta: ese dinero queda para lo que sí vende.`
       } else resultado = resultadoDe('puja-baja', efectos)
     } else if (bq.clave === 'impulso') {
-      const v = vendidoDesde(['puja-sube', 'presupuesto-sube', 'activa'])
+      // Solo campañas que ya existían: lo que venden las nuevas se cuenta en su tarjeta
+      const primera = new Map<string, string>()
+      for (const i of indices) {
+        const cid = campanaDe[i]
+        if (cid && !nuevas.has(cid) && (!primera.has(cid) || acciones[i].fecha < primera.get(cid)!)) primera.set(cid, acciones[i].fecha)
+      }
+      const v = vendidoDesde(primera)
       if (v >= 1) {
         impacto = v
         resultado = `Las campañas reforzadas han vendido ${euros(v)} por anuncio desde el ajuste.`
       }
-    } else if (bq.clave === 'captacion') {
-      const v = vendidoDesde(['campana-nueva'])
+    } else if (bq.clave === 'montaje') {
+      // Se cuentan campañas, no acciones: «12 campañas nuevas en marcha» con su desglose
+      const productosNuevos = new Set(indices.filter((i) => acciones[i].tipo === 'campana-nueva').map((i) => acciones[i].producto))
+      if (nuevas.size) {
+        cantidad = nuevas.size
+        desglose = [
+          `${entero(nuevas.size)} ${nuevas.size === 1 ? 'campaña' : 'campañas'} para ${entero(productosNuevos.size)} ${productosNuevos.size === 1 ? 'producto' : 'productos'}`,
+          ...desglose.filter((t) => !/campañas? nuevas?$/.test(t)),
+        ]
+      }
+      const v = vendidoDesde(nuevas)
       if (v >= 1) {
         impacto = v
-        resultado = `Las campañas nuevas ya han vendido ${euros(v)} por anuncio.`
+        resultado = `Las campañas nuevas ya han vendido ${euros(v)} por anuncio desde su arranque.`
       }
     }
     hecho.push({ clave: bq.clave, titulo: bq.titulo, singular: bq.singular, porque: bq.porque, cantidad, ejemplos: desglose, desglose, resultado, ahorro, impacto })
@@ -659,16 +862,45 @@ export async function informeCliente(
     }
   }
 
+  /* ---------- SEO: las fichas trabajadas, con su porqué y su resultado ---------- */
+  const seo =
+    quiere('seo') && conexiones.length
+      ? await fichasTrabajadas(s, conexiones.map((x) => x.id), productos, unidadesDia, desde, hasta, tipo).catch((e) => {
+          console.error('Informes: fichas trabajadas en SEO:', e instanceof Error ? e.message : e)
+          return null
+        })
+      : null
+
   /* ---------- mercado (Brand Analytics): no en reventa (el producto no es suyo) ---------- */
   let mercado: InformeCliente['mercado'] = null
-  if (quiere('mercado')) {
-    const seo = ((await cuentasSeoDeClientes([c.amazonClientId])).get(c.amazonClientId) ?? []).find((x) => x.marketplaceId === ES) ?? ((await cuentasSeoDeClientes([c.amazonClientId])).get(c.amazonClientId) ?? [])[0]
-    if (seo) {
-      const filas = await consultasGuardadas(seo.connectionId, seo.marketplaceId, tipo === 'mensual' ? 'MONTH' : 'WEEK')
+  // También para «Producto a producto» (el tráfico de cada producto en sus búsquedas), aunque el módulo de mercado no vaya
+  if ((quiere('mercado') || quiere('productos')) && enfoque !== 'reventa') {
+    const cuentasSeo = (await cuentasSeoDeClientes([c.amazonClientId])).get(c.amazonClientId) ?? []
+    const cuentaSeo = cuentasSeo.find((x) => x.marketplaceId === ES) ?? cuentasSeo[0]
+    if (cuentaSeo) {
+      const filas = await consultasGuardadas(cuentaSeo.connectionId, cuentaSeo.marketplaceId, tipo === 'mensual' ? 'MONTH' : 'WEEK')
       // Las búsquedas que alguien ya marcó en SEO como de otro producto («ajena»)
-      const { data: decididas } = await s.from('seo_busquedas_decididas').select('consulta, decision').eq('connection_id', seo.connectionId)
+      const { data: decididas } = await s.from('seo_busquedas_decididas').select('consulta, decision').eq('connection_id', cuentaSeo.connectionId)
       const ajenas = new Set(((decididas ?? []) as Array<{ consulta: string; decision: string }>).filter((x) => x.decision === 'ajena').map((x) => x.consulta.toLowerCase()))
-      if (filas.length) {
+      // El tráfico de cada producto en sus búsquedas: lo suyo y lo de todo el mercado en esas mismas búsquedas (cada búsqueda una vez por producto)
+      for (const asin of new Set(filas.map((f) => f.asin))) {
+        const p = productos.get(`${cuentaSeo.marketplaceId}|${asin}`)
+        if (!p) continue
+        const t = { impresiones: 0, clics: 0, compras: 0, impresionesMercado: 0, clicsMercado: 0, comprasMercado: 0 }
+        const vistas = new Set<string>()
+        for (const f of filas) {
+          if (f.asin !== asin || ajenas.has(f.consulta.toLowerCase()) || vistas.has(f.consulta)) continue
+          vistas.add(f.consulta)
+          t.impresiones += n(f.impresionesAsin)
+          t.clics += n(f.clicsAsin)
+          t.compras += n(f.comprasAsin)
+          t.impresionesMercado += n(f.impresionesTotal)
+          t.clicsMercado += n(f.clicsTotal)
+          t.comprasMercado += n(f.comprasTotal)
+        }
+        if (t.impresiones > 0) p.busquedas = t
+      }
+      if (filas.length && quiere('mercado')) {
         // Por búsqueda: el sector una vez, lo nuestro sumando todos los productos; la etiqueta, la del producto que más se ve en ella
         const porConsulta = new Map<string, { filas: typeof filas; etiqueta: string | null; ajena: boolean; otro: boolean }>()
         for (const asin of new Set(filas.map((f) => f.asin))) {
@@ -736,12 +968,12 @@ export async function informeCliente(
         }
         busquedas.sort((a, b) => (b.comprasSector ?? 0) - (a.comprasSector ?? 0) || (b.volumen ?? 0) - (a.volumen ?? 0))
         const f0 = filas[0]
-        mercado = { periodo: `${f0.desde}|${f0.hasta}`, embudo, busquedas: busquedas.slice(0, 14) }
+        mercado = { periodo: `${f0.desde}|${f0.hasta}`, embudo, busquedas: busquedas.slice(0, 14), precio: precioFrenteAlMercado(busquedas) }
       }
     }
   }
 
-  /* ---------- competencia ---------- */
+  /* ---------- competencia: cada producto que vende frente a sus rivales directos (10 dic 2026) ---------- */
   let competencia: InformeCliente['competencia'] = null
   if (quiere('competencia') && conexiones.length) {
     const { data: comp } = await s.from('seo_competidores').select('id, asin_rival, asin_propio, nombre, marketplace_id, activo').in('connection_id', conexiones.map((x) => x.id)).eq('activo', true)
@@ -753,48 +985,172 @@ export async function informeCliente(
       )
       const ultima = new Map<string, (typeof fotos)[number]>()
       for (const f of fotos) if (!ultima.has(f.competidor_id)) ultima.set(f.competidor_id, f)
+      const rangosDe = (bsr: unknown) =>
+        (Array.isArray(bsr) ? (bsr as Array<{ rank?: number; ranking?: number; categoria?: string; category?: string; nombre?: string; tipo?: string }>) : [])
+          .filter((b) => (b.rank ?? b.ranking) != null)
+          .map((b) => ({ rank: Number(b.rank ?? b.ranking), categoria: (b.categoria ?? b.category ?? b.nombre ?? '').trim() || null, tipo: b.tipo ?? null }))
+
+      // Los productos propios que venden en el periodo, del que más vende al que menos, y su puesto en cada categoría al final del periodo
+      const vendidosPropios = [...productos.entries()].filter(([, p]) => p.ventas > 0 && p.propia !== false).sort(([, a], [, b]) => b.ventas - a.ventas)
+      const rangoPropio = new Map<string, Map<string, number>>()
+      const asinsPropios = [...new Set(vendidosPropios.map(([, p]) => p.asin))].slice(0, 300)
+      if (asinsPropios.length) {
+        const rk = await todas<{ asin: string; categoria: string | null; rank: number | null; fecha: string }>((i) =>
+          s
+            .from('amazon_snapshots_bsr')
+            .select('asin, categoria, rank, fecha')
+            .in('connection_id', conexiones.map((x) => x.id))
+            .eq('tipo', 'categoria')
+            .in('asin', asinsPropios)
+            // La última lectura: amazon_snapshots_bsr solo guarda dos días (lib/plataforma/limpieza.ts), igual que el «n.º» de cada producto del informe
+            .gte('fecha', new Date(Date.now() - 3 * DIA).toISOString())
+            .order('fecha', { ascending: false })
+            .range(i, i + 999),
+        ).catch(() => [])
+        const diaDe = new Map<string, string>()
+        for (const r of rk) {
+          if (!r.categoria || !r.rank) continue
+          const dia = r.fecha.slice(0, 10)
+          if (diaDe.has(r.asin) && diaDe.get(r.asin) !== dia) continue
+          diaDe.set(r.asin, dia)
+          const m = rangoPropio.get(r.asin) ?? new Map<string, number>()
+          if (!m.has(r.categoria.trim())) m.set(r.categoria.trim(), Number(r.rank))
+          rangoPropio.set(r.asin, m)
+        }
+      }
+      const directos: FrenteARivales[] = []
+      for (const [k, p] of vendidosPropios) {
+        const mkt = k.split('|')[0]
+        const suyos = lista.filter((x) => x.asin_propio === p.asin && x.marketplace_id === mkt)
+        if (!suyos.length) continue
+        const nuestros = rangoPropio.get(p.asin) ?? new Map<string, number>()
+        let conRanking = 0
+        let porDetras = 0
+        let conPrecio = 0
+        let masCaros = 0
+        let catComparada: string | null = null
+        const vistos: Array<{ marca: string; precio: number | null; ranking: number | null; detras: boolean; caro: boolean }> = []
+        for (const r of suyos) {
+          const f = ultima.get(r.id)
+          if (!f) continue
+          const comun = rangosDe(f.bsr).find((b) => b.categoria && nuestros.has(b.categoria))
+          let detras = false
+          if (comun?.categoria) {
+            conRanking++
+            catComparada ??= comun.categoria
+            if (comun.rank > nuestros.get(comun.categoria)!) {
+              porDetras++
+              detras = true
+            }
+          }
+          const precioRival = f.precio != null ? Number(f.precio) : null
+          let caro = false
+          if (precioRival != null && precioRival > 0 && p.precioMedio != null && p.precioMedio > 0) {
+            conPrecio++
+            if (precioRival > p.precioMedio * 1.01) {
+              masCaros++
+              caro = true
+            }
+          }
+          vistos.push({ marca: (f.marca ?? r.nombre ?? r.asin_rival).slice(0, 40), precio: precioRival, ranking: comun?.rank ?? null, detras, caro })
+        }
+        // Solo lo que suma: cada cifra sale si deja bien al producto (al menos la mitad de sus rivales por detrás, o más caros). «1 de 10 es más caro» dice que
+        // 9 son más baratos: eso no sale (Solter, diciembre 2026)
+        const verRanking = conRanking > 0 && porDetras / conRanking >= 0.5
+        const verPrecio = conPrecio > 0 && masCaros / conPrecio >= 0.5
+        if (!verRanking && !verPrecio) continue
+        const supera: FrenteARivales['supera'] = vistos
+          .filter((v) => (verRanking && v.detras) || (verPrecio && v.caro))
+          .slice(0, 4)
+          .map((v) => ({ marca: v.marca, precio: verPrecio && v.caro ? v.precio : null, ranking: verRanking && v.detras ? v.ranking : null }))
+        const mejor = catComparada ? ([catComparada, nuestros.get(catComparada)!] as const) : ([...nuestros.entries()].sort((a, b) => a[1] - b[1])[0] ?? null)
+        directos.push({
+          asin: p.asin,
+          producto: p.nombre,
+          imagen: p.imagen,
+          precio: p.precioMedio ?? null,
+          ranking: mejor ? mejor[1] : null,
+          categoria: mejor ? mejor[0] : null,
+          rivales: suyos.length,
+          conRanking: verRanking ? conRanking : 0,
+          porDetras: verRanking ? porDetras : 0,
+          conPrecio: verPrecio ? conPrecio : 0,
+          masCaros: verPrecio ? masCaros : 0,
+          supera,
+        })
+        if (directos.length >= 5) break
+      }
+
+      // Las tarjetas de rivales: solo los de productos que venden y que no son más baratos que nosotros (una tarjeta que nos deja caros no suma)
       const rivales: Rival[] = []
       for (const k of lista) {
         const f = ultima.get(k.id)
         if (!f) continue
-        const bsr = Array.isArray(f.bsr) ? (f.bsr as Array<{ rank?: number; ranking?: number; categoria?: string; category?: string; nombre?: string }>) : []
-        const b0 = bsr.find((b) => (b.rank ?? b.ranking) != null)
-        const frente = [...productos.values()].filter((p) => p.asin === k.asin_propio).sort((x, y) => y.ventas - x.ventas)[0]
+        const b0 = rangosDe(f.bsr)[0]
+        const frente = vendidosPropios.map(([, p]) => p).find((p) => p.asin === k.asin_propio)
+        const precio = f.precio != null ? Number(f.precio) : null
+        if (!frente?.precioMedio || precio == null || precio < frente.precioMedio * 0.99) continue
         rivales.push({
-          precioFrente: frente?.precioMedio ?? null,
+          precioFrente: frente.precioMedio,
           nombre: (f.titulo ?? k.nombre ?? k.asin_rival).slice(0, 70),
           marca: f.marca,
           imagen: Array.isArray(f.imagenes) ? (f.imagenes[0] ?? null) : null,
-          precio: f.precio != null ? Number(f.precio) : null,
-          ranking: b0 ? Number(b0.rank ?? b0.ranking) : null,
-          categoria: b0 ? (b0.categoria ?? b0.category ?? b0.nombre ?? null) : null,
-          frente: frente?.nombre ?? k.asin_propio ?? '',
+          precio,
+          ranking: b0 ? b0.rank : null,
+          categoria: b0?.categoria ?? null,
+          frente: frente.nombre,
         })
       }
       rivales.sort((a, b) => (a.ranking ?? 1e9) - (b.ranking ?? 1e9))
-      const { data: cambios } = await s
-        .from('seo_competidores_cambios')
-        .select('competidor_id, fecha, campo, resumen, magnitud')
-        .in('competidor_id', ids)
-        .gte('fecha', desde)
-        .lte('fecha', hasta)
-        .order('magnitud', { ascending: false })
-        .limit(200)
-      const movimientos: MovimientoRival[] = []
-      const vistos = new Set<string>()
-      for (const m of (cambios ?? []) as Array<{ competidor_id: string; fecha: string; campo: string; resumen: string; magnitud: number | null }>) {
-        if (m.campo === 'bsr' && (m.magnitud ?? 0) < 40) continue // el ranking baila cada día: solo los saltos grandes
-        const k = lista.find((x) => x.id === m.competidor_id)
-        const f = ultima.get(m.competidor_id)
-        const quien = f?.marca ?? k?.nombre ?? k?.asin_rival ?? 'Un competidor'
-        const clave = `${quien}|${m.campo}`
-        if (vistos.has(clave)) continue
-        vistos.add(clave)
-        movimientos.push({ fecha: m.fecha, quien, que: m.resumen })
-        if (movimientos.length >= 6) break
+
+      // Los movimientos: solo de rivales directos de lo que vende, y solo los que cuentan algo útil (no el ranking que baila cada día)
+      const idsDirectos = lista.filter((k) => vendidosPropios.some(([, p]) => p.asin === k.asin_propio)).map((k) => k.id)
+      const movimientos: Array<MovimientoRival & { peso: number }> = []
+      if (idsDirectos.length) {
+        const cambiosRival = await todas<{ competidor_id: string; fecha: string; campo: string; resumen: string; magnitud: number | null }>((i) =>
+          s.from('seo_competidores_cambios').select('competidor_id, fecha, campo, resumen, magnitud').in('competidor_id', idsDirectos).gte('fecha', desde).lte('fecha', hasta).order('fecha').range(i, i + 999),
+        ).catch(() => [])
+        const vistos = new Set<string>()
+        const numero = (t: string) => Number(t.replace(/\./g, ''))
+        for (const m of cambiosRival) {
+          const k = lista.find((x) => x.id === m.competidor_id)
+          const propio = vendidosPropios.map(([, p]) => p).find((p) => p.asin === k?.asin_propio)
+          const quien = ultima.get(m.competidor_id)?.marca ?? k?.nombre ?? k?.asin_rival ?? 'Un competidor'
+          let que: string | null = null
+          let peso = 0
+          if (m.campo === 'precio' && /^sube/i.test(m.resumen) && Math.abs(Number(m.magnitud ?? 0)) >= 3) {
+            que = `sube su precio ${m.resumen.replace(/^sube\s*/i, '')}`
+            peso = 2
+          } else if (m.campo === 'bsr' && propio) {
+            const x = /empeora del #([\d.]+) al #([\d.]+) en (.+)$/i.exec(m.resumen)
+            const nuestro = x ? rangoPropio.get(propio.asin)?.get(x[3].trim()) : undefined
+            if (x && nuestro != null && numero(x[1]) < nuestro && numero(x[2]) > nuestro) {
+              que = `pasa por detrás de «${propio.nombre.length > 44 ? `${propio.nombre.slice(0, 43).trim()}…` : propio.nombre}» en el ranking de ${x[3].trim()}`
+              peso = 3
+            }
+          } else if (m.campo === 'titulo') {
+            que = 'cambia el título de su ficha'
+            peso = 1
+          } else if (m.campo === 'bullets') {
+            que = 'cambia las viñetas de su ficha'
+            peso = 1
+          } else if (m.campo === 'imagenes') {
+            que = 'cambia las fotos de su ficha'
+            peso = 1
+          }
+          if (!que) continue
+          const clave = `${quien}|${m.campo}`
+          if (vistos.has(clave)) continue
+          vistos.add(clave)
+          movimientos.push({ fecha: m.fecha, quien, que, peso })
+        }
       }
-      movimientos.sort((a, b) => a.fecha.localeCompare(b.fecha))
-      competencia = { rivales: rivales.slice(0, 6), movimientos, seguidos: lista.length }
+      const elegidos = movimientos
+        .sort((a, b) => b.peso - a.peso || b.fecha.localeCompare(a.fecha))
+        .slice(0, 6)
+        .sort((a, b) => a.fecha.localeCompare(b.fecha))
+        .map(({ fecha, quien, que }) => ({ fecha, quien, que }))
+      competencia = { rivales: rivales.slice(0, 6), movimientos: elegidos, seguidos: lista.length, directos }
     }
   }
 
@@ -952,8 +1308,10 @@ export async function informeCliente(
       busquedasSinVenta: sinVentaB.length,
       busquedasConVenta: todasB.filter((b) => b.pedidos > 0).length,
       busquedasPeriodo,
+      gastoCampanasNuevas: nuevas.size ? Math.round(filasAds.filter((r) => r.fecha >= desde && nuevas.has(String(r.campaign_id ?? ''))).reduce((a, r) => a + n(r.gasto), 0) * 100) / 100 : null,
     },
     trabajo: { total: hecho.reduce((a, h) => a + h.cantidad, 0), hecho: quiere('trabajo') ? hecho : [], fichas: quiere('trabajo') ? fichas : [], resultadosFichas: resultadosFichas.slice(0, 6) },
+    seo,
     mercado,
     competencia,
     fichas: saludFichas,
@@ -968,6 +1326,7 @@ export async function informeCliente(
       ...(reventa?.buybox ? [{ dato: 'Buy Box y precios', fuente: 'Motor de precios de Liberty Seller (lectura de las ofertas de Amazon)' }] : []),
       ...(reventa?.stock ? [{ dato: 'Stock y reposición', fuente: 'Plan de reposición de Liberty Seller con el inventario FBA de Amazon' }] : []),
       ...(resenas ? [{ dato: 'Reseñas', fuente: 'Nota y número de reseñas de cada producto, una lectura al día (Keepa)' }] : []),
+      ...(seo ? [{ dato: 'Fichas trabajadas', fuente: 'Cambios de ficha aplicados por Liberty Seller en Amazon, con su porqué y su resultado medido con Brand Analytics' }] : []),
     ],
   }
   return { ...base, lectura: construirLectura(base) }
