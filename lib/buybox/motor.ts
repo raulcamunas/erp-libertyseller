@@ -159,6 +159,8 @@ export interface Lectura {
   propiaAmbigua?: boolean
   /** La Buy Box la tiene OTRA oferta nuestra del mismo producto */
   otraPropiaGana?: boolean
+  /** El precio de este producto lo lleva otro SKU nuestro (el que está a la venta, o el elegido entre los del mismo canal): este no se toca (hermanos.ts) */
+  llevaOtroSku?: string | null
 }
 
 export interface Comisiones {
@@ -518,6 +520,8 @@ export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas
   // los de otro; y si la Buy Box ya es de otra oferta nuestra, no se compite contra uno mismo
   if (l.propiaAmbigua) return mantener('Hay varias ofertas nuestras en este producto y no se sabe cuál es la de este SKU (mismo canal y precio): no se toca. Ponles precios distintos o deja una sola')
   if (l.otraPropiaGana) return mantener('La Buy Box la tiene otra oferta nuestra de este mismo producto: no se compite contra uno mismo')
+  // BLINDAJE (10 dic 2026): varios SKU nuestros en el producto. Lo lleva uno solo; los demás leerían su oferta y se pisarían con él
+  if (l.llevaOtroSku) return mantener(`Este producto lo lleva otro SKU nuestro (${l.llevaOtroSku}): este no se toca, para no pisarse ni competir contra nosotros mismos`)
   if (!l.hayOferta || l.precioNuestro == null) return mantener('No tenemos oferta activa en este país')
   if (lim.suelo == null) return mantener(`Sin suelo no se toca: ${lim.sueloMotivo ?? 'falta el suelo'}`)
   if (lim.techo == null) return mantener('Sin techo no se toca')

@@ -18,6 +18,7 @@ import {
   barreraEscritura, compararCanales, decidir, FOEP_NO_ELEGIBLE, FOEP_VIGENCIA, foepVigente, margenA, PLAZO_APLICAR_MIN, proximaLectura, REGLAS_POR_DEFECTO,
   type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas,
 } from './motor'
+import { canalDeCodigo, quienLleva, type SkuDelProducto } from './hermanos'
 
 /**
  * BUY BOX · EL SERVIDOR DEL MOTOR. SOLO SERVIDOR: ESCRIBE PRECIOS EN LA TIENDA DE UN CLIENTE.
@@ -282,6 +283,41 @@ async function hay386(s: Servicio): Promise<boolean> {
   return tiene386.si
 }
 
+/**
+ * VARIOS SKU NUESTROS EN EL MISMO PRODUCTO (10 dic 2026, hermanos.ts): los productos de la cuenta con dos o más SKU nuestros, por país y ASIN.
+ * El estado de venta cambia poco: se lee el catálogo una vez cada 10 min por cuenta (no en cada pasada, para no cargar la base).
+ */
+const hermanosCache = new Map<string, { at: number; porProducto: Map<string, SkuDelProducto[]> }>()
+async function hermanosDeCuenta(s: Servicio, connectionId: string): Promise<Map<string, SkuDelProducto[]>> {
+  const previo = hermanosCache.get(connectionId)
+  if (previo && Date.now() - previo.at < 10 * 60_000) return previo.porProducto
+  const filas = await paginado<{ marketplace_id: string; sku: string; asin: string | null; listing_status: unknown; quantity: number | null; fba_fulfillable_quantity: number | null; fulfillment_channel_code: string | null }>(
+    (d) => s.from('amazon_listings').select('marketplace_id, sku, asin, listing_status, quantity, fba_fulfillable_quantity, fulfillment_channel_code').eq('connection_id', connectionId).not('asin', 'is', null).order('id').range(d, d + 999), 50_000)
+  const grupos = new Map<string, typeof filas>()
+  for (const f of filas) {
+    const k = `${f.marketplace_id}|${f.asin}`
+    grupos.set(k, [...(grupos.get(k) ?? []), f])
+  }
+  const conVarios = [...grupos.entries()].filter(([, g]) => new Set(g.map((x) => x.sku)).size > 1)
+  // Si son dinámicos (el que lo es manda): solo de los SKU con hermanos
+  const skusConHermanos = [...new Set(conVarios.flatMap(([, g]) => g.map((x) => x.sku)))]
+  const dinamicos = new Set<string>()
+  for (let i = 0; i < skusConHermanos.length; i += 150) {
+    const { data, error } = await s.from('bb_productos').select('marketplace_id, sku').eq('connection_id', connectionId).eq('dinamico', true).in('sku', skusConHermanos.slice(i, i + 150))
+    if (error) throw error
+    for (const r of data ?? []) dinamicos.add(`${r.marketplace_id}|${r.sku}`)
+  }
+  const porProducto = new Map<string, SkuDelProducto[]>()
+  for (const [k, g] of conVarios) {
+    porProducto.set(k, g.map((x) => ({
+      sku: x.sku, estado: x.listing_status, canal: canalDeCodigo(x.fulfillment_channel_code),
+      stock: Number(x.quantity ?? 0) + Number(x.fba_fulfillable_quantity ?? 0), dinamico: dinamicos.has(`${x.marketplace_id}|${x.sku}`),
+    })))
+  }
+  hermanosCache.set(connectionId, { at: Date.now(), porProducto })
+  return porProducto
+}
+
 /** Lee TODAS las filas de una consulta, de 1.000 en 1.000 (el tope de PostgREST: pasarse corta en silencio) */
 async function paginado<T>(f: (desde: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, tope = 20_000): Promise<T[]> {
   const out: T[] = []
@@ -464,6 +500,19 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
   const prodDe = new Map(prods.map((p) => [`${p.marketplace_id}|${p.sku}`, p]))
   const costeEur = new Map([...costes].map(([k, c]) => [k.slice(connectionId.length + 1), c.coste]))
   const ivaCuenta = num((cuenta as { iva_pct?: number } | null)?.iva_pct)
+  // Con varios SKU nuestros en el mismo producto, el que lleva el precio (si no es el propio SKU). Si no se puede leer, como antes
+  const llevaDe = new Map<string, string>()
+  try {
+    const porProducto = await hermanosDeCuenta(s, connectionId)
+    for (const e of estados) {
+      const asin = listingDe.get(`${e.marketplace_id}|${e.sku}`)?.asin ?? e.asin
+      const todos = asin ? porProducto.get(`${e.marketplace_id}|${asin}`) : undefined
+      const lleva = todos ? quienLleva(e.sku, todos) : null
+      if (lleva) llevaDe.set(`${e.marketplace_id}|${e.sku}`, lleva)
+    }
+  } catch (e) {
+    res.errores.push(`hermanos: ${String((e as Error)?.message ?? e).slice(0, 160)}`)
+  }
 
   const porMercado = new Map<string, FilaEstado[]>()
   for (const e of estados) porMercado.set(e.marketplace_id, [...(porMercado.get(e.marketplace_id) ?? []), e])
@@ -524,7 +573,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
       // ---------- FOEP (una llamada como mucho cada 35 s por cuenta): primero los dinámicos, luego los que no tienen la Buy Box ----------
       // Prioridad (menor = antes): 0 dinámico sin la Buy Box, 1 dinámico con ella, 2 el resto con stock y sin la Buy Box. null = no le hace falta
       const prioridadFoep = (est: FilaEstado): number | null => {
-        if (foepDe.has(est.sku)) return null
+        if (foepDe.has(est.sku) || llevaDe.has(`${mkt}|${est.sku}`)) return null
         const edad = est.foep_at ? ahora - Date.parse(est.foep_at) : Infinity
         // Del lote que se acaba de leer, lo de ahora; del siguiente, lo de la última lectura
         const bb = lectura.porSku.get(est.sku)?.buybox ?? est.buybox
@@ -636,6 +685,9 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         const stock = l ? Number(l.quantity ?? 0) + Number(l.fba_fulfillable_quantity ?? 0) : null
         const conStock = (stock ?? 0) > 0
         const dinamico = Boolean(p?.dinamico)
+        // Lo lleva otro SKU nuestro del mismo producto: se lee (para verlo), pero ni se mueve ni avisa (hermanos.ts)
+        const lleva = llevaDe.get(`${mkt}|${est.sku}`) ?? null
+        const mueve = dinamico && !lleva
         if (!lo) {
           filasEstado.push({
             connection_id: connectionId, marketplace_id: mkt, sku: est.sku, leido_at: iso, proxima_at: new Date(ahora + cfg.lecturaRestoMin * 60_000).toISOString(), error: 'Amazon no ha devuelto este SKU', hay_oferta: false,
@@ -688,7 +740,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
           precioNuestro, envioNuestro: lo.envioPropio, canalNuestro: canal, hayOferta,
           buybox: lo.buybox as EstadoBuyBox, precioBuybox: lo.precioBuybox, envioBuybox: lo.envioBuybox, canalBuybox: (lo.canalGanador as Canal) ?? null,
           vendedorBuybox, compartida: lo.compartida ?? ofertas.filter((o) => o.g).length > 1, ofertas, foep: vigente.foep, foepViejo: vigente.viejo, foepNoElegible, amazonVende: lo.amazon, buyboxMax30: num(est.buybox_max_30), stock, precioOrigen,
-          propiaAmbigua: lo.propiaAmbigua === true, otraPropiaGana: lo.otraPropiaGana === true,
+          propiaAmbigua: lo.propiaAmbigua === true, otraPropiaGana: lo.otraPropiaGana === true, llevaOtroSku: lleva,
         }
         // Las del país con el envío de este SKU (el de «Costo de envío» si Ajustes no tiene uno)
         // Sin oferta nuestra, el precio de la Buy Box (para los perfiles por precio del pedido)
@@ -725,7 +777,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         // ---------- BLINDAJE: ¿aplicó Amazon lo que mandamos? ¿ha cambiado alguien el precio por fuera? ----------
         // Pasado el plazo sin verlo, se avisa y el motor vuelve a decidir, pero el precio mandado se guarda (sin `enviado_at`): si Amazon lo
         // enseña más tarde, es el nuestro que llega tarde, no un cambio de fuera (10 dic 2026: Amazon tarda a veces más de una hora)
-        if (con360 && dinamico && lo.precioPropio != null) {
+        if (con360 && mueve && lo.precioPropio != null) {
           if (precioEnviado != null && enviadoAt) {
             if (Math.abs(lo.precioPropio - precioEnviado) < 0.01) {
               precioEnviado = null
@@ -749,7 +801,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         const barrera = d.precio != null && d.accion !== 'mantener' ? barreraEscritura(d, lect, reglas, { lectura: lo.moneda, pais: moneda }) : null
         // BLINDAJE: si Amazon también lo mueve con su precio automático (lo leído en las últimas 48 h), el motor no escribe: se pisarían
         const reglaAmazon = (est as unknown as { regla_amazon?: string | null; regla_amazon_at?: string | null })
-        const amazonLoMueve = dinamico && reglaAmazon.regla_amazon && reglaAmazon.regla_amazon_at && ahora - Date.parse(reglaAmazon.regla_amazon_at) < 2 * 86_400_000 ? reglaAmazon.regla_amazon : null
+        const amazonLoMueve = mueve && reglaAmazon.regla_amazon && reglaAmazon.regla_amazon_at && ahora - Date.parse(reglaAmazon.regla_amazon_at) < 2 * 86_400_000 ? reglaAmazon.regla_amazon : null
         if (amazonLoMueve) {
           decisionTexto = 'amazon'
           motivo = `Amazon también le mueve el precio con su precio automático («${nombreRegla(amazonLoMueve)}»): el motor no lo toca para no pisarse. En Productos, el botón «Amazon» se lo quita y lo pasa al motor. Lo que haría: ${d.motivo}`
@@ -844,7 +896,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
             && ahora - Date.parse(est.subido_at) < 3 * 3_600_000 && !esperandoAmazon) {
             subidaPerdida = Math.min(subidaPerdida ?? Infinity, lect.precioNuestro)
           }
-          eventos.push({
+          if (!lleva) eventos.push({
             connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: gana ? 'gana' : 'pierde', precio_antes: est.precio_nuestro, precio_despues: lect.precioNuestro, precio_buybox: lect.precioBuybox,
             vendedor: gana ? null : vendedorBuybox, canal: lect.canalBuybox,
             motivo: gana
@@ -854,7 +906,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         } else if (!est.buybox || !buyboxDesde) buyboxDesde = iso
 
         // ---------- rivales que entran y salen (solo en los dinámicos y entre los que compiten de verdad: ±30 % de nuestro precio) ----------
-        if (dinamico && est.ofertas && lect.precioNuestro != null) {
+        if (mueve && est.ofertas && lect.precioNuestro != null) {
           const cerca = (o: Oferta) => !o.n && o.p != null && Math.abs(o.p - lect.precioNuestro!) / lect.precioNuestro! <= 0.3
           const antes = new Set(est.ofertas.filter(cerca).map((o) => o.v))
           const ahoraSet = new Set(ofertas.filter(cerca).map((o) => o.v))
@@ -910,7 +962,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
             ? ahora + 60_000
             : decisionTexto === 'esperando'
               ? ahora + 5 * 60_000
-            : proximaLectura(dinamico, lect, conStock, { disputadosMin: cfg.lecturaDisputadosMin, ganadosMin: cfg.lecturaGanadosMin, restoMin: cfg.lecturaRestoMin, sinStockMin: cfg.lecturaSinStockMin }, ahora)
+            : proximaLectura(mueve, lect, conStock, { disputadosMin: cfg.lecturaDisputadosMin, ganadosMin: cfg.lecturaGanadosMin, restoMin: cfg.lecturaRestoMin, sinStockMin: cfg.lecturaSinStockMin }, ahora)
         filasEstado.push({
           connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin ?? l?.asin ?? lo.asin ?? asinDeOtroPais.get(est.sku) ?? null, moneda,
           precio_nuestro: precioNuevo, envio_nuestro: lect.envioNuestro, canal_nuestro: canal, hay_oferta: lect.hayOferta,
@@ -927,7 +979,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
           leido_at: iso, proxima_at: new Date(proxima).toISOString(),
           cambiado_at: cambiadoAt, subido_at: subidoAt, buybox_desde: buyboxDesde,
           dia, dia_lecturas: diaLect, dia_ganadas: diaGan, dia_precio_min: pMin, dia_precio_max: pMax, dia_buybox_min: bMin, dia_buybox_max: bMax, buybox_max_30: max30, error: null,
-          ...(con360 ? { stock, prioridad: prioridadDe(dinamico, lect.buybox, conStock), precio_enviado: precioEnviado, enviado_at: enviadoAt, dia_bajadas: bajadas, precio_origen: precioOrigen } : {}),
+          ...(con360 ? { stock, prioridad: prioridadDe(mueve, lect.buybox, conStock), precio_enviado: precioEnviado, enviado_at: enviadoAt, dia_bajadas: bajadas, precio_origen: precioOrigen } : {}),
           ...(con386 ? { subida_perdida: subidaPerdida } : {}),
         })
         } catch (e) {

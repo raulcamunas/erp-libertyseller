@@ -304,6 +304,9 @@ console.log('\n=== Varias ofertas nuestras en el mismo producto (8 dic 2026) ===
   ok('sin saber cuál es la nuestra: no se toca', amb.accion === 'mantener' && amb.precio === null && /varias ofertas nuestras/.test(amb.motivo), amb.motivo)
   const otra = decidir(P(), L({ otraPropiaGana: true, buybox: 'nuestra' }), COM, R, T)
   ok('la Buy Box es de otra oferta nuestra: ni sube ni baja', otra.accion === 'mantener' && otra.precio === null && /otra oferta nuestra/.test(otra.motivo), otra.motivo)
+  const hermano = decidir(P(), L({ llevaOtroSku: 'B-123' }), COM, R, T)
+  ok('lo lleva otro SKU nuestro: no se toca, y dice cuál', hermano.accion === 'mantener' && hermano.precio === null && /B-123/.test(hermano.motivo), hermano.motivo)
+  ok('… ni para corregirlo al suelo', decidir(P(), L({ llevaOtroSku: 'B-123', precioNuestro: 5 }), COM, R, T).accion === 'mantener')
 }
 
 console.log('\n=== Barrera final antes de escribir (8 dic 2026) ===')
