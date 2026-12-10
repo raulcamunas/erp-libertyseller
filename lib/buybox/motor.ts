@@ -376,7 +376,11 @@ export function rivales(l: Lectura, reglas: Pick<Reglas, 'vendedoresIgnorados'>)
   return l.ofertas.filter((o) => !o.n && o.p != null && !ign.has(o.v))
 }
 
+/** La oferta existe en el catálogo pero no está a la venta en el país (sin BUYABLE) y Amazon no la enseña (10 dic 2026) */
+export const NO_A_LA_VENTA = 'Nuestra oferta no está a la venta en este país (Amazon no la enseña entre las ofertas): ningún precio ganaría la Buy Box. Mira en Seller Central por qué está inactiva'
+
 export function precioParaGanar(l: Lectura, reglas: Reglas): PrecioGanar {
+  if (!l.hayOferta && l.precioNuestro != null && l.buybox !== 'nuestra') return { precio: null, como: 'no_es_precio', texto: 'Nuestra oferta no está a la venta en este país' }
   if (l.buybox === 'nuestra' && l.precioNuestro != null) {
     if (l.compartida) return { precio: l.precioNuestro, como: 'la_tenemos', texto: 'La tenemos a ratos: Amazon la turna con otros vendedores al mismo precio' }
     return { precio: l.precioNuestro, como: 'la_tenemos', texto: l.foep != null && l.foep > l.precioNuestro ? `La tenemos; se podría subir hasta ${l.foep.toFixed(2)} sin perderla` : 'La tenemos' }
@@ -522,6 +526,7 @@ export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas
   if (l.otraPropiaGana) return mantener('La Buy Box la tiene otra oferta nuestra de este mismo producto: no se compite contra uno mismo')
   // BLINDAJE (10 dic 2026): varios SKU nuestros en el producto. Lo lleva uno solo; los demás leerían su oferta y se pisarían con él
   if (l.llevaOtroSku) return mantener(`Este producto lo lleva otro SKU nuestro (${l.llevaOtroSku}): este no se toca, para no pisarse ni competir contra nosotros mismos`)
+  if (!l.hayOferta && l.precioNuestro != null) return mantener(NO_A_LA_VENTA)
   if (!l.hayOferta || l.precioNuestro == null) return mantener('No tenemos oferta activa en este país')
   if (lim.suelo == null) return mantener(`Sin suelo no se toca: ${lim.sueloMotivo ?? 'falta el suelo'}`)
   if (lim.techo == null) return mantener('Sin techo no se toca')

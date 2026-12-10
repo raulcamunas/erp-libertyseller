@@ -18,7 +18,7 @@ import {
   barreraEscritura, compararCanales, decidir, FOEP_NO_ELEGIBLE, FOEP_VIGENCIA, foepVigente, margenA, PLAZO_APLICAR_MIN, proximaLectura, REGLAS_POR_DEFECTO,
   type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas,
 } from './motor'
-import { canalDeCodigo, quienLleva, type SkuDelProducto } from './hermanos'
+import { aLaVenta, canalDeCodigo, quienLleva, type SkuDelProducto } from './hermanos'
 
 /**
  * BUY BOX · EL SERVIDOR DEL MOTOR. SOLO SERVIDOR: ESCRIBE PRECIOS EN LA TIENDA DE UN CLIENTE.
@@ -261,7 +261,7 @@ interface FilaEstado {
   buybox_max_30: number | null
 }
 
-interface FilaListing { marketplace_id: string; sku: string; asin: string | null; title: string | null; product_type: string | null; fulfillment_channel_code: string | null; currency: string | null; price: number | null; quantity: number | null; fba_fulfillable_quantity: number | null }
+interface FilaListing { marketplace_id: string; sku: string; asin: string | null; title: string | null; product_type: string | null; fulfillment_channel_code: string | null; currency: string | null; price: number | null; quantity: number | null; fba_fulfillable_quantity: number | null; listing_status?: unknown }
 
 const hoyEnEspana = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
 
@@ -490,7 +490,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
   const skus = [...new Set(estados.map((e) => e.sku))]
   const mktsLote = [...new Set(estados.map((e) => e.marketplace_id))]
   const [listings, prods, costes, { data: cuenta }, tipos] = await Promise.all([
-    paginado<FilaListing>((d) => s.from('amazon_listings').select('marketplace_id, sku, asin, title, product_type, fulfillment_channel_code, currency, price, quantity, fba_fulfillable_quantity').eq('connection_id', connectionId).in('marketplace_id', mktsLote).in('sku', skus).order('id').range(d, d + 999)),
+    paginado<FilaListing>((d) => s.from('amazon_listings').select('marketplace_id, sku, asin, title, product_type, fulfillment_channel_code, currency, price, quantity, fba_fulfillable_quantity, listing_status').eq('connection_id', connectionId).in('marketplace_id', mktsLote).in('sku', skus).order('id').range(d, d + 999)),
     paginado<Record<string, unknown>>((d) => s.from('bb_productos').select('*').eq('connection_id', connectionId).in('marketplace_id', mktsLote).in('sku', skus).order('marketplace_id').order('sku').range(d, d + 999)),
     costesDelTablero(s, [connectionId], skus),
     s.from('ventas_cuentas').select('iva_pct').eq('connection_id', connectionId).maybeSingle(),
@@ -734,7 +734,9 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
           const reciente = est.cambiado_at && ahora - Date.parse(est.cambiado_at) < 86_400_000 && est.precio_nuestro != null
           precioNuestro = reciente ? Number(est.precio_nuestro) : num(l?.price)
           precioOrigen = 'listing'
-          hayOferta = true
+          // BLINDAJE (10 dic 2026): si Amazon no enseña nuestra oferta y el catálogo dice que no está a la venta (sin BUYABLE), no hay oferta que
+          // mover: el motor bajaba el precio de 050005188 en Alemania para ganar una Buy Box que ningún precio podía darle
+          hayOferta = aLaVenta(l?.listing_status)
         }
         const lect: Lectura = {
           precioNuestro, envioNuestro: lo.envioPropio, canalNuestro: canal, hayOferta,

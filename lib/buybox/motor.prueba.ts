@@ -307,6 +307,11 @@ console.log('\n=== Varias ofertas nuestras en el mismo producto (8 dic 2026) ===
   const hermano = decidir(P(), L({ llevaOtroSku: 'B-123' }), COM, R, T)
   ok('lo lleva otro SKU nuestro: no se toca, y dice cuál', hermano.accion === 'mantener' && hermano.precio === null && /B-123/.test(hermano.motivo), hermano.motivo)
   ok('… ni para corregirlo al suelo', decidir(P(), L({ llevaOtroSku: 'B-123', precioNuestro: 5 }), COM, R, T).accion === 'mantener')
+  // 050005188 en Alemania (10 dic 2026): precio del catálogo, 10 cent por debajo de la Buy Box, pero la oferta no está a la venta
+  const noVenta = L({ hayOferta: false, precioNuestro: 69.88, precioBuybox: 69.98, canalNuestro: 'FBM', canalBuybox: 'FBM', ofertas: [{ v: 'RIVAL', p: 69.98, e: 0, c: 'FBM', g: true, n: false }], precioOrigen: 'listing' })
+  const nv = decidir(P(), noVenta, COM, R, T)
+  ok('oferta que no está a la venta: no se baja, y dice por qué', nv.accion === 'mantener' && /no está a la venta/.test(nv.motivo), nv.motivo)
+  ok('… «para ganar» lo dice también (no «ya somos más baratos»)', precioParaGanar(noVenta, R).como === 'no_es_precio' && /no está a la venta/.test(precioParaGanar(noVenta, R).texto))
 }
 
 console.log('\n=== Barrera final antes de escribir (8 dic 2026) ===')
