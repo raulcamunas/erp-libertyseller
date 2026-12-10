@@ -15,7 +15,7 @@ import { marketplaceById } from '@/lib/types/amazon'
 import { envioDeUnPedido, type PerfilEnvio } from '@/lib/ventas/envio'
 import { perfilesDeEnvioDeCuenta } from '@/lib/ventas/panel-servidor'
 import {
-  barreraEscritura, compararCanales, decidir, FOEP_NO_ELEGIBLE, FOEP_VIGENCIA, foepVigente, margenA, proximaLectura, REGLAS_POR_DEFECTO,
+  barreraEscritura, compararCanales, decidir, FOEP_NO_ELEGIBLE, FOEP_VIGENCIA, foepVigente, margenA, PLAZO_APLICAR_MIN, proximaLectura, REGLAS_POR_DEFECTO,
   type Canal, type Comisiones, type EstadoBuyBox, type Estrategia, type Lectura, type Oferta, type Producto, type Reglas,
 } from './motor'
 
@@ -273,6 +273,15 @@ async function hay360(s: Servicio): Promise<boolean> {
   return tiene360
 }
 
+/** Migración 386 (bb_estado.subida_perdida). Si aún no está, se vuelve a mirar cada 10 min (para que funcione en cuanto se lance, sin reiniciar) */
+let tiene386: { si: boolean; at: number } | null = null
+async function hay386(s: Servicio): Promise<boolean> {
+  if (tiene386 && (tiene386.si || Date.now() - tiene386.at < 10 * 60_000)) return tiene386.si
+  const { error } = await s.from('bb_estado').select('subida_perdida').limit(1)
+  tiene386 = { si: !error, at: Date.now() }
+  return tiene386.si
+}
+
 /** Lee TODAS las filas de una consulta, de 1.000 en 1.000 (el tope de PostgREST: pasarse corta en silencio) */
 async function paginado<T>(f: (desde: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, tope = 20_000): Promise<T[]> {
   const out: T[] = []
@@ -414,6 +423,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
   const mercados = await mercadosDe(s, connectionId, cfg)
   if (mercados.length === 0) return res
   const con360 = await hay360(s)
+  const con386 = con360 && (await hay386(s))
   await sembrar(s, connectionId, mercados, opciones.forzar).catch((e) => res.errores.push(`siembra: ${String(e?.message ?? e).slice(0, 160)}`))
   if (cfg.autoDinamico) {
     const n = await autoEncender(s, connectionId, mercados).catch((e) => { res.errores.push(`puesta en marcha: ${String(e?.message ?? e).slice(0, 160)}`); return 0 })
@@ -686,14 +696,15 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
 
         // ---------- el día (se cierra la fila del día anterior al cambiar de fecha) ----------
         const nuevoDia = est.dia !== hoy
-        const extra = est as unknown as { dia_bajadas?: number; precio_enviado?: number | null; enviado_at?: string | null }
+        const extra = est as unknown as { dia_bajadas?: number; precio_enviado?: number | null; enviado_at?: string | null; subida_perdida?: number | null }
         const bajadasHoy = nuevoDia ? 0 : Number(extra.dia_bajadas ?? 0)
+        let subidaPerdida = con386 && !nuevoDia ? num(extra.subida_perdida) : null
         const precioMaxHoy = nuevoDia ? null : num(est.dia_precio_max)
         const precioMinHoy = nuevoDia ? null : num(est.dia_precio_min)
 
         // Desde cuándo está la Buy Box como ahora (para saber si se reparte): si acaba de cambiar de manos, desde ya
         const cambiaDeManos = est.buybox != null && est.buybox !== lect.buybox && (lect.buybox === 'nuestra' || est.buybox === 'nuestra')
-        const d = decidir(producto, lect, com, reglas, { ahora, cambiadoAt: est.cambiado_at ? Date.parse(est.cambiado_at) : null, subidoAt: est.subido_at ? Date.parse(est.subido_at) : null, bajadasHoy, precioMaxHoy, precioMinHoy, lecturasHoy: nuevoDia ? 0 : Number(est.dia_lecturas ?? 0), ganadasHoy: nuevoDia ? 0 : Number(est.dia_ganadas ?? 0), buyboxEstadoDesde: cambiaDeManos ? ahora : est.buybox_desde ? Date.parse(est.buybox_desde) : null })
+        const d = decidir(producto, lect, com, reglas, { ahora, cambiadoAt: est.cambiado_at ? Date.parse(est.cambiado_at) : null, subidoAt: est.subido_at ? Date.parse(est.subido_at) : null, bajadasHoy, precioMaxHoy, precioMinHoy, lecturasHoy: nuevoDia ? 0 : Number(est.dia_lecturas ?? 0), ganadasHoy: nuevoDia ? 0 : Number(est.dia_ganadas ?? 0), buyboxEstadoDesde: cambiaDeManos ? ahora : est.buybox_desde ? Date.parse(est.buybox_desde) : null, subidaPerdida })
         const mActual = margenA(lect.precioNuestro, producto.coste, com, reglas, canal, 'actual', lect.envioNuestro)
         const mGanar = margenA(d.ganar.precio, producto.coste, com, reglas, canal, 'actual', lect.envioNuestro)
         let precioNuevo = lect.precioNuestro
@@ -712,23 +723,28 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         }
 
         // ---------- BLINDAJE: ¿aplicó Amazon lo que mandamos? ¿ha cambiado alguien el precio por fuera? ----------
+        // Pasado el plazo sin verlo, se avisa y el motor vuelve a decidir, pero el precio mandado se guarda (sin `enviado_at`): si Amazon lo
+        // enseña más tarde, es el nuestro que llega tarde, no un cambio de fuera (10 dic 2026: Amazon tarda a veces más de una hora)
         if (con360 && dinamico && lo.precioPropio != null) {
           if (precioEnviado != null && enviadoAt) {
             if (Math.abs(lo.precioPropio - precioEnviado) < 0.01) {
               precioEnviado = null
               enviadoAt = null
-            } else if (ahora - Date.parse(enviadoAt) > 20 * 60_000) {
-              eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'aviso', precio_antes: precioEnviado, precio_despues: lo.precioPropio, motivo: `Amazon no ha aplicado el precio que mandamos (${precioEnviado.toFixed(2)}): sigue en ${lo.precioPropio.toFixed(2)}. Revisa si hay reglas de precios automáticos de Amazon en este producto` })
-              precioEnviado = null
+            } else if (ahora - Date.parse(enviadoAt) > PLAZO_APLICAR_MIN * 60_000) {
+              eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'aviso', precio_antes: precioEnviado, precio_despues: lo.precioPropio, motivo: `Amazon no ha aplicado en ${PLAZO_APLICAR_MIN} min el precio que mandamos (${precioEnviado.toFixed(2)}): sigue en ${lo.precioPropio.toFixed(2)}. Revisa si hay reglas de precios automáticos de Amazon en este producto` })
               enviadoAt = null
             }
+          } else if (precioEnviado != null && Math.abs(lo.precioPropio - precioEnviado) < 0.01) {
+            // El que mandamos, que ha llegado después del plazo
+            precioEnviado = null
           } else if (est.precio_nuestro != null && (est as unknown as { precio_origen?: string | null }).precio_origen !== 'listing' && Math.abs(lo.precioPropio - est.precio_nuestro) >= 0.01 && est.cambiado_at && ahora - Date.parse(est.cambiado_at) > 20 * 60_000) {
             eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: 'aviso', precio_antes: est.precio_nuestro, precio_despues: lo.precioPropio, motivo: `El precio ha cambiado fuera del motor (de ${est.precio_nuestro.toFixed(2)} a ${lo.precioPropio.toFixed(2)}): a mano, en Seller Central o por los precios automáticos de Amazon. Si son los de Amazon, quítalos en este producto o se pisarán` })
+            precioEnviado = null
           }
         }
 
         // ---------- escribir ----------
-        const esperandoAmazon = precioEnviado != null && enviadoAt != null && ahora - Date.parse(enviadoAt) < 20 * 60_000
+        const esperandoAmazon = precioEnviado != null && enviadoAt != null && ahora - Date.parse(enviadoAt) < PLAZO_APLICAR_MIN * 60_000
         // BLINDAJE: la barrera final vuelve a mirar el precio que se iría a Amazon (también en simulación, para que se vea)
         const barrera = d.precio != null && d.accion !== 'mantener' ? barreraEscritura(d, lect, reglas, { lectura: lo.moneda, pais: moneda }) : null
         // BLINDAJE: si Amazon también lo mueve con su precio automático (lo leído en las últimas 48 h), el motor no escribe: se pisarían
@@ -763,13 +779,15 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
               const r = await fijarLimitesPrecio(conexion.credenciales, { sku: est.sku, marketplaceId: mkt, productType: l.product_type, fulfillmentChannelCode: l.fulfillment_channel_code }, { precio: d.precio, currency: moneda, minimo: d.limites.suelo, maximo: d.limites.techo })
               if (r.status === 'aceptado') {
                 res.cambios++
+                // El mismo precio que ya se mandó y Amazon no enseñó a tiempo: no es otra bajada (si no, se gastan las del día en mandar lo mismo)
+                const repetido = precioEnviado != null && Math.abs(precioEnviado - d.precio) < 0.01
                 eventos.push({ connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin ?? l?.asin ?? lo.asin ?? asinDeOtroPais.get(est.sku) ?? null, tipo: 'precio', precio_antes: lect.precioNuestro, precio_despues: d.precio, precio_buybox: lect.precioBuybox, vendedor: vendedorBuybox, canal: lect.canalBuybox, motivo: d.motivo })
                 precioNuevo = d.precio
                 cambiadoAt = iso
                 precioEnviado = d.precio
                 enviadoAt = iso
                 if (d.accion === 'subir') subidoAt = cambiadoAt
-                if (d.accion === 'bajar') bajadas++
+                if (d.accion === 'bajar' && !repetido) bajadas++
                 escrito = { precio: d.precio, accion: d.accion, bajadas }
               } else {
                 res.fallos++
@@ -820,6 +838,12 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
         if (est.buybox && CONOCIDOS.has(est.buybox) && CONOCIDOS.has(lect.buybox) && est.buybox !== lect.buybox && (lect.buybox === 'nuestra' || est.buybox === 'nuestra')) {
           const gana = lect.buybox === 'nuestra'
           buyboxDesde = iso
+          // BLINDAJE (10 dic 2026): la perdemos (se la lleva otro o Amazon la quita) justo después de subir: lo último que hizo el motor fue
+          // subir, hace menos de 3 h, y Amazon ya no estaba esperando a aplicar nada. Ese precio es demasiado y hoy no se vuelve a subir (motor.ts)
+          if (con386 && !gana && lect.hayOferta && lect.precioNuestro != null && est.subido_at && est.subido_at === est.cambiado_at
+            && ahora - Date.parse(est.subido_at) < 3 * 3_600_000 && !esperandoAmazon) {
+            subidaPerdida = Math.min(subidaPerdida ?? Infinity, lect.precioNuestro)
+          }
           eventos.push({
             connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin, tipo: gana ? 'gana' : 'pierde', precio_antes: est.precio_nuestro, precio_despues: lect.precioNuestro, precio_buybox: lect.precioBuybox,
             vendedor: gana ? null : vendedorBuybox, canal: lect.canalBuybox,
@@ -885,7 +909,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
           : decisionTexto === 'pendiente'
             ? ahora + 60_000
             : decisionTexto === 'esperando'
-              ? ahora + 3 * 60_000
+              ? ahora + 5 * 60_000
             : proximaLectura(dinamico, lect, conStock, { disputadosMin: cfg.lecturaDisputadosMin, ganadosMin: cfg.lecturaGanadosMin, restoMin: cfg.lecturaRestoMin, sinStockMin: cfg.lecturaSinStockMin }, ahora)
         filasEstado.push({
           connection_id: connectionId, marketplace_id: mkt, sku: est.sku, asin: est.asin ?? l?.asin ?? lo.asin ?? asinDeOtroPais.get(est.sku) ?? null, moneda,
@@ -904,6 +928,7 @@ async function pasadaSinCandado(connectionId: string, opciones: { presupuestoMs:
           cambiado_at: cambiadoAt, subido_at: subidoAt, buybox_desde: buyboxDesde,
           dia, dia_lecturas: diaLect, dia_ganadas: diaGan, dia_precio_min: pMin, dia_precio_max: pMax, dia_buybox_min: bMin, dia_buybox_max: bMax, buybox_max_30: max30, error: null,
           ...(con360 ? { stock, prioridad: prioridadDe(dinamico, lect.buybox, conStock), precio_enviado: precioEnviado, enviado_at: enviadoAt, dia_bajadas: bajadas, precio_origen: precioOrigen } : {}),
+          ...(con386 ? { subida_perdida: subidaPerdida } : {}),
         })
         } catch (e) {
           // BLINDAJE: un SKU que revienta no tumba la pasada. Se apunta el error y, si ya se había mandado un precio a Amazon, que conste (si no, la

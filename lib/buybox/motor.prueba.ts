@@ -281,6 +281,23 @@ console.log('\n=== Reparto de la Buy Box (8 dic 2026: ShoesF la turnaba con un r
   ok('a ratos, pero Amazon dice (FOEP 23) que se mantiene más arriba: sube', decidir(P(), conElla(21.5, { foep: 23 }), COM, R, TR).accion === 'subir')
 }
 
+console.log('\n=== Subir, perderla y volver a subir (10 dic 2026, Shoplamp) ===')
+{
+  // Con la Buy Box a 22 y el siguiente rival a 23: sin más, sube un paso
+  const conElla = (o: Partial<Lectura> = {}) => L({ buybox: 'nuestra', precioBuybox: 22, vendedorBuybox: 'YO', ofertas: [{ v: 'YO', p: 22, e: 0, c: 'FBA', g: true, n: true }, { v: 'RIVAL', p: 23, e: 0, c: 'FBA', g: false, n: false }], ...o })
+  ok('sin nada más: sube', decidir(P(), conElla(), COM, R, T).accion === 'subir')
+  const perdida = decidir(P(), conElla(), COM, R, { ...T, subidaPerdida: 22.44 })
+  ok('hoy ya la perdimos al subir a 22,44: no sube hasta mañana', perdida.accion === 'mantener' && /no se vuelve a subir hasta mañana/.test(perdida.motivo), perdida.motivo)
+  ok('… si la tenemos a ese precio o más (el rival ha subido), lo de antes no vale: sube', decidir(P(), conElla({ precioNuestro: 22.5, precioBuybox: 22.5 }), COM, R, { ...T, subidaPerdida: 22.44 }).accion === 'subir')
+  ok('… y sin la Buy Box sigue bajando para recuperarla', decidir(P(), L(), COM, R, { ...T, subidaPerdida: 22.44 }).accion === 'bajar')
+  const foepIgual = decidir(P(), conElla({ foep: 22 }), COM, R, T)
+  ok('FOEP igual a nuestro precio con la Buy Box: no sube', foepIgual.accion === 'mantener' && /nos la mantiene hasta 22\.00/.test(foepIgual.motivo), foepIgual.motivo)
+  ok('FOEP por debajo con la Buy Box: no sube', decidir(P(), conElla({ foep: 21.5 }), COM, R, T).accion === 'mantener')
+  ok('FOEP de hace horas: no cuenta para esto', decidir(P(), conElla({ foep: 21.5, foepViejo: true }), COM, R, T).accion === 'subir')
+  const foepArriba = decidir(P(), conElla({ foep: 22.3 }), COM, R, T)
+  ok('FOEP por encima: sube hasta él', foepArriba.accion === 'subir' && foepArriba.precio === 22.3, foepArriba)
+}
+
 console.log('\n=== Varias ofertas nuestras en el mismo producto (8 dic 2026) ===')
 {
   const amb = decidir(P(), L({ propiaAmbigua: true }), COM, R, T)

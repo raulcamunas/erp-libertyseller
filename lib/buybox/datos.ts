@@ -186,7 +186,7 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
       reglaQuitandoDesde: (p?.regla_quitando_desde as string | null | undefined) ?? null,
       feeRefPct: com.refPct, feeFba: com.fba, feeFbaSiFba: com.fbaSiFba,
       calc: { ivaPct: reglas.ivaPct, comisionesConIva: reglas.comisionesConIva, envioFbm: reglas.envioFbm, envioCobrado: lect.envioNuestro, tasaDigital: reglas.tasaDigital ?? 0, otras: num(e.fee_otras), costeLocal: producto.coste },
-      prioridad: num(e.prioridad), precioOrigen: (e.precio_origen as string | null) ?? null, bajadasHoy: e.dia === hoyMadrid ? Number(e.dia_bajadas ?? 0) : 0, precioEnviado: num(e.precio_enviado),
+      prioridad: num(e.prioridad), precioOrigen: (e.precio_origen as string | null) ?? null, bajadasHoy: e.dia === hoyMadrid ? Number(e.dia_bajadas ?? 0) : 0, precioEnviado: e.enviado_at ? num(e.precio_enviado) : null,
       // Solo las de HOY: si el producto no se ha leído hoy, las de su último día no son de hoy (el Panel y «Se la reparte» las sumaban)
       diaLecturas: e.dia === hoyMadrid ? Number(e.dia_lecturas ?? 0) : 0, diaGanadas: e.dia === hoyMadrid ? Number(e.dia_ganadas ?? 0) : 0,
       margenFba: cmp?.fba?.importe ?? null, margenFbm: cmp?.fbm?.importe ?? null, mejorCanal: cmp?.mejor ?? null, fbmPuedeGanar: cmp?.fbmPuedeGanar ?? false, canalTexto: cmp?.texto ?? null,

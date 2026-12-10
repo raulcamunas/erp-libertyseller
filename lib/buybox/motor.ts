@@ -35,7 +35,9 @@
  *   · Como mucho un cambio cada `esperaCambioMin` por SKU, y las subidas cada `esperaSubidaMin`.
  *   · Una bajada como mucho de `maxCambioPct` de golpe (si hace falta más, se llega en varios pasos).
  *   · Subir: solo con la Buy Box en la mano, de `pasoSubidaPct` en `pasoSubidaPct`, hasta el FOEP, el techo o justo por debajo del
- *     siguiente rival. Si al subir se pierde, la siguiente lectura la recupera bajando a lo que ya funcionaba.
+ *     siguiente rival. Si al subir se pierde, la siguiente lectura la recupera bajando a lo que ya funcionaba, y ese día no se vuelve a
+ *     subir. Si el FOEP no está por encima de nuestro precio, no se sube (Amazon dice que más arriba la perdemos).
+ *   · Un precio mandado se espera `PLAZO_APLICAR_MIN` a que Amazon lo enseñe, sin mandar otro encima.
  *   · Amazon vendiendo en el ASIN (si se sabe) y «no competir con Amazon»: no se baja.
  */
 
@@ -184,7 +186,16 @@ export interface Tiempos {
   ganadasHoy?: number
   /** Desde cuándo está la Buy Box como en esta lectura (nuestra / de otro). Si lleva horas igual, ya no se está repartiendo */
   buyboxEstadoDesde?: number | null
+  /** El precio al que hoy, justo después de subirlo, perdimos la Buy Box: hasta mañana no se vuelve a subir */
+  subidaPerdida?: number | null
 }
+
+/**
+ * Cuánto se espera a que Amazon enseñe un precio mandado (10 dic 2026). Con 20 min, en Shoplamp saltaron 627 avisos de «no aplicado» falsos en
+ * un día y el motor volvía a mandar el mismo precio (cada vez, una bajada más del tope del día). Medido ese día, de mandarlo a verlo en las
+ * ofertas: mediana 24 min, p90 55, p95 59. Mientras tanto no se manda otro precio encima.
+ */
+export const PLAZO_APLICAR_MIN = 75
 
 /** En un día, con la Buy Box, no se sube más de esto sobre el precio más bajo de hoy (8 dic 2026: sin tope, un producto sin rivales subía de 20 a 324 € en 4 días) */
 export const SUBIDA_MAX_DIA_PCT = 10
@@ -537,6 +548,12 @@ export function decidir(p: Producto, l: Lectura, com: Comisiones, reglas: Reglas
         return mantener(`Tenemos la Buy Box a ratos: hoy ha sido nuestra en ${t.ganadasHoy ?? 0} de ${t.lecturasHoy} lecturas (${Math.round(cuota * 100)} %) y hay un rival más barato; subir la perdería más veces`)
       }
     }
+    // BLINDAJE (10 dic 2026): hoy ya la perdimos al subir. Volver a subir la pierde otra vez, y recuperarla gasta una de las bajadas del día: en
+    // Shoplamp, 30 productos se pasaron la noche subiendo, perdiéndola y bajando, hasta agotar las bajadas y quedarse sin ella el resto del día.
+    // Si ahora la tenemos a ese precio o más (el rival ha subido), lo de antes ya no vale
+    if (t.subidaPerdida != null && actual < t.subidaPerdida) return mantener(`Tenemos la Buy Box; hoy ya la perdimos al subir a ${t.subidaPerdida.toFixed(2)}: no se vuelve a subir hasta mañana`)
+    // BLINDAJE (10 dic 2026): con la Buy Box, el FOEP es hasta dónde nos la mantiene Amazon. Si no está por encima de nuestro precio, subir la pierde
+    if (l.foep != null && !l.foepViejo && l.foep < actual + 0.01) return mantener(`Tenemos la Buy Box y Amazon dice que nos la mantiene hasta ${l.foep.toFixed(2)}: subir la perdería`)
     if (desdeSubida < reglas.esperaSubidaMin * 60_000) return mantener(`Tenemos la Buy Box; la próxima subida en ${reglas.esperaSubidaMin - minutos(desdeSubida)} min`)
     // El siguiente rival por encima, puesto en casa: no pasarse de él
     const envioNuestro = l.envioNuestro ?? 0
