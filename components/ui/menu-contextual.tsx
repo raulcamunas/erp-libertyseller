@@ -24,6 +24,8 @@ export interface OpcionDeMenu {
   /** Una raya encima, para separar grupos */
   separar?: boolean
   deshabilitada?: boolean
+  /** El atajo de teclado que hace lo mismo, en gris a la derecha (p. ej. «⌘C») */
+  atajo?: string
   accion: () => void
 }
 
@@ -138,6 +140,7 @@ export function MenuContextual({ x, y, opciones, onCerrar }: { x: number; y: num
             >
               {Icono ? <Icono className="h-3.5 w-3.5 shrink-0" /> : <span className="w-3.5 shrink-0" />}
               <span className="truncate">{o.nombre}</span>
+              {o.atajo && <span className="menu-contextual-atajo">{o.atajo}</span>}
             </button>
           </div>
         )

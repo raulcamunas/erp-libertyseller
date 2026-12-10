@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { AlertCircle, Archive, Lock, CalendarDays, CheckCircle2, ChevronDown, CircleDot, CloudOff, ExternalLink, Eye, EyeOff, Gauge, History, Link2, Loader2, MessageSquare, Palette, Send, Tag, Trash2, UserCircle2, X } from 'lucide-react'
+import { AlertCircle, Archive, CopyPlus, Lock, CalendarDays, CheckCircle2, ChevronDown, CircleDot, CloudOff, ExternalLink, Eye, EyeOff, Gauge, History, Link2, Loader2, MessageSquare, Palette, Send, Tag, Trash2, UserCircle2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Avatar } from './AvatarTC'
 import { huellaDeContenido, type Bloque } from '@/lib/tareas-clientes/bloques'
@@ -42,6 +42,8 @@ export interface PropsDelPanel {
   onCerrar: () => void
   onCambio: (t: TareaLigera) => void
   onArchivada: (id: string) => void
+  /** Duplicar con todo (responsables, subtareas, fechas, cuerpo, archivos…), justo debajo de la original */
+  onDuplicar?: (id: string) => Promise<void> | void
   /** Todas las tareas que hay cargadas (para elegir de cuáles depende ésta) y cómo saber si una está hecha */
   tareas?: readonly TareaLigera[]
   estaHecha?: (t: TareaLigera) => boolean
@@ -67,7 +69,7 @@ function Propiedad({ icono, nombre, children }: { icono: ReactNode; nombre: stri
   )
 }
 
-export function PanelDeTarea({ tareaId, inicial, cliente, personas, miId, esAdmin, onCerrar, onCambio, onArchivada, tareas = [], estaHecha = () => false }: PropsDelPanel) {
+export function PanelDeTarea({ tareaId, inicial, cliente, personas, miId, esAdmin, onCerrar, onCambio, onArchivada, onDuplicar, tareas = [], estaHecha = () => false }: PropsDelPanel) {
   const [datos, setDatos] = useState<DatosDeTarea | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [contenido, setContenido] = useState<Bloque[]>([])
@@ -304,6 +306,9 @@ export function PanelDeTarea({ tareaId, inicial, cliente, personas, miId, esAdmi
         <span className="flex-1" />
         {tarea?.notion_url && (
           <a href={tarea.notion_url} target="_blank" rel="noreferrer" className="tc-boton-suave"><ExternalLink className="h-3 w-3" /> Abrir en Notion</a>
+        )}
+        {tarea && onDuplicar && (
+          <button type="button" onClick={async () => { await guardarCuerpo(); await onDuplicar(tareaId) }} aria-label="Duplicar la tarea" title="Duplicar con todo (responsables, subtareas, fechas, cuerpo, archivos)" className="tc-icono-boton !h-7 !w-7"><CopyPlus className="h-3.5 w-3.5" /></button>
         )}
         {tarea && (
           <button type="button" onClick={async () => { if (window.confirm('¿Archivar esta tarea? No se borra: se puede recuperar.')) { await guardarCuerpo(); const r = await guardar({ archivada: true }); if (r) onArchivada(tareaId) } }} aria-label="Archivar la tarea" title="Archivar" className="tc-icono-boton !h-7 !w-7"><Archive className="h-3.5 w-3.5" /></button>

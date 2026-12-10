@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { usePathname, useRouter } from 'next/navigation'
-import { AlertTriangle, Loader2, RefreshCw, Search } from 'lucide-react'
+import { AlertTriangle, Archive, ClipboardPaste, Copy, CopyPlus, Loader2, PanelRightOpen, RefreshCw, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { colocar } from '@/lib/tareas-clientes/orden'
+import { CLAVE_DEL_PORTAPAPELES, esPegadoDeTareas, leerPortapapeles, textoDeTareas, type Portapapeles } from '@/lib/tareas-clientes/copiar'
+import { useMenuContextual, type OpcionDeMenu } from '@/components/ui/menu-contextual'
 import { filtrarTareas } from '@/lib/tareas-clientes/filtros'
 import type { TareaLigera } from '@/lib/tareas-clientes/servidor'
 import { departamentosDe, estadosDe, FILTROS_VACIOS, ordenarSegun, type ClienteTC, type FiltrosDeTareas, type OpcionDeEstado, type OpcionSimple, type PlantillaTC, type Portada as PortadaGuardada, type TipoDeVista } from '@/lib/tareas-clientes/tipos'
@@ -285,8 +287,8 @@ export function EspacioDeTrabajo({ ambito: ambitoInicial, miId, esAdmin, tareaIn
   )
 
   const aplicarLote = useCallback(
-    async (accion: 'mover' | 'archivar', estado?: string) => {
-      const ids = [...seleccion]
+    async (accion: 'mover' | 'archivar', estado?: string, idsDados?: string[]) => {
+      const ids = idsDados ?? [...seleccion]
       if (ids.length === 0 || lotePendiente) return
       if (accion === 'archivar' && !window.confirm(`¿Archivar ${ids.length} ${ids.length === 1 ? 'tarea' : 'tareas'}? No se borran: se pueden recuperar (en Notion van a la papelera).`)) return
       const previas = datos?.tareas ?? []
@@ -421,6 +423,154 @@ export function EspacioDeTrabajo({ ambito: ambitoInicial, miId, esAdmin, tareaIn
       /* la dirección no es imprescindible */
     }
   }, [])
+
+  /* ---- Copiar, pegar y duplicar tareas CON TODO (responsables, subtareas, fechas, cuerpo, archivos…): clic derecho, la barra de selección, el panel y ⌘C / ⌘V / ⌘D ---- */
+  const menu = useMenuContextual()
+  const [copiando, setCopiando] = useState(false)
+  const leerCopiadas = useCallback((): Portapapeles | null => {
+    try {
+      return leerPortapapeles(window.localStorage.getItem(CLAVE_DEL_PORTAPAPELES), Date.now())
+    } catch {
+      return null
+    }
+  }, [])
+  const teclaMod = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+'
+  // Varias tareas, en el orden en que se ven en el tablero (columna, cliente y sitio): así las copias salen en el mismo orden
+  const enOrden = useCallback(
+    (ids: readonly string[]): string[] => {
+      const columna = new Map(estadosDeLote.map((e, i) => [e.nombre, i]))
+      const porId = new Map((datos?.tareas ?? []).map((t) => [t.id, t]))
+      return ids.filter((id) => porId.has(id)).sort((a, b) => {
+        const x = porId.get(a) as TareaLigera
+        const y = porId.get(b) as TareaLigera
+        return (columna.get(x.estado) ?? 999) - (columna.get(y.estado) ?? 999) || x.cliente_id.localeCompare(y.cliente_id) || Number(x.orden) - Number(y.orden)
+      })
+    },
+    [estadosDeLote, datos?.tareas]
+  )
+
+  const copiarTareas = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return
+      const texto = textoDeTareas(ids.map((id) => datos?.tareas.find((t) => t.id === id)?.titulo ?? ''))
+      let escrito = false
+      try {
+        await navigator.clipboard.writeText(texto)
+        escrito = true
+      } catch {
+        /* sin permiso para el portapapeles del sistema: ⌘V pega igual lo guardado */
+      }
+      try {
+        window.localStorage.setItem(CLAVE_DEL_PORTAPAPELES, JSON.stringify({ ids, texto, escrito, en: Date.now() } satisfies Portapapeles))
+      } catch {
+        toast.error('No se ha podido copiar: el navegador no deja guardar nada en esta página')
+        return
+      }
+      toast.success(ids.length === 1 ? 'Tarea copiada' : `${ids.length} tareas copiadas`, { description: `Pega con ${teclaMod}V en este u otro cliente, o con clic derecho → «Pegar aquí» en la columna que quieras.` })
+    },
+    [datos?.tareas, teclaMod]
+  )
+
+  const pegarTareas = useCallback(
+    async (ids: string[], destino: { clienteId: string | null; estado?: string | null }, como: 'pegar' | 'duplicar') => {
+      if (ids.length === 0 || copiando) return
+      setCopiando(true)
+      pendientes.current += 1
+      const aviso = toast.loading(como === 'duplicar' ? (ids.length === 1 ? 'Duplicando la tarea…' : `Duplicando ${ids.length} tareas…`) : ids.length === 1 ? 'Pegando la tarea…' : `Pegando ${ids.length} tareas…`)
+      try {
+        const r = await pedir<{ tareas: TareaLigera[]; fallidas: Array<{ id: string; motivo: string }>; avisos: string[] }>(`${BASE}/tareas/copiar`, { metodo: 'POST', cuerpo: { ids, clienteId: destino.clienteId, estado: destino.estado ?? null } })
+        r.tareas.forEach(aplicarFila)
+        const n = r.tareas.length
+        const donde = destino.clienteId && destino.clienteId !== cliente?.id ? ` en ${mapa.get(destino.clienteId)?.nombre ?? 'otro cliente'}` : destino.estado ? ` en «${destino.estado}»` : ''
+        if (n === 0) toast.error(r.fallidas[0]?.motivo ?? 'No se ha podido copiar', { id: aviso })
+        else {
+          const hecho = como === 'duplicar' ? (n === 1 ? 'Tarea duplicada' : `${n} tareas duplicadas`) : n === 1 ? `Tarea pegada${donde}` : `${n} tareas pegadas${donde}`
+          const primera = r.tareas[0]
+          toast.success(hecho, {
+            id: aviso,
+            description: [...r.avisos, ...(r.fallidas.length > 0 ? [`${r.fallidas.length} no se ${r.fallidas.length === 1 ? 'ha' : 'han'} podido: ${r.fallidas[0].motivo}`] : [])].join(' ') || undefined,
+            ...(n === 1 ? { action: { label: 'Abrir', onClick: () => abrir(primera.id) } } : {}),
+          })
+        }
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : 'No se ha podido copiar', { id: aviso })
+      } finally {
+        pendientes.current -= 1
+        setCopiando(false)
+        void cargar(true)
+      }
+    },
+    [copiando, aplicarFila, cliente?.id, mapa, abrir, cargar]
+  )
+
+  // Clic derecho en una tarjeta o una fila. Si es una de las marcadas, la acción vale para todas las marcadas
+  const menuDeTarea = useCallback(
+    (e: React.MouseEvent, id: string) => {
+      const t = datos?.tareas.find((x) => x.id === id)
+      if (!t) return
+      const ids = seleccion.has(id) && seleccion.size > 1 ? enOrden([...seleccion]) : [id]
+      const cuantas = ids.length > 1 ? ` ${ids.length} tareas` : ''
+      const copiadas = leerCopiadas()
+      const opciones: OpcionDeMenu[] = [
+        ...(ids.length === 1 ? [{ id: 'abrir', nombre: 'Abrir', icono: PanelRightOpen, accion: () => abrir(id) }] : []),
+        { id: 'duplicar', nombre: `Duplicar${cuantas}`, icono: CopyPlus, atajo: seleccion.size > 0 ? `${teclaMod}D` : undefined, separar: ids.length === 1, accion: () => void pegarTareas(ids, { clienteId: null }, 'duplicar') },
+        { id: 'copiar', nombre: `Copiar${cuantas}`, icono: Copy, atajo: seleccion.size > 0 ? `${teclaMod}C` : undefined, accion: () => void copiarTareas(ids) },
+        {
+          id: 'pegar',
+          nombre: copiadas ? (copiadas.ids.length === 1 ? `Pegar aquí («${t.estado}»)` : `Pegar ${copiadas.ids.length} tareas aquí («${t.estado}»)`) : 'Pegar (no hay nada copiado)',
+          icono: ClipboardPaste,
+          atajo: `${teclaMod}V`,
+          deshabilitada: !copiadas,
+          accion: () => copiadas && void pegarTareas(copiadas.ids, { clienteId: t.cliente_id, estado: t.estado }, 'pegar'),
+        },
+        { id: 'archivar', nombre: `Archivar${cuantas}`, icono: Archive, peligro: true, separar: true, accion: () => void aplicarLote('archivar', undefined, ids) },
+      ]
+      menu.abrir(e, opciones)
+    },
+    [datos?.tareas, seleccion, enOrden, leerCopiadas, abrir, teclaMod, pegarTareas, copiarTareas, aplicarLote, menu]
+  )
+  // Clic derecho en el hueco de una columna: pegar ahí (si no hay nada copiado sale el menú de siempre del navegador)
+  const menuDeColumna = useCallback(
+    (e: React.MouseEvent, estado: string) => {
+      const copiadas = leerCopiadas()
+      if (!copiadas) return
+      menu.abrir(e, [{ id: 'pegar', nombre: copiadas.ids.length === 1 ? `Pegar la tarea en «${estado}»` : `Pegar ${copiadas.ids.length} tareas en «${estado}»`, icono: ClipboardPaste, atajo: `${teclaMod}V`, accion: () => void pegarTareas(copiadas.ids, { clienteId: cliente?.id ?? null, estado }, 'pegar') }])
+    },
+    [leerCopiadas, menu, teclaMod, pegarTareas, cliente?.id]
+  )
+  // Las tarjetas están memorizadas: se les pasa una función que no cambia y que llama a la de turno
+  const menuDeTareaRef = useRef(menuDeTarea)
+  menuDeTareaRef.current = menuDeTarea
+  const alMenuDeTarea = useCallback((e: React.MouseEvent, id: string) => menuDeTareaRef.current(e, id), [])
+
+  // ⌘C / ⌘D con tareas marcadas (copiar / duplicar) y ⌘V para pegar lo copiado en el cliente que se está viendo (en «Todas» y «Mis tareas», cada una en el suyo).
+  // Nada de esto actúa escribiendo en un campo, con la tarea abierta ni con texto seleccionado: ahí ⌘C y ⌘V son los de siempre
+  useEffect(() => {
+    const ocupado = (el: EventTarget | null) => Boolean((el as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"], [data-radix-popper-content-wrapper], .tc-editable, .tc-modal, .tc-panel'))
+    const alPulsar = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || seleccion.size === 0 || ocupado(e.target)) return
+      const k = e.key.toLowerCase()
+      if (k !== 'c' && k !== 'd') return
+      if (k === 'c' && (window.getSelection()?.toString() ?? '').trim()) return
+      e.preventDefault()
+      const ids = enOrden([...seleccion])
+      if (k === 'c') void copiarTareas(ids)
+      else void pegarTareas(ids, { clienteId: null }, 'duplicar')
+    }
+    const alPegar = (e: ClipboardEvent) => {
+      if (ambito.tipo === 'dia' || enCasos || ocupado(e.target)) return
+      const copiadas = leerCopiadas()
+      if (!copiadas || !esPegadoDeTareas(copiadas, e.clipboardData?.getData('text/plain') ?? '')) return
+      e.preventDefault()
+      void pegarTareas(copiadas.ids, { clienteId: cliente?.id ?? null }, 'pegar')
+    }
+    window.addEventListener('keydown', alPulsar)
+    window.addEventListener('paste', alPegar)
+    return () => {
+      window.removeEventListener('keydown', alPulsar)
+      window.removeEventListener('paste', alPegar)
+    }
+  }, [seleccion, enOrden, copiarTareas, pegarTareas, leerCopiadas, ambito.tipo, enCasos, cliente?.id])
 
   // Cerrar el panel: primero sale (0,24 s) y luego se quita; quien pide menos movimiento lo ve cerrarse al instante
   const [saliendo, setSaliendo] = useState(false)
@@ -581,6 +731,7 @@ export function EspacioDeTrabajo({ ambito: ambitoInicial, miId, esAdmin, tareaIn
           estaHecha={(t) => estaHechaLaTarea(t, mapa)}
           onCerrar={cerrarPanel}
           onCambio={aplicarFila}
+          onDuplicar={(id) => pegarTareas([id], { clienteId: null }, 'duplicar')}
           onArchivada={(id) => {
             setDatos((d) => (d ? { ...d, tareas: d.tareas.filter((t) => t.id !== id) } : d))
             abrir(null)
@@ -660,9 +811,9 @@ export function EspacioDeTrabajo({ ambito: ambitoInicial, miId, esAdmin, tareaIn
           </div>
         ) : (
         <div className="tc-vista" key={`${ambito.tipo}-${'id' in ambito ? ambito.id : ''}-${vista}`}>
-          {vista === 'tablero' && cliente && <Tablero estados={estadosDelAmbito} departamentos={departamentosDe(cliente)} tareas={visibles} personas={personas} tareaAbierta={abierta} onAbrir={abrir} onMover={(id, e, d) => void mover(id, e, d)} onOrdenarColumnas={(n) => void ordenarColumnas(n)} seleccion={seleccion} onSeleccionar={alternarSeleccion} onCrear={async (estado, t) => void (await crear(cliente.id, estado, t))} />}
-          {vista === 'tablero' && !cliente && <TableroDeVarios clientes={datos.clientes} tareas={visibles} personas={personas} abierta={abierta} onAbrir={abrir} onMover={(id, e, d) => void mover(id, e, d)} seleccion={seleccion} onSeleccionar={alternarSeleccion} />}
-          {vista === 'tabla' && <Tabla tareas={visibles} clientes={mapa} personas={personas} agruparPor={cliente ? filtros.agruparPor : filtros.agruparPor === 'estado' ? 'cliente' : filtros.agruparPor} mostrarCliente={!cliente} tareaAbierta={abierta} onAbrir={abrir} onCambiar={(id, c) => void cambiar(id, c)} seleccion={seleccion} onSeleccionar={alternarSeleccion} onCrear={cliente ? async (clave, t) => void (await crear(cliente.id, filtros.agruparPor === 'estado' ? clave : null, t, filtros.agruparPor === 'departamento' && clave ? { departamento: clave } : {})) : undefined} />}
+          {vista === 'tablero' && cliente && <Tablero estados={estadosDelAmbito} departamentos={departamentosDe(cliente)} tareas={visibles} personas={personas} tareaAbierta={abierta} onAbrir={abrir} onMover={(id, e, d) => void mover(id, e, d)} onOrdenarColumnas={(n) => void ordenarColumnas(n)} seleccion={seleccion} onSeleccionar={alternarSeleccion} onMenuTarea={alMenuDeTarea} onMenuColumna={menuDeColumna} onCrear={async (estado, t) => void (await crear(cliente.id, estado, t))} />}
+          {vista === 'tablero' && !cliente && <TableroDeVarios clientes={datos.clientes} tareas={visibles} personas={personas} abierta={abierta} onAbrir={abrir} onMover={(id, e, d) => void mover(id, e, d)} seleccion={seleccion} onSeleccionar={alternarSeleccion} onMenuTarea={alMenuDeTarea} onMenuColumna={menuDeColumna} />}
+          {vista === 'tabla' && <Tabla tareas={visibles} clientes={mapa} personas={personas} agruparPor={cliente ? filtros.agruparPor : filtros.agruparPor === 'estado' ? 'cliente' : filtros.agruparPor} mostrarCliente={!cliente} tareaAbierta={abierta} onAbrir={abrir} onCambiar={(id, c) => void cambiar(id, c)} seleccion={seleccion} onSeleccionar={alternarSeleccion} onMenu={alMenuDeTarea} onCrear={cliente ? async (clave, t) => void (await crear(cliente.id, filtros.agruparPor === 'estado' ? clave : null, t, filtros.agruparPor === 'departamento' && clave ? { departamento: clave } : {})) : undefined} />}
           {vista === 'cronograma' && <Cronograma tareas={visibles} clientes={mapa} tareaAbierta={abierta} onAbrir={abrir} />}
           {vista === 'calendario' && <Calendario tareas={visibles} clientes={mapa} tareaAbierta={abierta} onAbrir={abrir} onCambiar={(id, c) => void cambiar(id, c)} />}
         </div>
@@ -672,8 +823,9 @@ export function EspacioDeTrabajo({ ambito: ambitoInicial, miId, esAdmin, tareaIn
       </section>
 
       {seleccion.size > 0 && (
-        <BarraDeSeleccion cantidad={seleccion.size} columnas={estadosDeLote} ocupada={lotePendiente} onMover={(e) => void aplicarLote('mover', e)} onArchivar={() => void aplicarLote('archivar')} onQuitar={() => setSeleccion(new Set())} />
+        <BarraDeSeleccion cantidad={seleccion.size} columnas={estadosDeLote} ocupada={lotePendiente} onMover={(e) => void aplicarLote('mover', e)} onArchivar={() => void aplicarLote('archivar')} onQuitar={() => setSeleccion(new Set())} atajo={teclaMod} onCopiar={() => void copiarTareas(enOrden([...seleccion]))} onDuplicar={() => void pegarTareas(enOrden([...seleccion]), { clienteId: null }, 'duplicar')} />
       )}
+      {menu.elemento}
       {marco && typeof document !== 'undefined' && createPortal(<div className="tc-marco" style={{ left: marco.left, top: marco.top, width: marco.right - marco.left, height: marco.bottom - marco.top }} aria-hidden />, document.body)}
 
       {buscadorAbierto && <BuscadorGlobal tareas={datos.tareas} clientes={datos.clientes} clienteActual={cliente} onElegirTarea={elegirResultado} onElegirCliente={(id) => irA({ tipo: 'cliente', id }, rutaDeAmbito({ tipo: 'cliente', id }))} onCerrar={() => setBuscadorAbierto(false)} />}
@@ -695,7 +847,7 @@ export function EspacioDeTrabajo({ ambito: ambitoInicial, miId, esAdmin, tareaIn
  * solo se puede mover a una columna que su cliente tenga (el servidor lo comprueba y, si no, dice cuáles tiene). Es una vista de repaso: crear tareas se hace dentro de
  * cada cliente.
  */
-function TableroDeVarios({ clientes, tareas, personas, abierta, onAbrir, onMover, seleccion, onSeleccionar }: { seleccion: ReadonlySet<string>; onSeleccionar: (id: string) => void; clientes: readonly ClienteTC[]; tareas: readonly TareaLigera[]; personas: DatosDeTodas['personas']; abierta: string | null; onAbrir: (id: string) => void; onMover: (id: string, estado: string, despuesDe: string | null) => void }) {
+function TableroDeVarios({ clientes, tareas, personas, abierta, onAbrir, onMover, seleccion, onSeleccionar, onMenuTarea, onMenuColumna }: { seleccion: ReadonlySet<string>; onSeleccionar: (id: string) => void; onMenuTarea?: (e: React.MouseEvent, id: string) => void; onMenuColumna?: (e: React.MouseEvent, estado: string) => void; clientes: readonly ClienteTC[]; tareas: readonly TareaLigera[]; personas: DatosDeTodas['personas']; abierta: string | null; onAbrir: (id: string) => void; onMover: (id: string, estado: string, despuesDe: string | null) => void }) {
   const { estados, departamentos } = useMemo(() => {
     const e = new Map<string, OpcionDeEstado>()
     const d = new Map<string, OpcionSimple>()
@@ -716,5 +868,5 @@ function TableroDeVarios({ clientes, tareas, personas, abierta, onAbrir, onMover
     }
   }, [])
   const estadosEnOrden = useMemo(() => (orden.length > 0 ? ordenarSegun(estados, orden) : estados), [estados, orden])
-  return <Tablero estados={estadosEnOrden} departamentos={departamentos} tareas={tareas} personas={personas} tareaAbierta={abierta} onAbrir={onAbrir} onMover={onMover} clientes={clientes} seleccion={seleccion} onSeleccionar={onSeleccionar} onOrdenarColumnas={(n) => { setOrden(n); escribirLocal('tc-orden-columnas-global', JSON.stringify(n)) }} onCrear={() => { toast.message('Para crear una tarea, abre un cliente de la izquierda') }} />
+  return <Tablero estados={estadosEnOrden} departamentos={departamentos} tareas={tareas} personas={personas} tareaAbierta={abierta} onAbrir={onAbrir} onMover={onMover} clientes={clientes} seleccion={seleccion} onSeleccionar={onSeleccionar} onMenuTarea={onMenuTarea} onMenuColumna={onMenuColumna} onOrdenarColumnas={(n) => { setOrden(n); escribirLocal('tc-orden-columnas-global', JSON.stringify(n)) }} onCrear={() => { toast.message('Para crear una tarea, abre un cliente de la izquierda') }} />
 }

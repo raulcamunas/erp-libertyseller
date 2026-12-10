@@ -433,6 +433,10 @@ export interface EntradaDeTarea extends CambiosDeTarea {
   clienteId: string
   /** La clave de una tarea que crea el propio ERP (automaticas.ts): única por cliente, y lo que impide crear dos veces lo mismo */
   origenRef?: string
+  /** Colocarla justo DETRÁS de esta tarea si está en la misma columna («Duplicar»); si no está, va al final como siempre */
+  despuesDe?: unknown
+  /** La tarea de la que es copia (copiar-servidor.ts): solo para el historial */
+  copiaDe?: unknown
 }
 
 export async function crearTarea(actor: Actor, entrada: EntradaDeTarea): Promise<TareaLigera> {
@@ -445,8 +449,26 @@ export async function crearTarea(actor: Actor, entrada: EntradaDeTarea): Promise
   const estado = (limpio.estado as string | undefined) ?? estadosDe(cliente as ClienteTC)[0]?.nombre ?? 'Backlog'
   if (limpio.estado) await exigirEstadoDelCliente(entrada.clienteId, estado)
 
-  const { data: hermanas } = await service.from('tc_tareas').select('orden').eq('cliente_id', entrada.clienteId).eq('estado', estado).eq('archivada', false)
-  const orden = ordenAlFinal((hermanas ?? []).map((h: { orden: number }) => Number(h.orden)))
+  // Las propiedades propias del cliente: solo las que ese cliente tiene y con un valor válido para ella (una copia de otro cliente trae las suyas)
+  if (entrada.propiedades && typeof entrada.propiedades === 'object' && !Array.isArray(entrada.propiedades)) {
+    const extras = ((cliente as { notion_esquema?: { extras?: PropiedadExtra[] } }).notion_esquema?.extras ?? []) as PropiedadExtra[]
+    const valores: Record<string, unknown> = {}
+    for (const [nombre, valor] of Object.entries(entrada.propiedades as Record<string, unknown>)) {
+      const m = mezclarPropiedades({ [nombre]: valor }, extras, {})
+      if (m.ok) Object.assign(valores, m.valores)
+    }
+    if (Object.keys(valores).length > 0) limpio.propiedades = valores
+  }
+
+  const { data: hermanas } = await service.from('tc_tareas').select('id, orden').eq('cliente_id', entrada.clienteId).eq('estado', estado).eq('archivada', false).order('orden')
+  const columna = (hermanas ?? []) as Array<{ id: string; orden: number }>
+  const detrasDe = esUuid(entrada.despuesDe) ? columna.findIndex((h) => h.id === entrada.despuesDe) : -1
+  let orden = ordenAlFinal(columna.map((h) => Number(h.orden)))
+  if (detrasDe >= 0) {
+    const sitio = colocar(columna.map((h) => h.id), new Map(columna.map((h) => [h.id, Number(h.orden)] as const)), detrasDe + 1)
+    if (sitio.renumeradas) for (const r of sitio.renumeradas) await service.from('tc_tareas').update({ orden: r.orden }).eq('id', r.id)
+    orden = sitio.orden
+  }
   const conNotion = Boolean((cliente as ClienteTC).notion_ds_id)
 
   const { data, error } = await conLigeras((c) =>
@@ -459,7 +481,7 @@ export async function crearTarea(actor: Actor, entrada: EntradaDeTarea): Promise
   if (error || !data) throw new ErrorDeTareas(`No se ha podido crear la tarea: ${error?.message ?? 'sin respuesta'}`, 500)
   const tarea = data as unknown as TareaLigera
 
-  await registrar(actor, { tareaId: tarea.id, clienteId: tarea.cliente_id, tipo: 'creada', datos: { titulo: tarea.titulo, estado } })
+  await registrar(actor, { tareaId: tarea.id, clienteId: tarea.cliente_id, tipo: 'creada', datos: { titulo: tarea.titulo, estado, ...(esUuid(entrada.copiaDe) ? { copia_de: entrada.copiaDe } : {}) } })
   await encolar(tarea.cliente_id, tarea.id, 'crear')
   const nuevos = destinatariosDeAsignacion([], tarea.responsables, actor.userId)
   await avisar(nuevos.map((userId) => ({ userId, tipo: 'task_assigned' as const, titulo: `${actor.nombre} te ha asignado una tarea`, mensaje: resumen(`${(cliente as ClienteTC).nombre}: ${tarea.titulo || 'Sin título'}`), clave: `tc:asig:${tarea.id}:${userId}`, clienteId: tarea.cliente_id, tareaId: tarea.id })))

@@ -31,9 +31,11 @@ export interface PropsDeTarjeta {
   seleccionada?: boolean
   haySeleccion?: boolean
   onSeleccionar?: (id: string) => void
+  /** El clic derecho (Duplicar, Copiar, Pegar aquí, Archivar) */
+  onMenu?: (e: React.MouseEvent, id: string) => void
 }
 
-export const Tarjeta = memo(function Tarjeta({ tarea, estado, cliente, personas, departamentoColor, activa, superpuesta, fantasma, indice = 0, onAbrir, seleccionada, haySeleccion, onSeleccionar }: PropsDeTarjeta) {
+export const Tarjeta = memo(function Tarjeta({ tarea, estado, cliente, personas, departamentoColor, activa, superpuesta, fantasma, indice = 0, onAbrir, seleccionada, haySeleccion, onSeleccionar, onMenu }: PropsDeTarjeta) {
   const tonoDe = useTonoDePersona()
   // Sin color propio la tarjeta es neutra (el color de la columna ya está en su filo); con color propio se tiñe entera
   const color = colorValido(tarea.color ?? estado?.color)
@@ -72,6 +74,7 @@ export const Tarjeta = memo(function Tarjeta({ tarea, estado, cliente, personas,
           onAbrir?.(tarea.id)
         }
       }}
+      onContextMenu={onMenu ? (e) => onMenu(e, tarea.id) : undefined}
       className="tc-tarjeta group/t"
       style={{ '--tono': `var(--tc-${color})`, '--i': Math.min(indice, 14), ...(colorResp ? { '--resp': colorResp, '--resp2': colorResp2 ?? colorResp } : {}) } as CSSProperties}
     >

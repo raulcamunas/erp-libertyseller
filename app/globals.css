@@ -5716,6 +5716,7 @@ html[data-junta-capsula] .pila-de-avisos { --avisos-min: 76px; }
 .menu-contextual button[data-peligro='true'] { color: var(--ls-e-rojo); }
 .menu-contextual button:disabled { opacity: .45; cursor: default; }
 .menu-contextual-raya { height: 1px; margin: 4px 6px; background: var(--ls-linea); }
+.menu-contextual-atajo { margin-left: auto; padding-left: 18px; font-size: 11.5px; letter-spacing: .02em; color: var(--ls-t4); }
 @media (prefers-reduced-motion: reduce) { .menu-contextual { animation: none; } }
 
 /* =====================================================================

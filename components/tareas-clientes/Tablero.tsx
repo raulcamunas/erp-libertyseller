@@ -49,9 +49,12 @@ export interface PropsDeTablero {
   /** Las tareas marcadas con el cuadro (o con Mayús/Ctrl/Cmd + clic) y cómo marcar una */
   seleccion?: ReadonlySet<string>
   onSeleccionar?: (id: string) => void
+  /** Clic derecho en una tarjeta y en el hueco de una columna (copiar, pegar, duplicar) */
+  onMenuTarea?: (e: React.MouseEvent, id: string) => void
+  onMenuColumna?: (e: React.MouseEvent, estado: string) => void
 }
 
-export function Tablero({ estados: estadosBase, departamentos, tareas, personas, tareaAbierta, onAbrir, onMover, onCrear, onOrdenarColumnas, clientes, seleccion, onSeleccionar }: PropsDeTablero) {
+export function Tablero({ estados: estadosBase, departamentos, tareas, personas, tareaAbierta, onAbrir, onMover, onCrear, onOrdenarColumnas, clientes, seleccion, onSeleccionar, onMenuTarea, onMenuColumna }: PropsDeTablero) {
   // El orden de las columnas recién arrastrado se pinta ya, sin esperar a que el padre lo guarde y lo devuelva
   const [ordenLocal, setOrdenLocal] = useState<string[] | null>(null)
   useEffect(() => setOrdenLocal(null), [estadosBase])
@@ -227,7 +230,7 @@ export function Tablero({ estados: estadosBase, departamentos, tareas, personas,
           {estados.map((estado, i) => {
             const lista = columnas[estado.nombre] ?? []
             return (
-              <Columna key={estado.nombre} estado={estado} indice={i} ids={lista} onCrear={onCrear} puedeOrdenar={Boolean(onOrdenarColumnas)}>
+              <Columna key={estado.nombre} estado={estado} indice={i} ids={lista} onCrear={onCrear} puedeOrdenar={Boolean(onOrdenarColumnas)} onMenu={onMenuColumna}>
                 {lista.map((id, j) => {
                   const t = porId.get(id)
                   if (!t) return null
@@ -237,7 +240,7 @@ export function Tablero({ estados: estadosBase, departamentos, tareas, personas,
                     <Fragment key={id}>
                       {cliente && <RotuloDeCliente cliente={cliente} cantidad={lista.filter((x) => porId.get(x)?.cliente_id === cliente.id).length} primero={j === 0} />}
                       <TarjetaOrdenable id={id}>
-                        <Tarjeta tarea={t} estado={estados.find((x) => x.nombre === t.estado) ?? estado} personas={personas} departamentoColor={departamentos.find((d) => d.nombre === t.departamento)?.color} activa={tareaAbierta === id} fantasma={activa === id} indice={j} onAbrir={onAbrir} seleccionada={seleccion?.has(id)} haySeleccion={(seleccion?.size ?? 0) > 0} onSeleccionar={onSeleccionar} />
+                        <Tarjeta tarea={t} estado={estados.find((x) => x.nombre === t.estado) ?? estado} personas={personas} departamentoColor={departamentos.find((d) => d.nombre === t.departamento)?.color} activa={tareaAbierta === id} fantasma={activa === id} indice={j} onAbrir={onAbrir} seleccionada={seleccion?.has(id)} haySeleccion={(seleccion?.size ?? 0) > 0} onSeleccionar={onSeleccionar} onMenu={onMenuTarea} />
                       </TarjetaOrdenable>
                     </Fragment>
                   )
@@ -274,7 +277,7 @@ function RotuloDeCliente({ cliente, cantidad, primero }: { cliente: ClienteTC; c
   )
 }
 
-function Columna({ estado, indice, ids, onCrear, puedeOrdenar, children }: { estado: OpcionDeEstado; indice: number; ids: string[]; onCrear: PropsDeTablero['onCrear']; puedeOrdenar: boolean; children: React.ReactNode }) {
+function Columna({ estado, indice, ids, onCrear, puedeOrdenar, onMenu, children }: { estado: OpcionDeEstado; indice: number; ids: string[]; onCrear: PropsDeTablero['onCrear']; puedeOrdenar: boolean; onMenu?: PropsDeTablero['onMenuColumna']; children: React.ReactNode }) {
   // La columna es a la vez zona donde caen las tarjetas y, si se puede, algo que se arrastra por su cabecera
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isOver, isDragging } = useSortable({ id: idDeColumna(estado.nombre), disabled: { draggable: !puedeOrdenar } })
   const [escribiendo, setEscribiendo] = useState(false)
@@ -307,7 +310,7 @@ function Columna({ estado, indice, ids, onCrear, puedeOrdenar, children }: { est
         </button>
       </header>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-        <div className="tc-columna-cuerpo">
+        <div className="tc-columna-cuerpo" onContextMenu={onMenu ? (e) => onMenu(e, estado.nombre) : undefined}>
           {children}
           {escribiendo ? (
             <div className="tc-nueva">
