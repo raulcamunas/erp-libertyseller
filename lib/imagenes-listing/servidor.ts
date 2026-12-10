@@ -36,9 +36,12 @@ const MODELO_PLAN = 'gpt-6-sol'
 const MODELO_JUEZ = 'gpt-6-sol'
 const MODELO_JUEZ_GENERAL = 'gpt-6-luna'
 const MODELO_ESCENAS = 'gpt-image-2.6-flare'
-const MODELO_BARATO = 'gpt-image-1-mini'
+/** La «alternativa barata» genérica de la comparativa. Era gpt-image-1-mini, que OpenAI quitó (10 dic 2026: «does not exist»).
+ *  gpt-image-2 en calidad baja: 196 tokens de salida ≈ 0,006 $ por imagen (2.6-flare en baja: 824 ≈ 0,025 $) */
+const MODELO_BARATO = 'gpt-image-2'
+const CALIDAD_BARATA = 'low' as const
 /** $ por millón de tokens: texto de entrada, imagen de entrada, imagen de salida (de webs de terceros, dic 2026: la factura de verdad es la de OpenAI) */
-const PRECIO_IMAGEN: Record<string, [number, number, number]> = { [MODELO_BARATO]: [2, 2.5, 8], [MODELO_ESCENAS]: [5, 8, 30] }
+const PRECIO_IMAGEN: Record<string, [number, number, number]> = { [MODELO_BARATO]: [5, 8, 30], [MODELO_ESCENAS]: [5, 8, 30] }
 /** Un trabajo «generando» desde hace más de esto se da por muerto (el servidor se reinició) */
 const CADUCIDAD_MS = 12 * 60_000
 const VALIDEZ_ENLACE_S = 12 * 3600
@@ -757,7 +760,7 @@ async function generarEscena(id: string, claveEscena: ClaveDeEscena, instruccion
           `A single image made of THREE EQUAL VERTICAL PANELS side by side, separated by two straight, thin, pure white vertical gutters; each panel is a separate vertical photo of the same person in the same place, showing one step: ${pasos} ${uso} ${igual} ${estilo}${enAmbiente} ${SIN_TEXTO}${extra}` }
     } else if (claveEscena === 'generico') {
       // La alternativa barata de la comparativa: modelo barato, sin revisión, y sin su fondo blanco
-      const { png, coste } = await generarImagen(`${plan.foto5.generico_en} Centered on a pure white background, soft shadow. ${SIN_TEXTO}${extra}`, '1024x1024', [], MODELO_BARATO, 'medium')
+      const { png, coste } = await generarImagen(`${plan.foto5.generico_en} Centered on a pure white background, soft shadow. ${SIN_TEXTO}${extra}`, '1024x1024', [], MODELO_BARATO, CALIDAD_BARATA)
       e.coste += coste
       const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
       const alfa = mascaraDeFondo(data, info.width, info.height, 4)
@@ -766,7 +769,7 @@ async function generarEscena(id: string, claveEscena: ClaveDeEscena, instruccion
       const recortada = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).trim({ threshold: 1 }).webp({ quality: 88, alphaQuality: 90 }).toBuffer({ resolveWithObject: true })
       const r = `${carpeta(id)}/escenas/generico/${n}.webp`
       await subir(r, recortada.data, 'image/webp')
-      e.intentos.push({ n, ruta: r, tipo: 'intento', calidad: 'medium', nota: null, ok: true, problemas: [], ancho: recortada.info.width, alto: recortada.info.height })
+      e.intentos.push({ n, ruta: r, tipo: 'intento', calidad: CALIDAD_BARATA, nota: null, ok: true, problemas: [], ancho: recortada.info.width, alto: recortada.info.height })
       e.elegida = r
       e.estado = 'lista'
       e.fin = ahora()
