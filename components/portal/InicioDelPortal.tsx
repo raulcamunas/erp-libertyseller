@@ -268,7 +268,6 @@ function Vivo({ clave, resumen, cargando, grande }: { clave: Clave; resumen: Res
   if (clave === 'ventas') {
     const v = resumen?.ventas
     if (!v) return <Entrar />
-    const cambio = v.antes > 0 ? v.total / v.antes - 1 : null
     const mejor = v.serie.reduce((m, x, i) => (x > v.serie[m] ? i : m), 0)
     const diaMejor = new Date(Date.parse(`${v.desde}T12:00:00Z`) + mejor * 86_400_000).toISOString().slice(0, 10)
     return (
@@ -283,7 +282,7 @@ function Vivo({ clave, resumen, cargando, grande }: { clave: Clave; resumen: Res
               </>
             )}
           </div>
-          {cambio != null && cambio >= 0.01 && <Chip tono="verde">▲ {Math.round(cambio * 100).toLocaleString('es-ES')} % frente a los 30 días anteriores</Chip>}
+          {/* Sin la comparación con los 30 días anteriores (Raúl, 11 dic 2026: «que no aparezca») */}
         </div>
         <Curva serie={v.serie} alto={grande ? 170 : 90} />
         <div className="flex items-center justify-between text-[11.5px] text-[var(--ls-t3)]">
