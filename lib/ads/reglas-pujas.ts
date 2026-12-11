@@ -8,6 +8,11 @@
  *   BAJAR     ≥ 2 pedidos y ACoS > 1,2× el objetivo: baja HACIA la puja objetivo, como mucho un 25 % de golpe (para no matar un término por ruido).
  *   BAJAR     0 pedidos con ≥ 1 ÷ CVR clics, sin llegar al tope de pausar: −15 %.
  *
+ * POR CAMPAÑA ENTERA (proponerBajadasPorCampana, Raúl, 11 dic 2026): con conversiones del 0,3-1 % ninguna keyword llega SOLA a 1 ÷ CVR clics en 14 días (Ham Master ES: 105 clics por keyword, la
+ * que más llevaba unos 20) y el agente no tocaba una puja con ACoS del 98 %. La campaña junta sí tiene muestra: si ha gastado `bajarCampanaGastoXCpa` × el CPA objetivo (en 14, 30 o 60 días,
+ * la primera ventana que llegue) y su ACoS pasa de 1,2× el objetivo, bajan las pujas de sus segmentaciones con clics que no tienen ya propuesta, hacia puja × objetivo ÷ ACoS y como mucho un 25 %.
+ * Lo que vende dentro del objetivo no se toca.
+ *
  * PAUSAR, por segmentación: keyword o ASIN con 0 pedidos que pasa el tope de excluir (clics ≥ 3 ÷ CVR, o gasto ≥ 1,5 × CPA objetivo). Nunca una cláusula de la automática ni una semilla de
  * EXACTA DOMINIO: ahí se baja la puja.
  *
@@ -121,6 +126,89 @@ export function proponerPujas(segmentaciones: readonly SegmentacionParaReglas[],
     salida.push({ ...base, pujaNueva: nueva, direccion: nueva > s.puja ? 'subir' : 'bajar', motivo })
   }
   // Primero lo que más dinero mueve
+  return salida.sort((a, b) => b.metricas.gasto - a.metricas.gasto)
+}
+
+/** Lo que lleva una campaña ENTERA en cada ventana (de la más corta a la más larga), acabando donde acaba la ventana de pujas */
+export interface VentanaDeCampana {
+  dias: number
+  clics: number
+  gasto: number
+  ventas: number
+  pedidos: number
+}
+
+export type PropuestaPorCampana = Omit<PropuestaDePuja, 'metricas'> & {
+  metricas: PropuestaDePuja['metricas'] & { origen: 'campana'; campana: { dias: number; clics: number; gasto: number; ventas: number; pedidos: number; acosPct: number | null } }
+}
+
+/**
+ * BAJAR LAS PUJAS DE UNA CAMPAÑA ENTERA (ver la cabecera). PURA.
+ *
+ *   · Muestra: la primera ventana (14, 30, 60 días) en la que la campaña ha gastado `bajarCampanaGastoXCpa` × el CPA objetivo, es decir, en la que en el objetivo ya tendría que llevar
+ *     ese número de pedidos, y con al menos la muestra mínima de clics. Sin ninguna, no se toca. Con el umbral a 0 la regla está apagada en la cuenta.
+ *   · Se baja si el ACoS de esa ventana pasa de `bajarSiAcosSobreX` × el objetivo (sin ventas cuenta como infinito).
+ *   · A cada segmentación con clics en los 14 días, sin propuesta ya y que no venda dentro del objetivo: puja × objetivo ÷ ACoS, como mucho `pujaMaxBajadaPct` de golpe. Sin ventas, el máximo.
+ */
+export function proponerBajadasPorCampana(
+  segmentaciones: readonly SegmentacionParaReglas[],
+  ventanasDe: ReadonlyMap<string, readonly VentanaDeCampana[]>,
+  p: { acosObjetivoPct: number; cpaObjetivo: number; muestraMinimaClics: number; umbrales?: UmbralesEstimados; excluir?: ReadonlySet<string>; muestraX?: number }
+): PropuestaPorCampana[] {
+  const u = p.umbrales ?? UMBRALES_DE_PARTIDA
+  const gastoX = u.bajarCampanaGastoXCpa * (p.muestraX ?? 1)
+  if (!(gastoX > 0) || !(p.cpaObjetivo > 0) || !(p.acosObjetivoPct > 0)) return []
+  const porCampana = new Map<string, SegmentacionParaReglas[]>()
+  for (const s of segmentaciones) {
+    if (!s.activa || !(s.puja > 0) || p.excluir?.has(s.id)) continue
+    const l = porCampana.get(s.campaignId) ?? []
+    l.push(s)
+    porCampana.set(s.campaignId, l)
+  }
+  const salida: PropuestaPorCampana[] = []
+  for (const [campaignId, segs] of porCampana) {
+    const ventanas = [...(ventanasDe.get(campaignId) ?? [])].sort((x, y) => x.dias - y.dias)
+    const v = ventanas.find((w) => w.gasto >= gastoX * p.cpaObjetivo && w.clics >= p.muestraMinimaClics)
+    if (!v) continue
+    const acosCampana = v.ventas > 0 ? (v.gasto / v.ventas) * 100 : null
+    if (acosCampana !== null && acosCampana <= p.acosObjetivoPct * u.bajarSiAcosSobreX) continue
+    const factor = acosCampana === null ? 0 : p.acosObjetivoPct / acosCampana
+    const suelo = 1 - u.pujaMaxBajadaPct / 100
+    const resumen = `La campaña entera lleva ${coma(v.gasto, 2)} gastados en ${v.dias} días con ${v.pedidos} ${v.pedidos === 1 ? 'pedido' : 'pedidos'}${acosCampana === null ? ' y ninguna venta' : ` (ACoS ${coma(acosCampana)} %)`}, con un objetivo del ${coma(p.acosObjetivoPct)} %: en el objetivo ya llevaría ${coma(v.gasto / p.cpaObjetivo)} pedidos. Sus keywords, por separado, tienen pocos datos; juntas, sí`
+    for (const s of segs) {
+      const m = s.metricas
+      if (!(m.clics > 0)) continue
+      const acos = m.ventas > 0 ? (m.gasto / m.ventas) * 100 : null
+      // Lo que vende dentro del objetivo es lo que funciona de la campaña: no se baja
+      if (m.pedidos > 0 && acos !== null && acos <= p.acosObjetivoPct) continue
+      const nueva = pujaValida(Math.max(r2(s.puja * factor), s.puja * suelo))
+      if (nueva == null || s.puja - nueva < 0.02) continue
+      const pct = Math.round((1 - nueva / s.puja) * 100)
+      salida.push({
+        objetivoId: s.id,
+        objetivoTipo: s.tipo,
+        texto: s.texto,
+        campaignId: s.campaignId,
+        campaignName: s.campaignName,
+        adGroupId: s.adGroupId,
+        pujaActual: r2(s.puja),
+        pujaNueva: nueva,
+        direccion: 'bajar',
+        motivo: `${resumen}. Se baja la puja un ${pct} %${factor > 0 && s.puja * factor < s.puja * suelo ? ` (la que dejaría la campaña en el objetivo es ${coma(r2(s.puja * factor), 2)}; como mucho un ${u.pujaMaxBajadaPct} % de golpe)` : ''}`,
+        metricas: {
+          clics: m.clics,
+          gasto: r2(m.gasto),
+          pedidos: m.pedidos,
+          ventas: r2(m.ventas),
+          acosPct: acos == null ? null : Math.round(acos * 10) / 10,
+          pujaObjetivo: null,
+          cvrPct: Math.round((s.cvr ?? u.cvrPorDefectoPct / 100) * 1000) / 10,
+          origen: 'campana',
+          campana: { dias: v.dias, clics: v.clics, gasto: r2(v.gasto), ventas: r2(v.ventas), pedidos: v.pedidos, acosPct: acosCampana == null ? null : Math.round(acosCampana * 10) / 10 },
+        },
+      })
+    }
+  }
   return salida.sort((a, b) => b.metricas.gasto - a.metricas.gasto)
 }
 

@@ -4,6 +4,8 @@
  * Una vez al día (cuando llega el informe de términos), por cada cuenta con el motor encendido:
  *   · Pujas y pausas: las métricas de cada segmentación de 14 días que acaban «días sin cerrar» antes de hoy (ads_objetivos_diario; los últimos días Amazon aún reajusta conversiones) contra el ACoS
  *     objetivo de su producto y el CVR de referencia de su campaña, con la puja que tiene AHORA en Amazon. Reglas en reglas-pujas.ts.
+ *   · Pujas por CAMPAÑA ENTERA (proponerBajadasPorCampana): lo que keyword a keyword no tiene muestra se juzga con la campaña junta en 14, 30 o 60 días (ads_rendimiento_diario).
+ *     Se apaga por cuenta con el umbral «Bajar la campaña entera» a 0.
  *   · Presupuesto: el gasto de los últimos 7 días de cada campaña (ads_rendimiento_diario) contra su presupuesto de hoy.
  * Cuarentena: una segmentación con una propuesta de puja pendiente o resuelta hace menos de «días entre cambios de puja» (ficha) no se vuelve a tocar; una campaña, lo mismo con «horas entre subidas».
  * Solo campañas activas con la nomenclatura del SOP y de productos con ACoS objetivo fijado.
@@ -26,7 +28,7 @@ import { efectosAbiertos } from './agente/efectos-servidor'
 import { cvrsDeCuenta, leerUmbrales } from './umbrales-cuenta'
 import { asinDeCampana } from './productos-agrupar'
 import { partesDeNombre } from './reglas'
-import { proponerPausas, proponerPresupuestos, proponerPujas, type SegmentacionParaReglas } from './reglas-pujas'
+import { proponerBajadasPorCampana, proponerPausas, proponerPresupuestos, proponerPujas, type SegmentacionParaReglas, type VentanaDeCampana } from './reglas-pujas'
 import { CLAUSULA_AUTO, pujaValida, textoDeExpresion } from './segmentaciones-calculo'
 import type { CuentaParaSincronizar } from './sincronizar'
 import type { UmbralesEstimados } from './umbrales'
@@ -171,6 +173,37 @@ export async function generarPropuestasDePujaYPresupuesto(cuenta: CuentaParaSinc
     }
   }
 
+  // LA CAMPAÑA ENTERA en 14, 30 y 60 días (acabando donde la ventana de pujas): para la regla de bajar por campaña (proponerBajadasPorCampana)
+  const desde60 = desplazar(hasta, -59)
+  const diasDeCampana = new Map<string, Array<{ fecha: string; clics: number; gasto: number; ventas: number; pedidos: number }>>()
+  for (const trozo of trozos(ids, 100)) {
+    const { data, error } = await todasLasFilas((a, b) => service.from('ads_rendimiento_diario').select('campaign_id, fecha, clics, gasto, ventas, pedidos').eq('perfil_id', cuenta.id).gte('fecha', desde60).lte('fecha', hasta).in('campaign_id', trozo).order('fecha').order('campaign_id').range(a, b), { lanzarAlTope: true })
+    if (error) throw error
+    for (const r of data as Array<{ campaign_id: string; fecha: string; clics: number; gasto: number; ventas: number; pedidos: number }>) {
+      const l = diasDeCampana.get(r.campaign_id) ?? []
+      l.push({ fecha: r.fecha, clics: Number(r.clics) || 0, gasto: Number(r.gasto) || 0, ventas: Number(r.ventas) || 0, pedidos: Number(r.pedidos) || 0 })
+      diasDeCampana.set(r.campaign_id, l)
+    }
+  }
+  const ventanasDeCampana = new Map<string, VentanaDeCampana[]>()
+  for (const [id, filas] of diasDeCampana) {
+    ventanasDeCampana.set(
+      id,
+      [14, 30, 60].map((dias) => {
+        const d = desplazar(hasta, -(dias - 1))
+        const v: VentanaDeCampana = { dias, clics: 0, gasto: 0, ventas: 0, pedidos: 0 }
+        for (const f of filas) {
+          if (f.fecha < d) continue
+          v.clics += f.clics
+          v.gasto += f.gasto
+          v.ventas += f.ventas
+          v.pedidos += f.pedidos
+        }
+        return v
+      })
+    )
+  }
+
   const porAsin = new Map<string, SegmentacionParaReglas[]>()
   const meter = (campaignId: string, s: Omit<SegmentacionParaReglas, 'campaignName' | 'metricas' | 'activa'>) => {
     const c = porId.get(campaignId)
@@ -294,6 +327,32 @@ export async function generarPropuestasDePujaYPresupuesto(cuenta: CuentaParaSinc
         }
       }
 
+      // ---- La campaña ENTERA (Raúl, 11 dic 2026): lo que keyword a keyword no tiene muestra pero la campaña junta sí. No en lo de marca (baja contra otro objetivo y se defiende) ----
+      if (!g.esMarca) {
+        const muestraX = g.lanzamiento ? AGENTE.LANZAMIENTO_PAUSA_X_MUESTRA : 1
+        for (const pr of proponerBajadasPorCampana(sinPausar, ventanasDeCampana, { acosObjetivoPct: pg.acosObjetivoPct, cpaObjetivo: cpaGrupo, muestraMinimaClics: ficha.muestraMinimaClics, umbrales: pg.umbrales, excluir: conPropuesta, muestraX })) {
+          conPropuesta.add(pr.objetivoId)
+          const { error } = await service.from('ads_propuestas').insert({
+            perfil_id: cuenta.id,
+            tipo: 'puja',
+            asin,
+            termino: pr.texto.slice(0, 300),
+            campaign_id: pr.campaignId,
+            campaign_nombre: pr.campaignName,
+            ad_group_id: pr.adGroupId || null,
+            desde_rol: partesDeNombre(pr.campaignName)?.rol ?? null,
+            motivo: pr.motivo + notaDePrecio(o.precioEstimado),
+            metricas: { ...pr.metricas, ...(o.precioEstimado ? { precioEstimado: o.precioEstimado } : {}) },
+            objetivo_id: pr.objetivoId,
+            objetivo_tipo: pr.objetivoTipo,
+            valor_actual: pr.pujaActual,
+            valor_nuevo: pr.pujaNueva,
+          })
+          if (!error) pujas += 1
+          else if (error.code !== '23505') throw error
+        }
+      }
+
       // ---- El stock se acaba / se ha repuesto (solo en modo agente) ----
       // Con 7 días o menos de stock, TODAS las segmentaciones activas del producto bajan `bajadaPct` (las que ya tienen propuesta de las reglas, no: una sola
       // propuesta por segmentación). Cuando vuelve a tener stock, las que se bajaron por stock suben un 15 % al día hasta su puja de antes. Una vez al día:
@@ -400,6 +459,8 @@ interface GrupoDelAgente {
   marca: string | null
   pujaMaxima: number | null
   lanzamiento: boolean
+  /** Segmentaciones de marca (campaña de marca o texto con la marca) */
+  esMarca: boolean
 }
 
 /**
@@ -407,9 +468,9 @@ interface GrupoDelAgente {
  * grupo sin parámetros (lo de siempre). Un ASIN que el agente no trae en porAsin baja con su objetivo de siempre y NO sube (sin margen conocido no se escala).
  */
 function gruposDelAgente(segs: SegmentacionParaReglas[], asin: string, ajustes: AjustesDelAgenteParaPujas | undefined): GrupoDelAgente[] {
-  if (!ajustes) return [{ segs, parametros: null, acosParaSubir: null, sinSubidas: false, marca: null, pujaMaxima: null, lanzamiento: false }]
+  if (!ajustes) return [{ segs, parametros: null, acosParaSubir: null, sinSubidas: false, marca: null, pujaMaxima: null, lanzamiento: false, esMarca: false }]
   const pa = ajustes.porAsin[asin] ?? ajustes.porAsin[asin.toUpperCase()]
-  if (!pa) return [{ segs, parametros: null, acosParaSubir: null, sinSubidas: true, marca: null, pujaMaxima: null, lanzamiento: false }]
+  if (!pa) return [{ segs, parametros: null, acosParaSubir: null, sinSubidas: true, marca: null, pujaMaxima: null, lanzamiento: false, esMarca: false }]
   const deMarca = new Set(ajustes.campanasDeMarca)
   const grupos = new Map<string, GrupoDelAgente>()
   for (const s of segs) {
@@ -430,6 +491,7 @@ function gruposDelAgente(segs: SegmentacionParaReglas[], asin: string, ajustes: 
         marca: pa.marca,
         pujaMaxima: pa.pujaMaxima,
         lanzamiento: pa.fase === 'lanzamiento',
+        esMarca: marca,
       }
       grupos.set(clave, g)
     }

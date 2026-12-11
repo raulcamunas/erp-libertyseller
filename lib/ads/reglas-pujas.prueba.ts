@@ -1,4 +1,4 @@
-import { proponerPausas, proponerPresupuestos, proponerPujas, pujaObjetivo, type SegmentacionParaReglas } from './reglas-pujas'
+import { proponerBajadasPorCampana, proponerPausas, proponerPresupuestos, proponerPujas, pujaObjetivo, type SegmentacionParaReglas, type VentanaDeCampana } from './reglas-pujas'
 import { UMBRALES_DE_PARTIDA } from './umbrales'
 
 let fallos = 0
@@ -105,6 +105,37 @@ ok('gasta el 60 % → nada', proponerPresupuestos([{ campaignId: 'c', campaignNa
 ok('se queda corta perdiendo dinero → NO se toca el presupuesto (se arregla con pujas)', proponerPresupuestos([{ campaignId: 'c', campaignName: 'x', presupuesto: 10, activa: true, gasto7: 70, diasConDatos: 7, ventas7: 100 }], { acosObjetivoPct: 30, subidaPct: 20 }).length === 0)
 ok('con menos de 5 días de datos → nada', proponerPresupuestos([{ campaignId: 'c', campaignName: 'x', presupuesto: 10, activa: true, gasto7: 40, diasConDatos: 4, ventas7: 300 }], { acosObjetivoPct: 30, subidaPct: 20 }).length === 0)
 ok('el corte de «se queda corta» es configurable (80 %)', proponerPresupuestos([{ campaignId: 'c', campaignName: 'x', presupuesto: 10, activa: true, gasto7: 59.5, diasConDatos: 7, ventas7: 300 }], { acosObjetivoPct: 30, subidaPct: 20, umbrales: { ...UMBRALES_DE_PARTIDA, usoPresupuestoCortoPct: 80 } }).length === 1)
+
+console.log('\n=== bajar por campaña entera (Ham Master ES: jamón de 130 €, objetivo 25 % → CPA 32,50) ===')
+{
+  const HM = { acosObjetivoPct: 25, cpaObjetivo: 32.5, muestraMinimaClics: 12 }
+  const v = (dias: number, gasto: number, ventas = 0, pedidos = 0, clics = 100): VentanaDeCampana => ({ dias, clics, gasto, ventas, pedidos })
+  // 6 keywords de ~5 clics cada una: ninguna llega sola a la muestra (ni a 12 clics)
+  const segs = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => seg(id, 0.8, { clics: 5, gasto: 4.5 }, { cvr: 0.0096 }))
+  ok('por keyword no sale nada (cada una con 5 clics)', proponerPujas(segs, { ...HM, cpaObjetivo: 32.5 }).length === 0)
+  const sinVentas = new Map([['c1', [v(14, 28), v(30, 96), v(60, 180)]]])
+  const r = proponerBajadasPorCampana(segs, sinVentas, HM)
+  ok('la campaña: 14 días no llega (28 < 65), 30 días sí (96 ≥ 2 × 32,50) y sin ventas → las 6 bajan un 25 % (0,80 → 0,60)', r.length === 6 && r.every((x) => x.pujaNueva === 0.6 && x.metricas.campana.dias === 30 && x.metricas.origen === 'campana'), JSON.stringify(r[0]))
+  ok('el motivo dice la ventana, el gasto y lo que llevaría en el objetivo', /96,00 gastados en 30 días con 0 pedidos y ninguna venta/.test(r[0]?.motivo ?? '') && /ya llevaría 3,0 pedidos/.test(r[0]?.motivo ?? ''), r[0]?.motivo)
+  const conUna = new Map([['c1', [v(14, 40), v(30, 96, 130, 1)]]])
+  const r2 = proponerBajadasPorCampana(segs, conUna, HM)
+  ok('con 1 pedido (ACoS 73,8 %): hacia 0,80 × 25 ÷ 73,8 = 0,27, pero como mucho un 25 % → 0,60', r2.length === 6 && r2[0].pujaNueva === 0.6 && r2[0].metricas.campana.acosPct === 73.8, JSON.stringify(r2[0]?.metricas))
+  const poco = new Map([['c1', [v(14, 30, 0, 0, 10), v(30, 31, 0, 0, 11), v(60, 60, 0, 0, 20)]]])
+  ok('sin ninguna ventana con 2 × CPA de gasto (60 < 65) → nada', proponerBajadasPorCampana(segs, poco, HM).length === 0)
+  const cercaDelObjetivo = new Map([['c1', [v(14, 70, 260, 2)]]])
+  ok('ACoS de la campaña 26,9 % (≤ 1,2 × 25) → no se toca', proponerBajadasPorCampana(segs, cercaDelObjetivo, HM).length === 0)
+  const pocoPorEncima = new Map([['c1', [v(14, 70, 218.75, 2)]]])
+  const r3 = proponerBajadasPorCampana(segs, pocoPorEncima, HM)
+  ok('ACoS 32 % → baja en proporción, sin llegar al tope: 0,80 × 25 ÷ 32 = 0,63', r3.length === 6 && r3[0].pujaNueva === 0.63, JSON.stringify(r3[0]?.pujaNueva))
+  const conGanadora = [...segs, seg('g', 0.8, { clics: 6, gasto: 5, pedidos: 1, ventas: 130 }), seg('h', 0.8, { clics: 0, gasto: 0 })]
+  const r4 = proponerBajadasPorCampana(conGanadora, sinVentas, HM)
+  ok('la que vende dentro del objetivo (ACoS 3,8 %) y la que no tiene clics no se tocan', r4.length === 6 && !r4.some((x) => x.objetivoId === 'g' || x.objetivoId === 'h'))
+  ok('las que ya tienen propuesta de otra regla, tampoco', proponerBajadasPorCampana(segs, sinVentas, { ...HM, excluir: new Set(['a', 'b']) }).length === 4)
+  ok('con el umbral a 0 la regla está apagada en la cuenta', proponerBajadasPorCampana(segs, sinVentas, { ...HM, umbrales: { ...UMBRALES_DE_PARTIDA, bajarCampanaGastoXCpa: 0 } }).length === 0)
+  ok('en lanzamiento pide el doble de muestra (30 días: 96 < 130; 60 días: 180 ≥ 130)', proponerBajadasPorCampana(segs, sinVentas, { ...HM, muestraX: 2 })[0]?.metricas.campana.dias === 60)
+  ok('cada campaña con lo suyo: otra campaña sin datos no baja', proponerBajadasPorCampana([...segs, seg('z', 0.8, { clics: 5, gasto: 4 }, { campaignId: 'c2' })], sinVentas, HM).every((x) => x.campaignId === 'c1'))
+  ok('una cláusula de la automática también baja (no se pausa nunca, pero se baja)', proponerBajadasPorCampana([seg('au', 0.8, { clics: 5, gasto: 4 }, { tipo: 'auto' })], sinVentas, HM).length === 1)
+}
 
 console.log(fallos === 0 ? '\nTODO OK' : `\n${fallos} FALLOS`)
 process.exit(fallos === 0 ? 0 : 1)

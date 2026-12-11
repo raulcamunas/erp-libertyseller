@@ -41,6 +41,8 @@ export interface UmbralesEstimados {
   pujaMaxBajadaPct: number
   /** % que se baja la puja de lo que tiene clics suficientes y ningún pedido (sin llegar al tope de pausar) */
   bajarSinPedidosPct: number
+  /** Bajar las pujas de una campaña ENTERA cuando ha gastado este múltiplo del CPA objetivo (en 14, 30 o 60 días) y su ACoS pasa del corte de bajar. 0 = apagado en la cuenta */
+  bajarCampanaGastoXCpa: number
   /** Una campaña «se queda corta» si gasta de media este % de su presupuesto diario o más */
   usoPresupuestoCortoPct: number
   /** Días más recientes que NO se leen (conversiones todavía sin cerrar) */
@@ -60,6 +62,7 @@ export const UMBRALES_DE_PARTIDA: UmbralesEstimados = {
   pedidosParaBajar: 2,
   pujaMaxBajadaPct: 25,
   bajarSinPedidosPct: 15,
+  bajarCampanaGastoXCpa: 2,
   usoPresupuestoCortoPct: 90,
   diasSinCerrar: 3,
 }
@@ -79,6 +82,7 @@ export const DESCRIPCION_DE_UMBRALES: Record<keyof UmbralesEstimados, { grupo: '
   pedidosParaBajar: { grupo: 'Pujas', nombre: '… con al menos', nota: 'Pedidos en 14 días: con uno solo el ACoS es casualidad.', min: 1, max: 10, paso: 1, unidad: 'pedidos', fuente: 'Investigación nov 2026, regla 4' },
   pujaMaxBajadaPct: { grupo: 'Pujas', nombre: 'Bajada máxima de golpe', nota: 'Para no matar un término por ruido.', min: 5, max: 50, paso: 5, unidad: '%', fuente: 'Estimación' },
   bajarSinPedidosPct: { grupo: 'Pujas', nombre: 'Bajada sin pedidos', nota: 'Con ≥ 1 ÷ CVR clics y ningún pedido, sin llegar al tope de excluir o pausar.', min: 5, max: 50, paso: 5, unidad: '%', fuente: 'Estimación' },
+  bajarCampanaGastoXCpa: { grupo: 'Pujas', nombre: 'Bajar la campaña entera con gasto de', nota: '× el CPA objetivo en 14, 30 o 60 días (la primera ventana que llegue) y ACoS por encima del corte de bajar: baja las pujas de las keywords que por separado no tienen muestra. 0 = apagado.', min: 0, max: 10, paso: 0.5, unidad: 'x', fuente: 'Raúl, 11 dic 2026 (Ham Master ES)' },
   usoPresupuestoCortoPct: { grupo: 'Presupuesto', nombre: 'Se queda corta si gasta', nota: '% del presupuesto diario de media en 7 días. Si además cumple el ACoS, se sube el % de la ficha.', min: 50, max: 100, paso: 5, unidad: '%', fuente: 'Investigación nov 2026, regla 9' },
   cvrPorDefectoPct: { grupo: 'Datos', nombre: 'CVR si no hay datos', nota: 'Se usa el de la campaña, si no el del producto, si no el de la cuenta (con ≥ 3 pedidos en 60 días). Si tampoco, este.', min: 1, max: 50, paso: 1, unidad: '%', fuente: 'Estimación' },
   diasSinCerrar: { grupo: 'Datos', nombre: 'Días recientes que no se leen', nota: 'Amazon reajusta las conversiones durante días: se excluyen de términos y pujas.', min: 0, max: 7, paso: 1, unidad: 'días', fuente: 'Investigación nov 2026 (2-3 días)' },
