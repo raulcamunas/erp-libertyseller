@@ -14,6 +14,7 @@ import { apps, appDelPortalVisible, getAppById, nombreCortoDe, APPS_DEL_PORTAL, 
 import { etiquetaDeRol } from '@/lib/inicio/saludo'
 import { esRutaInmersiva, EVENTO_ABRIR_MENU } from '@/lib/layout/inmersivo'
 import { etiquetaDeInsignia, inicialesDe, rutaActivaDelMenu } from '@/lib/layout/barra'
+import { jugadorDeLaSala } from '@/lib/juegos/jugadores'
 import { aplanarMenu, claveDeEntrada, grupoDeLaRuta, rutaParaElMenu } from '@/lib/layout/menu'
 import { coloresDelMenu, menuDeLaPersona } from '@/lib/layout/menu-personal'
 import { useMenuPersonal } from '@/lib/layout/useMenuPersonal'
@@ -248,6 +249,8 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
     if (app.id === 'users') {
       return userRole === 'admin' && userEmail === 'raulcamunas369@gmail.com'
     }
+    // Los Juegos, solo Raúl y Mario
+    if (app.id === 'juegos') return jugadorDeLaSala(userId) !== null
     // Un CEO abre solo las aplicaciones que tiene marcadas, como un empleado (lib/usuarios/ceo.ts). Antes de todo lo de abajo: mientras no llegan sus casillas no se le enseña nada
     if (esCeo(userRole, userPuesto)) return userPermissions.has(app.id)
     // Las apps de solo-admin, con el motivo de cada una escrito junto a la

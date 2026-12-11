@@ -6,6 +6,7 @@ import { apps, APPS_DEL_PORTAL, APPS_FUERA_DEL_MENU, APPS_OCULTAS_A_ADMIN, APPS_
 import { InicioApps } from '@/components/inicio/InicioApps'
 import { primerNombre } from '@/lib/inicio/saludo'
 import { leerMenuPersonal } from '@/lib/layout/menu-personal-servidor'
+import { jugadorDeLaSala } from '@/lib/juegos/jugadores'
 
 export default async function DashboardPage() {
   const supabase = await createClient()
@@ -73,6 +74,8 @@ export default async function DashboardPage() {
     if (app.id === 'users') {
       return profile.role === 'admin' && profile.email === 'raulcamunas369@gmail.com'
     }
+    // Los Juegos, solo Raúl y Mario
+    if (app.id === 'juegos') return jugadorDeLaSala(profile.id) !== null
 
     // Las apps de solo-admin, con el motivo de cada una escrito junto a la
     // lista en lib/config/apps.ts. Se comprueba ANTES del "para admins, acceso

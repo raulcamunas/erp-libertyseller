@@ -23,8 +23,8 @@ const TIPOS_DE_TAREAS = new Set(['comment', 'mention', 'task_assigned', 'task_up
 /** ¿Es un aviso del módulo de tareas de clientes? */
 export function esAvisoDeTareas(a: Pick<AvisoParaPush, 'type' | 'datos'>): boolean {
   const d = a.datos as { app?: string } | null | undefined
-  // Los mensajes del chat (directos y menciones) cuentan como trabajo: llegan a quien eligió «solo tareas»
-  return d?.app === 'tareas-clientes' || d?.app === 'chat' || TIPOS_DE_TAREAS.has(a.type)
+  // Los mensajes del chat (directos y menciones) cuentan como trabajo: llegan a quien eligió «solo tareas». Los «te toca» de la sala de juegos también
+  return d?.app === 'tareas-clientes' || d?.app === 'chat' || d?.app === 'juegos' || TIPOS_DE_TAREAS.has(a.type)
 }
 
 /** ¿Le llega a quien eligió esta categoría? «tareas» = solo lo de tareas de clientes; «todo» = todo lo que sale en la campana */
@@ -70,6 +70,10 @@ export function urlDeAviso(a: Pick<AvisoParaPush, 'type' | 'datos' | 'related_cl
     return `/dashboard/tareas-clientes/${d.clienteId}${d.tareaId && /^[0-9a-f-]{36}$/i.test(d.tareaId) ? `?tarea=${d.tareaId}` : ''}`
   }
   if (d?.app === 'tareas-clientes') return '/dashboard/tareas-clientes/mi-dia'
+  if ((d as { app?: string } | null)?.app === 'juegos') {
+    const juego = (d as { juego?: unknown }).juego
+    return typeof juego === 'string' && /^[a-z]{3,12}$/.test(juego) ? `/dashboard/juegos/${juego}` : '/dashboard/juegos'
+  }
   if (a.related_client_id) return `/dashboard/clients/${a.related_client_id}`
   return '/dashboard'
 }

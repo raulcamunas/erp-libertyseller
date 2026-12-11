@@ -1,0 +1,80 @@
+/**
+ * Lo que comparten los juegos de la sala (Raúl contra Mario): quién es quién y el contrato que cumple cada juego para que la mesa del servidor
+ * (mesa-servidor.ts) lo lleve sin saber de qué va.
+ */
+
+/** El sitio en la mesa: 0 es Raúl y 1 es Mario (jugadores.ts) */
+export type Jugador = 0 | 1
+export const otro = (j: Jugador): Jugador => (j === 0 ? 1 : 0)
+
+export type Hecho<P> = { ok: true; partida: P } | { ok: false; error: string }
+
+/** Cómo ha acabado una partida. `ganador` null es empate (o tablas) */
+export interface Final {
+  ganador: Jugador | null
+  /** Para la pantalla y la clasificación: «Jaque mate», «72 a 48», «Mario se rinde»… */
+  motivo: string
+  detalle?: Record<string, unknown>
+}
+
+/** Lo que la mesa le pasa a las reglas en cada jugada: el azar (para robar de un mazo que se acaba) y la banca de fichas de cada uno (el póker) */
+export interface Contexto {
+  azar: () => number
+  banca: [number, number]
+}
+
+/**
+ * Las reglas de un juego, puras: reciben la partida y devuelven otra (nunca la cambian), y no saben nada de red ni de base de datos.
+ * Con sintaxis de método a propósito, para que la mesa las guarde todas juntas.
+ */
+export interface Reglas<P, V> {
+  /** `opciones`: lo que manda la pantalla al empezar (las ciegas del póker) */
+  nueva(empieza: Jugador, azar: () => number, opciones?: Record<string, unknown>): P
+  /** Quién empezó: en la siguiente empieza el otro */
+  empezo(p: P): Jugador
+  /** Una jugada; el cuerpo es lo que manda la pantalla (sin validar) */
+  actuar(p: P, yo: Jugador, cuerpo: Record<string, unknown>, ctx: Contexto): Hecho<P>
+  /** Lo que puede ver `yo`: nunca las cartas o fichas escondidas del otro */
+  vista(p: P, yo: Jugador): V
+  /** null mientras se juega */
+  final(p: P): Final | null
+  /** A quién le toca, o null si no le toca a nadie (una pausa) */
+  turno(p: P): Jugador | null
+  /** Un paso que da la mesa sola pasado un rato: recoger la baza, repartir la siguiente mano… */
+  pasoSolo?(p: P): { enMs: number; paso(p: P, azar: () => number): P } | null
+  /** Se pueden ofrecer tablas (ajedrez y damas) */
+  tablas?: boolean
+  /** Si el juego tiene su manera de dejarlo (el póker: levantarse con lo que tienes); sin esto, rendirse es perder */
+  rendirse?(p: P, yo: Jugador): Hecho<P>
+  /** Lo que entra (+) o sale (−) de la banca de cada uno con este cambio (el póker: sentarse, recomprar, levantarse) */
+  banca?(antes: P, despues: P): [number, number]
+  /** Lo último que ha hecho alguien, para el aviso de «te toca»: «ha jugado Cxe4». Sin el nombre */
+  ultimaJugada?(p: P): string | null
+  /** Una partida que aún no ha empezado de verdad y se puede cambiar por otra sin que cuente (la mesa de póker sin nadie sentado) */
+  descartable?(p: P): boolean
+}
+
+/** Fisher–Yates con el azar que se le pase (Math.random en el servidor; uno fijo en las pruebas) */
+export function barajar<T>(cosas: readonly T[], azar: () => number): T[] {
+  const c = [...cosas]
+  for (let i = c.length - 1; i > 0; i--) {
+    const j = Math.floor(azar() * (i + 1))
+    ;[c[i], c[j]] = [c[j], c[i]]
+  }
+  return c
+}
+
+/** Un azar con semilla, para las pruebas */
+export function azarFijo(semilla: number): () => number {
+  let s = semilla >>> 0 || 1
+  return () => {
+    s ^= s << 13
+    s ^= s >>> 17
+    s ^= s << 5
+    return (s >>> 0) / 4294967296
+  }
+}
+
+export const idAlAzar = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+
+export const copiar = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T

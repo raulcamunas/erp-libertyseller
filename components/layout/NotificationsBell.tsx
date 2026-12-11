@@ -211,6 +211,17 @@ export function NotificationsBell({ colapsado = false, conTareas = false }: { co
               accion: { etiqueta: 'Abrir ficha', alPulsar: () => router.push(rutaDelLead) },
             })
           }
+          // La sala de juegos: te toca (o te ofrecen tablas, o la partida ha acabado) y no estás en esa mesa. Suena, sale en el escritorio y asoma con «Jugar»
+          const dJuego = fila?.datos as { app?: string; juego?: unknown } | null | undefined
+          if (dJuego?.app === 'juegos') {
+            const rutaDelJuego = typeof dJuego.juego === 'string' && /^[a-z]{3,12}$/.test(dJuego.juego) ? `/dashboard/juegos/${dJuego.juego}` : '/dashboard/juegos'
+            if (window.location.pathname !== rutaDelJuego) {
+              const claveDelJuego = typeof fila?.clave === 'string' ? fila.clave : String(Date.now())
+              void sonarTarea(claveDelJuego)
+              avisarEnEscritorio(String(fila?.title ?? 'Juegos'), String(fila?.message ?? ''), rutaDelJuego)
+              publicarAviso({ id: `juego:${claveDelJuego}`, tipo: 'tarea', titulo: String(fila?.title ?? 'Te toca'), detalle: String(fila?.message ?? ''), duracionMs: 12000, accion: { etiqueta: 'Jugar', alPulsar: () => router.push(rutaDelJuego) } })
+            }
+          }
           // Un aviso de tareas (te asignan, te mencionan, comentan, o una fecha): su propio sonido, y la notificación del escritorio si la pestaña no se está viendo
           const d = fila?.datos as { app?: string; clienteId?: string; tareaId?: string } | null | undefined
           if (d?.app === 'tareas-clientes') {
@@ -334,6 +345,10 @@ export function NotificationsBell({ colapsado = false, conTareas = false }: { co
       const slug = (notification.datos as { slug?: unknown } | null | undefined)?.slug
       return typeof slug === 'string' && /^[a-z0-9-]{1,80}$/.test(slug) ? `/dashboard/cuentas?c=${slug}` : '/dashboard/cuentas'
     }
+
+    // Una partida de la sala de juegos (te toca, te ofrecen tablas o ha acabado): a su mesa
+    const datosJuego = notification.datos as { app?: string; juego?: unknown } | null | undefined
+    if (datosJuego?.app === 'juegos') return typeof datosJuego.juego === 'string' && /^[a-z]{3,12}$/.test(datosJuego.juego) ? `/dashboard/juegos/${datosJuego.juego}` : '/dashboard/juegos'
 
     // Un mensaje del chat: se abre en su canal
     const datosChat = notification.datos as { app?: string; canalId?: string | null } | null | undefined

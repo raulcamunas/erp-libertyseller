@@ -89,6 +89,7 @@ const GRUPO_DE_APP: Readonly<Record<string, string>> = {
 const SIN_EFECTO_EN_LA_PANTALLA: ReadonlyMap<string, string> = new Map([
   ['home', 'El Inicio lo ve siempre todo el mundo: no hace falta casilla.'],
   ['users', 'Gestión de Usuarios solo la abre el dueño del ERP: esta casilla no da acceso.'],
+  ['juegos', 'Los Juegos son solo de Raúl y Mario: esta casilla no da acceso.'],
 ])
 
 /** Iconos de los permisos sueltos, que no tienen tarjeta */

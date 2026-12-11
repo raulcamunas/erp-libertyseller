@@ -50,6 +50,7 @@ import {
   BookOpenCheck,
   UserRoundCheck,
   LayoutDashboard,
+  Gamepad2,
 } from 'lucide-react'
 import { LucideIcon } from 'lucide-react'
 import type { GrupoParaElMenu } from '@/lib/layout/menu'
@@ -804,6 +805,16 @@ export const apps: AppConfig[] = [
     description: 'Qué publica cada uno y qué día, con el fichero y el texto',
     icon: CalendarRange,
     route: '/dashboard/contenido',
+    status: 'new',
+    category: 'productivity'
+  },
+  {
+    // Solo Raúl y Mario (lib/juegos/jugadores.ts): el menú y el Inicio la esconden a los demás, y las pantallas y su API les cierran la puerta
+    id: 'juegos',
+    name: 'Juegos',
+    description: 'Brisca, Pumba, póker, dominó, damas y ajedrez, por turnos o en directo, con puntos y logros',
+    icon: Gamepad2,
+    route: '/dashboard/juegos',
     status: 'new',
     category: 'productivity'
   }
