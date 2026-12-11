@@ -50,7 +50,8 @@ export function SalaDeJuegos() {
 
   useEffect(() => {
     void leer()
-    const t = setInterval(() => void leer(), 8000)
+    // Con la pestaña escondida no pregunta: al volver se lee al momento
+    const t = setInterval(() => document.visibilityState === 'visible' && void leer(), 8000)
     const alVolver = () => document.visibilityState === 'visible' && void leer()
     document.addEventListener('visibilitychange', alVolver)
     return () => {
@@ -60,7 +61,11 @@ export function SalaDeJuegos() {
   }, [leer])
 
   const pedir = async (cuerpo: Record<string, unknown>) => {
-    const r = await fetch('/api/juegos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) })
+    const r = await fetch('/api/juegos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) }).catch(() => null)
+    if (!r) {
+      toast.error('Sin conexión: prueba otra vez.')
+      return null
+    }
     const d = (await r.json().catch(() => ({}))) as EstadoDeLaSala & { error?: string }
     if (!r.ok) {
       toast.error(d.error ?? 'No se ha podido.')
