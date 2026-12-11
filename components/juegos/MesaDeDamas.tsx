@@ -40,8 +40,8 @@ function ReglasDeLasDamas() {
         está libre; se pueden encadenar saltos. Al llegar al fondo se corona <b>dama</b>, que se mueve y come en diagonal a cualquier distancia.
       </p>
       <p>
-        <b>Comer es obligatorio</b>, y por donde más piezas se coman; a igualdad, con la dama; a igualdad, por donde más damas se coman. Pierde quien no puede mover. Para saltar varias, pulsa cada
-        casilla donde cae la pieza.
+        <b>Comer no es obligatorio</b>: si puedes comer, eliges si comes, con qué pieza y por dónde, o si mueves otra. Si comes, la pieza sigue saltando mientras pueda. Pierde quien no puede mover.
+        Para saltar varias, pulsa cada casilla donde cae la pieza.
       </p>
     </>
   )
@@ -73,7 +73,7 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaDamas; nombres: [str
   const destinos = useMemo(() => new Set(posibles.filter((m) => m.camino.length > camino.length).map((m) => m.camino[camino.length])), [posibles, camino])
   // Lo que se come por el camino elegido hasta ahora
   const comiendo = useMemo(() => new Set(posibles[0] ? posibles[0].capturas.slice(0, camino.length - 1) : []), [posibles, camino])
-  const obligado = p.misMovimientos.some((m) => m.capturas.length > 0)
+  const puedeComer = p.misMovimientos.some((m) => m.capturas.length > 0)
 
   const pulsar = (i: number) => {
     if (!meToca || enviando) return
@@ -115,7 +115,7 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaDamas; nombres: [str
     sonar(p.ultima?.capturas.length ? 'comer' : 'pieza')
   }, [p.jugadas, p.ultima])
   const ultima = new Set(p.ultima?.camino ?? [])
-  const estado = p.turno === null ? 'Partida terminada' : meToca ? (obligado ? 'Te toca: tienes que comer' : 'Te toca mover') : `Le toca a ${nombres[el]}`
+  const estado = p.turno === null ? 'Partida terminada' : meToca ? (puedeComer ? 'Te toca: puedes comer' : 'Te toca mover') : `Le toca a ${nombres[el]}`
 
   return (
     <div ref={caja} className="flex w-full flex-col items-center gap-4 lg:flex-row lg:items-start lg:justify-center lg:gap-8">

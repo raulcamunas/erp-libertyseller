@@ -5,9 +5,9 @@ import { copiar, otro, type Final, type Hecho, type Jugador, type Reglas } from 
  *
  * Tablero de 8×8, 12 piezas cada uno en las casillas oscuras de sus tres primeras filas. Empiezan las blancas. El peón avanza en diagonal una casilla
  * y come hacia delante saltando la pieza contraria si detrás está libre; al llegar al fondo se corona DAMA, que se mueve y come en diagonal a
- * cualquier distancia (vuela). Comer es obligatorio y se encadenan saltos; las piezas comidas se quitan al final y no se pueden saltar dos veces.
- * Entre varias formas de comer: la que come más piezas; a igualdad, comer con dama; a igualdad, la que come más damas. Pierde quien no puede mover
- * (sin piezas o bloqueado). Tablas de mutuo acuerdo, o solas tras SIN_AVANCE_PARA_TABLAS jugadas seguidas sin comer ni mover un peón.
+ * cualquier distancia (vuela). Comer NO es obligatorio (lo pidió Raúl el 11 dic 2026: si puedes comer, eliges si comes, con qué pieza o si mueves
+ * otra); si se come, se encadenan los saltos hasta que no se pueda seguir; las piezas comidas se quitan al final y no se pueden saltar dos veces.
+ * Pierde quien no puede mover (sin piezas o bloqueado). Tablas de mutuo acuerdo, o solas tras SIN_AVANCE_PARA_TABLAS jugadas seguidas sin comer ni mover un peón.
  *
  * Casillas: 0–63, fila × 8 + columna, vistas desde las blancas (la fila 0 es el fondo de las negras).
  */
@@ -90,24 +90,19 @@ function capturasDesde(t: readonly Casilla[], origen: number): Movimiento[] {
   return res
 }
 
-/** Las jugadas legales de un color, con las leyes de la captura ya aplicadas */
+/** Las jugadas legales de un color: todas las formas de comer (primero las que más comen) y todos los movimientos sin comer, porque comer no es obligatorio */
 export function movimientos(t: readonly Casilla[], blancas: boolean): Movimiento[] {
   const mias = t.flatMap((p, i) => (p && p.blanca === blancas ? [i] : []))
-  let caps = mias.flatMap((i) => capturasDesde(t, i))
-  if (caps.length) {
-    const max = Math.max(...caps.map((m) => m.capturas.length))
-    caps = caps.filter((m) => m.capturas.length === max)
-    if (caps.some((m) => m.conDama)) caps = caps.filter((m) => m.conDama)
-    const maxDamas = Math.max(...caps.map((m) => m.damasComidas))
-    caps = caps.filter((m) => m.damasComidas === maxDamas)
-    const vistos = new Set<string>()
-    return caps.filter((m) => {
+  const vistos = new Set<string>()
+  const caps = mias
+    .flatMap((i) => capturasDesde(t, i))
+    .filter((m) => {
       const k = m.camino.join(',')
       if (vistos.has(k)) return false
       vistos.add(k)
       return true
     })
-  }
+    .sort((a, b) => b.capturas.length - a.capturas.length)
   const simples: Movimiento[] = []
   for (const i of mias) {
     const p = t[i] as Pieza
@@ -123,7 +118,7 @@ export function movimientos(t: readonly Casilla[], blancas: boolean): Movimiento
       }
     }
   }
-  return simples
+  return [...caps, ...simples]
 }
 
 export function nuevaPartidaDeDamas(id: string, empieza: Jugador): Damas {
@@ -138,7 +133,7 @@ export function mover(p: Damas, j: Jugador, camino: unknown): Hecho<Damas> {
   if (!Array.isArray(camino) || !camino.every((x) => Number.isInteger(x))) return { ok: false, error: 'Jugada no válida.' }
   const legales = movimientos(p.tablero, p.turnoBlancas)
   const m = legales.find((x) => x.camino.length === camino.length && x.camino.every((v, k) => v === camino[k]))
-  if (!m) return { ok: false, error: legales.some((x) => x.capturas.length) ? 'Comer es obligatorio, y comiendo lo máximo.' : 'Ese movimiento no vale.' }
+  if (!m) return { ok: false, error: 'Ese movimiento no vale.' }
   const q = copiar(p)
   const pieza = q.tablero[m.camino[0]] as Pieza
   const destino = m.camino[m.camino.length - 1]

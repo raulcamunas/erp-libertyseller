@@ -31,7 +31,15 @@ function main() {
   {
     const t = tablero({ [sq(5, 2)]: 'b', [sq(4, 3)]: 'n', [sq(6, 5)]: 'b' })
     const m = movimientos(t, true)
-    ok('comer es obligatorio: solo vale la captura', m.length === 1 && m[0].camino.join() === [sq(5, 2), sq(3, 4)].join(), JSON.stringify(m))
+    ok(
+      'comer no es obligatorio: vale la captura y también mover otra pieza',
+      m.some((x) => x.camino.join() === [sq(5, 2), sq(3, 4)].join()) && m.some((x) => x.capturas.length === 0 && x.camino[0] === sq(6, 5)),
+      JSON.stringify(m.map((x) => x.camino)),
+    )
+    ok('la captura va primero en la lista', m[0].capturas.length === 1)
+    const sinComer: Damas = { ...nuevaPartidaDeDamas('x', 0), tablero: t }
+    const r0 = mover(sinComer, 0, [sq(6, 5), sq(5, 6)])
+    ok('se puede mover sin comer teniendo captura', r0.ok && r0.partida.tablero[sq(4, 3)] !== null)
     const atras = tablero({ [sq(3, 2)]: 'b', [sq(4, 3)]: 'n' })
     ok(
       'el peón no come hacia atrás',
@@ -39,13 +47,20 @@ function main() {
     )
     const doble = tablero({ [sq(7, 0)]: 'b', [sq(6, 1)]: 'n', [sq(4, 3)]: 'n', [sq(6, 7)]: 'b', [sq(5, 6)]: 'n' })
     const md = movimientos(doble, true)
-    ok('ley de cantidad: la que come dos', md.length === 1 && md[0].capturas.length === 2 && md[0].camino.join() === [sq(7, 0), sq(5, 2), sq(3, 4)].join(), JSON.stringify(md.map((x) => x.camino)))
+    ok(
+      'se puede comer una o dos, pero el salto se completa',
+      md.some((x) => x.capturas.length === 2 && x.camino.join() === [sq(7, 0), sq(5, 2), sq(3, 4)].join()) &&
+        md.some((x) => x.capturas.length === 1 && x.camino[0] === sq(6, 7)) &&
+        !md.some((x) => x.camino.join() === [sq(7, 0), sq(5, 2)].join()),
+      JSON.stringify(md.map((x) => x.camino)),
+    )
     const vuela = tablero({ [sq(7, 0)]: 'B', [sq(3, 4)]: 'n' })
     const mv = movimientos(vuela, true)
-    ok('la dama come de lejos y cae donde quiera detrás', mv.length === 3 && mv.every((x) => x.capturas[0] === sq(3, 4)), JSON.stringify(mv.map((x) => x.camino)))
+    const comeLejos = mv.filter((x) => x.capturas.length)
+    ok('la dama come de lejos y cae donde quiera detrás', comeLejos.length === 3 && comeLejos.every((x) => x.capturas[0] === sq(3, 4)), JSON.stringify(comeLejos.map((x) => x.camino)))
     const calidad = tablero({ [sq(7, 0)]: 'B', [sq(5, 2)]: 'n', [sq(7, 4)]: 'b', [sq(6, 5)]: 'n' })
     const mc = movimientos(calidad, true)
-    ok('ley de calidad: comiendo lo mismo, con la dama', mc.length > 0 && mc.every((x) => x.conDama), JSON.stringify(mc.map((x) => x.camino)))
+    ok('se elige con qué comer: con la dama o con el peón', mc.some((x) => x.capturas.length && x.conDama) && mc.some((x) => x.capturas.length && !x.conDama), JSON.stringify(mc.map((x) => x.camino)))
     const p: Damas = { ...nuevaPartidaDeDamas('x', 0), tablero: tablero({ [sq(1, 2)]: 'b', [sq(5, 5)]: 'n' }) }
     const r = mover(p, 0, [sq(1, 2), sq(0, 1)])
     ok('al llegar al fondo se corona', r.ok && r.partida.tablero[sq(0, 1)]?.dama === true)

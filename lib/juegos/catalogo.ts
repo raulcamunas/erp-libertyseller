@@ -17,7 +17,7 @@ export const JUEGOS: readonly FichaDeJuego[] = [
   { id: 'pumba', nombre: 'Pumba', lema: 'Roba dos, salta, cambia palo… y canta ¡Pumba! con la última', duracion: '5 min', en: 'en el Pumba', a: 'al Pumba' },
   { id: 'poker', nombre: 'Póker', lema: "Texas Hold'em mano a mano, con banca de fichas que se guarda", duracion: 'Sin fin', en: 'en el Póker', a: 'al Póker' },
   { id: 'domino', nombre: 'Dominó', lema: 'A robar, la partida a 50 puntos', duracion: '10 min', en: 'en el Dominó', a: 'al Dominó' },
-  { id: 'damas', nombre: 'Damas', lema: 'Damas españolas: comer es obligatorio', duracion: '15 min', en: 'en las Damas', a: 'a las Damas' },
+  { id: 'damas', nombre: 'Damas', lema: 'Damas españolas: tú decides si comes', duracion: '15 min', en: 'en las Damas', a: 'a las Damas' },
   { id: 'ajedrez', nombre: 'Ajedrez', lema: 'Sin reloj, con jaque mate y tablas', duracion: '30 min', en: 'en el Ajedrez', a: 'al Ajedrez' },
 ]
 

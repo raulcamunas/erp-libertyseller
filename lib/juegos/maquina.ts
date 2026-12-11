@@ -307,9 +307,15 @@ function buscarDamas(t: readonly DA.Casilla[], blancas: boolean, profundidad: nu
   if ((++nodos.n & 255) === 0 && Date.now() > hasta) throw new SinTiempo()
   const movs = DA.movimientos(t, blancas)
   if (!movs.length) return -100_000 - profundidad
-  const comer = movs[0].capturas.length > 0
-  if (profundidad <= 0 && (!comer || extra <= 0)) return evaluarDamas(t, blancas)
-  const orden = comer ? movs : [...movs].sort((a, b) => b.camino.length - a.camino.length)
+  // Comer no es obligatorio: al llegar al fondo de la búsqueda se puede «quedar quieto» (vale lo que hay) o seguir mirando solo las capturas
+  let orden = movs
+  if (profundidad <= 0) {
+    const quieto = evaluarDamas(t, blancas)
+    const caps = movs.filter((m) => m.capturas.length)
+    if (!caps.length || extra <= 0 || quieto >= beta) return quieto
+    if (quieto > alfa) alfa = quieto
+    orden = caps
+  }
   for (const m of orden) {
     const v = -buscarDamas(aplicarDamas(t, m), !blancas, profundidad - 1, -beta, -alfa, hasta, nodos, profundidad <= 0 ? extra - 1 : extra)
     if (v > alfa) alfa = v
