@@ -1,3 +1,4 @@
+import sharp from 'sharp'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isMissingSchema } from '@/lib/plataforma/eventos'
@@ -474,6 +475,40 @@ function tipoDeImagen(b: Uint8Array): { tipo: string; ext: string } | null {
   return null
 }
 
+/**
+ * ¿ES UN SVG? (Raúl, 11 dic 2026: «¿por qué no puedo subir un logo svg?»). Es texto: se mira el principio, saltando la declaración XML, comentarios y el DOCTYPE
+ */
+function esSvg(b: Uint8Array): boolean {
+  const inicio = new TextDecoder('utf-8', { fatal: false }).decode(b.subarray(0, 4096)).replace(/^\uFEFF/, '').trimStart()
+  return /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(inicio)
+}
+
+/** Lado mayor, en píxeles, del PNG que sale de un SVG: de sobra para el Inicio del portal en pantallas retina */
+const LADO_LOGO_SVG = 1200
+
+/**
+ * UN SVG SE GUARDA COMO PNG: se dibuja aquí (sharp) al tamaño justo, con su transparencia. Así sale igual en el portal, en un PDF o en un correo, y no se guarda ni se sirve en
+ * público un SVG, que puede llevar código dentro. La densidad se calcula para que el lado mayor salga de LADO_LOGO_SVG sin reescalar un dibujo ya hecho (se vería borroso)
+ */
+async function svgAPng(b: Uint8Array): Promise<Uint8Array> {
+  const datos = Buffer.from(b)
+  let meta: sharp.Metadata
+  try {
+    meta = await sharp(datos).metadata()
+  } catch {
+    throw new ErrorDelPortal('Ese SVG no se puede leer: expórtalo de nuevo o súbelo en PNG.')
+  }
+  const lado = Math.max(meta.width ?? 0, meta.height ?? 0)
+  if (!(lado > 0)) throw new ErrorDelPortal('Ese SVG no dice su tamaño (le falta el viewBox): expórtalo de nuevo o súbelo en PNG.')
+  const densidad = Math.min(2400, Math.max(72, (72 * LADO_LOGO_SVG) / lado))
+  try {
+    const png = await sharp(datos, { density: densidad }).resize({ width: LADO_LOGO_SVG, height: LADO_LOGO_SVG, fit: 'inside', withoutEnlargement: true }).png().toBuffer()
+    return new Uint8Array(png)
+  } catch {
+    throw new ErrorDelPortal('Ese SVG no se ha podido dibujar: expórtalo de nuevo o súbelo en PNG.')
+  }
+}
+
 async function borrarLogos(userId: string, salvo?: string): Promise<void> {
   const s = createServiceClient()
   const { data } = await s.storage.from(BUCKET_LOGOS).list(userId, { limit: 100 })
@@ -486,8 +521,12 @@ export async function ponerLogoDelPortal(userId: string, bytes: Uint8Array): Pro
   if (!(await esUsuarioCliente(userId))) throw new ErrorDelPortal('Ese usuario no es un cliente.', 404)
   if (bytes.length === 0) throw new ErrorDelPortal('La imagen está vacía.')
   if (bytes.length > MAX_LOGO) throw new ErrorDelPortal('El logo pesa más de 2 MB: guárdalo más pequeño.')
+  if (esSvg(bytes)) {
+    bytes = await svgAPng(bytes)
+    if (bytes.length > MAX_LOGO) throw new ErrorDelPortal('Ese SVG da un PNG de más de 2 MB: súbelo en PNG más pequeño.')
+  }
   const t = tipoDeImagen(bytes)
-  if (!t) throw new ErrorDelPortal('El logo tiene que ser PNG, JPG o WebP.')
+  if (!t) throw new ErrorDelPortal('El logo tiene que ser PNG, JPG, WebP o SVG.')
   const s = createServiceClient()
   const { data: ficha, error: e1 } = await s.from('portal_accesos').select('user_id').eq('user_id', userId).maybeSingle()
   if (e1) throw isMissingSchema(e1) ? new ErrorDelPortal(FALTA_384, 409) : e1

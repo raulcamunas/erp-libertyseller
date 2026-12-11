@@ -345,7 +345,7 @@ function LogoDelCliente({ usuario: u, alCambiar }: { usuario: UsuarioPortal; alC
         type="button"
         onClick={() => entrada.current?.click()}
         disabled={subiendo}
-        title={u.logo ? 'Cambiar el logo' : 'Poner su logo (PNG, JPG o WebP, hasta 2 MB)'}
+        title={u.logo ? 'Cambiar el logo' : 'Poner su logo (PNG, JPG, WebP o SVG, hasta 2 MB)'}
         aria-label={u.logo ? 'Cambiar el logo' : 'Poner el logo'}
         className={`flex h-14 w-14 items-center justify-center overflow-hidden rounded-[14px] transition-all ${
           u.logo ? 'bg-white p-1.5 shadow-[0_1px_6px_rgba(0,0,0,0.3)] hover:ring-2 hover:ring-[#F26212]/60' : 'border border-dashed border-[var(--ls-linea)] text-[var(--ls-t4)] hover:border-[#F26212]/60 hover:text-[#F26212]'
@@ -377,7 +377,7 @@ function LogoDelCliente({ usuario: u, alCambiar }: { usuario: UsuarioPortal; alC
       <input
         ref={entrada}
         type="file"
-        accept="image/png,image/jpeg,image/webp"
+        accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0]

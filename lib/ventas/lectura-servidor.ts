@@ -616,9 +616,13 @@ async function pasoPublicidad(service: Servicio, c: Cuenta, porEuro: Record<stri
   const hoy = hoyEn()
   const alDia = c.ads_leido_hasta && c.ads_leido_hasta >= desplazar(hoy, -1)
   if (alDia && c.ads_leido_at && ahora - Date.parse(c.ads_leido_at) < 3 * 3_600_000) return null
+  // Sin publicidad leída nunca (o sin cuentas de Ads enlazadas): se vuelve a mirar si hay cuentas enlazadas cada 30 min, no en cada vuelta
+  if (!c.ads_leido_hasta && c.ads_leido_at && ahora - Date.parse(c.ads_leido_at) < 30 * 60_000) return null
   const perfiles = await perfilesDeAds(service, c.connection_id)
   if (perfiles.length === 0) {
-    await guardar(service, c.connection_id, { ads_leido_hasta: hoy, ads_leido_at: new Date().toISOString() })
+    // Sin cuentas de Ads enlazadas la publicidad NO se da por leída (se deja sin fecha): cuando se enlacen, la primera lectura trae sus 62 días. Antes se marcaba «leída hasta
+    // hoy» y, al enlazarlas, solo entraban los 3 últimos días (Abril Store, 11 dic 2026: Ads enlazado el 10 dic y el Sellerboard sin publicidad de noviembre)
+    await guardar(service, c.connection_id, { ads_leido_hasta: null, ads_leido_at: new Date().toISOString() })
     return null
   }
   const desde = c.ads_leido_hasta ? desplazar(c.ads_leido_hasta, alDia ? -3 : 0) : desplazar(hoy, -DIAS_VENTANA)

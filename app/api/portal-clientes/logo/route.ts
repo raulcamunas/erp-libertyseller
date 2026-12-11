@@ -5,7 +5,7 @@ import { ErrorDelPortal, ponerLogoDelPortal, quitarLogoDelPortal } from '@/lib/p
 
 /**
  * EL LOGO DE UN CLIENTE EN SU PORTAL (migración 387). SOLO ADMINISTRADORES.
- *   POST (multipart: id, logo)  → { url }   PNG, JPG o WebP de hasta 2 MB; sustituye al que tuviera
+ *   POST (multipart: id, logo)  → { url }   PNG, JPG, WebP o SVG (se guarda como PNG) de hasta 2 MB; sustituye al que tuviera
  *   DELETE ?id=<userId>         → { ok }
  */
 export const dynamic = 'force-dynamic'
