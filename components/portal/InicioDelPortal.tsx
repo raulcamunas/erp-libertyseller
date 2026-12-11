@@ -152,7 +152,14 @@ export function InicioDelPortal({ nombre, titulo, apartados, conRemesas, logo }:
       ) : (
         <div className={`grid flex-1 grid-cols-1 gap-4 ${rejilla}`}>
           {puertas.map((p, i) => (
-            <Panel key={p.clave} p={p} indice={i} className={sitio(i)} grande={grande(i)}>
+            <Panel
+              key={p.clave}
+              // Remesas de un cliente que solo mira: ve su stock y sus ventas, no los envíos
+              p={p.clave === 'remesas' && resumen?.remesas?.soloMirar ? { ...p, texto: 'Lo que tienes en los almacenes de Amazon y a qué ritmo se vende.' } : p}
+              indice={i}
+              className={sitio(i)}
+              grande={grande(i)}
+            >
               <Vivo clave={p.clave} resumen={resumen} cargando={cargando} grande={grande(i)} />
             </Panel>
           ))}
@@ -353,6 +360,20 @@ function Vivo({ clave, resumen, cargando, grande }: { clave: Clave; resumen: Res
 
   const r = resumen?.remesas
   if (!r) return <Entrar />
+  if (r.soloMirar) {
+    const st = r.stock
+    if (!st) return <Entrar />
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-end gap-x-8 gap-y-3">
+          <Cifra valor={entero(st.vendibles)} etiqueta={`Unidades listas para vender en Amazon · ${entero(st.referencias)} ${st.referencias === 1 ? 'referencia' : 'referencias'}`} grande={grande} />
+          {st.vendidas30 > 0 && <Cifra valor={entero(st.vendidas30)} etiqueta="Vendidas en los últimos 30 días" />}
+          {st.entrante > 0 && <Cifra valor={entero(st.entrante)} etiqueta="De camino a Amazon" />}
+        </div>
+        <Entrar />
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end gap-x-8 gap-y-3">

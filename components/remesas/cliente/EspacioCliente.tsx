@@ -102,8 +102,13 @@ const AYUDA: Record<SeccionCliente, { agencia: string; cliente?: string }> = {
   base: { agencia: 'El catálogo del cliente: referencia, color y talla de cada SKU.' },
 }
 
-/** Las secciones que ve quien mira, en orden (reposición solo la agencia; base si hay catálogo) */
-export function seccionesDe(sesion: Pick<SesionRemesas, 'actor'>, cliente: Pick<ClienteRemesas, 'tieneCatalogo' | 'estudioFba'>): SeccionCliente[] {
+/**
+ * Las secciones que ve quien mira, en orden (reposición solo la agencia; base si hay catálogo).
+ * Un cliente que solo mira (fba_accesos.puede_editar = false, el del portal de clientes) ve solo «Mi stock» y «Ventas» (Raúl, 11 dic 2026);
+ * el que crea y corrige remesas sigue con envíos y propuestas, que es donde trabaja.
+ */
+export function seccionesDe(sesion: Pick<SesionRemesas, 'actor'>, cliente: Pick<ClienteRemesas, 'tieneCatalogo' | 'estudioFba' | 'puedeEditar'>): SeccionCliente[] {
+  if (sesion.actor !== 'agencia' && !cliente.puedeEditar) return ['stock', 'ventas']
   const todas: SeccionCliente[] = ['planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'fba', 'envios', 'lotes', 'propuestas', 'base']
   return todas.filter(
     (s) =>

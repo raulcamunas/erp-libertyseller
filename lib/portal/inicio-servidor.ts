@@ -5,6 +5,7 @@ import { cuentasDelPanel } from '@/lib/ventas/panel-servidor'
 import { hoyEnMadrid } from '@/lib/ventas/panel'
 import { todasLasPaginas } from '@/lib/ventas/paginas'
 import { listarInformes } from '@/lib/informes-cliente/servidor'
+import { inventarioDeCliente } from '@/lib/fba/inventario-datos'
 import { facturasDelPortal, type AccesoPortal } from './servidor'
 import type { ResumenDelInicio } from './logica'
 
@@ -108,10 +109,14 @@ const PREPARANDO = new Set(['borrador', 'aprobada', 'encajando', 'lista', 'en_am
 
 async function remesasDelInicio(userId: string): Promise<ResumenDelInicio['remesas']> {
   const s = createServiceClient()
-  const { data: accesos, error } = await s.from('fba_accesos').select('client_id').eq('user_id', userId)
+  const { data: accesos, error } = await s.from('fba_accesos').select('client_id, puede_editar').eq('user_id', userId)
   if (error) throw error
-  const clientes = ((accesos ?? []) as Array<{ client_id: string }>).map((x) => x.client_id)
+  const filasAcceso = (accesos ?? []) as Array<{ client_id: string; puede_editar: boolean }>
+  const clientes = filasAcceso.map((x) => x.client_id)
   if (!clientes.length) return null
+  // El que solo mira ve en Remesas su stock y sus ventas (seccionesDe): el panel enseña lo mismo, con el cálculo de «Mi stock»
+  const soloMirar = filasAcceso.every((x) => !x.puede_editar)
+  const stockP = soloMirar ? stockDelInicio(clientes) : Promise.resolve(null)
   const { data, error: e2 } = await s
     .from('fba_remesas')
     .select('id, nombre, fecha_envio, estado, estado_amazon')
@@ -137,7 +142,10 @@ async function remesasDelInicio(userId: string): Promise<ResumenDelInicio['remes
   }
   const ultima = remesas.find((r) => !PREPARANDO.has(r.estado ?? '')) ?? remesas[0] ?? null
   const unAno = masDias(hoyEnMadrid().hoy, -365)
+  const stock = await stockP
   return {
+    soloMirar,
+    stock,
     total: remesas.length,
     enCamino: enCamino.length,
     unidadesEnCamino,
@@ -145,6 +153,31 @@ async function remesasDelInicio(userId: string): Promise<ResumenDelInicio['remes
     enElAno: remesas.filter((r) => r.fecha_envio >= unAno && !PREPARANDO.has(r.estado ?? '')).length,
     ultima: ultima ? { nombre: ultima.nombre, fecha: ultima.fecha_envio, estado: estadoDeRemesa(ultima.estado, ultima.estado_amazon) } : null,
   }
+}
+
+/** El stock en Amazon de sus clientes de Remesas, sumado: el mismo cálculo que la pestaña «Mi stock» (lib/fba/inventario-datos.ts) */
+async function stockDelInicio(clientes: readonly string[]): Promise<NonNullable<ResumenDelInicio['remesas']>['stock']> {
+  const hoy = hoyEnMadrid().hoy
+  const inventarios = await Promise.all(
+    clientes.slice(0, 6).map((id) =>
+      inventarioDeCliente(id, { hoy }).catch((e) => {
+        console.error('[portal/inicio] stock:', e instanceof Error ? e.message : e)
+        return null
+      }),
+    ),
+  )
+  const leidos = inventarios.filter((x): x is NonNullable<typeof x> => !!x && x.conectado)
+  if (!leidos.length) return null
+  return leidos.reduce(
+    (t, x) => ({
+      vendibles: t.vendibles + x.resumen.vendibles,
+      entrante: t.entrante + x.resumen.entrante,
+      unidades: t.unidades + x.resumen.unidadesEnAmazon,
+      vendidas30: t.vendidas30 + x.resumen.vendidas30,
+      referencias: t.referencias + x.resumen.referencias,
+    }),
+    { vendibles: 0, entrante: 0, unidades: 0, vendidas30: 0, referencias: 0 },
+  )
 }
 
 /** El estado de una remesa en palabras del cliente */

@@ -76,5 +76,16 @@ export interface ResumenDelInicio {
     ultima: { numero: string; fecha: string; importe: number; moneda: string; estado: EstadoFactura } | null
   } | null
   informes: { total: number; ultimo: { tipo: 'semanal' | 'quincenal' | 'mensual'; desde: string; hasta: string; publicado: string | null } | null } | null
-  remesas: { total: number; enCamino: number; unidadesEnCamino: number; preparando: number; enElAno: number; ultima: { nombre: string | null; fecha: string; estado: string } | null } | null
+  remesas: {
+    total: number
+    enCamino: number
+    unidadesEnCamino: number
+    preparando: number
+    enElAno: number
+    ultima: { nombre: string | null; fecha: string; estado: string } | null
+    /** Solo mira (fba_accesos.puede_editar = false en todos sus clientes): en Remesas ve «Mi stock» y «Ventas», y el panel enseña su stock */
+    soloMirar?: boolean
+    /** Su stock en Amazon (lo mismo que «Mi stock»), solo si soloMirar. null si no se ha podido leer */
+    stock?: { vendibles: number; entrante: number; unidades: number; vendidas30: number; referencias: number } | null
+  } | null
 }

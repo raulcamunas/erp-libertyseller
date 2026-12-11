@@ -78,6 +78,15 @@ const escribirEnLaSesion = (clave: string, valor: string | null) => {
 const ANCHO_ABIERTA = '16rem'
 const ANCHO_PLEGADA = '4.5rem'
 
+/** El color de cada apartado del portal en la barra: el MISMO que su panel en el Inicio del cliente (components/portal/InicioDelPortal.tsx, PUERTAS) */
+const COLOR_DEL_PORTAL: Record<string, string> = {
+  portal: 'var(--ls-acc-graf)',
+  'mi-sellerboard': 'var(--ls-mod-cuentas)',
+  'mis-facturas': 'var(--ls-acc-graf)',
+  'mis-informes': 'var(--ls-mod-personas)',
+  remesas: 'var(--ls-mod-remesas)',
+}
+
 export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
   // Lo que la persona eligió para las pantallas normales. En las aplicaciones que se abren a pantalla completa (Tareas, Chat) la barra se queda SIEMPRE a la vista, pero como un carril fino:
   // se amplía con el botón de plegar y se acuerda esa elección (aparte de la de las pantallas normales)
@@ -308,6 +317,7 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
   const rutaActiva = rutaActivaDelMenu(rutasDelMenu, rutaParaElMenu(pendiente ?? pathname ?? ''))
   const grupoActivo = grupoDeLaRuta(menu, rutaActiva)
   // El color de cada grupo, el MISMO que su sección en el Inicio (lib/inicio/colores.ts): las sueltas son «Tus apps» (el primero) y cada desplegable, el suyo en orden
+  // Un cliente (portal) ve cada apartado con el color de su panel en su Inicio (InicioDelPortal): Ventas verde, Facturas naranja, Informes morado, Remesas cian
   const coloresDeSecciones = coloresDelMenu(menu, menuPersonal)
   const colorDeGrupo = coloresDeSecciones.grupos
   const colorSueltas = coloresDeSecciones.sueltas
@@ -752,7 +762,7 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
                     className={dentro ? 'lat-item lat-item-hijo' : 'lat-item'}
                     data-activa={activa ? 'true' : undefined}
                     aria-current={activa ? 'page' : undefined}
-                    style={(dentro ? { '--i': i } : { '--i': i, '--sec': colorSueltas }) as unknown as CSSProperties}
+                    style={(dentro ? { '--i': i } : { '--i': i, '--sec': (userRole === 'cliente' && COLOR_DEL_PORTAL[app.id]) || colorSueltas }) as unknown as CSSProperties}
                     onClick={(e) => {
                       setIsMobileOpen(false)
                       // Un clic normal: con Ctrl, Cmd o Mays se abre en otra pestaña y esta página no cambia

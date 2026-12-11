@@ -86,10 +86,10 @@ interface Pantalla {
 
 const RUTA = '/dashboard/remesas'
 
-/** Las vistas que puede abrir quien mira, en orden */
-function vistasDe(sesion: Pick<SesionRemesas, 'actor'>, nClientes: number): VistaRemesas[] {
+/** Las vistas que puede abrir quien mira, en orden. «Mis cuentas» (los envíos de cada cuenta) solo si el cliente crea y corrige remesas en alguna: el que solo mira ve su stock y sus ventas */
+function vistasDe(sesion: Pick<SesionRemesas, 'actor'>, nClientes: number, algunoEditable: boolean): VistaRemesas[] {
   if (sesion.actor === 'agencia') return ['hoy', 'plan', 'cliente', 'tablero', 'alertas']
-  return nClientes > 1 ? ['cliente', 'tablero'] : ['cliente']
+  return nClientes > 1 && algunoEditable ? ['cliente', 'tablero'] : ['cliente']
 }
 
 export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel, panelAlertas, alertas, hoy, conexiones, todos = null }: EspacioRemesasProps) {
@@ -102,7 +102,8 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
   const [destino, setDestino] = useState<string | null>(null)
 
   const enRutaAlertas = /\/remesas\/alertas\/?$/.test(ruta)
-  const vistas = useMemo(() => vistasDe(sesion, clientes.length), [sesion, clientes.length])
+  const algunoEditable = clientes.some((c) => c.puedeEditar)
+  const vistas = useMemo(() => vistasDe(sesion, clientes.length, algunoEditable), [sesion, clientes.length, algunoEditable])
   const clienteDe = useCallback((id: string | null | undefined) => (id ? clientes.find((c) => c.id === id) ?? null : null), [clientes])
 
   /* ================= QUÉ SE VE: DE LA URL ================= */
@@ -129,7 +130,7 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
     // ACOTADO a la lista, como la página: un id que no esté cae al que resolvió el servidor o al primero
     const cliente = clienteDe(pedida.clienteId) ?? clienteDe(clienteInicial) ?? clientes[0]
     const posibles = seccionesDe(sesion, cliente)
-    if (!posibles.includes(seccion)) seccion = seccion === 'base' ? 'envios' : posibles.includes(entrada) ? entrada : 'resumen'
+    if (!posibles.includes(seccion)) seccion = seccion === 'base' && posibles.includes('envios') ? 'envios' : posibles.includes(entrada) ? entrada : posibles[0]
     return { vista, seccion, cliente, modo: pedida.modo === 'fases' && sesion.actor === 'agencia' ? 'fases' : 'envios', pedida }
   }, [params, panel, remesa, enRutaAlertas, sesion, vistas, clienteDe, clienteInicial, clientes])
 
@@ -317,6 +318,8 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
           alertas={alertas}
           actualizando={actualizando}
           onActualizar={vista === 'hoy' ? undefined : actualizar}
+          // Un cliente que solo mira tiene «Mi stock» y «Ventas» (seccionesDe): el subtítulo no le habla de envíos ni propuestas
+          subtitulo={sesion.actor !== 'agencia' && vista === 'cliente' && !cliente.puedeEditar ? 'Tu stock en Amazon y tus ventas' : undefined}
         />
 
         {/* Entrada suave al cambiar de vista (solo opacidad y 8 px). Sin AnimatePresence alrededor de la página (§6.4): la vista nueva se pinta
