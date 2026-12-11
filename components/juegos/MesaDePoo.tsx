@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, Reorder, motion, useAnimationControls } from 'framer-motion'
-import { Check, ChevronLeft, ChevronRight, Lock, Moon, Wind } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Lock, Moon, Wind, X } from 'lucide-react'
 import type { Jugador } from '@/lib/juegos/comun'
 import {
   CARTAS,
@@ -22,11 +22,12 @@ import {
   type Tipo,
   type VistaPoo,
 } from '@/lib/juegos/poo'
-import { CartaPoo } from './CartaPoo'
+import { CartaPoo, DetalleDeCartaPoo } from './CartaPoo'
 import { useAncho } from './efectos'
 import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
 import { sonar, type Sonido } from './sonidos'
 import { useApaisado } from './pantalla'
+import { useManoViva } from './mano'
 import { useMesa } from './useMesa'
 
 /**
@@ -46,7 +47,8 @@ const jugadaTexto = (j: Jugada) => (j.t === 'carta' ? `«${nombreDe(j.tipo)}»` 
 export const TAPETE_POO =
   'linear-gradient(rgba(255,255,255,.06) 1.5px, transparent 1.5px) 0 0 / 46px 46px, linear-gradient(90deg, rgba(255,255,255,.06) 1.5px, transparent 1.5px) 0 0 / 46px 46px, radial-gradient(120% 90% at 50% 30%, #2B8597 0%, #1C5F6E 48%, #0D3039 100%)'
 
-type Hacer = (c: Record<string, unknown>) => Promise<boolean>
+/** Mandar una jugada; `prever` la enseña al momento (se deshace sola si el servidor dice que no) */
+type Hacer = (c: Record<string, unknown>, prever?: (v: VistaPoo) => VistaPoo) => Promise<boolean>
 
 // ─── Las expansiones elegidas (se recuerdan) ────────────────────────────────────────────────────────────────────────
 
@@ -485,13 +487,29 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
     if (!accion?.ok) return
     if (accion.trio && !pide) return setPidiendo(true)
     setPidiendo(false)
-    void hacer({ accion: 'jugar', ids: sel, ...(pide ? { pide } : {}) }).then((ok) => ok && setSel([]))
+    const ids = sel
+    // Las cartas salen de la mano al momento; lo demás llega del servidor
+    void hacer({ accion: 'jugar', ids, ...(pide ? { pide } : {}) }, (v) => ({ ...v, miMano: v.miMano.filter((c) => !ids.includes(c.id)) })).then((ok) => ok && setSel([]))
   }
   const robar = () => {
     if (!p.puedoRobar || enviando) return
     setSel([])
-    void hacer({ accion: 'robar' })
+    void hacer({ accion: 'robar' }, (v) => ({ ...v, puedoRobar: false, puedoJugar: false }))
   }
+
+  // ── «¿Qué hace esta carta?»: tocar una que no se puede elegir (o mantener pulsada cualquiera) la enseña en grande, con lo que hace ──
+  const [detalle, setDetalle] = useState<Tipo | null>(null)
+  // Al mantener pulsado con el dedo, el detalle sale debajo del dedo: el «clic» de levantarlo no lo cierra
+  const abiertoEn = useRef(0)
+  const ver = (t: Tipo | null) => {
+    if (!t) return
+    abiertoEn.current = performance.now()
+    setDetalle(t)
+  }
+  const cerrarDetalle = () => {
+    if (performance.now() - abiertoEn.current > 450) setDetalle(null)
+  }
+  const mano = useManoViva({ alMantener: (i) => ver(p.miMano[i]?.t ?? null) })
 
   // ── Los efectos de lo que va pasando ──
   const sacudida = useAnimationControls()
@@ -585,13 +603,15 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
                   ? `${nombres[el]} rebusca en el montón…`
                   : ''
 
-  const ayuda =
-    elegidas.length === 1 && elegidas[0].t
-      ? `${nombreDe(elegidas[0].t)}: ${CARTAS[elegidas[0].t].texto}`
-      : !elegidas.length && p.puedoJugar && !fueraDeTurno && !p.aCiegas
-        ? 'Toca cartas para elegirlas (las cacas, en pareja o trío) o roba para acabar'
-        : fueraDeTurno && p.puedoJugar
-          ? 'Tienes la Cola ¡ya!: la puedes echar cuando quieras'
+  const ultimaElegida = elegidas[elegidas.length - 1]?.t ?? null
+  const ayuda = ultimaElegida
+    ? ''
+    : !elegidas.length && p.puedoJugar && !fueraDeTurno && !p.aCiegas
+      ? 'Toca cartas para echarlas o roba para acabar. Mantén pulsada una para ver qué hace'
+      : fueraDeTurno && p.puedoJugar
+        ? 'Tienes la Cola ¡ya!: la puedes echar cuando quieras'
+        : !acabada && !p.aCiegas && p.miMano.length > 0
+          ? 'Toca una carta para ver qué hace'
           : ''
 
   // ── Las piezas: en el ordenador van de arriba abajo; en el móvil tumbado, el juego a la izquierda y una columna a la derecha ──
@@ -618,12 +638,13 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
           return (
             <motion.div
               key={c.id}
-              className="absolute top-0"
-              initial={{ y: 90, opacity: 0, scale: 0.7 }}
-              animate={{ left: i * pasoSuyo, y: Math.abs(giro) * 0.6 + (c.marcada ? 6 : 0), rotate: -giro, opacity: 1, scale: 1 }}
-              exit={{ y: 150, opacity: 0, scale: 0.8, transition: { duration: 0.35 } }}
-              transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+              className={`absolute left-0 top-0 ${c.t ? 'cursor-help' : ''}`}
+              initial={{ x: i * pasoSuyo, y: 90, opacity: 0, scale: 0.7 }}
+              animate={{ x: i * pasoSuyo, y: Math.abs(giro) * 0.6 + (c.marcada ? 6 : 0), rotate: -giro, opacity: 1, scale: 1 }}
+              exit={{ y: 150, opacity: 0, scale: 0.8, transition: { duration: 0.3 } }}
+              transition={{ type: 'spring', stiffness: 380, damping: 30 }}
               style={{ zIndex: i }}
+              onClick={c.t ? () => ver(c.t) : undefined}
             >
               <CartaPoo t={c.t} bocaAbajo={!c.t} marcada={c.marcada} ancho={wSuyo} de="suyo" />
             </motion.div>
@@ -655,7 +676,15 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
           <div className="flex gap-1.5">
             <AnimatePresence initial={false}>
               {conocidas.slice(0, 4).map((k) => (
-                <motion.div key={`${k.pos}-${k.t}`} layout initial={{ scale: 0, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0 }} className="flex flex-col items-center gap-0.5" title={`${ordinal(k.pos)}: ${nombreDe(k.t)}`}>
+                <motion.div
+                  key={`${k.pos}-${k.t}`}
+                  initial={{ scale: 0, rotate: -20 }}
+                  animate={{ scale: 1, rotate: 0 }}
+                  exit={{ scale: 0 }}
+                  className="flex cursor-help flex-col items-center gap-0.5"
+                  title={`${ordinal(k.pos)}: ${nombreDe(k.t)}`}
+                  onClick={() => ver(k.t)}
+                >
                   <CartaPoo t={k.t} ancho={ap.si ? q(28) : 30} luz={esBomba(k.t) ? 'rgba(239,68,68,.9)' : undefined} />
                   <span className={`text-[9px] font-bold tabular-nums ${k.pos === 0 ? 'text-amber-200' : 'text-white/70'}`}>{ordinal(k.pos)}</span>
                 </motion.div>
@@ -700,7 +729,15 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
         <AnimatePresence>{destello?.t === 'cadena' && <Remolino key={destello.k} />}</AnimatePresence>
       </motion.button>
 
-      <div className="relative shrink-0" style={{ width: centro, height: Math.round(centro * 1.4) }}>
+      <button
+        type="button"
+        disabled={!montonTipos.length}
+        onClick={() => ver(montonTipos[montonTipos.length - 1] ?? null)}
+        className="relative shrink-0 cursor-help disabled:cursor-default"
+        style={{ width: centro, height: Math.round(centro * 1.4) }}
+        title={montonTipos.length ? 'Toca para ver qué hace la de arriba' : undefined}
+        aria-label={montonTipos.length ? `Montón: ${nombreDe(montonTipos[montonTipos.length - 1])}` : 'Montón vacío'}
+      >
         {!montonTipos.length && <div className="absolute inset-0 grid place-items-center rounded-lg border-2 border-dashed border-white/15 text-[10px] text-white/35">Montón</div>}
         {montonIds.slice(-5).map((id, i, a) => {
           const t = montonTipos[montonTipos.length - a.length + i]
@@ -718,7 +755,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
           )
         })}
         {montonTipos.length > 0 && <span className="absolute -bottom-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] tabular-nums text-white/80">{montonTipos.length}</span>}
-      </div>
+      </button>
       {ap.si && <div className="ml-1">{sabes}</div>}
     </div>
   )
@@ -744,9 +781,10 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
     </div>
   )
 
-  // Tu mano en abanico
+  // Tu mano en abanico, viva: se levanta al pasar el ratón o el dedo (solo transform, sin muelles por carta) y, mantenida, enseña qué hace
+  const altoCarta = Math.round(w * 1.4)
   const abanico = (
-    <div className="relative mx-auto shrink-0" style={{ height: Math.round(w * 1.4) + 28, width: Math.max(w, w + pasoMio * (p.miMano.length - 1)) }}>
+    <div {...mano.contenedor} className="relative isolate mx-auto shrink-0" style={{ ...mano.contenedor.style, height: altoCarta + 28, width: Math.max(w, w + pasoMio * (p.miMano.length - 1)) }}>
       <AnimatePresence>
         {p.miMano.map((c, i) => {
           const elegida = sel.includes(c.id)
@@ -757,19 +795,25 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
             <motion.button
               key={c.id}
               type="button"
-              onClick={() => pulsar(c)}
-              disabled={!vale}
-              className="absolute top-[20px] disabled:cursor-default"
-              initial={{ y: -150, opacity: 0, scale: 0.6, rotate: 20 }}
-              animate={{ left: i * pasoMio, y: (elegida ? -22 : 0) + Math.abs(giro) * 0.9, rotate: elegida ? 0 : giro, opacity: 1, scale: elegida ? 1.04 : 1 }}
-              exit={{ y: -200, opacity: 0, scale: 0.7, transition: { duration: 0.3 } }}
-              whileHover={vale && !ap.si ? { y: (elegida ? -28 : -14) + Math.abs(giro) * 0.9, scale: 1.06 } : undefined}
-              transition={{ type: 'spring', stiffness: 320, damping: 26 }}
-              style={{ zIndex: elegida ? 50 + i : i }}
+              data-mano={i}
+              onClick={() => {
+                if (enviando) return
+                if (vale) pulsar(c)
+                else ver(c.t)
+              }}
+              aria-disabled={!vale}
+              className={`absolute left-0 top-[20px] ${vale ? '' : 'cursor-help'}`}
+              initial={{ x: i * pasoMio, y: -150, opacity: 0, scale: 0.6, rotate: 20 }}
+              animate={{ x: i * pasoMio, y: (elegida ? -22 : 0) + Math.abs(giro) * 0.9, rotate: elegida ? 0 : giro, opacity: 1, scale: elegida ? 1.04 : 1 }}
+              exit={{ y: -200, opacity: 0, scale: 0.7, transition: { duration: 0.25 } }}
+              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              style={{ zIndex: mano.sobre === i ? 100 : elegida ? 50 + i : i }}
               aria-pressed={elegida}
               aria-label={c.t ? nombreDe(c.t) : 'Carta a oscuras'}
             >
-              <CartaPoo t={c.t} bocaAbajo={!c.t} marcada={c.marcada} ancho={w} luz={elegida ? '#FCD34D' : brilla ? 'rgba(190,242,100,.9)' : undefined} />
+              <div style={mano.levantar(i, altoCarta, vale)}>
+                <CartaPoo t={c.t} bocaAbajo={!c.t} marcada={c.marcada} ancho={w} luz={elegida ? '#FCD34D' : brilla ? 'rgba(190,242,100,.9)' : undefined} />
+              </div>
             </motion.button>
           )
         })}
@@ -821,7 +865,24 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
       </AnimatePresence>
     </div>
   )
-  const ayudaJSX = <div className={`text-[11px] leading-snug text-white/60 ${ap.si ? 'line-clamp-3 text-right' : 'min-h-[16px] max-w-xl px-2 text-center'}`}>{ayuda}</div>
+  // La elegida, con lo que hace (y tocándola, en grande)
+  const ayudaJSX = ultimaElegida ? (
+    <button
+      type="button"
+      onClick={() => ver(ultimaElegida)}
+      className={`flex items-center gap-2 rounded-xl bg-black/30 px-2 py-1.5 text-left ring-1 ring-white/10 transition hover:bg-black/45 ${ap.si ? 'w-full' : 'max-w-md'}`}
+    >
+      <CartaPoo t={ultimaElegida} ancho={ap.si ? q(24) : 28} />
+      <span className="min-w-0">
+        <span className="block text-[11px] font-bold leading-tight text-white">
+          {nombreDe(ultimaElegida)} <span className="font-medium text-amber-200/80">· ¿qué hace?</span>
+        </span>
+        <span className={`block text-[11px] leading-snug text-white/75 ${ap.si ? 'line-clamp-2' : ''}`}>{CARTAS[ultimaElegida].texto}</span>
+      </span>
+    </button>
+  ) : (
+    <div className={`text-[11px] leading-snug text-white/60 ${ap.si ? 'line-clamp-3 text-right' : 'min-h-[16px] max-w-xl px-2 text-center'}`}>{ayuda}</div>
+  )
 
   // Los efectos, por encima de todo
   const capas = (
@@ -850,6 +911,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
             apaisado={ap.si}
             enviando={enviando}
             hacer={hacer}
+            ver={ver}
           />
         )}
       </AnimatePresence>
@@ -925,6 +987,35 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
               onElegir={(id) => void hacer({ accion: 'rebuscar', id })}
             />
           </Dialogo>
+        )}
+      </AnimatePresence>
+
+      {/* «¿Qué hace esta carta?», por encima de todo; se cierra tocando donde sea */}
+      <AnimatePresence>
+        {detalle && (
+          <motion.div
+            key="detalle"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            className="absolute inset-0 z-40 grid place-items-center bg-black/60 p-2 sm:p-4"
+            onClick={cerrarDetalle}
+          >
+            <motion.div
+              initial={{ scale: 0.9, y: 12 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.95, y: 8 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+              data-desliza
+              className="relative max-h-full overflow-y-auto overscroll-contain rounded-2xl border border-white/10 bg-[#0D262D] p-4 pr-8 shadow-2xl"
+            >
+              <button type="button" aria-label="Cerrar" onClick={() => setDetalle(null)} className="absolute right-2 top-2 rounded-full p-1 text-white/60 hover:bg-white/10 hover:text-white">
+                <X className="h-4 w-4" />
+              </button>
+              <DetalleDeCartaPoo t={detalle} ancho={ap.si ? Math.min(q(132), Math.floor((ap.alto - 48) / 1.4)) : entre(140, Math.floor(ancho * 0.2), 184)} apaisado={ap.si} />
+            </motion.div>
+          </motion.div>
         )}
       </AnimatePresence>
     </>
@@ -1063,6 +1154,7 @@ function EnElAire({
   apaisado,
   enviando,
   hacer,
+  ver,
 }: {
   f: Extract<VistaPoo['fase'], { t: 'aire' }>
   p: VistaPoo
@@ -1073,6 +1165,8 @@ function EnElAire({
   apaisado: boolean
   enviando: boolean
   hacer: Hacer
+  /** Tocar una carta: ver qué hace */
+  ver: (t: Tipo) => void
 }) {
   const yo = p.yo
   const el = otro(yo)
@@ -1105,13 +1199,13 @@ function EnElAire({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, transition: { duration: 0.25 } }}
     >
-      {meToca && <div className="absolute inset-0 bg-black/40 backdrop-blur-[1.5px]" />}
+      {meToca && <div className="absolute inset-0 bg-black/50" />}
       <motion.div
         initial={{ scale: 0.85, y: 10 }}
         animate={{ scale: 1, y: 0 }}
         exit={{ scale: 0.9, y: 30 }}
         transition={{ type: 'spring', stiffness: 260, damping: 20 }}
-        className="relative flex max-w-[92%] flex-col items-center gap-2.5 rounded-2xl bg-[#0B2229]/85 px-4 py-3 shadow-2xl ring-1 ring-white/10 backdrop-blur-sm"
+        className="relative flex max-w-[92%] flex-col items-center gap-2.5 rounded-2xl bg-[#0B2229]/92 px-4 py-3 shadow-2xl ring-1 ring-white/10"
       >
         <div className="text-sm font-bold text-white">{titulo}</div>
         {estado && <div className="-mt-2 text-[11px] text-white/60">{estado}</div>}
@@ -1120,8 +1214,10 @@ function EnElAire({
             <motion.div
               key={i}
               initial={{ y: f.j === yo ? 170 : -170, rotate: (i - 1) * 25, opacity: 0, scale: 0.7 }}
-              animate={{ y: 0, rotate: (i - (f.tipos.length - 1) / 2) * 7, opacity: impar ? 0.55 : 1, scale: 1, filter: impar ? 'grayscale(.7)' : 'grayscale(0)' }}
-              transition={{ type: 'spring', stiffness: 240, damping: 18, delay: i * 0.05 }}
+              animate={{ y: 0, rotate: (i - (f.tipos.length - 1) / 2) * 7, opacity: impar ? 0.45 : 1, scale: impar ? 0.94 : 1 }}
+              transition={{ type: 'spring', stiffness: 300, damping: 22, delay: i * 0.05 }}
+              className="pointer-events-auto cursor-help"
+              onClick={() => ver(t)}
             >
               <CartaPoo t={t} ancho={wAire} />
             </motion.div>
@@ -1141,7 +1237,7 @@ function EnElAire({
         {ventana && (
           <div className="flex w-full flex-col items-center gap-2">
             <div className="h-1.5 w-full min-w-[160px] overflow-hidden rounded-full bg-white/15">
-              <motion.div className="h-full rounded-full bg-amber-300" initial={{ width: '100%' }} animate={{ width: '0%' }} transition={{ duration: VENTANA_MS / 1000, ease: 'linear' }} />
+              <motion.div className="h-full origin-left rounded-full bg-amber-300" initial={{ scaleX: 1 }} animate={{ scaleX: 0 }} transition={{ duration: VENTANA_MS / 1000, ease: 'linear' }} />
             </div>
             {f.j === yo ? (
               <div className="text-[11px] text-white/65">{nombres[el]} puede decir ¡Ocupado!…</div>
@@ -1212,7 +1308,7 @@ function Puntos() {
 
 function Dialogo({ titulo, sub, children, onCerrar, retraso = 0 }: { titulo: string; sub?: string; children: ReactNode; onCerrar?: () => void; retraso?: number }) {
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { delay: retraso } }} exit={{ opacity: 0 }} className="absolute inset-0 z-30 grid place-items-center bg-black/55 p-2 backdrop-blur-[2px] sm:p-4" onClick={onCerrar}>
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { delay: retraso } }} exit={{ opacity: 0 }} className="absolute inset-0 z-30 grid place-items-center bg-black/60 p-2 sm:p-4" onClick={onCerrar}>
       <motion.div
         initial={{ scale: 0.85, y: 16 }}
         animate={{ scale: 1, y: 0 }}

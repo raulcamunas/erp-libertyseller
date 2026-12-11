@@ -1,7 +1,7 @@
 'use client'
 
 import type { CSSProperties, ReactNode } from 'react'
-import { CARTAS, type Paquete, type Tipo } from '@/lib/juegos/poo'
+import { CARTAS, PAQUETES, type Clase, type Paquete, type Tipo } from '@/lib/juegos/poo'
 import { DorsoDeCarta, useReverso, type DeQuien } from './aspecto'
 
 /**
@@ -671,6 +671,136 @@ export const FONDO_POO: Record<Tipo, [string, string]> = {
 
 const PAQUETE_CORTO: Record<Paquete, string> = { retortijones: 'Retortijones', panales: 'Pañales', pedos: 'Pedos' }
 
+/**
+ * LA CLASE DE CADA CARTA, para reconocerla de un vistazo: un sello en la esquina con su dibujo y su color, y el marco (las bombas, oscuro; las cacas,
+ * de cartón). En la carta grande y en «¿Qué hace?», también el nombre de la clase.
+ */
+export const CLASES_POO: Record<Clase, { nombre: string; color: string; marco: string }> = {
+  bomba: { nombre: 'Bomba', color: '#DC2626', marco: '#2A1414' },
+  defensa: { nombre: 'Defensa', color: '#0284C7', marco: '#FFFBF2' },
+  respuesta: { nombre: 'Respuesta', color: '#E11D48', marco: '#FFFBF2' },
+  accion: { nombre: 'Acción', color: '#EA580C', marco: '#FFFBF2' },
+  caca: { nombre: 'Caca', color: '#8B5A2B', marco: '#F5E4CC' },
+  pasiva: { nombre: 'Pasiva', color: '#9333EA', marco: '#FFFBF2' },
+}
+
+/** El dibujito de cada clase (en blanco, en una caja de 20×20) */
+export function IconoDeClase({ clase, tam = 12 }: { clase: Clase; tam?: number }) {
+  return (
+    <svg viewBox="0 0 20 20" width={tam} height={tam} aria-hidden>
+      {clase === 'bomba' ? (
+        <g>
+          <circle cx="9" cy="12" r="6" fill="#fff" />
+          <path d="M12.5 7.5l2.2-2.2" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+          <circle cx="16" cy="4" r="2" fill="#FDE047" />
+        </g>
+      ) : clase === 'defensa' ? (
+        <path d="M10 2l6.5 2.6v5.2c0 4-2.8 6.6-6.5 8.2C6.3 16.4 3.5 13.8 3.5 9.8V4.6z" fill="#fff" />
+      ) : clase === 'respuesta' ? (
+        <g>
+          <path d="M7 2h6l5 5v6l-5 5H7l-5-5V7z" fill="#fff" />
+          <rect x="5.5" y="8.6" width="9" height="2.8" rx="1" fill={CLASES_POO.respuesta.color} />
+        </g>
+      ) : clase === 'accion' ? (
+        <path d="M11.5 1L4 11.2h5.2L8 19l8-10.6h-5.3z" fill="#fff" />
+      ) : clase === 'caca' ? (
+        <g fill="#fff">
+          <ellipse cx="10" cy="15.5" rx="7.5" ry="3" />
+          <ellipse cx="10" cy="11" rx="5.5" ry="2.6" />
+          <ellipse cx="10" cy="7" rx="3.4" ry="2.1" />
+          <path d="M9 5c-.4-1.8.8-3.2 2.6-3.6-.6.9-.4 1.8.4 2.4z" />
+        </g>
+      ) : (
+        <g>
+          <circle cx="10" cy="10" r="7.5" fill="none" stroke="#fff" strokeWidth="2.2" />
+          <path d="M10 5.5V10l3 2" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+        </g>
+      )}
+    </svg>
+  )
+}
+
+/** El sello redondo de la clase, para la esquina de la carta */
+function SelloDeClase({ clase, tam }: { clase: Clase; tam: number }) {
+  return (
+    <div
+      style={{
+        width: tam,
+        height: tam,
+        borderRadius: 999,
+        background: CLASES_POO[clase].color,
+        boxShadow: `0 0 0 ${Math.max(1, Math.round(tam * 0.08))}px rgba(255,255,255,.9), 0 1px 3px rgba(0,0,0,.4)`,
+        display: 'grid',
+        placeItems: 'center',
+      }}
+    >
+      <IconoDeClase clase={clase} tam={Math.round(tam * 0.64)} />
+    </div>
+  )
+}
+
+/** Cómo se juega cada carta, en dos o tres frases: lo que se enseña al tocarla (en la mano, en el montón, en lo que sabes…) */
+export function comoSeJuega(t: Tipo): string[] {
+  const c = CARTAS[t]
+  switch (c.clase) {
+    case 'bomba':
+      return t === 'retortijon'
+        ? ['No se echa: sale al robar.', 'La primera vez vuelve al mazo boca arriba, para que todos la vean venir. La segunda, pierdes: ni el papel te salva.']
+        : ['No se echa: sale al robar.', 'Si te sale y no tienes papel higiénico (ni sitio en el pañal), pierdes la partida.']
+    case 'defensa':
+      return ['No se echa: se gasta sola cuando te sale la Diarrea.', 'Después escondes la Diarrea en el mazo donde quieras, sin que el otro vea dónde. Cada uno empieza con uno.']
+    case 'respuesta':
+      return ['Se echa justo cuando el otro juega algo, aunque no sea tu turno, y lo anula.', 'El otro te puede contestar con su propio ¡Ocupado! y vuelve a valer.']
+    case 'caca':
+      return t === 'salvaje'
+        ? ['Sola no hace nada: es el comodín de las cacas.', 'Con cualquier otra caca hace pareja (le robas una carta al azar) o trío (le pides la que quieras).']
+        : ['Sola no hace nada: se juega con otras iguales.', 'Pareja: le robas una carta al azar. Trío: le pides la que quieras y, si la tiene, te la da.']
+    case 'pasiva':
+      return ['No se echa: funciona mientras la tengas en la mano.', 'Si te la quitan, pierdes lo que guardabas.']
+    case 'accion':
+      if (t === 'colaya') return ['Se echa cuando quieras, también en el turno del otro.', 'El otro la puede cortar con un ¡Ocupado!.']
+      return c.contra
+        ? ['Se echa en tu turno, antes de robar.', 'Va contra el otro: él elige si la corta con un ¡Ocupado! o dice «Vale».']
+        : ['Se echa en tu turno, antes de robar. Puedes echar varias seguidas.', 'El otro tiene unos segundos para cortarla con un ¡Ocupado!.']
+  }
+}
+
+/**
+ * «¿QUÉ HACE ESTA CARTA?»: la carta en grande con su texto, su clase, cómo se juega y cuántas hay. Va dentro de un diálogo de la mesa (lo pone el
+ * Tapete); `ancho` es el de la carta grande.
+ */
+export function DetalleDeCartaPoo({ t, ancho, apaisado }: { t: Tipo; ancho: number; apaisado?: boolean }) {
+  const c = CARTAS[t]
+  const cl = CLASES_POO[c.clase]
+  const paquete = c.paquete ? PAQUETES.find((x) => x.id === c.paquete)?.nombre : null
+  return (
+    <div className={`flex items-center gap-4 ${apaisado ? 'flex-row' : 'flex-col sm:flex-row'}`}>
+      <CartaPoo t={t} ancho={ancho} />
+      <div className="flex max-w-[300px] flex-col gap-2 text-left">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white" style={{ background: cl.color }}>
+            <IconoDeClase clase={c.clase} tam={11} /> {cl.nombre}
+          </span>
+          {paquete && <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-semibold text-white/85">Expansión {paquete}</span>}
+          {c.contra && <span className="rounded-full bg-amber-300/90 px-2 py-0.5 text-[11px] font-bold text-black">Contra el otro</span>}
+        </div>
+        <div className="text-lg font-extrabold leading-tight text-white">{c.nombre}</div>
+        <div className="text-sm font-semibold leading-snug text-amber-100">{c.texto}</div>
+        {comoSeJuega(t).map((x) => (
+          <div key={x} className="text-xs leading-snug text-white/75">
+            {x}
+          </div>
+        ))}
+        {c.cuantas > 0 && (
+          <div className="text-[11px] text-white/50">
+            {c.cuantas === 1 ? 'Solo hay una en la baraja' : `Hay ${c.cuantas} en la baraja`}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export interface PropsCartaPoo {
   t: Tipo | null
   /** Ancho en px; el alto es 1,4 veces */
@@ -702,7 +832,9 @@ export function CartaPoo({ t, ancho, bocaAbajo, luz, marcada, de, style, classNa
   const [c1, c2] = FONDO_POO[t]
   const conNombre = ancho >= 58
   const conTexto = ancho >= 118
+  const conSello = ancho >= 40
   const oscura = t === 'apagon' || t === 'diarrea' || t === 'retortijon'
+  const clase = CLASES_POO[info.clase]
   return (
     <div
       className={className}
@@ -713,7 +845,7 @@ export function CartaPoo({ t, ancho, bocaAbajo, luz, marcada, de, style, classNa
         height: alto,
         borderRadius: radio,
         padding: Math.max(2, Math.round(ancho * 0.045)),
-        background: '#FFFBF2',
+        background: clase.marco,
         boxShadow: sombra,
         flex: '0 0 auto',
         fontFamily: 'var(--font-sora, inherit)',
@@ -727,12 +859,14 @@ export function CartaPoo({ t, ancho, bocaAbajo, luz, marcada, de, style, classNa
           height: '100%',
           borderRadius: Math.max(3, radio - 2),
           background: `radial-gradient(120% 80% at 50% 20%, ${c1} 0%, ${c2} 100%)`,
+          boxShadow: `inset 0 0 0 1px rgba(255,255,255,.22), inset 0 -${Math.round(ancho * 0.1)}px ${Math.round(ancho * 0.18)}px rgba(0,0,0,.16)`,
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
         }}
       >
+        {conNombre && <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: Math.round(ancho * 0.26), background: 'linear-gradient(180deg, rgba(0,0,0,.22), rgba(0,0,0,0))', pointerEvents: 'none' }} />}
         {(t === 'diarrea' || t === 'retortijon') && (
           <div style={{ position: 'absolute', inset: 0, background: 'repeating-linear-gradient(-45deg, rgba(0,0,0,.18) 0 6px, transparent 6px 12px)' }} />
         )}
@@ -776,7 +910,24 @@ export function CartaPoo({ t, ancho, bocaAbajo, luz, marcada, de, style, classNa
               textAlign: 'center',
             }}
           >
+            <div
+              style={{
+                fontSize: Math.max(7, Math.round(ancho * 0.05)),
+                fontWeight: 800,
+                letterSpacing: '0.08em',
+                textTransform: 'uppercase',
+                color: oscura ? '#FCA5A5' : clase.color,
+                marginBottom: Math.round(ancho * 0.008),
+              }}
+            >
+              {clase.nombre}
+            </div>
             {info.texto}
+          </div>
+        )}
+        {conSello && !conTexto && (
+          <div style={{ position: 'absolute', left: Math.round(ancho * 0.045), bottom: Math.round(ancho * 0.045) }}>
+            <SelloDeClase clase={info.clase} tam={Math.round(Math.max(11, ancho * 0.17))} />
           </div>
         )}
         {info.paquete && conNombre && (
@@ -797,6 +948,8 @@ export function CartaPoo({ t, ancho, bocaAbajo, luz, marcada, de, style, classNa
             {PAQUETE_CORTO[info.paquete]}
           </div>
         )}
+        {/* Brillo de carta plastificada, por encima del dibujo (quieto: no cuesta nada) */}
+        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(125deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.06) 24%, rgba(255,255,255,0) 40%)', pointerEvents: 'none' }} />
       </div>
       {marcada && <Mancha ancho={ancho} />}
     </div>
