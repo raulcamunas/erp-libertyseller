@@ -1,20 +1,22 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import { toast } from 'sonner'
-import { Award, Coins, Crown, Flame, Gamepad2, LifeBuoy, Lock, Medal, Trophy } from 'lucide-react'
-import { JUEGOS, fichaDe, type JuegoId } from '@/lib/juegos/catalogo'
+import { Bot, Check, Coins, Crown, Flame, Gamepad2, Gift, LifeBuoy, Lock, Medal, Shirt, Swords, Trophy } from 'lucide-react'
+import { DIFICULTADES, JUEGOS, NOMBRE_DE_LA_MAQUINA, fichaDe, type JuegoId } from '@/lib/juegos/catalogo'
+import { CATEGORIAS, desbloqueado, OBJETOS, siguientePremio, textoDelRequisito, type Categoria, type Objeto, type Progreso, type Rareza } from '@/lib/juegos/coleccion'
 import type { EstadoDeLaSala, Marcador } from '@/lib/juegos/mesa-servidor'
 import { miles } from '@/lib/juegos/poker'
 import { LOGROS } from '@/lib/juegos/puntos'
+import { Avatar, MuestraDeObjeto } from './aspecto'
 import { haceCuanto, NumeroAnimado } from './efectos'
 import { ICONO_DE_JUEGO, ICONO_DE_LOGRO, lugarDe } from './MarcoDeJuego'
 
 /**
- * LA SALA DE JUEGOS: los puntos y niveles de Raúl y Mario, la banca del póker, las partidas a medias (y a quién le toca), los logros, la
- * clasificación por juego y las últimas partidas. Se relee sola.
+ * LA SALA DE JUEGOS: el nivel, la experiencia y el avatar de Raúl y Mario, la clasificación entre los dos, cada juego (contra el otro o contra la
+ * máquina), la colección que se desbloquea al subir de nivel, la banca del póker, los logros y las últimas partidas. Se relee sola.
  */
 
 const porcentaje = (m: Marcador, j: 0 | 1) => {
@@ -22,6 +24,13 @@ const porcentaje = (m: Marcador, j: 0 | 1) => {
   return jugadas ? Math.round((m.ganadas[j] / jugadas) * 100) : 0
 }
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
+
+const RAREZA: Record<Rareza, { nombre: string; borde: string; texto: string }> = {
+  comun: { nombre: 'Común', borde: 'border-[var(--ls-linea)]', texto: 'text-[var(--ls-t4)]' },
+  rara: { nombre: 'Rara', borde: 'border-sky-400/50', texto: 'text-sky-400' },
+  epica: { nombre: 'Épica', borde: 'border-fuchsia-400/50', texto: 'text-fuchsia-400' },
+  legendaria: { nombre: 'Legendaria', borde: 'border-amber-400/60', texto: 'text-amber-500' },
+}
 
 export function SalaDeJuegos() {
   const [s, setS] = useState<EstadoDeLaSala | null>(null)
@@ -50,16 +59,22 @@ export function SalaDeJuegos() {
     }
   }, [leer])
 
+  const pedir = async (cuerpo: Record<string, unknown>) => {
+    const r = await fetch('/api/juegos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) })
+    const d = (await r.json().catch(() => ({}))) as EstadoDeLaSala & { error?: string }
+    if (!r.ok) {
+      toast.error(d.error ?? 'No se ha podido.')
+      return null
+    }
+    setS(d)
+    return d
+  }
+
   const rescate = async () => {
     setPidiendo(true)
     try {
-      const r = await fetch('/api/juegos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'rescate' }) })
-      const d = (await r.json().catch(() => ({}))) as EstadoDeLaSala & { error?: string }
-      if (!r.ok) toast.error(d.error ?? 'No se ha podido.')
-      else {
-        setS(d)
-        toast.success(`+${miles(d.rescate.cantidad)} fichas en tu banca`)
-      }
+      const d = await pedir({ accion: 'rescate' })
+      if (d) toast.success(`+${miles(d.rescate.cantidad)} fichas en tu banca`)
     } finally {
       setPidiendo(false)
     }
@@ -75,6 +90,8 @@ export function SalaDeJuegos() {
   const lider = puntos[0] === puntos[1] ? null : puntos[0] > puntos[1] ? 0 : 1
   const jugadas = total.ganadas[0] + total.ganadas[1] + total.empates
   const meTocan = s ? JUEGOS.filter((j) => s.mesas[j.id].enCurso && s.mesas[j.id].turno === yo) : []
+  const conLaMaquina = s ? JUEGOS.filter((j) => s.contraLaMaquina[j.id].enCurso) : []
+  const progreso: Progreso | null = s ? { nivel: s.nivel[yo].n, logros: new Set(Object.entries(s.logros).flatMap(([id, q]) => (q[yo] ? [id] : []))) } : null
 
   return (
     <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-4 p-3 sm:p-4 md:gap-5 md:p-6">
@@ -85,7 +102,7 @@ export function SalaDeJuegos() {
         <div className="min-w-0">
           <h1 className="text-lg font-semibold text-[var(--ls-t1)]">Juegos</h1>
           <p className="truncate text-xs text-[var(--ls-t3)]">
-            {nombres[0]} contra {nombres[1]}
+            {nombres[0]} contra {nombres[1]}, o contra la máquina
             {s && (
               <>
                 {' · '}
@@ -121,56 +138,74 @@ export function SalaDeJuegos() {
         </motion.div>
       )}
 
-      {/* Los puntos y niveles */}
+      {/* Los dos: avatar, nivel, experiencia y la clasificación entre ellos */}
       <div className="overflow-hidden rounded-[22px] border border-[var(--ls-linea)]" style={{ background: 'radial-gradient(120% 140% at 50% 0%, #2A1A10 0%, #16110D 55%, #0E0B09 100%)' }}>
         <div className="grid grid-cols-2 items-start gap-3 px-3 pb-4 pt-5 sm:grid-cols-[1fr_auto_1fr] sm:gap-4 sm:px-6 sm:pt-6">
           {([0, 1] as const).map((j) => {
             const nivel = s?.nivel[j]
+            const premio = j === yo && nivel ? siguientePremio(nivel.n) : null
             return (
               <div key={j} className={`flex flex-col items-center gap-1 ${j === 1 ? 'sm:order-3' : ''}`}>
-                <div className="flex h-6 items-center">
+                <div className="relative mt-1">
                   {lider === j && (
-                    <motion.span initial={{ y: -10, opacity: 0 }} animate={{ y: 0, opacity: 1 }}>
-                      <Crown className="h-6 w-6 text-amber-400 drop-shadow-[0_0_10px_rgba(251,191,36,.5)]" />
+                    <motion.span initial={{ y: -10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="absolute -top-5 left-1/2 z-10 -translate-x-1/2">
+                      <Crown className="h-5 w-5 text-amber-400 drop-shadow-[0_0_10px_rgba(251,191,36,.6)]" />
                     </motion.span>
                   )}
+                  {s ? <Avatar equipo={s.equipo[j]} nombre={nombres[j]} tam={64} nivel={nivel?.n} /> : <span className="block h-16 w-16 rounded-full bg-white/10" />}
                 </div>
-                <div className="text-base font-semibold text-white">
+                <div className="mt-1 text-base font-semibold text-white">
                   {nombres[j]}
                   {j === yo && <span className="ml-1 text-xs font-normal text-white/50">(tú)</span>}
                 </div>
-                <NumeroAnimado valor={puntos[j]} className="text-4xl font-bold tabular-nums text-white sm:text-5xl" />
-                <div className="text-xs text-white/60">puntos{s && s.semana[j] > 0 ? ` · +${s.semana[j]} esta semana` : ''}</div>
                 {nivel && (
-                  <div className="mt-1.5 w-full max-w-[220px]">
+                  <div className="w-full max-w-[230px]">
                     <div className="flex items-center justify-between gap-1 text-[11px]">
-                      <span className="flex items-center gap-1 font-semibold text-amber-200">
-                        <Award className="h-3.5 w-3.5 shrink-0" /> Nivel {nivel.n} · {nivel.nombre}
+                      <span className="font-semibold text-amber-200">
+                        Nivel {nivel.n} · {nivel.nombre}
                       </span>
-                      {nivel.hasta !== null && <span className="tabular-nums text-white/45">{nivel.hasta}</span>}
+                      <span className="tabular-nums text-white/45">{nivel.hasta !== null ? `${miles(s?.xp[j] ?? 0)} / ${miles(nivel.hasta)} XP` : `${miles(s?.xp[j] ?? 0)} XP`}</span>
                     </div>
-                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
+                    <div className="relative mt-1 h-2 overflow-hidden rounded-full bg-white/10">
                       <motion.div
                         className="h-full rounded-full bg-gradient-to-r from-[#F26212] to-[#FACC15]"
                         initial={{ width: 0 }}
                         animate={{ width: `${Math.round(nivel.avance * 100)}%` }}
                         transition={{ duration: 0.9, ease: 'easeOut' }}
                       />
+                      <motion.span
+                        aria-hidden
+                        className="absolute inset-y-0 w-10 bg-white/30 blur-sm"
+                        animate={{ x: ['-40px', '260px'] }}
+                        transition={{ repeat: Infinity, duration: 2.8, repeatDelay: 2.5, ease: 'easeInOut' }}
+                      />
                     </div>
                   </div>
                 )}
-                <div className="mt-1.5 flex flex-wrap justify-center gap-x-3 gap-y-0.5 text-xs tabular-nums text-white/70">
+                {premio && nivel && (
+                  <a href="#coleccion" className="mt-1.5 flex max-w-[230px] items-center gap-2 rounded-xl bg-white/5 px-2 py-1.5 text-left ring-1 ring-white/10 hover:bg-white/10">
+                    <MuestraDeObjeto o={premio} nombre={nombres[j]} tam={28} />
+                    <span className="min-w-0 text-[11px] leading-tight text-white/60">
+                      En el nivel {'nivel' in premio.requisito ? premio.requisito.nivel : ''}
+                      <span className="block truncate font-semibold text-white">{premio.nombre}</span>
+                    </span>
+                    <Gift className="ml-auto h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  </a>
+                )}
+                <div className="mt-2 flex flex-wrap items-baseline justify-center gap-x-1.5">
+                  <NumeroAnimado valor={puntos[j]} className="text-3xl font-bold tabular-nums text-white sm:text-4xl" />
+                  <span className="text-xs text-white/60">puntos</span>
+                </div>
+                <div className="flex flex-wrap justify-center gap-x-3 gap-y-0.5 text-xs tabular-nums text-white/70">
+                  {s && s.semana[j] > 0 && <span className="text-emerald-300">+{s.semana[j]} esta semana</span>}
                   <span>
-                    <b className="text-white">{total.ganadas[j]}</b> ganadas
-                  </span>
-                  <span>
-                    <b className="text-white">{porcentaje(total, j)}%</b>
+                    <b className="text-white">{total.ganadas[j]}</b> ganadas · <b className="text-white">{porcentaje(total, j)}%</b>
                   </span>
                 </div>
               </div>
             )
           })}
-          <div className="col-span-2 flex flex-col items-center gap-2 text-center sm:order-2 sm:col-span-1 sm:pt-6">
+          <div className="col-span-2 flex flex-col items-center gap-2 text-center sm:order-2 sm:col-span-1 sm:pt-10">
             <Trophy className="hidden h-8 w-8 text-amber-400 sm:block" />
             <div className="text-xs uppercase tracking-[0.18em] text-white/50">Clasificación</div>
             <div className="text-xs tabular-nums text-white/60">
@@ -186,16 +221,19 @@ export function SalaDeJuegos() {
                 <Flame className="h-3.5 w-3.5" /> {nombres[s.racha.de]} lleva {s.racha.seguidas} seguidas
               </motion.div>
             )}
-            <div className="max-w-[200px] text-[10px] leading-snug text-white/40">Ganar da 10–30 puntos según el juego, jugar 2, y desde la 3.ª seguida +5</div>
+            <div className="max-w-[210px] text-[10px] leading-snug text-white/40">
+              Entre los dos: ganar da 10–30 puntos según el juego, jugar 2, y desde la 3.ª seguida +5. La experiencia suma eso y, más despacio, lo que ganes a la máquina.
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Los juegos */}
+      {/* Los juegos: contra el otro o contra la máquina */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-6">
         {JUEGOS.map((j, n) => {
           const Icono = ICONO_DE_JUEGO[j.id]
           const mesa = s?.mesas[j.id]
+          const maq = s?.contraLaMaquina[j.id]
           const pill = !mesa
             ? null
             : mesa.enCurso && mesa.turno === yo
@@ -208,28 +246,47 @@ export function SalaDeJuegos() {
                     ? { t: `${nombres[el]} te espera`, c: 'bg-emerald-400/20 text-emerald-300' }
                     : null
           return (
-            <motion.div key={j.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: n * 0.04 }}>
-              <Link
-                href={`/dashboard/juegos/${j.id}`}
-                className={`group relative flex h-full flex-col gap-1.5 overflow-hidden rounded-2xl border bg-[var(--ls-sup2)] p-3 transition hover:-translate-y-0.5 hover:border-[var(--ls-acc)]/60 sm:p-4 ${mesa?.enCurso && mesa.turno === yo ? 'border-amber-300/60 shadow-[0_0_0_1px_rgba(252,211,77,.25)]' : 'border-[var(--ls-linea)]'}`}
-              >
-                <div className="flex items-start justify-between gap-1">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--ls-acc)]/15 text-[var(--ls-acc)] transition-transform group-hover:rotate-[-8deg] group-hover:scale-110 sm:h-10 sm:w-10">
-                    <Icono className="h-5 w-5" />
-                  </span>
-                  {pill && <span className={`rounded-full px-2 py-0.5 text-right text-[10px] font-semibold leading-tight ${pill.c}`}>{pill.t}</span>}
-                </div>
-                <div className="text-base font-semibold text-[var(--ls-t1)]">{j.nombre}</div>
-                <div className="text-xs leading-snug text-[var(--ls-t3)]">{j.lema}</div>
-                <div className="mt-auto flex items-center justify-between gap-1 pt-2 text-xs">
-                  <span className="text-[var(--ls-t4)]">{mesa?.enCurso && mesa.ultimaJugada ? haceCuanto(mesa.ultimaJugada) : `~${j.duracion}`}</span>
-                  <span className="font-semibold text-[var(--ls-acc)] group-hover:underline">{mesa?.enCurso ? 'Seguir' : 'Jugar'}</span>
-                </div>
-              </Link>
+            <motion.div
+              key={j.id}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: n * 0.04 }}
+              className={`group relative flex h-full flex-col gap-1.5 overflow-hidden rounded-2xl border bg-[var(--ls-sup2)] p-3 transition hover:-translate-y-0.5 hover:border-[var(--ls-acc)]/60 sm:p-3.5 ${mesa?.enCurso && mesa.turno === yo ? 'border-amber-300/60 shadow-[0_0_0_1px_rgba(252,211,77,.25)]' : 'border-[var(--ls-linea)]'}`}
+            >
+              <div className="flex items-start justify-between gap-1">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--ls-acc)]/15 text-[var(--ls-acc)] transition-transform group-hover:rotate-[-8deg] group-hover:scale-110 sm:h-10 sm:w-10">
+                  <Icono className="h-5 w-5" />
+                </span>
+                {pill && <span className={`rounded-full px-2 py-0.5 text-right text-[10px] font-semibold leading-tight ${pill.c}`}>{pill.t}</span>}
+              </div>
+              <div className="text-base font-semibold text-[var(--ls-t1)]">{j.nombre}</div>
+              <div className="text-xs leading-snug text-[var(--ls-t3)]">{j.lema}</div>
+              <div className="text-[11px] text-[var(--ls-t4)]">{mesa?.enCurso && mesa.ultimaJugada ? haceCuanto(mesa.ultimaJugada) : `~${j.duracion}`}</div>
+              <div className="mt-auto flex flex-col gap-1.5 pt-1.5">
+                <Link
+                  href={`/dashboard/juegos/${j.id}`}
+                  className="flex items-center justify-center gap-1 rounded-lg bg-[var(--ls-acc)] px-2 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                  title={`Contra ${nombres[el]}`}
+                >
+                  <Swords className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{mesa?.enCurso ? `Seguir con ${nombres[el]}` : `Contra ${nombres[el]}`}</span>
+                </Link>
+                <Link
+                  href={`/dashboard/juegos/${j.id}?contra=maquina`}
+                  className={`relative flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold hover:border-emerald-400/70 hover:text-[var(--ls-t1)] ${maq?.enCurso ? 'border-emerald-400/60 bg-emerald-400/10 text-emerald-500' : 'border-[var(--ls-linea)] text-[var(--ls-t2)]'}`}
+                  title={maq?.enCurso ? `Tienes una partida a medias con la máquina${maq.dificultad ? ` (${DIFICULTADES.find((d) => d.id === maq.dificultad)?.nombre})` : ''}` : 'Contra la máquina'}
+                >
+                  <Bot className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{maq?.enCurso ? 'Seguir con la máquina' : 'Contra la máquina'}</span>
+                </Link>
+              </div>
             </motion.div>
           )
         })}
       </div>
+
+      {/* La colección */}
+      {s && progreso && <Coleccion s={s} progreso={progreso} pedir={pedir} />}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px]">
         {/* Los logros */}
@@ -247,6 +304,7 @@ export function SalaDeJuegos() {
               const tengo = s?.logros[l.id]?.[yo] ?? null
               const tiene = s?.logros[l.id]?.[el] ?? null
               const I = ICONO_DE_LOGRO[l.icono] ?? Medal
+              const regalo = OBJETOS.find((o) => 'logro' in o.requisito && o.requisito.logro === l.id)
               return (
                 <div key={l.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2 ${tengo ? 'border-amber-300/40 bg-amber-300/10' : 'border-[var(--ls-linea)] bg-[var(--ls-sup)]'}`}>
                   <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${tengo ? 'bg-amber-300 text-black' : 'bg-[var(--ls-sup2)] text-[var(--ls-t4)]'}`}>
@@ -255,6 +313,11 @@ export function SalaDeJuegos() {
                   <div className="min-w-0 flex-1">
                     <div className={`text-sm font-semibold ${tengo ? 'text-[var(--ls-t1)]' : 'text-[var(--ls-t2)]'}`}>{l.nombre}</div>
                     <div className="text-[11px] leading-snug text-[var(--ls-t3)]">{l.texto}</div>
+                    {regalo && (
+                      <div className="mt-0.5 flex items-center gap-1 text-[10.5px] text-[var(--ls-acc)]">
+                        <Gift className="h-3 w-3" /> {regalo.nombre}
+                      </div>
+                    )}
                   </div>
                   <div className="shrink-0 text-right text-[10px] leading-tight text-[var(--ls-t4)]">
                     {tengo && <div className="text-amber-500">Tú · {fecha(tengo)}</div>}
@@ -271,6 +334,48 @@ export function SalaDeJuegos() {
         </div>
 
         <div className="flex flex-col gap-4">
+          {/* Contra la máquina */}
+          <div className="rounded-2xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] p-4">
+            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-[var(--ls-t1)]">
+              <Bot className="h-4 w-4 text-emerald-500" /> Contra la máquina
+            </div>
+            {s ? (
+              <>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {DIFICULTADES.map((d, i) => (
+                    <div key={d.id} className="rounded-xl bg-[var(--ls-sup)] px-2 py-2 text-center">
+                      <div className="text-[10px] text-emerald-500">{'●'.repeat(i + 1)}</div>
+                      <div className="text-lg font-bold tabular-nums text-[var(--ls-t1)]">{s.victoriasContraLaMaquina[yo][d.id]}</div>
+                      <div className="text-[11px] text-[var(--ls-t3)]">{d.nombre}</div>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-2 text-[11px] leading-snug text-[var(--ls-t3)]">
+                  Tus victorias. {nombres[el]}: {DIFICULTADES.map((d) => s.victoriasContraLaMaquina[el][d.id]).join(' · ')}. Da {DIFICULTADES.map((d) => `${Math.round(d.xp * 100)} %`).join(', ')} de
+                  la experiencia de ganar al otro.
+                </div>
+                {conLaMaquina.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {conLaMaquina.map((j) => {
+                      const Icono = ICONO_DE_JUEGO[j.id]
+                      return (
+                        <Link
+                          key={j.id}
+                          href={`/dashboard/juegos/${j.id}?contra=maquina`}
+                          className="flex items-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-400/10 px-2 py-1 text-[11px] font-medium text-emerald-600 hover:bg-emerald-400/20 dark:text-emerald-300"
+                        >
+                          <Icono className="h-3 w-3" /> {j.nombre} a medias
+                        </Link>
+                      )
+                    })}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="text-sm text-[var(--ls-t4)]">Cargando…</div>
+            )}
+          </div>
+
           {/* La banca del póker */}
           <div className="rounded-2xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] p-4">
             <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--ls-t1)]">
@@ -296,6 +401,7 @@ export function SalaDeJuegos() {
                 >
                   <LifeBuoy className="h-3.5 w-3.5" /> {s.rescate.puede ? `Pedir el rescate: +${miles(s.rescate.cantidad)}` : `Rescate: ${s.rescate.porque.toLowerCase()}`}
                 </button>
+                <div className="mt-2 text-[11px] text-[var(--ls-t4)]">Contra la máquina se juega con fichas de práctica: la banca no se toca.</div>
               </>
             ) : (
               <div className="text-sm text-[var(--ls-t4)]">Cargando…</div>
@@ -358,18 +464,37 @@ export function SalaDeJuegos() {
           <ul className="divide-y divide-[var(--ls-linea)]">
             {s.ultimas.map((f, k) => {
               const Icono = ICONO_DE_JUEGO[f.juego as JuegoId]
+              const m = f.maquina
+              const titulo = m
+                ? f.ganador === null
+                  ? `${nombres[m.humano]} empata con la máquina`
+                  : f.ganador === m.humano
+                    ? `${nombres[m.humano]} gana a la máquina`
+                    : `${NOMBRE_DE_LA_MAQUINA} gana a ${nombres[m.humano]}`
+                : f.ganador === null
+                  ? 'Empate'
+                  : `Gana ${nombres[f.ganador]}`
+              const buena = m ? f.ganador === m.humano && m.humano === yo : f.ganador === yo
               return (
                 <li key={k} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-2 text-sm">
                   <Icono className="h-4 w-4 shrink-0 text-[var(--ls-t3)]" />
                   <span className="w-16 shrink-0 text-[var(--ls-t3)] sm:w-20">{fichaDe(f.juego).nombre}</span>
-                  <span className={`font-medium ${f.ganador === null ? 'text-[var(--ls-t2)]' : f.ganador === yo ? 'text-emerald-500' : 'text-[var(--ls-t1)]'}`}>
-                    {f.ganador === null ? 'Empate' : `Gana ${nombres[f.ganador]}`}
+                  <span className={`flex items-center gap-1 font-medium ${f.ganador === null ? 'text-[var(--ls-t2)]' : buena ? 'text-emerald-500' : 'text-[var(--ls-t1)]'}`}>
+                    {m && <Bot className="h-3.5 w-3.5 text-emerald-500" />}
+                    {titulo}
+                    {m && <span className="text-xs font-normal text-[var(--ls-t4)]">({DIFICULTADES.find((d) => d.id === m.dificultad)?.nombre})</span>}
                   </span>
                   <span className="order-last w-full truncate pl-7 text-xs text-[var(--ls-t3)] sm:order-none sm:w-auto sm:flex-1 sm:pl-0 sm:text-sm">{f.motivo}</span>
                   <span className="ml-auto shrink-0 text-xs tabular-nums text-[var(--ls-t4)]">
-                    <span className="mr-2 text-amber-500">
-                      +{f.puntos[yo]}
-                      <span className="text-[var(--ls-t4)]"> / +{f.puntos[el]}</span>
+                    <span className="mr-2 text-amber-500" title="Experiencia">
+                      {m ? (
+                        `+${f.puntos[m.humano]} XP`
+                      ) : (
+                        <>
+                          +{f.puntos[yo]}
+                          <span className="text-[var(--ls-t4)]"> / +{f.puntos[el]}</span>
+                        </>
+                      )}
                     </span>
                     {haceCuanto(f.cuando)}
                   </span>
@@ -379,6 +504,103 @@ export function SalaDeJuegos() {
           </ul>
         )}
       </div>
+    </div>
+  )
+}
+
+/** La colección: lo que se desbloquea al subir de nivel y con logros. Se ve todo (lo bloqueado, apagado y con lo que pide) y se elige con un clic */
+function Coleccion({ s, progreso, pedir }: { s: EstadoDeLaSala; progreso: Progreso; pedir: (c: Record<string, unknown>) => Promise<EstadoDeLaSala | null> }) {
+  const [cat, setCat] = useState<Categoria>('avatar')
+  const [poniendo, setPoniendo] = useState<string | null>(null)
+  const yo = s.yo
+  const equipo = s.equipo[yo]
+  const tengo = useMemo(() => OBJETOS.filter((o) => desbloqueado(o, progreso)).length, [progreso])
+  const objetos = OBJETOS.filter((o) => o.categoria === cat)
+
+  const poner = async (o: Objeto) => {
+    setPoniendo(`${o.categoria}:${o.id}`)
+    try {
+      if (await pedir({ accion: 'equipar', categoria: o.categoria, id: o.id })) toast.success(`Te has puesto: ${o.nombre}`)
+    } finally {
+      setPoniendo(null)
+    }
+  }
+
+  return (
+    <div id="coleccion" className="scroll-mt-4 rounded-2xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] p-4">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ls-t1)]">
+          <Shirt className="h-4 w-4 text-[var(--ls-acc)]" /> Colección
+        </span>
+        <span className="text-xs text-[var(--ls-t3)]">
+          {tengo} de {OBJETOS.length} desbloqueados · lo tuyo lo ve también {s.nombres[yo === 0 ? 1 : 0]}
+        </span>
+        <div className="ml-auto h-1.5 w-28 overflow-hidden rounded-full bg-[var(--ls-sup)]">
+          <motion.div className="h-full bg-[var(--ls-acc)]" initial={{ width: 0 }} animate={{ width: `${(tengo / OBJETOS.length) * 100}%` }} />
+        </div>
+      </div>
+      <div className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
+        {CATEGORIAS.map((c) => {
+          const n = OBJETOS.filter((o) => o.categoria === c.id)
+          const d = n.filter((o) => desbloqueado(o, progreso)).length
+          return (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => setCat(c.id)}
+              className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${cat === c.id ? 'border-[var(--ls-acc)] bg-[var(--ls-acc)] text-white' : 'border-[var(--ls-linea)] text-[var(--ls-t2)] hover:text-[var(--ls-t1)]'}`}
+            >
+              {c.nombre}{' '}
+              <span className={cat === c.id ? 'text-white/70' : 'text-[var(--ls-t4)]'}>
+                {d}/{n.length}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <div className="mb-2 text-[11px] text-[var(--ls-t4)]">{CATEGORIAS.find((c) => c.id === cat)?.texto}</div>
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={cat}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.15 }}
+          className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6"
+        >
+          {objetos.map((o) => {
+            const si = desbloqueado(o, progreso)
+            const puesto = equipo[o.categoria] === o.id
+            const r = RAREZA[o.rareza]
+            return (
+              <button
+                key={o.id}
+                type="button"
+                disabled={!si || puesto || poniendo !== null}
+                onClick={() => void poner(o)}
+                className={`group relative flex flex-col items-center gap-1.5 rounded-xl border-2 px-1.5 pb-2 pt-3 text-center transition ${puesto ? 'border-[var(--ls-acc)] bg-[var(--ls-acc)]/10' : si ? `${r.borde} bg-[var(--ls-sup)] hover:-translate-y-0.5 hover:border-[var(--ls-acc)]/60` : 'border-dashed border-[var(--ls-linea)] bg-[var(--ls-sup)]'}`}
+                title={si ? (puesto ? 'Lo llevas puesto' : 'Ponérmelo') : `Se desbloquea con: ${textoDelRequisito(o.requisito)}`}
+              >
+                <span className={si ? '' : 'opacity-35 grayscale'}>
+                  <MuestraDeObjeto o={o} nombre={s.nombres[yo]} tam={46} />
+                </span>
+                {!si && (
+                  <span className="absolute right-1.5 top-1.5 text-[var(--ls-t4)]">
+                    <Lock className="h-3 w-3" />
+                  </span>
+                )}
+                {puesto && (
+                  <span className="absolute right-1.5 top-1.5 grid h-4 w-4 place-items-center rounded-full bg-[var(--ls-acc)] text-white">
+                    <Check className="h-3 w-3" />
+                  </span>
+                )}
+                <span className={`text-[11.5px] font-semibold leading-tight ${si ? 'text-[var(--ls-t1)]' : 'text-[var(--ls-t3)]'}`}>{o.nombre}</span>
+                <span className={`text-[10px] leading-tight ${si ? r.texto : 'text-[var(--ls-t4)]'}`}>{si ? (puesto ? 'Puesto' : r.nombre) : textoDelRequisito(o.requisito)}</span>
+              </button>
+            )
+          })}
+        </motion.div>
+      </AnimatePresence>
     </div>
   )
 }

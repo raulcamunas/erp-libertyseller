@@ -43,3 +43,14 @@ export const REACCIONES: readonly { id: string; texto: string; frase?: boolean }
 /** La banca del póker: el rescate cuando uno se queda casi sin nada (una vez al día) */
 export const RESCATE = 2_000
 export const UMBRAL_DE_RESCATE = 1_000
+
+/** CONTRA LA MÁQUINA: tres dificultades. Se gana menos experiencia que contra el otro (`xp`: la parte de lo que daría ganarle a él) */
+export type Dificultad = 'facil' | 'normal' | 'dificil'
+export const DIFICULTADES: readonly { id: Dificultad; nombre: string; texto: string; xp: number }[] = [
+  { id: 'facil', nombre: 'Fácil', texto: 'Para calentar: se despista y regala jugadas', xp: 0.2 },
+  { id: 'normal', nombre: 'Normal', texto: 'Juega con cabeza, pero se le escapan cosas', xp: 0.35 },
+  { id: 'dificil', nombre: 'Difícil', texto: 'Cuenta cartas, calcula y no perdona', xp: 0.5 },
+]
+export const esDificultad = (x: unknown): x is Dificultad => typeof x === 'string' && DIFICULTADES.some((d) => d.id === x)
+export const dificultadDe = (id: Dificultad) => DIFICULTADES.find((d) => d.id === id) as (typeof DIFICULTADES)[number]
+export const NOMBRE_DE_LA_MAQUINA = 'La máquina'

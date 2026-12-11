@@ -812,7 +812,7 @@ export const apps: AppConfig[] = [
     // Solo Raúl y Mario (lib/juegos/jugadores.ts): el menú y el Inicio la esconden a los demás, y las pantallas y su API les cierran la puerta
     id: 'juegos',
     name: 'Juegos',
-    description: 'Brisca, Pumba, póker, dominó, damas y ajedrez, por turnos o en directo, con puntos y logros',
+    description: 'Brisca, Pumba, póker, dominó, damas y ajedrez: contra el otro o contra la máquina, con niveles, logros y cosas que desbloquear',
     icon: Gamepad2,
     route: '/dashboard/juegos',
     status: 'new',

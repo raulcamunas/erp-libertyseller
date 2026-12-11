@@ -113,7 +113,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDePartida; nombres: [
                 exit={{ opacity: 0, y: 30 }}
                 style={{ marginLeft: i ? -14 : 0, rotate: (i - (p.cartasDelOtro - 1) / 2) * -5 }}
               >
-                <Naipe bocaAbajo ancho={z(60)} />
+                <Naipe bocaAbajo ancho={z(60)} de="suyo" />
               </motion.div>
             ))}
           </AnimatePresence>

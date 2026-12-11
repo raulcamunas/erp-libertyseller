@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { Carta, Palo } from '@/lib/juegos/brisca'
+import { DorsoDeCarta, useReverso, type DeQuien } from './aspecto'
 
 /**
  * UN NAIPE DE LA BRISCA, dibujado aquí (baraja propia: no copia ninguna edición). Del 1 al 7, los palos repartidos por la carta; sota, caballo y rey, un
@@ -101,50 +102,17 @@ export interface PropsNaipe {
   luz?: string
   style?: CSSProperties
   className?: string
+  /** De quién es el dorso: `suyo` en las cartas del otro (por defecto, el tuyo: tu mano y el mazo) */
+  de?: DeQuien
 }
 
-export function Naipe({ carta, ancho, bocaAbajo, luz, style, className }: PropsNaipe) {
+export function Naipe({ carta, ancho, bocaAbajo, luz, style, className, de }: PropsNaipe) {
+  const reverso = useReverso(de)
   const alto = Math.round(ancho * 1.5)
   const radio = Math.max(5, Math.round(ancho * 0.1))
   const sombra = `0 1px 2px rgba(0,0,0,.35), 0 ${Math.round(ancho * 0.08)}px ${Math.round(ancho * 0.22)}px -${Math.round(ancho * 0.06)}px rgba(0,0,0,.55)${luz ? `, 0 0 0 2px ${luz}, 0 0 ${Math.round(ancho * 0.3)}px ${luz}` : ''}`
   if (bocaAbajo || !carta) {
-    return (
-      <div
-        className={className}
-        style={{
-          width: ancho,
-          height: alto,
-          borderRadius: radio,
-          padding: Math.max(3, Math.round(ancho * 0.06)),
-          background: '#F6EFE0',
-          boxShadow: sombra,
-          flex: '0 0 auto',
-          ...style,
-        }}
-      >
-        <div
-          style={{
-            width: '100%',
-            height: '100%',
-            borderRadius: radio - 2,
-            border: '1.5px solid #F26212',
-            background: 'repeating-linear-gradient(45deg, #1B2744 0 5px, #16203A 5px 10px)',
-            display: 'grid',
-            placeItems: 'center',
-          }}
-        >
-          <div
-            style={{
-              width: ancho * 0.34,
-              height: ancho * 0.34,
-              transform: 'rotate(45deg)',
-              border: '1.5px solid #F26212',
-              background: 'radial-gradient(circle, rgba(242,98,18,.45), transparent 70%)',
-            }}
-          />
-        </div>
-      </div>
-    )
+    return <DorsoDeCarta id={reverso} ancho={ancho} alto={alto} radio={radio} padding={Math.max(3, Math.round(ancho * 0.06))} sombra={sombra} style={style} className={className} />
   }
   const tinta = TINTA[carta.palo]
   const esquina = Math.max(10, Math.round(ancho * 0.19))

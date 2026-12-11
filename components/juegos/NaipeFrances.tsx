@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { letraDeRango, type CartaF, type PaloF } from '@/lib/juegos/poker'
+import { DorsoDeCarta, useReverso, type DeQuien } from './aspecto'
 
 /**
  * Una carta de la baraja francesa, dibujada aquí (sin imágenes): índice en las esquinas y un palo grande en el centro; las figuras, con su marco.
@@ -37,7 +38,24 @@ export function PaloFrances({ palo, tamano, color }: { palo: PaloF; tamano: numb
 
 const FIGURA: Record<number, string> = { 11: 'J', 12: 'Q', 13: 'K' }
 
-export function NaipeFrances({ carta, ancho, bocaAbajo, luz, apagada, style }: { carta?: CartaF; ancho: number; bocaAbajo?: boolean; luz?: string; apagada?: boolean; style?: CSSProperties }) {
+export function NaipeFrances({
+  carta,
+  ancho,
+  bocaAbajo,
+  luz,
+  apagada,
+  style,
+  de,
+}: {
+  carta?: CartaF
+  ancho: number
+  bocaAbajo?: boolean
+  luz?: string
+  apagada?: boolean
+  style?: CSSProperties
+  de?: DeQuien
+}) {
+  const reverso = useReverso(de)
   const alto = Math.round(ancho * 1.4)
   const radio = Math.max(5, Math.round(ancho * 0.09))
   const marco: CSSProperties = {
@@ -52,31 +70,8 @@ export function NaipeFrances({ carta, ancho, bocaAbajo, luz, apagada, style }: {
     ...style,
   }
   if (bocaAbajo || !carta) {
-    return (
-      <div style={{ ...marco, background: '#F4EFE6', padding: Math.max(3, ancho * 0.06) }}>
-        <div
-          style={{
-            width: '100%',
-            height: '100%',
-            borderRadius: radio * 0.6,
-            border: '1.5px solid #F26212',
-            background: 'repeating-linear-gradient(45deg, #1B2A4A 0 4px, #22365E 4px 8px)',
-            display: 'grid',
-            placeItems: 'center',
-          }}
-        >
-          <div
-            style={{
-              width: ancho * 0.34,
-              height: ancho * 0.34,
-              transform: 'rotate(45deg)',
-              border: '1.5px solid #F26212',
-              background: 'radial-gradient(circle, rgba(242,98,18,.55), rgba(242,98,18,0) 70%)',
-            }}
-          />
-        </div>
-      </div>
-    )
+    const { width, height, borderRadius, ...resto } = marco
+    return <DorsoDeCarta id={reverso} ancho={Number(width)} alto={Number(height)} radio={Number(borderRadius)} padding={Math.max(3, ancho * 0.06)} style={resto} />
   }
   const color = colorDePalo(carta.palo)
   const letra = letraDeRango(carta.r)

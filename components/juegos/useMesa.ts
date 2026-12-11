@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { avisarEnEscritorio } from '@/lib/avisos/sonido-tareas'
 import { fichaDe, type JuegoId } from '@/lib/juegos/catalogo'
 import type { EstadoDeMesa } from '@/lib/juegos/mesa-servidor'
+import { useContraLaMaquina } from './aspecto'
 import { sonar } from './sonidos'
 
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -18,7 +19,8 @@ export function useMesa<V>(juego: JuegoId) {
   const [prohibido, setProhibido] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
   const version = useRef(-1)
-  const api = `/api/juegos/${juego}`
+  const maquina = useContraLaMaquina()
+  const api = maquina ? `/api/juegos/${juego}?maquina=1` : `/api/juegos/${juego}`
 
   const aplicar = useCallback((d: EstadoDeMesa<V>) => {
     if (d.version < version.current) return
@@ -32,7 +34,7 @@ export function useMesa<V>(juego: JuegoId) {
     ;(async () => {
       while (vivo) {
         try {
-          const r = await fetch(`${api}?v=${version.current}`, { cache: 'no-store', signal: ctrl.signal })
+          const r = await fetch(`${api}${api.includes('?') ? '&' : '?'}v=${version.current}`, { cache: 'no-store', signal: ctrl.signal })
           if (r.status === 403) {
             setProhibido(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Esta mesa no es para ti.')
             return
@@ -95,8 +97,8 @@ export function useMesa<V>(juego: JuegoId) {
     if (antes === null || antes || !meToca) return
     sonar('turno')
     const ficha = fichaDe(juego)
-    avisarEnEscritorio(`Te toca ${ficha.en}`, `${e.nombres[e.yo === 0 ? 1 : 0]} ya ha jugado.`, `/dashboard/juegos/${juego}`)
-  }, [meToca, e, juego])
+    avisarEnEscritorio(`Te toca ${ficha.en}`, `${e.nombres[e.yo === 0 ? 1 : 0]} ya ha jugado.`, `/dashboard/juegos/${juego}${maquina ? '?contra=maquina' : ''}`)
+  }, [meToca, e, juego, maquina])
 
   useEffect(() => {
     const antes = document.title
@@ -107,7 +109,7 @@ export function useMesa<V>(juego: JuegoId) {
     }
   }, [meToca, juego])
 
-  return { e, prohibido, enviando, hacer, reaccionar, meToca }
+  return { e, prohibido, enviando, hacer, reaccionar, meToca, maquina }
 }
 
 export type Mesa<V> = ReturnType<typeof useMesa<V>>

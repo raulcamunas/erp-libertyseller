@@ -6,6 +6,7 @@ import { Crown } from 'lucide-react'
 import type { Casilla, VistaDamas } from '@/lib/juegos/damas'
 import { EtiquetaJugador, MarcoDeJuego, TAPETE_MADERA } from './MarcoDeJuego'
 import { useAncho } from './efectos'
+import { useTablero } from './aspecto'
 import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
 
@@ -60,6 +61,7 @@ export function Disco({ blanca, dama, tam }: { blanca: boolean; dama: boolean; t
 }
 
 function Tablero({ p, nombres, enviando, hacer }: { p: VistaDamas; nombres: [string, string]; enviando: boolean; hacer: (c: Record<string, unknown>) => Promise<boolean> }) {
+  const colores = useTablero({ clara: '#E9D3AE', oscura: '#7A4E2D', marco: '#2A1C13' })
   const yo = p.yo
   const el = yo === 0 ? 1 : 0
   const meToca = p.turno === yo
@@ -119,7 +121,7 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaDamas; nombres: [str
     <div ref={caja} className="flex w-full flex-col items-center gap-4 lg:flex-row lg:items-start lg:justify-center lg:gap-8">
       <div className="flex flex-col items-center gap-2">
         <EtiquetaJugador nombre={nombres[el]} extra={`${p.soyBlancas ? 'negras' : 'blancas'} · te ha comido ${p.comidas[1]}`} leToca={p.turno === el} />
-        <div className="rounded-lg p-1.5 sm:p-2" style={{ background: '#2A1C13', boxShadow: '0 18px 40px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.06)' }}>
+        <div className="rounded-lg p-1.5 sm:p-2" style={{ background: colores.marco, boxShadow: '0 18px 40px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.06)' }}>
           <div className="grid" style={{ gridTemplateColumns: `repeat(8, ${tam}px)` }}>
             {orden.map((i) => {
               const oscura = (Math.floor(i / 8) + (i % 8)) % 2 === 1
@@ -136,7 +138,7 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaDamas; nombres: [str
                   style={{
                     width: tam,
                     height: tam,
-                    background: oscura ? (ultima.has(i) ? '#9C6B3F' : '#7A4E2D') : '#E9D3AE',
+                    background: oscura ? (ultima.has(i) ? `color-mix(in srgb, ${colores.oscura} 72%, #FACC15)` : colores.oscura) : colores.clara,
                     cursor: meToca && (movibles.has(i) || destinos.has(i)) ? 'pointer' : 'default',
                   }}
                 >

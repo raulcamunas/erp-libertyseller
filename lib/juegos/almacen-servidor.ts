@@ -1,14 +1,16 @@
 import 'server-only'
 import { createServiceClient } from '@/lib/supabase/service'
-import { esJuego } from './catalogo'
+import { esDificultad, esJuego } from './catalogo'
 import { otro, type Jugador } from './comun'
 import { JUGADORES, jugadorDeLaSala } from './jugadores'
 import type { Almacen, FilaDeResultado, GuardadoDeMesa } from './mesa-servidor'
 
 /**
  * LOS JUEGOS EN LA BASE DE DATOS. Solo el servidor (las tablas no tienen políticas):
- *   · `juegos_partidas` (migración 389): una fila por partida terminada, para la clasificación, los puntos y los logros.
- *   · `juegos_mesas` (migración 390): cada mesa a medias y la banca de fichas del póker, para que nada se pierda al reiniciar.
+ *   · `juegos_partidas` (migración 389): una fila por partida terminada, para la clasificación, la experiencia y los logros. Las de contra la máquina
+ *     llevan `detalle.maquina` ({ humano, dificultad }) y solo a la persona de ganador o de perdedor.
+ *   · `juegos_mesas` (migración 390): cada mesa a medias (también las de contra la máquina, «maquina:<juego>:<0|1>»), la banca de fichas del póker
+ *     y lo que lleva puesto cada uno de la colección (la fila «sala»), para que nada se pierda al reiniciar.
  *   · `notifications`: los avisos de «te toca» en la campana (tipo «juego», migración 390), que el cron también manda al móvil.
  * Si falta alguna tabla, los juegos siguen funcionando en memoria y lo dicen en el registro una vez.
  */
@@ -27,17 +29,29 @@ export const ALMACEN_SUPABASE: Almacen = {
     if (error) throw error
     return (data ?? []).flatMap((f): FilaDeResultado[] => {
       if (!esJuego(f.juego)) return []
+      const { maquina: m, ...detalle } = ((f.detalle as Record<string, unknown>) ?? {}) as Record<string, unknown> & { maquina?: { humano?: unknown; dificultad?: unknown } }
+      const base = { juego: f.juego, motivo: (f.motivo as string) ?? '', detalle, cuando: f.terminada_en as string }
+      // Contra la máquina: en la base solo está la persona (de ganador si ganó, de perdedor si perdió)
+      if (m && (m.humano === 0 || m.humano === 1) && esDificultad(m.dificultad)) {
+        const humano = m.humano as Jugador
+        const ganador = f.empate ? null : f.ganador === JUGADORES[humano].id ? humano : otro(humano)
+        return [{ ...base, ganador, maquina: { humano, dificultad: m.dificultad } }]
+      }
       const ganador = f.empate ? null : jugadorDeLaSala(f.ganador as string | null)
       if (!f.empate && ganador === null) return []
-      return [{ juego: f.juego, ganador, motivo: (f.motivo as string) ?? '', detalle: (f.detalle as Record<string, unknown>) ?? {}, cuando: f.terminada_en as string }]
+      return [{ ...base, ganador }]
     })
   },
   async apuntar(f) {
-    const ganador = f.ganador === null ? null : JUGADORES[f.ganador].id
-    const perdedor = f.ganador === null ? null : JUGADORES[otro(f.ganador as Jugador)].id
+    const m = f.maquina
+    // Contra la máquina, la máquina no es nadie: ganador o perdedor es la persona y el resto va en `detalle.maquina`
+    const persona = (j: Jugador | null) => (j === null ? null : m ? (j === m.humano ? JUGADORES[j].id : null) : JUGADORES[j].id)
+    const ganador = persona(f.ganador)
+    const perdedor = f.ganador === null ? null : persona(otro(f.ganador as Jugador))
+    const detalle = m ? { ...f.detalle, maquina: m } : f.detalle
     const { error } = await createServiceClient()
       .from('juegos_partidas')
-      .insert({ juego: f.juego, ganador, perdedor, empate: f.ganador === null, motivo: f.motivo, detalle: f.detalle, terminada_en: f.cuando })
+      .insert({ juego: f.juego, ganador, perdedor, empate: f.ganador === null, motivo: f.motivo, detalle, terminada_en: f.cuando })
     if (error) throw error
   },
   async leerMesas() {

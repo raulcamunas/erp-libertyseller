@@ -1,4 +1,4 @@
-import { logrosNuevos, nivelDe, puntuar, type PartidaJugada } from '@/lib/juegos/puntos'
+import { logrosNuevos, NIVEL_MAXIMO, nivelDe, PUNTOS_POR_VICTORIA, puntuar, xpContraLaMaquina, xpDelNivel, type PartidaJugada } from '@/lib/juegos/puntos'
 
 let fallos = 0
 let comprobaciones = 0
@@ -44,9 +44,38 @@ console.log('\n=== rachas y logros ===')
 
 console.log('\n=== niveles ===')
 {
-  ok('0 puntos: Novato, nivel 1', nivelDe(0).nombre === 'Novato' && nivelDe(0).n === 1)
-  ok('70 puntos: Aprendiz, a medio camino', nivelDe(70).nombre === 'Aprendiz' && Math.abs(nivelDe(70).avance - 0.5) < 0.01)
-  ok('5.000 puntos: Mito y la barra llena', nivelDe(5000).nombre === 'Mito' && nivelDe(5000).hasta === null && nivelDe(5000).avance === 1)
+  ok('0 de experiencia: Novato, nivel 1', nivelDe(0).nombre === 'Novato' && nivelDe(0).n === 1)
+  ok('25 para el nivel 2 y 70 para el 3 (Aprendiz)', nivelDe(24).n === 1 && nivelDe(25).n === 2 && nivelDe(70).n === 3 && nivelDe(70).nombre === 'Aprendiz')
+  ok('47,5: nivel 2 a medio camino', nivelDe(47.5).n === 2 && Math.abs(nivelDe(47.5).avance - 0.5) < 0.01, String(nivelDe(47.5).avance))
+  ok('cada nivel cuesta lo mismo o más que el anterior', Array.from({ length: 28 }, (_, i) => xpDelNivel(i + 3) - xpDelNivel(i + 2) >= xpDelNivel(i + 2) - xpDelNivel(i + 1)).every(Boolean))
+  ok('5.000: nivel 30, Mito y la barra llena', nivelDe(5000).n === NIVEL_MAXIMO && nivelDe(5000).nombre === 'Mito' && nivelDe(5000).hasta === null && nivelDe(5000).avance === 1)
+  ok('el 30 se alcanza con unos 3.900', xpDelNivel(30) > 3500 && xpDelNivel(30) < 4300, String(xpDelNivel(30)))
+}
+
+console.log('\n=== contra la máquina ===')
+{
+  const maq = (juego: PartidaJugada['juego'], ganador: 0 | 1 | null, dificultad: 'facil' | 'normal' | 'dificil', extra: Partial<PartidaJugada> = {}) => ({
+    juego,
+    ganador,
+    motivo: '',
+    detalle: {},
+    maquina: { humano: 0 as const, dificultad },
+    ...extra,
+  })
+  const f = jugadas(maq('ajedrez', 0, 'dificil', { motivo: 'Jaque mate', detalle: { jugadas: 30 } }), maq('brisca', 1, 'facil'), maq('damas', 0, 'facil'))
+  const p = puntuar(f, AHORA)
+  ok('no cuenta para la clasificación entre los dos', p.puntos[0] === 0 && p.puntos[1] === 0 && p.semana[0] === 0)
+  ok('ganar el ajedrez en Difícil: 15; perder la brisca: 1; ganar las damas en Fácil: 4', p.xp[0] === 20, String(p.xp))
+  ok('la máquina no suma nada al otro', p.xp[1] === 0)
+  ok('mucho menos que ganar al otro (30)', xpContraLaMaquina('ajedrez', 'dificil', 'gana') < PUNTOS_POR_VICTORIA.ajedrez)
+  ok('«Más listo que la máquina», «Jaque mate» y «Primera sangre»', Boolean(p.logros.robot[0] && p.logros.mate[0] && p.logros.primera[0] && !p.logros.robot[1]))
+  ok('las victorias por dificultad', p.contraLaMaquina[0].dificil === 1 && p.contraLaMaquina[0].facil === 1 && p.contraLaMaquina[0].normal === 0)
+  const facil = puntuar(jugadas(maq('ajedrez', 0, 'facil', { motivo: 'Jaque mate', detalle: { jugadas: 30 } })), AHORA)
+  ok('un mate a la Fácil no da «Jaque mate» (solo en Difícil)', !facil.logros.mate[0] && Boolean(facil.logros.primera[0]))
+  const rendido = puntuar(jugadas(maq('pumba', 1, 'normal', { detalle: { rendicion: true } })), AHORA)
+  ok('rendirse contra la máquina no da nada', rendido.xp[0] === 0)
+  const seis = puntuar(jugadas(...(['brisca', 'pumba', 'poker', 'domino', 'damas', 'ajedrez'] as const).map((j) => maq(j, 0, 'dificil'))), AHORA)
+  ok('ganar a la Difícil en los seis: «Sin piedad»', Boolean(seis.logros.sinPiedad[0]) && !seis.logros.todoterreno[0])
 }
 
 console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS\n`)

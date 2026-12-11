@@ -203,7 +203,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
                   exit={{ y: 120, opacity: 0, scale: 0.8 }}
                   transition={{ type: 'spring', stiffness: 260, damping: 22 }}
                 >
-                  <Naipe bocaAbajo ancho={wSuyo} />
+                  <Naipe bocaAbajo ancho={wSuyo} de="suyo" />
                 </motion.div>
               )
             })}

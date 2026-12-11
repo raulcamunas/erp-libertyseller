@@ -6,6 +6,7 @@ import { idFicha, type Ficha, type Lado, type VistaDomino } from '@/lib/juegos/d
 import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
 import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
+import { lisoDelReverso, useReverso, type DeQuien } from './aspecto'
 
 /** LA MESA DEL DOMINÓ (a dos, a robar, la partida a 50). Las reglas en lib/juegos/domino.ts */
 export function MesaDeDomino() {
@@ -93,7 +94,26 @@ const PUNTOS: Record<number, [number, number][]> = {
 }
 
 /** Una ficha dibujada: `unidad` es el lado de cada mitad */
-export function FichaDeDomino({ a, b, unidad, vertical, luz, apagada, bocaAbajo }: { a: number; b: number; unidad: number; vertical?: boolean; luz?: string; apagada?: boolean; bocaAbajo?: boolean }) {
+export function FichaDeDomino({
+  a,
+  b,
+  unidad,
+  vertical,
+  luz,
+  apagada,
+  bocaAbajo,
+  de,
+}: {
+  a: number
+  b: number
+  unidad: number
+  vertical?: boolean
+  luz?: string
+  apagada?: boolean
+  bocaAbajo?: boolean
+  de?: DeQuien
+}) {
+  const dorso = lisoDelReverso(useReverso(de))
   const ancho = vertical ? unidad : unidad * 2
   const alto = vertical ? unidad * 2 : unidad
   const mitad = (n: number, x: number, y: number) => PUNTOS[n].map(([px, py], i) => <circle key={i} cx={x + (vertical ? px : py)} cy={y + (vertical ? py : px)} r={9.5} fill="#1B1E24" />)
@@ -117,8 +137,8 @@ export function FichaDeDomino({ a, b, unidad, vertical, luz, apagada, bocaAbajo 
         width={vertical ? 96 : 196}
         height={vertical ? 196 : 96}
         rx="14"
-        fill={bocaAbajo ? '#1B2A4A' : 'url(#marfil)'}
-        stroke={luz ?? (bocaAbajo ? '#F26212' : 'rgba(0,0,0,.25)')}
+        fill={bocaAbajo ? dorso.fondo : 'url(#marfil)'}
+        stroke={luz ?? (bocaAbajo ? dorso.filete : 'rgba(0,0,0,.25)')}
         strokeWidth={luz ? 5 : 3}
       />
       {bocaAbajo ? (
@@ -129,7 +149,7 @@ export function FichaDeDomino({ a, b, unidad, vertical, luz, apagada, bocaAbajo 
           height="30"
           transform={`rotate(45 ${vertical ? 50 : 100} ${vertical ? 100 : 50})`}
           fill="none"
-          stroke="#F26212"
+          stroke={dorso.filete}
           strokeWidth="3"
         />
       ) : (
@@ -210,7 +230,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDomino; nombres: [str
           <div className="flex flex-wrap justify-center gap-1.5">
             {r
               ? r.manos[el].map((f) => <FichaDeDomino key={idFicha(f)} a={f[0]} b={f[1]} unidad={24} vertical />)
-              : Array.from({ length: p.fichasDelOtro }, (_, i) => <FichaDeDomino key={i} a={0} b={0} unidad={20} vertical bocaAbajo />)}
+              : Array.from({ length: p.fichasDelOtro }, (_, i) => <FichaDeDomino key={i} a={0} b={0} unidad={20} vertical bocaAbajo de="suyo" />)}
           </div>
         </div>
         <div className="flex min-w-[120px] flex-col items-end gap-1 text-xs text-white/75">

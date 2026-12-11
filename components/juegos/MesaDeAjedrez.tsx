@@ -6,6 +6,7 @@ import type { VistaAjedrez } from '@/lib/juegos/ajedrez'
 import { EtiquetaJugador, MarcoDeJuego, TAPETE_MADERA } from './MarcoDeJuego'
 import { PiezaDeAjedrez } from './PiezaDeAjedrez'
 import { useAncho } from './efectos'
+import { useTablero } from './aspecto'
 import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
 
@@ -50,6 +51,7 @@ const ORDEN_COMIDAS = 'QRBNP'
 const NOMBRE_PIEZA: Record<string, string> = { Q: 'Dama', R: 'Torre', B: 'Alfil', N: 'Caballo' }
 
 function Tablero({ p, nombres, enviando, hacer }: { p: VistaAjedrez; nombres: [string, string]; enviando: boolean; hacer: (c: Record<string, unknown>) => Promise<boolean> }) {
+  const colores = useTablero({ clara: '#F0D9B5', oscura: '#B58863', marco: '#2A1C13' })
   const yo = p.yo
   const el = yo === 0 ? 1 : 0
   const meToca = p.turno === yo
@@ -116,15 +118,15 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaAjedrez; nombres: [s
           <EtiquetaJugador nombre={nombres[el]} extra={p.soyBlancas ? 'negras' : 'blancas'} leToca={p.turno === el} />
           <Comidas piezas={ordenar(p.comidas[1])} />
         </div>
-        <div className="relative rounded-md p-1.5 sm:p-2" style={{ background: '#2A1C13', boxShadow: '0 18px 40px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.06)' }}>
+        <div className="relative rounded-md p-1.5 sm:p-2" style={{ background: colores.marco, boxShadow: '0 18px 40px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.06)' }}>
           <div className="grid" style={{ gridTemplateColumns: `repeat(8, ${tam}px)` }}>
             {orden.map((i, k) => {
               const clara = (Math.floor(i / 8) + (i % 8)) % 2 === 0
               const pieza = p.tablero[i]
               const destino = destinos.find((m) => m.a === i)
               const ultima = p.ultima && (p.ultima.de === i || p.ultima.a === i)
-              const fondo = elegida === i ? (clara ? '#F5E27A' : '#D9C048') : ultima ? (clara ? '#EBDD8B' : '#C9B15A') : clara ? '#F0D9B5' : '#B58863'
-              const colTexto = clara ? '#B58863' : '#F0D9B5'
+              const fondo = elegida === i ? (clara ? '#F5E27A' : '#D9C048') : ultima ? (clara ? '#EBDD8B' : '#C9B15A') : clara ? colores.clara : colores.oscura
+              const colTexto = clara ? colores.oscura : colores.clara
               return (
                 <button
                   key={i}

@@ -8,6 +8,7 @@ import { ESTACA_POR_DEFECTO, ESTACAS, idCartaF, miles, type CartaF, type VistaPo
 import { NumeroAnimado, useAncho } from './efectos'
 import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
 import { NaipeFrances } from './NaipeFrances'
+import { FichaDePoker, PilaDeFichasDe, useAspecto, type DeQuien } from './aspecto'
 import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
 
@@ -118,34 +119,16 @@ function ElegirCiegas({ onElegir, enviando, banca, boton }: { onElegir: (estaca:
   )
 }
 
-/** Una pila de fichas dibujada */
-function PilaDeFichas({ n, color = '#F26212', tam = 26 }: { n: number; color?: string; tam?: number }) {
-  return (
-    <div className="relative" style={{ width: tam, height: tam * 0.55 + n * (tam * 0.16) }}>
-      {Array.from({ length: n }, (_, i) => (
-        <motion.span
-          key={i}
-          initial={{ y: -30, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: 0.3 + i * 0.06, type: 'spring', stiffness: 400, damping: 18 }}
-          className="absolute left-0 block rounded-[50%] border-2 border-dashed border-white/85"
-          style={{ bottom: i * tam * 0.16, width: tam, height: tam * 0.55, background: color, boxShadow: '0 2px 0 rgba(0,0,0,.35)' }}
-        />
-      ))}
-    </div>
-  )
+/** Una pila de fichas dibujada, con las fichas que lleve cada uno */
+function PilaDeFichas({ n, tam = 26, de = 'mio' }: { n: number; tam?: number; de?: DeQuien }) {
+  return <PilaDeFichasDe n={n} id={useAspecto()[de].fichas} tam={tam} />
 }
 
-function Ficha({ tam = 16, color = '#F26212' }: { tam?: number; color?: string }) {
-  return (
-    <span className="relative inline-block shrink-0" style={{ width: tam, height: tam }}>
-      <span className="absolute inset-0 rounded-full border-2 border-dashed border-white/80" style={{ background: color }} />
-      <span className="absolute inset-[30%] rounded-full bg-white/85" />
-    </span>
-  )
+function Ficha({ tam = 16, de = 'mio' }: { tam?: number; de?: DeQuien }) {
+  return <FichaDePoker tam={tam} id={useAspecto()[de].fichas} />
 }
 
-function Fichas({ n, grande, hacia }: { n: number; grande?: boolean; hacia?: 'arriba' | 'abajo' | null }) {
+function Fichas({ n, grande, hacia, de }: { n: number; grande?: boolean; hacia?: 'arriba' | 'abajo' | null; de?: DeQuien }) {
   if (n <= 0) return <div className={grande ? 'h-8' : 'h-6'} />
   return (
     <motion.div
@@ -155,7 +138,7 @@ function Fichas({ n, grande, hacia }: { n: number; grande?: boolean; hacia?: 'ar
       transition={hacia ? { duration: 1.1, delay: 1.4, times: [0, 0.25, 1], ease: 'easeIn' } : { type: 'spring', stiffness: 380, damping: 16 }}
       className={`flex items-center gap-1.5 rounded-full bg-black/40 py-0.5 pl-1 pr-2.5 font-semibold tabular-nums text-white ${grande ? 'text-base' : 'text-xs'}`}
     >
-      <Ficha tam={grande ? 22 : 16} />
+      <Ficha tam={grande ? 22 : 16} de={de} />
       <NumeroAnimado valor={n} />
     </motion.div>
   )
@@ -437,12 +420,12 @@ function Tapete({ p, nombres, enviando, hacer, ancho }: { p: VistaPoker; nombres
                 animate={{ rotateY: 0, y: 0, opacity: 1, rotate: 0 }}
                 transition={c ? { duration: 0.5, delay: i * 0.12 } : { type: 'spring', stiffness: 220, damping: 18, delay: 0.1 + i * 0.12 }}
               >
-                <NaipeFrances carta={c ?? undefined} bocaAbajo={!c} ancho={suya} luz={c ? luzDe(c) : undefined} apagada={Boolean(r?.retirada && r.ganador === yo)} />
+                <NaipeFrances carta={c ?? undefined} bocaAbajo={!c} ancho={suya} luz={c ? luzDe(c) : undefined} apagada={Boolean(r?.retirada && r.ganador === yo)} de="suyo" />
               </motion.div>
             ))}
           </div>
         </div>
-        <Fichas n={p.apuestas[el]} />
+        <Fichas n={p.apuestas[el]} de="suyo" />
       </div>
 
       {/* La mesa: las comunes y el bote */}
