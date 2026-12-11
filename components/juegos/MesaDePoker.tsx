@@ -10,6 +10,7 @@ import { RESCATE, UMBRAL_DE_RESCATE } from '@/lib/juegos/catalogo'
 import { NumeroAnimado, useAncho } from './efectos'
 import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
 import { useApaisado } from './pantalla'
+import { useManoViva } from './mano'
 import { NaipeFrances } from './NaipeFrances'
 import { FichaDePoker, MontonDeFichas, PilaDeFichasDe, useAspecto, type DeQuien } from './aspecto'
 import { sonar } from './sonidos'
@@ -536,6 +537,7 @@ function Tapete({
   banca?: [number, number]
 }) {
   const ap = useApaisado()
+  const manoViva = useManoViva()
   const q = (n: number) => Math.round(n * Math.min(1.2, ap.alto / 378))
   const yo = p.yo
   const el = yo === 0 ? 1 : 0
@@ -639,17 +641,21 @@ function Tapete({
       </span>
     </div>
   )
+  // Tus dos cartas: se levantan al pasar el ratón o el dedo (como las manos de los demás juegos)
   const misCartas = (
-    <div className="flex gap-1.5 sm:gap-2">
+    <div {...manoViva.contenedor} className="flex gap-1.5 sm:gap-2" style={manoViva.contenedor.style}>
       {p.misCartas.map((c, i) => (
         <motion.div
           key={`${p.mano}-${idCartaF(c)}`}
+          data-mano={i}
           initial={{ opacity: 0, y: -120, rotate: 14, scale: 0.7 }}
           animate={{ opacity: 1, y: meToca ? -4 : 0, rotate: (i - 0.5) * 4, scale: 1 }}
           transition={{ type: 'spring', stiffness: 220, damping: 18, delay: i * 0.12 }}
-          whileHover={{ y: -12 }}
+          style={{ zIndex: manoViva.sobre === i ? 10 : undefined }}
         >
-          <NaipeFrances carta={c} ancho={mia} luz={luzDe(c)} apagada={Boolean(r?.retirada && r.ganador === el)} />
+          <div style={manoViva.levantar(i, Math.round(mia * 1.4), true)}>
+            <NaipeFrances carta={c} ancho={mia} luz={luzDe(c)} apagada={Boolean(r?.retirada && r.ganador === el)} />
+          </div>
         </motion.div>
       ))}
     </div>
