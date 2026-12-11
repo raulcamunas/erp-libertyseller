@@ -6157,3 +6157,27 @@ html[data-ventas-demo] [data-imagen-producto] {
 html[data-ventas-demo] [data-imagen-producto] > * {
   opacity: 0 !important;
 }
+
+/* ==========================================================================
+   NAVIDAD: el gorro de Papá Noel de tu círculo de la barra (1 dic – 6 ene, lo decide esEpocaNavidena). Se quita borrando este bloque y GorroNavideno.
+   ========================================================================== */
+.lat-gorro {
+  position: absolute;
+  z-index: 2;
+  left: -3px;
+  top: -15px;
+  width: 36px;
+  height: 30px;
+  transform: rotate(-12deg);
+  transform-origin: 50% 85%;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lat-avatar-boton:hover .lat-gorro { animation: lat-gorro-baila 0.9s ease-in-out; }
+}
+@keyframes lat-gorro-baila {
+  0%, 100% { transform: rotate(-12deg); }
+  30% { transform: rotate(-21deg); }
+  65% { transform: rotate(-6deg); }
+}

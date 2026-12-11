@@ -1,5 +1,5 @@
 import { apps } from '@/lib/config/apps'
-import { cuelgaDe, etiquetaDeInsignia, inicialesDe, limpiarRuta, rutaActivaDelMenu } from '@/lib/layout/barra'
+import { cuelgaDe, esEpocaNavidena, etiquetaDeInsignia, inicialesDe, limpiarRuta, rutaActivaDelMenu } from '@/lib/layout/barra'
 
 let fallos = 0
 let comprobaciones = 0
@@ -65,6 +65,16 @@ function main() {
     ok('un número escrito como texto vale igual', etiquetaDeInsignia('7', false) === '7' && etiquetaDeInsignia('12', true) === '9+')
     ok('un texto no numérico: tal cual abierto y un punto plegado', etiquetaDeInsignia('Nuevo', false) === 'Nuevo' && etiquetaDeInsignia('Nuevo', true) === '•')
     ok('un decimal se queda en el entero', etiquetaDeInsignia(3.9, false) === '3')
+  }
+
+  console.log('\n=== el gorro de Navidad ===')
+  {
+    const d = (a: number, m: number, dia: number) => new Date(a, m - 1, dia, 12)
+    ok('el 30 de noviembre, todavía no', !esEpocaNavidena(d(2026, 11, 30)))
+    ok('del 1 al 31 de diciembre, sí', esEpocaNavidena(d(2026, 12, 1)) && esEpocaNavidena(d(2026, 12, 11)) && esEpocaNavidena(d(2026, 12, 31)))
+    ok('hasta Reyes incluido', esEpocaNavidena(d(2027, 1, 1)) && esEpocaNavidena(d(2027, 1, 6)))
+    ok('el 7 de enero ya no', !esEpocaNavidena(d(2027, 1, 7)))
+    ok('en verano, nada', !esEpocaNavidena(d(2027, 7, 15)))
   }
 
   console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS\n`)

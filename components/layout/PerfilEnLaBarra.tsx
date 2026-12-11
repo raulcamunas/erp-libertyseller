@@ -4,6 +4,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useApariencia } from '@/components/tareas-clientes/AparienciaProvider'
 import { AvatarDePersona } from '@/components/tareas-clientes/AvatarTC'
 import { EditorDePerfil } from '@/components/tareas-clientes/PerfilDeAvatar'
+import { esEpocaNavidena } from '@/lib/layout/barra'
+import { GorroNavideno } from './GorroNavideno'
 
 /**
  * TU CÍRCULO DE LA BARRA, convertido en botón: al pulsarlo se abre tu perfil (color, icono y personajes), a su derecha. Sin nada elegido enseña tus iniciales como siempre; con algo elegido,
@@ -13,9 +15,12 @@ export function PerfilEnLaBarra({ id, nombre, iniciales }: { id: string | null; 
   const { mapa } = useApariencia()
   const yo = id ? mapa[id] : undefined
   const elegido = Boolean(yo?.color || yo?.icono)
+  // Del 1 de diciembre a Reyes, con gorro de Papá Noel
+  const navidad = esEpocaNavidena(new Date())
   const circulo = (
-    <span className="lat-avatar" data-elegido={elegido ? 'true' : undefined}>
+    <span className="lat-avatar" data-elegido={elegido ? 'true' : undefined} data-navidad={navidad ? 'true' : undefined}>
       {elegido && id ? <AvatarDePersona color={yo?.color} icono={yo?.icono} id={id} nombre={nombre} tamano={30} /> : <span>{iniciales}</span>}
+      {navidad && <GorroNavideno />}
     </span>
   )
   // Sin saber quién eres (aún no ha llegado el perfil) no hay nada que elegir: se queda como un círculo

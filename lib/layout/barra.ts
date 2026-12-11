@@ -74,3 +74,9 @@ export function etiquetaDeInsignia(valor: string | number | null | undefined, pl
   }
   return plegada ? '•' : texto
 }
+
+/** Del 1 de diciembre al 6 de enero (Reyes), los dos incluidos: tu círculo de la barra se pone el gorro de Navidad solo y se lo quita solo */
+export function esEpocaNavidena(fecha: Date): boolean {
+  const mes = fecha.getMonth()
+  return mes === 11 || (mes === 0 && fecha.getDate() <= 6)
+}
