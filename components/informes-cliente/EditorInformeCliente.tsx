@@ -50,9 +50,10 @@ import {
 import { Boton, Insignia, Segmentado } from '@/components/ui-ls'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { correoDelInforme } from '@/lib/informes-cliente/correo'
-import { aplicarEdiciones, entero, ordenDeSecciones, periodoEnTexto, SECCIONES, seccionAplica, TITULO, type Ediciones, type InformeCliente, type Seccion, type TextosDelCorreo, type TrabajoExtra } from '@/lib/informes-cliente/tipos'
+import { aplicarEdiciones, conAccionesDeMarketing, entero, ordenDeSecciones, periodoEnTexto, SECCIONES, seccionAplica, TITULO, type Ediciones, type InformeCliente, type Seccion, type TextosDelCorreo, type TrabajoExtra } from '@/lib/informes-cliente/tipos'
 import type { InformeCompleto } from '@/lib/informes-cliente/servidor'
 import { InformeClienteDoc } from './InformeClienteDoc'
+import { PaginaDeAcciones } from './AccionesUnaAUna'
 import { TareasDelInforme } from './TareasDelInforme'
 import { ESTADO_CITA, haceRato, imprimirInforme, pedir, TONO_TIPO } from './comun'
 
@@ -96,7 +97,8 @@ export function EditorInformeCliente({ id }: { id: string }) {
   const [ediciones, setEdiciones] = useState<Ediciones>({})
   const [correo, setCorreo] = useState<TextosDelCorreo>({ para: '', asunto: '', saludo: '', intro: '', firma: '' })
   const [panel, setPanel] = useState<'informe' | 'correo'>('informe')
-  const [vista, setVista] = useState<'informe' | 'correo'>('informe')
+  // «Acciones»: la pestaña «Acciones de marketing desglosadas» que ve el cliente (InformeConPestanas)
+  const [vista, setVista] = useState<'informe' | 'correo' | 'acciones'>('informe')
   const [ocupado, setOcupado] = useState<string | null>(null)
   const [borrar, setBorrar] = useState(false)
   // Guardado solo: cada cambio sube `editado`; al guardar, `guardado` lo alcanza. Distintos = hay algo sin guardar
@@ -602,6 +604,7 @@ export function EditorInformeCliente({ id }: { id: string }) {
               onCambio={setVista}
               opciones={[
                 { id: 'informe', texto: 'Informe', icono: Eye },
+                ...(conAccionesDeMarketing(d) ? [{ id: 'acciones' as const, texto: 'Acciones de marketing', icono: ListChecks }] : []),
                 { id: 'correo', texto: 'Correo', icono: Mail },
               ]}
             />
@@ -615,9 +618,10 @@ export function EditorInformeCliente({ id }: { id: string }) {
           <div className="rounded-[18px] p-3 sm:p-5" style={{ background: '#E7E2DA' }}>
             <div id="informe-vista-caja" hidden={vista !== 'informe'}>
               <div id="informe-vista">
-                <InformeClienteDoc d={d} excelHref={`/api/informes-clientes/acciones?id=${inf.id}`} />
+                <InformeClienteDoc d={d} excelHref={`/api/informes-clientes/acciones?id=${inf.id}`} alVerAcciones={conAccionesDeMarketing(d) ? () => setVista('acciones') : undefined} />
               </div>
             </div>
+            {vista === 'acciones' && conAccionesDeMarketing(d) && <PaginaDeAcciones d={d} excelHref={`/api/informes-clientes/acciones?id=${inf.id}`} />}
             {vista === 'correo' && <iframe title="Vista previa del correo" srcDoc={htmlCorreo} className="mx-auto block h-[1100px] w-full max-w-[680px] rounded-[14px] border-0 bg-[#F3F1EE]" />}
           </div>
         </section>

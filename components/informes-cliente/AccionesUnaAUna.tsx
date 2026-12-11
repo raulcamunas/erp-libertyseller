@@ -2,16 +2,19 @@
 
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { GRUPOS_ACCION, GRUPO_DE_ACCION, NOMBRE_ACCION, productoCorto, type AccionDelInforme, type IdGrupoAccion } from '@/lib/informes-cliente/acciones'
+import { periodoEnTexto, type InformeCliente } from '@/lib/informes-cliente/tipos'
 
 /**
- * TODAS LAS ACCIONES DE PUBLICIDAD, UNA A UNA, DENTRO DEL INFORME WEB (Raúl, 11 dic 2026: «el Excel de palabras excluidas… igual ni lo leen»).
- * Va en el apartado «Desglose de acciones» de InformeClienteDoc, solo en pantalla (en el PDF sigue la muestra de las últimas).
+ * TODAS LAS ACCIONES DE PUBLICIDAD, UNA A UNA (Raúl, 11 dic 2026: «el Excel de palabras excluidas… igual ni lo leen»; y luego: «tiene que ser como una
+ * pestaña nueva… acciones de marketing desglosado»). Es la pestaña «Acciones de marketing desglosadas» del informe (InformeConPestanas y el editor):
+ * PaginaDeAcciones pone la cabecera de marca y las cifras, y AccionesUnaAUna la lista. Solo en pantalla: el PDF es el del informe.
  *
  * Lee las acciones al abrirse (`?formato=json` de la misma ruta que el Excel: el enlace del cliente o /api/informes-clientes/acciones) y las
  * enseña con los cinco colores del Excel (GRUPOS_ACCION): se filtran por color, por producto y con un buscador; de 40 en 40. El Excel se
  * sigue pudiendo descargar desde aquí.
  *
- *   <AccionesUnaAUna jsonHref excelHref />
+ *   <PaginaDeAcciones d jsonHref excelHref />
+ *   <AccionesUnaAUna jsonHref excelHref titulo? />
  */
 
 const POR_PAGINA = 40
@@ -29,7 +32,7 @@ const colores = (id: IdGrupoAccion): CSSProperties => {
   return { '--g': `#${g.color}`, '--gf': `#${g.fondo}` } as CSSProperties
 }
 
-export function AccionesUnaAUna({ jsonHref, excelHref }: { jsonHref: string; excelHref: string }) {
+export function AccionesUnaAUna({ jsonHref, excelHref, titulo = 'Todas, una a una' }: { jsonHref: string; excelHref: string; titulo?: string | null }) {
   const [acciones, setAcciones] = useState<AccionDelInforme[] | null>(null)
   const [error, setError] = useState(false)
   const [grupo, setGrupo] = useState<IdGrupoAccion | null>(null)
@@ -79,7 +82,7 @@ export function AccionesUnaAUna({ jsonHref, excelHref }: { jsonHref: string; exc
 
   return (
     <div className="lsi-una no-imprimir">
-      <h3 className="lsi-h2">Todas, una a una</h3>
+      {titulo && <h3 className="lsi-h2">{titulo}</h3>}
       {error ? (
         <p className="lsi-una-aviso">
           Ahora mismo no se pueden cargar aquí. Están todas en el{' '}
@@ -169,6 +172,64 @@ export function AccionesUnaAUna({ jsonHref, excelHref }: { jsonHref: string; exc
           )}
         </>
       )}
+    </div>
+  )
+}
+
+/** La URL de las acciones en JSON: la misma ruta que el Excel con `formato=json` */
+export const jsonDeAcciones = (excelHref: string): string => `${excelHref}${excelHref.includes('?') ? '&' : '?'}formato=json`
+
+/**
+ * LA PESTAÑA «ACCIONES DE MARKETING DESGLOSADAS»: la hoja con la cabecera del informe (logos, cliente, periodo) y cuatro cifras sacadas del resumen que
+ * ya trae el informe (las mismas que suma la lista: total y los tres grupos que más pesan), y debajo la lista entera.
+ */
+export function PaginaDeAcciones({ d, excelHref }: { d: InformeCliente; excelHref: string }) {
+  const ac = d.acciones
+  const logoCliente = (d as InformeCliente & { logoCliente?: string | null }).logoCliente ?? null
+  const porGrupo = new Map<IdGrupoAccion, number>()
+  for (const t of [...(ac?.porTipo ?? []), ...(ac?.montaje?.porTipo ?? [])]) porGrupo.set(GRUPO_DE_ACCION[t.tipo], (porGrupo.get(GRUPO_DE_ACCION[t.tipo]) ?? 0) + t.cantidad)
+  const grupos = GRUPOS_ACCION.filter((g) => (porGrupo.get(g.id) ?? 0) > 0)
+    .sort((x, y) => (porGrupo.get(y.id) ?? 0) - (porGrupo.get(x.id) ?? 0))
+    .slice(0, 3)
+  const periodo = periodoEnTexto(d.desde, d.hasta)
+  return (
+    <div className="lsi lsi-hoja-acciones no-imprimir">
+      <header className="lsi-cabecera">
+        {/* eslint-disable-next-line @next/next/no-img-element -- el mismo logo que el informe, sin pasar por el optimizador */}
+        <img className="lsi-logo" src="/logos/logo.png" alt="Liberty Seller" width={1024} height={162} />
+        {logoCliente && (
+          <div className="lsi-logo-cliente">
+            {/* eslint-disable-next-line @next/next/no-img-element -- logo del cliente (https), como en el informe */}
+            <img src={logoCliente} alt={d.cliente} />
+          </div>
+        )}
+        <div className="lsi-cab-kicker">Acciones de marketing desglosadas</div>
+        <h1 className="lsi-cab-titulo">
+          {d.cliente}
+          <span>Cada acción en la publicidad, una a una</span>
+        </h1>
+        <div className="lsi-cab-periodo">{capital(periodo)}</div>
+        <div className="lsi-cab-cifras">
+          <div>
+            <b>{entero(ac?.total ?? 0)}</b>
+            <span>acciones en las campañas</span>
+          </div>
+          {grupos.map((g) => (
+            <div key={g.id}>
+              <b>{entero(porGrupo.get(g.id) ?? 0)}</b>
+              <span>{`para ${g.nombre.charAt(0).toLowerCase()}${g.nombre.slice(1)}`}</span>
+            </div>
+          ))}
+        </div>
+      </header>
+      <main className="lsi-cuerpo">
+        <section className="lsi-seccion">
+          <p className="lsi-entradilla">
+            {`Todo lo que hemos cambiado en las campañas ${periodo}: qué búsqueda o qué ficha, cómo estaba, cómo queda y por qué. Cada color es un tipo de trabajo; pulsa uno para ver solo ese, o busca una palabra.`}
+          </p>
+          <AccionesUnaAUna jsonHref={jsonDeAcciones(excelHref)} excelHref={excelHref} titulo={null} />
+        </section>
+      </main>
     </div>
   )
 }

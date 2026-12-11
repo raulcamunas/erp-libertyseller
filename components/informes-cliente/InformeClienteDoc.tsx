@@ -30,7 +30,6 @@ import {
   type FichaTrabajada,
 } from '@/lib/informes-cliente/tipos'
 import { NOMBRE_ACCION, motivoSinGestor } from '@/lib/informes-cliente/acciones'
-import { AccionesUnaAUna } from './AccionesUnaAUna'
 import { cifrasDeEstrella } from '@/lib/informes-cliente/calculos'
 
 const ETIQUETAS: Record<string, { clase: string; explica: string }> = {
@@ -834,9 +833,11 @@ function PublicidadDesglose({ d, nums, ant }: { d: InformeCliente; nums: Partial
 
 type ElementoKpi = { id: string; el: ReactNode } | null
 
-export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHref?: string | null }) {
-  // Las acciones una a una, en JSON: la misma ruta que el Excel con `formato=json` (AccionesUnaAUna)
-  const jsonHref = excelHref ? `${excelHref}${excelHref.includes('?') ? '&' : '?'}formato=json` : null
+/**
+ * `alVerAcciones`: abre la pestaña «Acciones de marketing desglosadas» (InformeConPestanas, el editor). Sin él no sale el botón que lleva a ella.
+ * `excelHref`: el Excel de las acciones, para el enlace del pie cuando no hay pestaña.
+ */
+export function InformeClienteDoc({ d, excelHref, alVerAcciones }: { d: InformeCliente; excelHref?: string | null; alVerAcciones?: () => void }) {
   const a = d.negocio.actual
   const b = d.negocio.anterior
   const pa = d.publicidad.actual
@@ -1405,11 +1406,16 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
           titulo={mt ? 'Cada acción en la publicidad, una a una' : `Las ${entero(ac.total)} acciones en la publicidad, una a una`}
           entradilla={
             mt
-              ? `${nOptim > 0 ? `Las ${entero(nOptim)} ${nOptim === 1 ? 'optimización' : 'optimizaciones'} del periodo y las` : 'Las'} ${entero(mt.total)} acciones que ha llevado poner en marcha ${mt.campanas > 0 ? `las ${campanasTxt}` : campanasTxt}, agrupadas por tipo y, debajo, una a una: fecha, producto, búsqueda, cómo estaba, cómo queda y por qué.`
-              : 'Cada cambio aplicado en las campañas durante el periodo, agrupado por tipo y, debajo, uno a uno: fecha, producto, búsqueda, cómo estaba, cómo queda y por qué.'
+              ? `${nOptim > 0 ? `Las ${entero(nOptim)} ${nOptim === 1 ? 'optimización' : 'optimizaciones'} del periodo y las` : 'Las'} ${entero(mt.total)} acciones que ha llevado poner en marcha ${mt.campanas > 0 ? `las ${campanasTxt}` : campanasTxt}, agrupadas por tipo. Todas, una a una (fecha, producto, búsqueda, cómo estaba, cómo queda y por qué), en la pestaña «Acciones de marketing desglosadas».`
+              : 'Cada cambio aplicado en las campañas durante el periodo, agrupado por tipo. Todos, uno a uno (fecha, producto, búsqueda, cómo estaba, cómo queda y por qué), en la pestaña «Acciones de marketing desglosadas».'
           }
           salto={mensual}
         >
+          {alVerAcciones && (
+            <button type="button" className="lsi-boton no-imprimir" onClick={alVerAcciones}>
+              Ver las {entero(ac.total)} acciones, una a una →
+            </button>
+          )}
           {mt ? (
             <>
               {ac.porTipo.length > 0 && (
@@ -1424,10 +1430,9 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
           ) : (
             tablaTipos(ac.porTipo)
           )}
-          {/* En la web, TODAS una a una (Raúl, 11 dic 2026: «el Excel igual ni lo leen»); en el PDF, la muestra de las últimas */}
-          {jsonHref && excelHref && <AccionesUnaAUna jsonHref={jsonHref} excelHref={excelHref} />}
+          {/* Todas, una a una, en su pestaña (AccionesUnaAUna, Raúl 11 dic 2026); aquí, una muestra de las últimas */}
           {!semanal && ac.muestra.length > 0 && (
-            <div className={jsonHref ? 'lsi-solo-papel' : undefined}>
+            <div>
               <h3 className="lsi-h2">Algunas de las últimas</h3>
               <table className="lsi-tabla lsi-tabla-acciones">
                 <thead>
@@ -1459,7 +1464,20 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
               </table>
             </div>
           )}
-          <p className={`lsi-pie${jsonHref ? ' lsi-solo-papel' : ''}`}>{`Las ${entero(ac.total)} acciones, una a una y con su motivo, están en el informe en la web, y también en Excel.`}</p>
+          <p className="lsi-pie">
+            {`Las ${entero(ac.total)} acciones, una a una y con su motivo, están en la pestaña «Acciones de marketing desglosadas» del informe en la web`}
+            {excelHref && !alVerAcciones ? (
+              <>
+                {' y en '}
+                <a href={excelHref} className="lsi-una-excel">
+                  Excel
+                </a>
+              </>
+            ) : (
+              ', y también en Excel'
+            )}
+            .
+          </p>
         </Seccion>
       )
     },
@@ -2185,6 +2203,16 @@ const CSS = `
 .lsi-frente-cuerpo{flex:1;min-width:0}.lsi-frente-cifras{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.lsi-frente-cifras>div{background:var(--soft);border-radius:10px;padding:7px 11px}.lsi-frente-cifras b{display:block;font-family:Sora,Inter,sans-serif;font-size:16px;color:var(--naranja)}.lsi-frente-cifras span{font-size:11px;color:var(--gris)}
 .lsi-firma{margin-top:26px;padding-top:14px;border-top:1px solid var(--linea);font-family:Sora,Inter,sans-serif;font-size:12px;color:var(--gris)}.lsi-firma span{color:var(--naranja)}
 @media (max-width:720px){.lsi-cabecera{padding:26px 20px}.lsi-logo{height:22px}.lsi-logo-cliente{top:18px;right:20px;height:52px;padding:8px 10px;max-width:130px}.lsi-logo-cliente img{max-height:36px;max-width:110px}.lsi-cuerpo{padding:4px 18px 30px}.lsi-cab-cifras,.lsi-kpis,.lsi-estrella-cifras{grid-template-columns:1fr 1fr}.lsi-estrella{flex-direction:column}.lsi-dos,.lsi-dos-igual,.lsi-trabajo,.lsi-rivales,.lsi-leyenda,.lsi-seo-titulos{grid-template-columns:1fr}.lsi-embudo-fila{grid-template-columns:110px 1fr 54px}.lsi-tabla{display:block;overflow-x:auto}.lsi-cab-titulo{font-size:27px}}
+.lsi-pestanas{max-width:900px;margin:0 auto 12px;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.lsi-pestanas-tabs{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:13px;background:rgba(20,20,20,.07)}
+.lsi-pestanas-tabs button{display:inline-flex;align-items:center;gap:8px;border:0;background:transparent;border-radius:10px;padding:9px 15px;font:600 13px Inter,system-ui,sans-serif;color:#5E5852;cursor:pointer;transition:background .15s,color .15s}
+.lsi-pestanas-tabs button:hover{color:#141414;background:rgba(255,255,255,.55)}
+.lsi-pestanas-tabs button[aria-selected='true']{background:#141414;color:#fff;box-shadow:0 4px 14px -6px rgba(20,20,20,.5)}
+.lsi-pestanas-tabs button b{font-weight:700;color:#F26212;font-variant-numeric:tabular-nums}
+.lsi-pestanas-derecha{margin-left:auto}
+@media (max-width:720px){.lsi-pestanas-tabs{display:grid;grid-template-columns:auto 1fr;width:100%}.lsi-pestanas-tabs button{justify-content:center;text-align:center;padding:9px 10px;font-size:12.5px;line-height:1.3}}
+.lsi-hoja-acciones{border-radius:2px}.lsi-hoja-acciones .lsi-seccion{padding-top:26px}
+button.lsi-boton{border:0;cursor:pointer;font-family:Inter,system-ui,sans-serif}
 .lsi-una{margin-top:6px}
 .lsi-una-grupos{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
 .lsi-una-grupos button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--linea);background:#fff;border-radius:999px;padding:6px 12px;font:500 12px Inter,sans-serif;color:var(--negro);cursor:pointer;transition:background .15s,border-color .15s}

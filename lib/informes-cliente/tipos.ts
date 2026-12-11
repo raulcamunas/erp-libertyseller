@@ -535,6 +535,13 @@ export const ORDEN_SECCIONES: Record<Enfoque, Seccion[]> = {
 }
 
 /** PURO. El orden en que salen las secciones: el del gestor y, detrás, las que no ha colocado, en el orden de siempre */
+/**
+ * ¿Lleva el informe la pestaña «Acciones de marketing desglosadas»? Solo si tiene el apartado de acciones (su módulo, sin ocultar) y alguna acción.
+ * La usan las pestañas del informe (web, «Mis informes», editor) y el correo (su segundo enlace).
+ */
+export const conAccionesDeMarketing = (d: Pick<InformeCliente, 'acciones' | 'modulos' | 'ocultas'>): boolean =>
+  (d.acciones?.total ?? 0) > 0 && (!d.modulos || d.modulos.includes('acciones')) && !d.ocultas?.includes('acciones')
+
 export function ordenDeSecciones(enfoque: Enfoque, orden?: readonly Seccion[] | null): Seccion[] {
   const base = ORDEN_SECCIONES[enfoque]
   if (!orden?.length) return base

@@ -8,7 +8,7 @@ import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { diasDeLaRejilla, planDelAnio, semanaDelAnio } from '@/lib/informes-cliente/calendario'
 import { periodoEnTexto, TITULO, type InformeCliente, type TipoInforme } from '@/lib/informes-cliente/tipos'
 import type { FichaInforme } from '@/lib/informes-cliente/servidor'
-import { InformeClienteDoc } from './InformeClienteDoc'
+import { InformeConPestanas } from './InformeConPestanas'
 import { haceRato, imprimirInforme, NOMBRE_TIPO, pedir, TONO_TIPO } from './comun'
 
 /**
@@ -64,9 +64,8 @@ export function MisInformes() {
           </Boton>
         </div>
         <div className="rounded-[18px] p-2 sm:p-5" style={{ background: '#E7E2DA' }}>
-          <div id="mi-informe">
-            <InformeClienteDoc d={abierto.d} excelHref={`/api/informes-clientes/acciones?id=${abierto.ficha.id}`} />
-          </div>
+          {/* «Informe» y «Acciones de marketing desglosadas»; «Descargar PDF» imprime #mi-informe, que es siempre el informe */}
+          <InformeConPestanas d={abierto.d} excelHref={`/api/informes-clientes/acciones?id=${abierto.ficha.id}`} idDoc="mi-informe" />
         </div>
       </div>
     )

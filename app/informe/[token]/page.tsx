@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation'
 import { informePorToken } from '@/lib/cuentas/informes'
 import { informeEditado, informePublicadoPorToken } from '@/lib/informes-cliente/servidor'
 import { DocumentoInforme } from '@/components/cuentas/DocumentoInforme'
-import { InformeClienteDoc } from '@/components/informes-cliente/InformeClienteDoc'
+import { InformeConPestanas } from '@/components/informes-cliente/InformeConPestanas'
 import { BotonImprimir } from '@/components/cuentas/BotonImprimir'
 
 /**
@@ -19,10 +19,8 @@ export default async function PaginaDelInforme({ params }: { params: { token: st
     return (
       <main className="lsi-fondo" style={{ background: '#E7E2DA', minHeight: '100vh', padding: '24px 12px 48px' }}>
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@400;600;700&display=swap" />
-        <div className="no-imprimir" style={{ maxWidth: 900, margin: '0 auto 12px', display: 'flex', justifyContent: 'flex-end' }}>
-          <BotonImprimir />
-        </div>
-        <InformeClienteDoc d={d} excelHref={`/informe/${params.token}/acciones`} />
+        {/* Arriba, las pestañas «Informe» y «Acciones de marketing desglosadas» (si las hay) y «Guardar en PDF», que imprime siempre el informe */}
+        <InformeConPestanas d={d} excelHref={`/informe/${params.token}/acciones`} derecha={<BotonImprimir />} />
       </main>
     )
   }

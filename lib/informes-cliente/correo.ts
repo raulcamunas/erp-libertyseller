@@ -10,7 +10,7 @@
  * Recibe el informe YA EDITADO (aplicarEdiciones), así el correo dice lo mismo que el informe.
  */
 import { cifrasDeEstrella } from './calculos'
-import { entero, euros, mesLargo, periodoEnTexto, porcentaje, TITULO, variacion, type InformeCliente, type Seccion, type TextosDelCorreo } from './tipos'
+import { conAccionesDeMarketing, entero, euros, mesLargo, periodoEnTexto, porcentaje, TITULO, variacion, type InformeCliente, type Seccion, type TextosDelCorreo } from './tipos'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const parrafos = (t: string) =>
@@ -169,12 +169,14 @@ export function correoDelInforme(d: InformeCliente, enlace: string | null, t: Pi
     ? `<img src="${esc(logo)}" width="170" height="27" alt="Liberty Seller" style="display:block;width:170px;height:auto;border:0;outline:none;color:#ffffff;font-family:Sora,Arial,sans-serif;font-size:17px;font-weight:700">`
     : '<div style="font-family:Sora,Arial,sans-serif;font-weight:700;color:#fff;font-size:17px">Liberty <span style="color:#F26212;font-weight:400">Seller</span></div>'
 
+  // El segundo enlace abre la pestaña «Acciones de marketing desglosadas» del informe (InformeConPestanas, `#acciones`)
+  const conAcciones = conAccionesDeMarketing(d)
   const html = `<!doctype html><html><body style="margin:0;background:#F3F1EE;padding:24px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;font-family:Inter,Arial,sans-serif;color:#141414;font-size:14px;line-height:1.5">
 <tr><td style="background:#0E0E0E;padding:24px 28px;border-top:4px solid #F26212">${cabeceraMarca}<div style="margin-top:18px;color:#F26212;font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:600">${esc(TITULO[d.tipo])}</div><div style="font-family:Sora,Arial,sans-serif;color:#fff;font-size:24px;font-weight:700;margin-top:4px">${esc(d.cliente)}</div><div style="color:#EDE6DC;font-size:13px;margin-top:4px">${esc(periodo.charAt(0).toUpperCase() + periodo.slice(1))}</div></td></tr>
 <tr><td style="padding:22px 28px 0">${t.saludo.trim() ? `<p style="margin:0 0 10px">${esc(t.saludo.trim())}</p>` : ''}${parrafos(t.intro)}</td></tr>
 <tr><td style="padding:8px 22px 4px"><div style="font-family:Sora,Arial,sans-serif;font-size:17px;font-weight:700;padding:0 6px 10px">${esc(d.lectura.titular)}</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${celda(cifras[0], 0)}${celda(cifras[1], 1)}</tr><tr>${celda(cifras[2], 2)}${celda(cifras[3], 3)}</tr></table></td></tr>
 <tr><td style="padding:4px 28px 4px">${comoHaIdo}${estrella}${bloqueTrabajo}${bloqueSeo}${nota}</td></tr>
-${enlace ? `<tr><td style="padding:20px 28px 6px"><a href="${esc(enlace)}" style="display:inline-block;background:#F26212;color:#141414;font-weight:700;text-decoration:none;padding:11px 18px;border-radius:10px">${semanal ? 'Ver el detalle de la cuenta' : 'Abrir el informe completo'}</a></td></tr>` : ''}
+${enlace ? `<tr><td style="padding:20px 28px 6px"><a href="${esc(enlace)}" style="display:inline-block;background:#F26212;color:#141414;font-weight:700;text-decoration:none;padding:11px 18px;border-radius:10px">${semanal ? 'Ver el detalle de la cuenta' : 'Abrir el informe completo'}</a>${conAcciones ? `<a href="${esc(`${enlace}#acciones`)}" style="display:inline-block;margin:8px 0 0 8px;background:#141414;color:#ffffff;font-weight:600;text-decoration:none;padding:11px 18px;border-radius:10px">Ver las ${entero(d.acciones?.total ?? 0)} acciones de marketing</a>` : ''}</td></tr>` : ''}
 <tr><td style="padding:18px 28px 6px;white-space:pre-line">${esc(t.firma)}</td></tr>
 <tr><td style="padding:12px 28px 24px;color:#9C9289;font-size:12px">Cifras de Amazon y nuestro trabajo en tu cuenta. ${semanal ? 'Cada quince días llega el informe completo.' : 'El informe completo también se puede descargar en PDF desde el enlace.'}</td></tr>
 </table></td></tr></table></body></html>`
@@ -191,7 +193,7 @@ ${enlace ? `<tr><td style="padding:20px 28px 6px"><a href="${esc(enlace)}" style
     ...(trabajo.length ? ['', semanal ? 'El trabajo de esta semana:' : mesNatural ? 'El trabajo del mes:' : 'El trabajo del periodo:', ...trabajo.map((h) => `· ${h.cantidad} ${nombreDe(h).toLowerCase()}: ${h.porque}${!semanal && h.desglose?.length ? ` (${h.desglose.join(' · ')})` : ''}${h.resultado ? `. ${h.resultado}` : ''}`)] : []),
     ...(bloqueSeo ? ['', nFichas === 1 ? 'La ficha que hemos trabajado:' : `Las ${nFichas} fichas que hemos trabajado:`, ...fichasCorreo.map((f) => `· ${f.producto}${f.porque ? `: ${porqueCorto(f.porque)}` : ''}`)] : []),
     ...(d.nota?.texto ? ['', d.nota.titulo || 'Nota de tu gestor', d.nota.texto] : []),
-    ...(enlace ? ['', `Informe completo: ${enlace}`] : []),
+    ...(enlace ? ['', `Informe completo: ${enlace}`, ...(conAcciones ? [`Las ${entero(d.acciones?.total ?? 0)} acciones de marketing, una a una: ${enlace}#acciones`] : [])] : []),
     '',
     t.firma,
   ].join('\n')
