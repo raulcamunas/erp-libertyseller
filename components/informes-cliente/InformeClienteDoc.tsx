@@ -18,6 +18,7 @@ import {
   mesCorto,
   mesLargo,
   motorDePrecios,
+  ordenDeSecciones,
   periodoEnTexto,
   porcentaje,
   variacion,
@@ -29,6 +30,7 @@ import {
   type FichaTrabajada,
 } from '@/lib/informes-cliente/tipos'
 import { NOMBRE_ACCION, motivoSinGestor } from '@/lib/informes-cliente/acciones'
+import { cifrasDeEstrella } from '@/lib/informes-cliente/calculos'
 
 const ETIQUETAS: Record<string, { clase: string; explica: string }> = {
   'Búsqueda ganada': { clase: 'gana', explica: 'La cuenta se lleva al menos un tercio de las compras de esa búsqueda.' },
@@ -250,20 +252,7 @@ function Etiqueta({ texto }: { texto: string }) {
  * lo que vende sin anuncio y si convierte mejor que el mercado en sus búsquedas. Lo que baja no sale.
  */
 function Estrella({ p, total, etiquetaAnterior }: { p: ProductoInforme; total: number; etiquetaAnterior: string }) {
-  const crece = p.ventasAntes > 0 && p.ventas > p.ventasAntes * 1.03 ? p.ventas / p.ventasAntes - 1 : null
-  const t = p.busquedas
-  const conv = t && t.clics > 0 ? t.compras / t.clics : null
-  const convMercado = t && t.clicsMercado > 0 ? t.comprasMercado / t.clicsMercado : null
-  const datos: Array<[string, string]> = [
-    [entero(p.unidades), p.unidades === 1 ? 'unidad vendida' : 'unidades vendidas'] as [string, string],
-    ...(crece != null ? [[`+${porcentaje(crece, 0)}`, `de ventas frente a ${etiquetaAnterior}`] as [string, string]] : []),
-    ...(p.bsr ? [[`n.º ${entero(p.bsr)}`, p.bsrAntes && p.bsr < p.bsrAntes ? `en su categoría (sube ${entero(p.bsrAntes - p.bsr)} puestos)` : 'en su categoría de Amazon'] as [string, string]] : []),
-    ...(p.valoracion != null && p.valoracion >= 4 && (p.numResenas ?? 0) > 0 ? [[`${p.valoracion.toFixed(1).replace('.', ',')} ★`, `con ${entero(p.numResenas)} ${p.numResenas === 1 ? 'reseña' : 'reseñas'}`] as [string, string]] : []),
-    ...(p.pesoPublicidad != null && p.pesoPublicidad < 0.5 ? [[porcentaje(1 - p.pesoPublicidad, 0), 'de su venta llega sin anuncio'] as [string, string]] : []),
-    ...(conv != null && convMercado != null && convMercado > 0 && conv > convMercado * 1.1
-      ? [[`${(conv / convMercado).toFixed(1).replace('.', ',')}×`, `la conversión media del mercado en sus búsquedas`] as [string, string]]
-      : []),
-  ].slice(0, 4)
+  const datos = cifrasDeEstrella(p, etiquetaAnterior)
   return (
     <div className="lsi-estrella">
       {p.imagen ? <img src={p.imagen} alt="" /> : <span className="lsi-prod-sin" />}
@@ -1453,15 +1442,9 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
       )
     },
   }
-  const ORDEN: Record<Enfoque, Seccion[]> = {
-    marca_propia: ['serie', 'productos', 'trabajo', 'seo', 'publicidad', 'mercado', 'resenas', 'competencia', 'stock', 'buybox', 'rentabilidad', 'acciones'],
-    reventa: ['serie', 'productos', 'trabajo', 'seo', 'buybox', 'stock', 'rentabilidad', 'publicidad', 'mercado', 'resenas', 'competencia', 'acciones'],
-    mixto: ['serie', 'productos', 'trabajo', 'seo', 'publicidad', 'mercado', 'buybox', 'stock', 'rentabilidad', 'resenas', 'competencia', 'acciones'],
-  }
-
-  // El 01 se numera antes que el resto; luego se pintan las secciones que tienen algo que contar
+  // El 01 se numera antes que el resto; luego se pintan las secciones que tienen algo que contar, en el orden del gestor si lo ha cambiado
   const n01 = sig()
-  const bloques = ORDEN[enfoque].filter(ve).flatMap((id) => {
+  const bloques = ordenDeSecciones(enfoque, d.orden).filter(ve).flatMap((id) => {
     const el = SECCION[id]()
     return el ? [{ id, el }] : []
   })

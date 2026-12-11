@@ -2,7 +2,7 @@
  * CÁLCULOS PUROS DEL INFORME AL CLIENTE (se prueban sin base de datos: informes.prueba.ts). Los usa lib/informes-cliente/datos-servidor.ts.
  */
 import type { ResultadoDelCambio } from '@/lib/seo/resultado-cambio'
-import { porcentaje, type BusquedaMercado } from './tipos'
+import { entero, porcentaje, type BusquedaMercado, type ProductoInforme } from './tipos'
 
 const n = (v: unknown) => Number(v ?? 0) || 0
 
@@ -128,3 +128,25 @@ export function textoDelResultadoSeo(r: Pick<ResultadoDelCambio, 'estado' | 'med
   return null
 }
 
+
+/**
+ * LAS CIFRAS DEL PRODUCTO ESTRELLA (informe y correo dicen lo mismo): hasta cuatro, solo las que suman. Las unidades siempre; el crecimiento, el ranking, la nota,
+ * la venta sin anuncio y la conversión frente al mercado solo si lucen (una nota de 3,6 o un 80 % de venta con anuncio no se enseñan).
+ */
+export function cifrasDeEstrella(p: ProductoInforme, etiquetaAnterior: string): Array<[string, string]> {
+  const crece = p.ventasAntes > 0 && p.ventas > p.ventasAntes * 1.03 ? p.ventas / p.ventasAntes - 1 : null
+  const t = p.busquedas
+  const conv = t && t.clics > 0 ? t.compras / t.clics : null
+  const convMercado = t && t.clicsMercado > 0 ? t.comprasMercado / t.clicsMercado : null
+  const datos: Array<[string, string]> = [
+    [entero(p.unidades), p.unidades === 1 ? 'unidad vendida' : 'unidades vendidas'],
+    ...(crece != null ? [[`+${porcentaje(crece, 0)}`, `de ventas frente a ${etiquetaAnterior}`] as [string, string]] : []),
+    ...(p.bsr ? [[`n.º ${entero(p.bsr)}`, p.bsrAntes && p.bsr < p.bsrAntes ? `en su categoría (sube ${entero(p.bsrAntes - p.bsr)} puestos)` : 'en su categoría de Amazon'] as [string, string]] : []),
+    ...(p.valoracion != null && p.valoracion >= 4 && (p.numResenas ?? 0) > 0 ? [[`${p.valoracion.toFixed(1).replace('.', ',')} ★`, `con ${entero(p.numResenas)} ${p.numResenas === 1 ? 'reseña' : 'reseñas'}`] as [string, string]] : []),
+    ...(p.pesoPublicidad != null && p.pesoPublicidad < 0.5 ? [[porcentaje(1 - p.pesoPublicidad, 0), 'de su venta llega sin anuncio'] as [string, string]] : []),
+    ...(conv != null && convMercado != null && convMercado > 0 && conv > convMercado * 1.1
+      ? [[`${(conv / convMercado).toFixed(1).replace('.', ',')}×`, 'la conversión media del mercado en sus búsquedas'] as [string, string]]
+      : []),
+  ]
+  return datos.slice(0, 4)
+}

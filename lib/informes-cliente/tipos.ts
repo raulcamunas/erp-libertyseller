@@ -422,8 +422,10 @@ export interface InformeCliente {
 
   fuentes: Array<{ dato: string; fuente: string }>
 
-  /** Lo que añade el gestor al editar (ver `aplicarEdiciones`): secciones que se quitan y su nota. No viene del motor */
+  /** Lo que añade el gestor al editar (ver `aplicarEdiciones`): secciones que se quitan, su orden y su nota. No viene del motor */
   ocultas?: Seccion[]
+  /** El orden de las secciones que ha elegido el gestor arrastrándolas (11 dic 2026). Sin él, `ORDEN_SECCIONES` de su enfoque */
+  orden?: Seccion[]
   nota?: { titulo: string; texto: string } | null
 }
 
@@ -438,6 +440,21 @@ export interface InformeCliente {
  * El gestor, además, puede quitar cualquiera en un informe concreto (`Ediciones.ocultas`).
  */
 export type Seccion = 'serie' | 'productos' | 'trabajo' | 'seo' | 'acciones' | 'publicidad' | 'mercado' | 'resenas' | 'competencia' | 'buybox' | 'stock' | 'rentabilidad'
+
+/** El orden de las secciones de cada enfoque (el gestor lo puede cambiar en un informe arrastrándolas: `Ediciones.orden`) */
+export const ORDEN_SECCIONES: Record<Enfoque, Seccion[]> = {
+  marca_propia: ['serie', 'productos', 'trabajo', 'seo', 'publicidad', 'mercado', 'resenas', 'competencia', 'stock', 'buybox', 'rentabilidad', 'acciones'],
+  reventa: ['serie', 'productos', 'trabajo', 'seo', 'buybox', 'stock', 'rentabilidad', 'publicidad', 'mercado', 'resenas', 'competencia', 'acciones'],
+  mixto: ['serie', 'productos', 'trabajo', 'seo', 'publicidad', 'mercado', 'buybox', 'stock', 'rentabilidad', 'resenas', 'competencia', 'acciones'],
+}
+
+/** PURO. El orden en que salen las secciones: el del gestor y, detrás, las que no ha colocado, en el orden de siempre */
+export function ordenDeSecciones(enfoque: Enfoque, orden?: readonly Seccion[] | null): Seccion[] {
+  const base = ORDEN_SECCIONES[enfoque]
+  if (!orden?.length) return base
+  const elegidas = orden.filter((s, i) => base.includes(s) && orden.indexOf(s) === i)
+  return [...elegidas, ...base.filter((s) => !elegidas.includes(s))]
+}
 
 const TODOS_LOS_TIPOS: readonly TipoInforme[] = ['semanal', 'quincenal', 'mensual']
 const TODOS_LOS_ENFOQUES: readonly Enfoque[] = ['marca_propia', 'reventa', 'mixto']
@@ -512,6 +529,8 @@ export interface Ediciones {
   /** «Cómo ha ido» entero, en el orden que quiere. null = el del motor */
   puntos?: string[] | null
   ocultas?: Seccion[]
+  /** El orden de las secciones (arrastrándolas en el editor). null = el de siempre */
+  orden?: Seccion[] | null
   /** Por clave de cada tarjeta de «El trabajo del periodo» */
   trabajo?: Record<string, { titulo?: string; porque?: string; resultado?: string | null; oculto?: boolean }>
   extra?: TrabajoExtra[]
@@ -538,6 +557,10 @@ export function limpiarEdiciones(e: unknown): Ediciones {
   if (typeof x.titular === 'string' && x.titular.trim()) out.titular = recorta(x.titular.trim(), 300)
   if (Array.isArray(x.puntos)) out.puntos = x.puntos.map((p) => recorta(p, 600).trim()).filter(Boolean).slice(0, 14)
   if (Array.isArray(x.ocultas)) out.ocultas = x.ocultas.filter((s): s is Seccion => SECCIONES.some((k) => k.id === s))
+  if (Array.isArray(x.orden)) {
+    const orden = x.orden.filter((s, i, xs): s is Seccion => SECCIONES.some((k) => k.id === s) && xs.indexOf(s) === i)
+    if (orden.length) out.orden = orden
+  }
   if (x.trabajo && typeof x.trabajo === 'object') {
     out.trabajo = {}
     for (const [k, v] of Object.entries(x.trabajo as Record<string, Record<string, unknown>>).slice(0, 20)) {
@@ -595,6 +618,7 @@ export function aplicarEdiciones(d: InformeCliente, e: Ediciones | null | undefi
     lectura: { ...d.lectura, titular: e.titular?.trim() || d.lectura.titular, puntos },
     trabajo: { ...d.trabajo, hecho: todo, total: todo.reduce((a, h) => a + h.cantidad, 0), tareas },
     ocultas: e.ocultas ?? [],
+    ...(e.orden?.length ? { orden: e.orden } : {}),
     nota: e.nota ?? null,
   }
 }
