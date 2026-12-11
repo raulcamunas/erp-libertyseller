@@ -32,11 +32,11 @@ console.log('\n=== reparto del presupuesto ===')
   ok('suma EXACTAMENTE el total pedido', Math.abs(r.reduce((a, f) => a + f.presupuesto, 0) - 20) < 1e-9, JSON.stringify(r))
   const por = Object.fromEntries(r.map((f) => [f.rol, f.presupuesto]))
   ok('AMPLIA es la que más recibe y ATAQUE la que menos', por['MANUAL AMPLIA'] > por['MANUAL EXACTA / DOMINIO'] && por['ATAQUE ASIN'] < por['AUTO RADAR'], JSON.stringify(por))
-  ok('proporciones del SOP normalizadas a las 4: AMPLIA 41,18 %', r.find((f) => f.rol === 'MANUAL AMPLIA')?.pct === 41.18)
-  ok('presupuesto que no da para 1 por campaña → null', repartoDePresupuesto(3, ROLES_DE_ARRANQUE) === null)
-  ok('con justo 4 € cada una recibe 1', repartoDePresupuesto(4, ROLES_DE_ARRANQUE)?.every((f) => f.presupuesto === 1) === true)
+  ok('proporciones del SOP normalizadas a las 5 (85 puntos): AMPLIA 41,18 %', r.find((f) => f.rol === 'MANUAL AMPLIA')?.pct === 41.18)
+  ok('presupuesto que no da para 1 por campaña → null', repartoDePresupuesto(4, ROLES_DE_ARRANQUE) === null)
+  ok('con justo 5 € cada una recibe 1', repartoDePresupuesto(5, ROLES_DE_ARRANQUE)?.every((f) => f.presupuesto === 1) === true)
   ok('total 0 o sin roles → null', repartoDePresupuesto(0, ROLES_DE_ARRANQUE) === null && repartoDePresupuesto(10, []) === null)
-  for (const total of [4, 5, 7.5, 13.33, 20, 33.3, 100, 250.55]) {
+  for (const total of [5, 7.5, 13.33, 20, 33.3, 100, 250.55]) {
     const x = repartoDePresupuesto(total, ROLES_DE_ARRANQUE)
     ok(`para ${total} la suma cuadra y ninguna baja de 1`, !!x && Math.abs(x.reduce((a, f) => a + f.presupuesto, 0) - total) < 0.005 && x.every((f) => f.presupuesto >= 1), JSON.stringify(x))
   }
@@ -44,13 +44,14 @@ console.log('\n=== reparto del presupuesto ===')
   ok('con las 5, la Exacta se parte en 15 + 10', cinco.find((f) => f.rol === 'MANUAL EXACTA / DOMINIO')!.pct > cinco.find((f) => f.rol === 'MANUAL EXACTA / ESTABILIDAD')!.pct)
 }
 
-console.log('\n=== el plan de 4 campañas ===')
+console.log('\n=== el plan de 5 campañas ===')
 {
   const r = planDeEstructura(producto, { presupuestoDiario: 20, pujaBase: 0.8 })
-  ok('sale ok con 4 campañas', r.ok && r.campanas.length === 4)
+  ok('sale ok con 5 campañas', r.ok && r.campanas.length === 5)
   if (r.ok) {
-    ok('en el orden del embudo', r.campanas.map((c) => c.rol).join(',') === 'AUTO RADAR,MANUAL AMPLIA,MANUAL EXACTA / DOMINIO,ATAQUE ASIN', r.campanas.map((c) => c.rol).join(','))
-    ok('NO incluye ESTABILIDAD el día 1', !r.campanas.some((c) => c.rol === 'MANUAL EXACTA / ESTABILIDAD'))
+    ok('en el orden del embudo', r.campanas.map((c) => c.rol).join(',') === 'AUTO RADAR,MANUAL AMPLIA,MANUAL EXACTA / DOMINIO,MANUAL EXACTA / ESTABILIDAD,ATAQUE ASIN', r.campanas.map((c) => c.rol).join(','))
+    ok('incluye ESTABILIDAD desde el día 1 (si no, la cosecha caía en DOMINIO)', r.campanas.some((c) => c.rol === 'MANUAL EXACTA / ESTABILIDAD'))
+    ok('DOMINIO recibe más que ESTABILIDAD (15 + 10 de la Exacta)', r.campanas.find((c) => c.rol === 'MANUAL EXACTA / DOMINIO')!.presupuestoDiario > r.campanas.find((c) => c.rol === 'MANUAL EXACTA / ESTABILIDAD')!.presupuestoDiario)
     ok('todas con puja dinámica «solo reducir»', r.campanas.every((c) => c.estrategiaPuja === 'LEGACY_FOR_SALES'))
     const auto = r.campanas.find((c) => c.rol === 'AUTO RADAR')!
     ok('la automática es AUTO y las demás MANUAL', auto.targetingType === 'AUTO' && r.campanas.filter((c) => c.rol !== 'AUTO RADAR').every((c) => c.targetingType === 'MANUAL'))
@@ -67,7 +68,9 @@ console.log('\n=== el plan de 4 campañas ===')
 
 console.log('\n=== lo que se rechaza ANTES de tocar la cuenta ===')
 {
-  ok('presupuesto de 3 para 4 campañas', !planDeEstructura(producto, { presupuestoDiario: 3, pujaBase: 0.8 }).ok)
+  ok('presupuesto de 4 para 5 campañas', !planDeEstructura(producto, { presupuestoDiario: 4, pujaBase: 0.8 }).ok)
+  const soloDos = planDeEstructura(producto, { presupuestoDiario: 20, pujaBase: 0.8, roles: ['MANUAL EXACTA / DOMINIO', 'MANUAL EXACTA / ESTABILIDAD'], repartoEntre: ROLES_DE_ARRANQUE })
+  ok('se pueden pedir solo algunas (DOMINIO y ESTABILIDAD) con el reparto de la estructura entera', soloDos.ok && soloDos.campanas.length === 2 && soloDos.campanas.reduce((a, c) => a + c.presupuestoDiario, 0) < 20)
   ok('puja por debajo del mínimo de Amazon', !planDeEstructura(producto, { presupuestoDiario: 20, pujaBase: 0.01 }).ok)
   ok('resumen con «|»', !planDeEstructura({ ...producto, resumen: 'A | B' }, { presupuestoDiario: 20, pujaBase: 0.8 }).ok)
   ok('falta el SKU', !planDeEstructura({ ...producto, sku: ' ' }, { presupuestoDiario: 20, pujaBase: 0.8 }).ok)
@@ -103,12 +106,12 @@ console.log('\n=== qué le falta a un producto ===')
     { nombre: 'B0DVVNHWZM | FIGURAS | RESINA | ATAQUE ASIN', estado: 'ARCHIVED', presupuesto: 1 },
     { nombre: 'B0OTROASIN | X | Y | ATAQUE ASIN', estado: 'ENABLED', presupuesto: 1 },
   ])
-  ok('le falta Ataque ASIN (la archivada no cuenta, la de otro producto tampoco)', d.faltan.length === 1 && d.faltan[0] === 'ATAQUE ASIN', d.faltan.join(','))
+  ok('le faltan Estabilidad y Ataque ASIN (la archivada no cuenta, la de otro producto tampoco)', d.faltan.join(',') === 'MANUAL EXACTA / ESTABILIDAD,ATAQUE ASIN', d.faltan.join(','))
   ok('ve sus 3 campañas', d.existentes.length === 3)
-  ok('presupuesto de la estructura entera deducido de lo que ya tiene (8,4 € en 75 de 85 puntos ≈ 9,52)', d.presupuestoTotalSugerido === 9.52, String(d.presupuestoTotalSugerido))
+  ok('presupuesto de la estructura entera deducido de lo que ya tiene (8,4 € en 65 de 85 puntos ≈ 10,98)', d.presupuestoTotalSugerido === 10.98, String(d.presupuestoTotalSugerido))
   const nada = diagnosticoDeProducto('B0DVVNHWZM', [])
-  ok('sin campañas: faltan las 4 y no hay presupuesto que deducir', nada.faltan.length === 4 && nada.presupuestoTotalSugerido === null)
-  const completo = diagnosticoDeProducto('B0DVVNHWZM', ['AUTO RADAR', 'MANUAL AMPLIA', 'MANUAL EXACTA / DOMINIO', 'ATAQUE ASIN'].map((e) => ({ nombre: `B0DVVNHWZM | A | B | ${e}`, estado: 'ENABLED', presupuesto: 1 })))
+  ok('sin campañas: faltan las 5 y no hay presupuesto que deducir', nada.faltan.length === 5 && nada.presupuestoTotalSugerido === null)
+  const completo = diagnosticoDeProducto('B0DVVNHWZM', ['AUTO RADAR', 'MANUAL AMPLIA', 'MANUAL EXACTA / DOMINIO', 'MANUAL EXACTA / ESTABILIDAD', 'ATAQUE ASIN'].map((e) => ({ nombre: `B0DVVNHWZM | A | B | ${e}`, estado: 'ENABLED', presupuesto: 1 })))
   ok('completo: no falta nada', completo.faltan.length === 0)
   const alias = diagnosticoDeProducto('B0DVVNHWZM', [{ nombre: 'B0DVVNHWZM | A | B | EXACTA ASIN', estado: 'ENABLED', presupuesto: 1 }, { nombre: 'B0DVVNHWZM | A | B | AUTO', estado: 'ENABLED', presupuesto: 1 }])
   ok('reconoce las nomenclaturas alternativas (EXACTA ASIN = Ataque, AUTO = Auto radar)', !alias.faltan.includes('ATAQUE ASIN') && !alias.faltan.includes('AUTO RADAR'), alias.faltan.join(','))

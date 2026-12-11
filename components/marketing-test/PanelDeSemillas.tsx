@@ -16,7 +16,7 @@ const FUENTE: Record<Semilla['fuente'], string> = { terminos: 'Tus términos', b
 /**
  * CON QUÉ ARRANCAN LAS CAMPAÑAS DE UN PRODUCTO: palabras de frase y exactas, productos a atacar y negativas (lib/ads/semillas.ts). Lo propone el ERP con los
  * datos de la cuenta y, si se suben, con los CSV de Helium 10 (Cerebro lo clasifica la IA leyendo la ficha). Se revisa, se desmarca lo que no convenza y se aplica
- * en las 4 campañas de la estructura del producto. Va antes de activar las campañas: las negativas, sobre todo.
+ * en las campañas de la estructura del producto. Va antes de activar las campañas: las negativas, sobre todo.
  */
 export function PanelDeSemillas({ perfilId, productoId, pujaBase, moneda }: { perfilId: string; productoId: string; pujaBase: number; moneda: string | null }) {
   const [cerebro, setCerebro] = useState<{ nombre: string; filas: FilaCerebro[] } | null>(null)

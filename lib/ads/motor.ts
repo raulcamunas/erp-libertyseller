@@ -86,6 +86,7 @@ import {
   pujasDelMotorACaducar,
   resultadoDeComprobarColumna,
   rutaDeReservaColgada,
+  sumarPorCampana,
   valorSigueIgual,
   type CacheDeColumna,
   type CreadoDeCosecha,
@@ -93,6 +94,7 @@ import {
   type PropuestaNueva,
 } from './motor-calculo'
 import { asinDeCampana } from './productos-agrupar'
+import { completarDominio } from './dominio'
 import { esAsin, normalizarTexto, palabrasDe, partesDeNombre, type ObjetivosParaReglas, type TipoDePropuesta } from './reglas'
 import { cambiarEstado, leerEstadoDeSegmentacion } from './segmentaciones'
 import { cvrsDeCuenta, leerUmbrales } from './umbrales-cuenta'
@@ -465,6 +467,8 @@ export interface ResumenDeGeneracion {
   caducadas: number
   /** Lo que no se ha podido hacer en esta pasada (p. ej. cosechar sin la lista entera de segmentaciones) */
   avisos?: string[]
+  /** DOMINIO (dominio.ts): cosechas redirigidas a DOMINIO y subidas nuevas a DOMINIO de esta pasada */
+  dominio?: { anadidas: number; redirigidas: number }
 }
 
 /** Los términos y la ficha → propuestas nuevas, guardadas como pendientes. No toca Amazon salvo para LEER las campañas y sus grupos */
@@ -559,8 +563,32 @@ export async function generarPropuestas(cuenta: CuentaParaSincronizar): Promise<
     estimados,
   })
 
-  // Sin la lista entera de lo que ya está en los destinos, esta pasada no cosecha (se volverá a proponer en la siguiente)
-  const nuevasDelPlan = existentes ? plan.nuevas : plan.nuevas.filter((n) => n.tipo !== 'promover')
+  // DOMINIO = las 5 búsquedas que más venden del producto (dominio.ts): las cosechas de una de ellas se redirigen ahí y las que no tienen cosecha hoy se añaden.
+  // Sin la lista entera de lo que ya está en los destinos, esta pasada no cosecha (se volverá a proponer en la siguiente), y DOMINIO tampoco
+  let dominio: { anadidas: number; redirigidas: number } | null = null
+  let nuevasDelPlan: PropuestaNueva[] = plan.nuevas.filter((n) => n.tipo !== 'promover')
+  if (existentes) {
+    const nombreDe = new Map(campanas.map((c) => [c.campaignId, c.nombre]))
+    const tiene = (asin: string, rol: Rol, termino: string) => {
+      const t = normalizarTexto(termino)
+      return (campanasDeRol.get(`${asin}|${rol}`) ?? []).find((id) => existentes?.get(id)?.has(t)) ?? null
+    }
+    const d = completarDominio(plan.nuevas, sumarPorCampana(terminos), {
+      umbrales: { comprasParaExacta: ficha.comprasParaExacta, clicsMinimosNegativizar: ficha.clicsMinimosNegativizar, muestraMinimaClics: ficha.muestraMinimaClics },
+      estimados,
+      objetivos,
+      dominio: (asin) => elegirDestino(porAsinYRol, asin, 'MANUAL EXACTA / DOMINIO'),
+      enDominio: (asin, termino) => tiene(asin, 'MANUAL EXACTA / DOMINIO', termino) != null,
+      exactaQueLoTiene: (asin, termino) => {
+        const id = tiene(asin, 'MANUAL EXACTA / ESTABILIDAD', termino)
+        return id ? { campaignId: id, nombre: nombreDe.get(id) ?? '' } : null
+      },
+      yaHay: (campaignId, termino, tipo) => yaHay.has(`${campaignId}|${termino.trim().toLowerCase()}|${tipo}`),
+      cvrDe: (campaignId, asin) => cvrs.de(campaignId, asin).cvr,
+    })
+    nuevasDelPlan = d.nuevas
+    dominio = { anadidas: d.anadidas, redirigidas: d.redirigidas }
+  }
 
   // Las NEGATIVAS pendientes que ya no tocan con los términos de ahora (el término vende, o hay una cosecha del mismo término en la misma campaña, pendiente o
   // nueva): se caducan. Si no, se aplicarían con métricas de hasta 14 días y la negativa iría antes que la cosecha
@@ -628,7 +656,7 @@ export async function generarPropuestas(cuenta: CuentaParaSincronizar): Promise<
       else if (e1.code !== '23505') throw e1 // 23505 = ya había una pendiente igual: no es un error
     }
   }
-  return { nuevas, repetidas: plan.repetidas + plan.yaCosechadas, evaluados: plan.evaluados, sinObjetivo: plan.sinObjetivo, caducadas: (caducadas?.length ?? 0) + caducadasNeg, ...(avisos.length ? { avisos } : {}) }
+  return { nuevas, repetidas: plan.repetidas + plan.yaCosechadas, evaluados: plan.evaluados, sinObjetivo: plan.sinObjetivo, caducadas: (caducadas?.length ?? 0) + caducadasNeg, ...(avisos.length ? { avisos } : {}), ...(dominio ? { dominio } : {}) }
 }
 
 /* ------------------------------------------------------------------ */

@@ -214,10 +214,10 @@ export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; mone
             (() => {
               const conHueco = faltan.productos.filter((f) => f.faltan.length > 0)
               const listos = conHueco.filter((f) => plan(f).ok)
-              if (conHueco.length === 0) return <p className={`${TIPO.s} ${TEXTO.t2}`}>Todos los productos activos tienen las 4 campañas (Automática, Amplia, Exacta dominio y Ataque ASIN).</p>
+              if (conHueco.length === 0) return <p className={`${TIPO.s} ${TEXTO.t2}`}>Todos los productos activos tienen las 5 campañas (Automática, Amplia, Exacta dominio, Exacta estabilidad y Ataque ASIN).</p>
               return (
                 <>
-                  <p className={`${TIPO.s} ${TEXTO.t3}`}>Se compara cada producto con la estructura de 4 campañas, reconociendo las que ya tiene aunque se llamen de otra forma. Se crean ACTIVAS y, con ellas, el agente ya tiene a dónde promover.</p>
+                  <p className={`${TIPO.s} ${TEXTO.t3}`}>Se compara cada producto con la estructura de 5 campañas, reconociendo las que ya tiene aunque se llamen de otra forma. Se crean ACTIVAS y, con ellas, el agente ya tiene a dónde promover.</p>
                   <ul className="flex flex-col divide-y divide-[var(--linea,rgba(255,255,255,0.08))]">
                     {conHueco.map((f) => {
                       const pl = plan(f)
@@ -226,7 +226,7 @@ export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; mone
                           <div className="min-w-0">
                             <div className={`${TIPO.m} ${TEXTO.t1}`}>{f.resumen} <span className={TEXTO.t3}>· {f.asin}</span></div>
                             <div className={`${TIPO.s} ${TEXTO.t2}`}>
-                              Falta{f.faltan.length === 1 ? '' : 'n'}: <strong>{f.faltan.map((r) => (r === 'MANUAL EXACTA / DOMINIO' ? 'Exacta dominio' : r === 'MANUAL AMPLIA' ? 'Amplia' : r === 'AUTO RADAR' ? 'Automática' : 'Ataque ASIN')).join(' · ')}</strong>
+                              Falta{f.faltan.length === 1 ? '' : 'n'}: <strong>{f.faltan.map((r) => (r === 'MANUAL EXACTA / DOMINIO' ? 'Exacta dominio' : r === 'MANUAL EXACTA / ESTABILIDAD' ? 'Exacta estabilidad' : r === 'MANUAL AMPLIA' ? 'Amplia' : r === 'AUTO RADAR' ? 'Automática' : 'Ataque ASIN')).join(' · ')}</strong>
                               {f.existentes.length > 0 && <span className={TEXTO.t3}> · ya tiene {f.existentes.length}</span>}
                             </div>
                             {!pl.ok && <div className={`${TIPO.s} ${TEXTO.t3}`}>{pl.motivo}</div>}
@@ -272,7 +272,7 @@ export function PestanaCrear({ perfilId, moneda, irA }: { perfilId: string; mone
             <div className={CAMPO.contenedor}>
               <label className={CAMPO.etiqueta} htmlFor="c-pres">Presupuesto diario total del producto ({moneda ?? '€'})</label>
               <input id="c-pres" inputMode="decimal" value={presupuesto} onChange={(e) => { setPresupuesto(e.target.value); setVista(null) }} className={`${CAMPO.input} ${CAMPO.numero}`} placeholder="20" />
-              <p className={CAMPO.nota}>Se reparte entre las 4 campañas según el SOP (Amplia 35 · Exacta 25 · Auto 15 · Ataque 10, normalizado).{ficha.presupuestoMensual ? ` Mensual de la ficha: ${fmt(ficha.presupuestoMensual)} (≈ ${fmt(ficha.presupuestoMensual / 30.4)} al día entre todos los productos).` : ''}</p>
+              <p className={CAMPO.nota}>Se reparte entre las 5 campañas según el SOP (Amplia 35 · Auto 15 · Exacta dominio 15 · Exacta estabilidad 10 · Ataque 10, normalizado).{ficha.presupuestoMensual ? ` Mensual de la ficha: ${fmt(ficha.presupuestoMensual)} (≈ ${fmt(ficha.presupuestoMensual / 30.4)} al día entre todos los productos).` : ''}</p>
             </div>
             <div className={CAMPO.contenedor}>
               <label className={CAMPO.etiqueta} htmlFor="c-puja">Puja base ({moneda ?? '€'})</label>

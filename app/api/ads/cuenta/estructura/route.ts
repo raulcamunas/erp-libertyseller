@@ -4,11 +4,15 @@ import { UUID, fail } from '@/lib/amazon/api'
 import { productoDeCuenta, productosDeCuenta } from '@/lib/ads/cuenta'
 import { crear, faltantesDeCuenta, previsualizar } from '@/lib/ads/crear-estructura'
 import { abrirCuenta, errorDeRuta } from '@/lib/ads/ruta'
+import { ROLES, ROLES_DE_ARRANQUE, type Rol } from '@/lib/ads/estructura'
 
 /**
- * CREAR LA ESTRUCTURA DE 4 CAMPAÑAS DE UN PRODUCTO. Solo administradores. ESCRIBE en la cuenta del cliente.
+ * CREAR LA ESTRUCTURA DE 5 CAMPAÑAS DE UN PRODUCTO. Solo administradores. ESCRIBE en la cuenta del cliente.
  *
- *   POST {perfilId, productoId, presupuestoDiario, pujaBase, accion: 'previsualizar' | 'crear' | 'faltan'}
+ *   POST {perfilId, productoId, presupuestoDiario, pujaBase, accion: 'previsualizar' | 'crear' | 'faltan', roles?}
+ *
+ * `roles` (opcional): solo esas campañas de la estructura (p. ej. DOMINIO y ESTABILIDAD en un producto que ya tiene las demás). El presupuesto se reparte como si fuera
+ * la estructura entera: `presupuestoDiario` es el total del producto y a cada una le toca su parte.
  *
  * «previsualizar» solo lee (las campañas que ya hay) y devuelve el plan; «crear» lo ejecuta y deja las campañas PAUSADAS. Pausadas y sin keywords: no gastan nada hasta que alguien las active.
  */
@@ -32,7 +36,12 @@ export async function POST(request: NextRequest) {
     const presupuestoDiario = Number(body.presupuestoDiario)
     const pujaBase = Number(body.pujaBase)
     if (!Number.isFinite(presupuestoDiario) || !Number.isFinite(pujaBase)) return fail(400, 'Faltan el presupuesto diario o la puja base.')
-    const opciones = { presupuestoDiario, pujaBase }
+    let roles: Rol[] | undefined
+    if (body.roles !== undefined) {
+      if (!Array.isArray(body.roles) || body.roles.length === 0 || !body.roles.every((r) => typeof r === 'string' && (ROLES as readonly string[]).includes(r))) return fail(400, 'Papeles de campaña no válidos.')
+      roles = ROLES.filter((r) => (body.roles as string[]).includes(r))
+    }
+    const opciones = roles ? { presupuestoDiario, pujaBase, roles, repartoEntre: ROLES_DE_ARRANQUE } : { presupuestoDiario, pujaBase }
 
     if (body.accion === 'previsualizar') {
       const r = await previsualizar(a.cuenta, producto, opciones)

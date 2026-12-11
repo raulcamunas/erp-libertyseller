@@ -17,7 +17,7 @@ import { panelPpc } from '@/lib/ads/panel-clientes'
  *
  *   · Ficha de cuenta   los parámetros del SOP que se firman una vez por cuenta.
  *   · Productos         los que se anuncian, con su coste: de ahí sale el ACoS de equilibrio.
- *   · Crear campañas    a un clic, la estructura de 4 campañas con la nomenclatura del SOP (nacen PAUSADAS).
+ *   · Crear campañas    a un clic, la estructura de 5 campañas con la nomenclatura del SOP (nacen PAUSADAS).
  *   · Log de cambios    todo lo que se crea o se cambia en la cuenta, con valor anterior, valor nuevo y motivo.
  *
  * ESCRIBE en las cuentas de publicidad de los clientes. Desde el 14 nov 2026 la usan también los administrativos que llevan cuentas, con su casilla (lib/cuentas/acceso.ts): aquí, en middleware.ts y en cada ruta de /api/ads/cuenta.

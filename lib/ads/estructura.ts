@@ -9,11 +9,12 @@
  *
  *   AUTO RADAR                    descubre       no se apaga nunca
  *   MANUAL AMPLIA                 amplifica      solo entra lo que venga de un dato de la Automática
- *   MANUAL EXACTA / DOMINIO       gana posición  las 4-5 keywords de mayor impacto, pujas agresivas
- *   MANUAL EXACTA / ESTABILIDAD   sostiene       el resto con historial: NO se crea el día 1 (no hay historial)
+ *   MANUAL EXACTA / DOMINIO       gana posición  las 5 búsquedas que más venden del producto (lib/ads/dominio.ts las mantiene), pujas agresivas
+ *   MANUAL EXACTA / ESTABILIDAD   sostiene       lo que la cosecha trae y no está entre esas 5, pujas moderadas
  *   ATAQUE ASIN                   ocupa fichas   en paralelo al embudo
  *
- * El botón crea las CUATRO que tienen sentido el primer día. ESTABILIDAD nace cuando haya keywords con historial que consolidar.
+ * El botón crea las CINCO desde el primer día (Raúl, 11 dic 2026). Antes ESTABILIDAD se dejaba para cuando hubiera historial, pero nada la creaba después y la
+ * cosecha, sin ella, caía en DOMINIO: de las 33 cosechas aplicadas hasta entonces, 22 acabaron en DOMINIO con la puja agresiva que es solo para las 5 primeras.
  *
  *
  * ============ NOMBRES: «ASIN | SKU | RESUMEN TÍTULO | ESTRATEGIA» ============
@@ -32,8 +33,8 @@ import { partesDeNombre } from './reglas'
 export const ROLES = ['AUTO RADAR', 'MANUAL AMPLIA', 'MANUAL EXACTA / DOMINIO', 'MANUAL EXACTA / ESTABILIDAD', 'ATAQUE ASIN'] as const
 export type Rol = (typeof ROLES)[number]
 
-/** Las que crea el botón el primer día */
-export const ROLES_DE_ARRANQUE: readonly Rol[] = ['AUTO RADAR', 'MANUAL AMPLIA', 'MANUAL EXACTA / DOMINIO', 'ATAQUE ASIN']
+/** Las que crea el botón el primer día: las cinco */
+export const ROLES_DE_ARRANQUE: readonly Rol[] = ROLES
 
 /** El máximo que admite Amazon para el nombre de una campaña */
 export const LARGO_MAXIMO_NOMBRE = 128
@@ -226,7 +227,7 @@ export function planDeEstructura(producto: ProductoParaEstructura, opciones: Opc
           topBusquedasPct: 15,
           grupo: 'DOMINIO',
           targetsAuto: null,
-          nota: 'Para las 4-5 keywords de mayor impacto, con pujas agresivas (+20 %, valor de arranque) y Top of Search al 15 % (el SOP pide 10-20 %). Nace vacía: nada entra sin historial.',
+          nota: 'Para las 5 búsquedas que más venden del producto, con pujas agresivas (+20 %, valor de arranque) y Top of Search al 15 % (el SOP pide 10-20 %). Nace vacía: entran las que el motor sube (o las semillas exactas de día 1).',
         })
         break
       case 'MANUAL EXACTA / ESTABILIDAD':
@@ -237,7 +238,7 @@ export function planDeEstructura(producto: ProductoParaEstructura, opciones: Opc
           topBusquedasPct: 0,
           grupo: 'ESTABILIDAD',
           targetsAuto: null,
-          nota: 'Para sostener lo que ya funciona, con pujas moderadas (−10 %, valor de arranque) y Top of Search 0 %.',
+          nota: 'Para sostener lo que ya funciona: aquí cae la cosecha de la Automática y la Amplia, con pujas moderadas (−10 %, valor de arranque) y Top of Search 0 %. Nace vacía.',
         })
         break
       case 'ATAQUE ASIN':
@@ -277,15 +278,15 @@ export interface CampanaParaDiagnostico {
 
 export interface DiagnosticoDeProducto {
   existentes: Array<{ rol: Rol; nombre: string; estado: string; presupuesto: number | null }>
-  /** De las 4 de arranque, las que no tiene (en el orden del embudo) */
+  /** De las 5 de arranque, las que no tiene (en el orden del embudo) */
   faltan: Rol[]
   /** El presupuesto diario que tendría la estructura entera, deducido de lo que ya gasta cada campaña según su peso en el SOP. null si no hay con qué deducirlo (ninguna campaña con presupuesto) */
   presupuestoTotalSugerido: number | null
 }
 
 /**
- * QUÉ LE FALTA A UN PRODUCTO. PURO. Mira las campañas de la cuenta que llevan su ASIN en la nomenclatura (las archivadas no cuentan) y compara con las 4 de arranque. El presupuesto sugerido para las
- * que faltan sale de proporción: si lo que ya tiene (p. ej. AMPLIA + EXACTA = 60 de 85 puntos) suma 5,40 €/día, la estructura entera sería 5,40 × 85 / 60 y a cada nueva le toca su parte (mínimo 1).
+ * QUÉ LE FALTA A UN PRODUCTO. PURO. Mira las campañas de la cuenta que llevan su ASIN en la nomenclatura (las archivadas no cuentan) y compara con las 5 de arranque. El presupuesto sugerido para las
+ * que faltan sale de proporción: si lo que ya tiene (p. ej. AMPLIA + DOMINIO = 50 de 85 puntos) suma 5,40 €/día, la estructura entera sería 5,40 × 85 / 50 y a cada nueva le toca su parte (mínimo 1).
  */
 export function diagnosticoDeProducto(asin: string, campanas: readonly CampanaParaDiagnostico[]): DiagnosticoDeProducto {
   const a = asin.trim().toUpperCase()
