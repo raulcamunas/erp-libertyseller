@@ -10,7 +10,7 @@
  * Recibe el informe YA EDITADO (aplicarEdiciones), así el correo dice lo mismo que el informe.
  */
 import { cifrasDeEstrella } from './calculos'
-import { acosDe, entero, euros, mesLargo, periodoEnTexto, porcentaje, TITULO, variacion, type InformeCliente, type Seccion, type TextosDelCorreo } from './tipos'
+import { entero, euros, mesLargo, periodoEnTexto, porcentaje, TITULO, variacion, type InformeCliente, type Seccion, type TextosDelCorreo } from './tipos'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const parrafos = (t: string) =>
@@ -59,14 +59,12 @@ export function correoDelInforme(d: InformeCliente, enlace: string | null, t: Pi
   const vs = frenteA(d)
   const semanal = d.tipo === 'semanal'
   const periodo = periodoEnTexto(d.desde, d.hasta)
-  const ac = (p: typeof pa) => (acosDe(p) != null ? acosDe(p)! * 100 : null)
   // La parte de la venta que NO llega por un clic de anuncio (sin anuncios no se cuenta: sería un 100 % que no dice nada)
   const org = (x: typeof a) => (x.ventas > 0 && x.ventasPublicidad > 0 ? 1 - x.ventasPublicidad / x.ventas : null)
   // Las ventas siempre; las otras tres, primero las que mejoran (de más a menos) y luego las de siempre, en este orden
   const pool: Array<{ k: string; valor: string; a: number | null; b: number | null; f: (n: number) => string; menor?: boolean }> = [
     { k: 'Unidades', valor: entero(a.unidades), a: a.unidades, b: b.unidades, f: entero },
     { k: 'Ventas por anuncio', valor: euros(pa.ventas), a: pa.ventas, b: pb.ventas, f: (x) => euros(x) },
-    { k: 'Coste por cada 100 € vendidos con anuncio', valor: pa.ventas > 0 ? euros(ac(pa)) : '—', a: ac(pa), b: ac(pb), f: (x) => euros(x), menor: true },
     { k: 'Inversión en publicidad', valor: euros(pa.gasto), a: pa.gasto, b: pb.gasto, f: (x) => euros(x), menor: true },
     { k: 'Pedidos', valor: entero(a.pedidos), a: a.pedidos, b: b.pedidos, f: entero },
     { k: 'Ticket medio', valor: euros(a.ticketMedio, 2), a: a.ticketMedio, b: b.ticketMedio, f: (x) => euros(x, 2) },

@@ -10,7 +10,6 @@
 import type { ReactNode } from 'react'
 import {
   TITULO,
-  acosDe,
   diasEspeciales,
   entero,
   euros,
@@ -392,10 +391,6 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
   const K: Record<string, ElementoKpi> = {
     ventas: { id: 'ventas', el: <Kpi hero etiqueta="Ventas totales" valor={euros(a.ventas)} nota={<Delta actual={a.ventas} anterior={b.ventas} etiqueta={etiquetaAnterior} formato={(x) => euros(x)} alternativa={d.lectura.destacadoMes ? capital(d.lectura.destacadoMes.replace(/^el /, '')) : null} />} /> },
     unidades: { id: 'unidades', el: <Kpi etiqueta="Unidades" valor={entero(a.unidades)} nota={<Delta actual={a.unidades} anterior={b.unidades} etiqueta={etiquetaAnterior} formato={entero} />} /> },
-    pub100:
-      a.publicidad > 0 && a.tacos != null
-        ? { id: 'pub100', el: <Kpi etiqueta="Publicidad por cada 100 € de venta total" valor={euros(a.tacos * 100, 2)} nota={<Delta actual={a.tacos * 100} anterior={b.tacos != null ? b.tacos * 100 : null} etiqueta={etiquetaAnterior} formato={(x) => euros(x, 2)} menorEsMejor />} /> }
-        : null,
     estrella: estrella ? { id: 'estrella', el: <Kpi etiqueta="Producto estrella" valor={euros(estrella.ventas)} nota={<span className="lsi-delta">{corto(estrella.nombre, 38)}</span>} /> } : null,
     // Beneficio, margen y ROI solo cuando suman (lo que resta no se destaca: se omite, nunca se maquilla la cifra)
     beneficio: a.beneficio != null && a.beneficio > 0 ? { id: 'beneficio', el: <Kpi etiqueta="Beneficio neto" valor={euros(a.beneficio)} nota={<Delta actual={a.beneficio} anterior={b.beneficio ?? null} etiqueta={etiquetaAnterior} formato={(x) => euros(x)} />} /> } : null,
@@ -412,11 +407,12 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
     conAnuncio: pa.ventas > 0 ? { id: 'conAnuncio', el: <Kpi etiqueta="Vendido con anuncio" valor={euros(pa.ventas)} nota={<Delta actual={pa.ventas} anterior={pb.ventas} etiqueta={etiquetaAnterior} formato={(x) => euros(x)} />} /> } : null,
   }
   const PRINCIPALES: Record<Enfoque, Record<'corto' | 'largo', string[]>> = {
-    marca_propia: { corto: ['ventas', 'unidades', 'pub100', 'estrella'], largo: ['ventas', 'unidades', 'beneficio', 'pub100', 'organica', 'margen', 'conAnuncio', 'estrella'] },
+    marca_propia: { corto: ['ventas', 'unidades', 'organica', 'estrella'], largo: ['ventas', 'unidades', 'beneficio', 'organica', 'margen', 'conAnuncio', 'estrella', 'pedidos'] },
     reventa: { corto: ['ventas', 'unidades', 'buybox', 'precios'], largo: ['ventas', 'unidades', 'beneficio', 'margen', 'buybox', 'precios', 'roi', 'pedidos'] },
-    mixto: { corto: ['ventas', 'unidades', 'buybox', 'pub100'], largo: ['ventas', 'unidades', 'beneficio', 'margen', 'buybox', 'pub100', 'organica', 'estrella'] },
+    mixto: { corto: ['ventas', 'unidades', 'buybox', 'organica'], largo: ['ventas', 'unidades', 'beneficio', 'margen', 'buybox', 'organica', 'estrella', 'conAnuncio'] },
   }
-  const RELLENO = ['pedidos', 'ticket', 'conAnuncio', 'organica', 'pub100', 'devueltas', 'estrella']
+  // Sin cifras «por cada 100 €» (11 dic 2026, Raúl: «quita eso de 100 €»)
+  const RELLENO = ['pedidos', 'ticket', 'conAnuncio', 'organica', 'devueltas', 'estrella']
   const objetivo = semanal ? 4 : 8
   const kpis: Array<{ id: string; el: ReactNode }> = []
   for (const id of [...PRINCIPALES[enfoque][semanal ? 'corto' : 'largo'], ...RELLENO]) {
@@ -1142,8 +1138,13 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
       )
     },
 
-    publicidad: () =>
-      pa.gasto > 0 && !semanal ? (
+    publicidad: () => {
+      // La tercera cifra (antes el coste por cada 100 € vendidos, fuera el 11 dic 2026): los clics o, si bajan, las veces que se ha visto el anuncio; si bajan las dos, tres tarjetas
+      const alcance = [
+        { etiqueta: 'Clics en los anuncios', a: pa.clics, b: pb.clics },
+        { etiqueta: 'Veces que se ha visto el anuncio', a: pa.impresiones, b: pb.impresiones },
+      ].find((x) => x.a > 0 && (!(x.b > 0) || x.a >= x.b * 0.95))
+      return pa.gasto > 0 && !semanal ? (
         <Seccion
           key="publicidad"
           n={sig()}
@@ -1156,14 +1157,10 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
               : undefined
           }
         >
-          <div className="lsi-kpis">
+          <div className={alcance ? 'lsi-kpis' : 'lsi-kpis lsi-kpis-3'}>
             <Kpi hero etiqueta="Ventas por anuncio" valor={euros(pa.ventas)} nota={<Delta actual={pa.ventas} anterior={pb.ventas} etiqueta={etiquetaAnterior} formato={(x) => euros(x)} />} />
             <Kpi etiqueta="Inversión" valor={euros(pa.gasto)} nota={<Delta actual={pa.gasto} anterior={pb.gasto} etiqueta={etiquetaAnterior} formato={(x) => euros(x)} menorEsMejor />} />
-            <Kpi
-              etiqueta="Coste por cada 100 € vendidos con anuncio"
-              valor={euros((acosDe(pa) ?? 0) * 100)}
-              nota={<Delta actual={acosDe(pa) != null ? acosDe(pa)! * 100 : null} anterior={acosDe(pb) != null ? acosDe(pb)! * 100 : null} etiqueta={etiquetaAnterior} formato={(x) => euros(x)} menorEsMejor />}
-            />
+            {alcance && <Kpi etiqueta={alcance.etiqueta} valor={entero(alcance.a)} nota={<Delta actual={alcance.a} anterior={alcance.b} etiqueta={etiquetaAnterior} formato={entero} />} />}
             <Kpi etiqueta="Pedidos por anuncio" valor={entero(pa.pedidos)} nota={<Delta actual={pa.pedidos} anterior={pb.pedidos} etiqueta={etiquetaAnterior} formato={entero} />} />
           </div>
           {mensual && d.publicidad.porTipo.length > 0 && (
@@ -1174,7 +1171,6 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                   <th className="lsi-num">Inversión</th>
                   <th className="lsi-num">Ventas</th>
                   <th className="lsi-num">Pedidos</th>
-                  <th className="lsi-num" title="Lo invertido por cada 100 € vendidos con anuncio">Coste / 100 € con anuncio</th>
                 </tr>
               </thead>
               <tbody>
@@ -1187,7 +1183,6 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                     <td className="lsi-num">{euros(t.gasto)}</td>
                     <td className="lsi-num lsi-fuerte">{euros(t.ventas)}</td>
                     <td className="lsi-num">{entero(t.pedidos)}</td>
-                    <td className="lsi-num">{t.ventas > 0 ? euros((t.gasto / t.ventas) * 100) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1212,7 +1207,8 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
             </>
           )}
         </Seccion>
-      ) : null,
+      ) : null
+    },
 
     mercado: () => {
       const m = d.mercado
@@ -1619,7 +1615,7 @@ const CSS = `
 .lsi-regla{width:46px;height:3px;background:var(--naranja);border-radius:2px;margin:12px 0 14px}
 .lsi-entradilla{color:var(--gris);margin:0 0 16px;max-width:680px}
 .lsi-h2{font-family:Sora,Inter,sans-serif;font-size:14px;font-weight:600;margin:22px 0 8px}
-.lsi-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:6px 0 4px}
+.lsi-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:6px 0 4px}.lsi-kpis-3{grid-template-columns:repeat(3,1fr)}
 .lsi-kpi{background:var(--soft);border-radius:12px;padding:13px 14px;break-inside:avoid}
 .lsi-kpi-hero{background:var(--negro);color:#fff}.lsi-kpi-hero .lsi-kpi-label{color:#B8AE9F}.lsi-kpi-hero .lsi-kpi-valor{color:var(--naranja)}.lsi-kpi-hero .lsi-delta{color:#D9D2C7}
 .lsi-kpi-label{font-size:11px;color:var(--gris);font-weight:500}

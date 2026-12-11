@@ -8,7 +8,7 @@
  *   · Nada que abra preguntas innecesarias: sin «lo que señalan los datos» ni avisos (se quitaron el 4 dic 2026).
  *   · Sin jerga: ni ACoS, ni TACOS, ni «negativizar», ni nombres de campaña internos.
  */
-import { acosDe, diasEspeciales, entero, euros, fecha, motorDePrecios, porcentaje, variacion, mesLargo, type InformeCliente } from './tipos'
+import { diasEspeciales, entero, euros, fecha, motorDePrecios, porcentaje, variacion, mesLargo, type InformeCliente } from './tipos'
 
 const pctAbs = (v: number | null) => (v == null ? '—' : porcentaje(Math.abs(v), 0))
 const lista = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`)
@@ -131,10 +131,7 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
     const t = /^de /.test(medida.texto) ? `pasa ${medida.texto}` : `${medida.texto.charAt(0).toLowerCase()}${medida.texto.slice(1)}`
     logros.push({ peso: 72, texto: `Tras actualizar la ficha de «${nombre.length > 50 ? `${nombre.slice(0, 49).trim()}…` : nombre}», ${t.replace(/\.?$/, '.')}` })
   }
-  const acA = acosDe(pa)
-  const acB = acosDe(pb)
-  if (acA != null && acB != null && acA < acB * 0.97)
-    logros.push({ peso: 85, texto: `La publicidad es más eficiente: cada 100 € vendidos con anuncio cuestan ${euros(acA * 100)}, frente a ${euros(acB * 100)} ${anteriorTxt}.` })
+  // Sin «cada 100 € vendidos con anuncio cuestan…» (11 dic 2026, Raúl: «quita eso de 100 €»)
   const ganadas = d.mercado?.busquedas.filter((x) => x.etiqueta === 'Búsqueda ganada') ?? []
   if (ganadas.length)
     logros.push({
