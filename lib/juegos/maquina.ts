@@ -5,6 +5,7 @@ import { otro, type Jugador } from './comun'
 import * as DA from './damas'
 import * as D from './domino'
 import * as PK from './poker'
+import * as PO from './poo'
 import * as PU from './pumba'
 
 /**
@@ -572,11 +573,216 @@ const cerebroPoker: Cerebro<PK.Poker> = (p, yo, d, azar) => {
   return { enMs: entre(azar, 1000, 2300), jugada: () => jugadaPoker(p, yo, d, azar) }
 }
 
+// ─── Poo Fighters ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Lo que vale una carta en la mano (para dar o tirar la que menos) */
+const VALOR_POO: Record<PO.Tipo, number> = {
+  papel: 100,
+  diarrea: -60,
+  retortijon: -60,
+  ocupado: 32,
+  estrenimiento: 30,
+  laxante: 28,
+  panal: 24,
+  aguantarse: 22,
+  desatascador: 19,
+  tierra: 19,
+  cola: 17,
+  colaya: 17,
+  olfatear: 15,
+  chivatazo: 14,
+  gemelos: 14,
+  cadena: 14,
+  rollo: 13,
+  fetida: 12,
+  pasame: 12,
+  melopido: 10,
+  apagon: 9,
+  vater: 8,
+  cena: 8,
+  salvaje: 8,
+  manchar: 6,
+  atracon: 2,
+  rockera: 4,
+  ninja: 4,
+  culturista: 4,
+  gafas: 4,
+  princesa: 4,
+}
+
+/** El peligro de robar ahora: la probabilidad de que la de arriba sea una bomba (con lo que sé) y si sería mortal */
+export function peligroPoo(v: PO.VistaPoo): { p: number; mortal: boolean; arriba: PO.Tipo | null } {
+  const arriba = v.conocidas.find((k) => k.pos === 0)?.t ?? null
+  const papel = v.miMano.some((c) => c.t === 'papel')
+  const guardo = v.miMano.some((c) => c.t === 'panal') && !v.miMano.some((c) => c.t === 'diarrea')
+  if (arriba) {
+    const bomba = PO.esBomba(arriba)
+    const mortal = arriba === 'retortijon' ? v.conocidas.some((k) => k.pos === 0 && k.t === 'retortijon') : bomba && !papel && !guardo
+    return { p: bomba ? 1 : 0, mortal, arriba }
+  }
+  const sabidas = v.conocidas.length
+  const bombasSabidas = v.conocidas.filter((k) => PO.esBomba(k.t)).length
+  const p = Math.max(0, v.bombasEnMazo - bombasSabidas) / Math.max(1, v.enMazo - sabidas)
+  return { p, mortal: !papel && !guardo, arriba: null }
+}
+
+const QUITAN_EL_ROBO: readonly PO.Tipo[] = ['laxante', 'estrenimiento', 'aguantarse', 'tierra', 'fetida', 'desatascador']
+
+export function jugadaPoo(p: PO.Poo, yo: Jugador, d: Dificultad, azar: Azar): Record<string, unknown> | null {
+  const v = PO.vistaPoo(p, yo)
+  const f = v.fase
+  const el = otro(yo)
+  const mano = v.miMano
+  const de = (t: PO.Tipo) => mano.filter((c) => c.t === t)
+  const tengo = (t: PO.Tipo) => mano.some((c) => c.t === t)
+  const peor = (cs: readonly PO.CartaVista[]) => mejorPor(cs, (c) => -(c.t ? VALOR_POO[c.t] : 0) + azar() * 0.5)
+  const listo = d !== 'facil'
+  const pel = peligroPoo(v)
+
+  // ── Contestar ──
+  if (f.t === 'aire') {
+    if (f.espera !== yo && !(f.espera === null && f.j !== yo)) return null
+    if (!v.puedoOcupado) return f.espera === yo ? { accion: 'vale' } : null
+    const contraMi = f.j !== yo
+    const viva = f.ocupados.length % 2 === 0
+    // Si la jugada es del otro y sigue viva, ¿me hace daño? Si es mía y la han cortado, ¿me importa?
+    let importancia = 0
+    const j = f.jugada
+    if (j.t === 'pareja' || j.t === 'trio') importancia = tengo('papel') ? 0.85 : 0.45
+    else if (j.t === 'cinco') importancia = 0.3
+    else {
+      const t = j.tipo
+      if (t === 'laxante') importancia = contraMi ? 0.5 + pel.p : 0.7
+      else if (t === 'gemelos') importancia = tengo('gemelos') ? 1 : 0.1
+      else if (t === 'pasame') importancia = tengo('papel') ? 0.6 : 0.3
+      else if (t === 'aguantarse' || t === 'estrenimiento' || t === 'tierra' || t === 'fetida') importancia = contraMi ? (pel.arriba && PO.esBomba(pel.arriba) ? 0.9 : 0.15) : 0.6
+      else if (t === 'melopido') importancia = 0.35
+      else if (t === 'apagon' || t === 'manchar') importancia = 0.2
+      else importancia = 0.12
+    }
+    const quiere = contraMi ? viva : !viva
+    const prob = importancia * segun(d, { facil: 0.35, normal: 0.75, dificil: 1 })
+    if (quiere && azar() < prob) return { accion: 'ocupado' }
+    return f.espera === yo ? { accion: 'vale' } : null
+  }
+  if (f.t === 'explota') return f.j === yo ? { accion: listo || azar() < 0.5 ? 'guardar' : 'papel' } : null
+  if (f.t === 'colocar') {
+    if (f.j !== yo) return null
+    // ¿Quién roba después? Si me quedan turnos, yo: la escondo lejos. Si no, el otro: arriba (o casi)
+    const yoDespues = v.turno === yo && v.turnos > 1
+    if (d === 'facil' || f.que === 'tierra') return { accion: 'colocar', pos: 'azar' }
+    if (yoDespues) return { accion: 'colocar', pos: Math.max(0, v.enMazo - Math.floor(azar() * 3)) }
+    const pos = d === 'dificil' ? (f.que === 'retortijon' ? 0 : azar() < 0.6 ? 0 : 1) : Math.floor(azar() * Math.min(4, v.enMazo + 1))
+    return { accion: 'colocar', pos: Math.min(pos, v.enMazo) }
+  }
+  if (f.t === 'ordenar') {
+    if (f.j !== yo || !f.cartas) return null
+    const cartas = f.cartas
+    if (d === 'facil') return { accion: 'ordenar', ids: [...cartas].sort(() => azar() - 0.5).map((c) => c.id) }
+    const buenas = cartas.filter((c) => !PO.esBomba(c.t))
+    const malas = cartas.filter((c) => PO.esBomba(c.t))
+    // La bomba para el otro: si robo yo ahora, la segunda; si me la puedo saltar (o no es mi turno), la primera
+    const meLaSalto = v.turno !== yo || mano.some((c) => c.t && QUITAN_EL_ROBO.includes(c.t))
+    const orden = meLaSalto ? [...malas, ...buenas] : [...buenas.slice(0, 1), ...malas, ...buenas.slice(1)]
+    return { accion: 'ordenar', ids: orden.map((c) => c.id) }
+  }
+  if (f.t === 'dar') {
+    if (f.de !== yo || !mano.length) return null
+    const diarrea = de('diarrea')[0]
+    if (diarrea && d === 'dificil') return { accion: 'dar', id: diarrea.id }
+    const resto = mano.filter((c) => c.t !== 'diarrea')
+    return { accion: 'dar', id: (resto.length ? peor(resto) : mano[0]).id }
+  }
+  if (f.t === 'eligen') {
+    if (f.faltan[0] !== yo || !mano.length) return null
+    const diarrea = de('diarrea')[0]
+    if (diarrea && listo) return { accion: 'elegir', id: diarrea.id }
+    return { accion: 'elegir', id: (mano.filter((c) => c.t !== 'diarrea').length ? peor(mano.filter((c) => c.t !== 'diarrea')) : mano[0]).id }
+  }
+  if (f.t === 'rebuscar') {
+    if (f.j !== yo) return null
+    const opciones = v.descarteIds.map((id, i) => ({ id, t: v.descarte[i] })).filter((c) => !f.sin.includes(c.id))
+    if (!opciones.length) return null
+    return { accion: 'rebuscar', id: mejorPor(opciones, (c) => VALOR_POO[c.t] + azar()).id }
+  }
+
+  // ── Mi turno ──
+  if (!v.puedoRobar) return null
+  const robar = { accion: 'robar' }
+  const una = (t: PO.Tipo) => ({ accion: 'jugar', ids: [de(t)[0].id] })
+  // A oscuras: si da miedo, prueba suerte con una carta; si no, roba
+  if (v.aCiegas) return mano.length && (pel.p > 0.25 || azar() < 0.2) ? { accion: 'jugar', ids: [alAzar(mano, azar).id] } : robar
+  const riesgo = pel.mortal ? pel.p : pel.p * 0.3
+  const umbral = segun(d, { facil: 0.55, normal: 0.34, dificil: 0.15 })
+  // La normal a veces roba sin pensar
+  if (d === 'normal' && riesgo < 0.6 && azar() < 0.12) return robar
+  const suCartas = v.suMano.length
+
+  // Lo de fastidiar, antes de pensar en robar
+  if (suCartas > 0) {
+    // Trío: pedir papel (o un ¡Ocupado! si ya tengo papel)
+    const porTipo = new Map<PO.Tipo, PO.CartaVista[]>()
+    for (const c of mano) if (c.t && PO.CARTAS[c.t].clase === 'caca') porTipo.set(c.t, [...(porTipo.get(c.t) ?? []), c])
+    const salvajes = de('salvaje')
+    const grupos = [...porTipo.entries()].filter(([t]) => t !== 'salvaje').map(([, cs]) => [...cs, ...salvajes])
+    if (!grupos.length && salvajes.length >= 2) grupos.push(salvajes)
+    const trio = grupos.find((g) => g.length >= 3)
+    const pareja = grupos.find((g) => g.length >= 2)
+    const animo = segun(d, { facil: 0.25, normal: 0.55, dificil: 0.85 })
+    if (trio && listo && azar() < animo) return { accion: 'jugar', ids: trio.slice(0, 3).map((c) => c.id), pide: tengo('papel') && d === 'dificil' ? 'ocupado' : 'papel' }
+    if (pareja && azar() < animo) return { accion: 'jugar', ids: pareja.slice(0, 2).map((c) => c.id) }
+    if (tengo('pasame') && azar() < animo * 0.8) return una('pasame')
+    if (tengo('gemelos') && azar() < animo * 0.6) return una('gemelos')
+    if (tengo('manchar') && azar() < animo * 0.3) return una('manchar')
+    if (tengo('apagon') && azar() < animo * 0.35) return una('apagon')
+  }
+  // Una Diarrea guardada: al mazo con el váter o, mejor, encima del todo con la Cena si luego me la salto
+  if (tengo('diarrea') && listo) {
+    if (tengo('cena') && mano.some((c) => c.t && QUITAN_EL_ROBO.slice(0, 3).includes(c.t))) return una('cena')
+    if (tengo('vater')) return una('vater')
+  }
+  if (tengo('melopido') && pel.p < 0.1 && azar() < 0.5) return una('melopido')
+  if (tengo('atracon') && (d === 'facil' ? azar() < 0.15 : pel.arriba !== null && !PO.esBomba(pel.arriba) && pel.p === 0 && azar() < 0.3)) return una('atracon')
+
+  if (riesgo < umbral && !(d === 'facil' && azar() < 0.15)) return robar
+  // Da miedo: primero mirar, luego librarse
+  const sabeArriba = pel.arriba !== null
+  if (!sabeArriba) {
+    for (const t of ['cola', 'olfatear', 'chivatazo'] as const) if (tengo(t) && (listo || azar() < 0.5)) return una(t)
+  }
+  const bombaArriba = sabeArriba && PO.esBomba(pel.arriba as PO.Tipo)
+  if (bombaArriba && listo) {
+    const abajo = v.conocidas.find((k) => k.pos === v.enMazo - 1)
+    if (tengo('rollo') && !(abajo && PO.esBomba(abajo.t))) return una('rollo')
+    if (tengo('desatascador') && !(abajo && PO.esBomba(abajo.t))) return una('desatascador')
+    if (tengo('tierra')) return una('tierra')
+  }
+  if (tengo('laxante')) return una('laxante')
+  if (v.turnos > 1 && tengo('estrenimiento')) return una('estrenimiento')
+  for (const t of ['aguantarse', 'estrenimiento', 'fetida', 'desatascador', 'tierra'] as const) if (tengo(t) && !(t === 'desatascador' && bombaArriba && v.enMazo === 1)) return una(t)
+  if (bombaArriba && tengo('cadena')) return una('cadena')
+  if (bombaArriba && tengo('rollo')) return una('rollo')
+  return robar
+}
+
+const cerebroPoo: Cerebro<PO.Poo> = (p, yo, d, azar) => {
+  if (p.ganador !== null) return null
+  const f = p.fase
+  // En la ventana del ¡Ocupado! del otro tiene que contestar antes de que se cierre
+  const enVentana = f.t === 'aire' && f.espera === null
+  if (enVentana && f.j === yo) return null
+  const jugada = jugadaPoo(p, yo, d, azar)
+  if (!jugada) return null
+  const [a, b] = enVentana ? segun(d, { facil: [1300, 2100], normal: [800, 1700], dificil: [450, 1000] }) : f.t === 'aire' ? [700, 1500] : [800, 1700]
+  return { enMs: entre(azar, a, b), jugada: () => jugadaPoo(p, yo, d, azar) ?? jugada }
+}
+
 // ─── Para la mesa ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 const CEREBROS: Record<JuegoId, Cerebro<never>> = {
   brisca: cerebroBrisca as Cerebro<never>,
   pumba: cerebroPumba as Cerebro<never>,
+  poo: cerebroPoo as Cerebro<never>,
   poker: cerebroPoker as Cerebro<never>,
   domino: cerebroDomino as Cerebro<never>,
   damas: cerebroDamas as Cerebro<never>,

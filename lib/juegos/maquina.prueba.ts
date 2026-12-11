@@ -1,12 +1,13 @@
 import type { Dificultad, JuegoId } from '@/lib/juegos/catalogo'
 import type { Final, Jugador } from '@/lib/juegos/comun'
-import { decidir, jugadaAjedrez, jugadaBrisca, jugadaDomino, jugadaPoker, jugadaPumba, RITMO } from '@/lib/juegos/maquina'
+import { decidir, jugadaAjedrez, jugadaBrisca, jugadaDomino, jugadaPoker, jugadaPoo, jugadaPumba, RITMO } from '@/lib/juegos/maquina'
 import { REGLAS } from '@/lib/juegos/reglas'
 import type { Partida as Brisca } from '@/lib/juegos/brisca'
 import type { Pumba } from '@/lib/juegos/pumba'
 import type { Poker } from '@/lib/juegos/poker'
 import type { Domino } from '@/lib/juegos/domino'
 import type { Ajedrez } from '@/lib/juegos/ajedrez'
+import type { Poo } from '@/lib/juegos/poo'
 
 let fallos = 0
 let comprobaciones = 0
@@ -54,14 +55,15 @@ function jugar(juego: JuegoId, difs: [Dificultad, Dificultad], n: number, maxPas
     const f = r.final(p)
     if (f) return { final: f, errores, pasos, maxMs, partida: p }
     const paso = r.pasoSolo?.(p)
-    if (paso) {
-      p = paso.paso(p, azar)
-      continue
-    }
     const ds = ([0, 1] as Jugador[]).flatMap((j) => {
       const d = decidir(juego, p, j, difs[j], azar)
       return d ? [{ j, d }] : []
     })
+    // Como en la mesa: el paso solo llega cuando le toca, salvo que alguien juegue antes (el ¡Ocupado! en la ventana del Poo Fighters)
+    if (paso && (juego !== 'poo' || !ds.some((x) => x.d.enMs < paso.enMs))) {
+      p = paso.paso(p, azar)
+      continue
+    }
     if (!ds.length) {
       errores.push(`atascada en el paso ${pasos}`)
       break
@@ -106,7 +108,7 @@ RITMO.busqueda = 0.25
 
 console.log('\n=== la máquina acaba partidas enteras sin jugadas que no valgan ===')
 {
-  const JUEGOS: JuegoId[] = ['brisca', 'pumba', 'domino', 'damas', 'ajedrez', 'poker']
+  const JUEGOS: JuegoId[] = ['brisca', 'pumba', 'poo', 'domino', 'damas', 'ajedrez', 'poker']
   for (const juego of JUEGOS) {
     for (const d of ['facil', 'normal', 'dificil'] as Dificultad[]) {
       const veces = juego === 'ajedrez' || juego === 'damas' || juego === 'poker' ? 1 : 4
@@ -132,6 +134,10 @@ console.log('\n=== la difícil gana a la fácil ===')
   ok(`dominó: gana ${Math.round(d.gana * 100)} % de 30`, d.gana >= 0.55 && !d.errores.length, d.errores.join(' | '))
   const pu = racha('pumba', ['dificil', 'facil'], 40)
   ok(`pumba: gana ${Math.round(pu.gana * 100)} % de 40`, pu.gana >= 0.5 && !pu.errores.length, pu.errores.join(' | '))
+  const poo = racha('poo', ['dificil', 'facil'], 80)
+  ok(`poo fighters: la difícil gana ${Math.round(poo.gana * 100)} % de 80`, poo.gana >= 0.58 && !poo.errores.length, poo.errores.join(' | '))
+  const pon = racha('poo', ['normal', 'facil'], 80, 300)
+  ok(`poo fighters: la normal gana ${Math.round(pon.gana * 100)} % de 80`, pon.gana >= 0.52 && !pon.errores.length, pon.errores.join(' | '))
   const da = racha('damas', ['normal', 'facil'], 4)
   ok(`damas: la normal gana ${Math.round(da.gana * 100)} % de 4`, da.gana >= 0.75 && !da.errores.length, da.errores.join(' | '))
   const aj = racha('ajedrez', ['dificil', 'facil'], 2)
@@ -155,6 +161,14 @@ console.log('\n=== no hace trampas: con lo mismo a la vista, juega lo mismo ==='
   ok(
     'pumba: tampoco',
     (['facil', 'normal', 'dificil'] as Dificultad[]).every((d) => JSON.stringify(jugadaPumba(pu, 0, d, semilla(7))) === JSON.stringify(jugadaPumba(pu2, 0, d, semilla(7)))),
+  )
+  const po = REGLAS.poo.nueva(0, azar, { paquetes: ['retortijones', 'panales', 'pedos'] }) as Poo
+  const po2 = copia(po)
+  const k = po2.mazo.findIndex((c) => c.t !== 'diarrea' && c.t !== 'retortijon')
+  ;[po2.manos[1][0], po2.mazo[k]] = [po2.mazo[k], po2.manos[1][0]]
+  ok(
+    'poo fighters: tampoco',
+    (['facil', 'normal', 'dificil'] as Dificultad[]).every((d) => JSON.stringify(jugadaPoo(po, 0, d, semilla(7))) === JSON.stringify(jugadaPoo(po2, 0, d, semilla(7)))),
   )
   const dm = REGLAS.domino.nueva(0, azar, {}) as Domino
   const dm2 = copia(dm)
@@ -188,9 +202,9 @@ console.log('\n=== lo que tarda ===')
   const ms = Date.now() - t0
   ok(`ajedrez difícil piensa ${ms} ms (menos de 1,6 s)`, ms < 1600)
   t0 = Date.now()
-  for (const juego of ['brisca', 'pumba', 'poker', 'domino', 'damas', 'ajedrez'] as JuegoId[]) decidir(juego, REGLAS[juego].nueva(0, semilla(5), {}), 0, 'dificil', semilla(5))
+  for (const juego of ['brisca', 'pumba', 'poo', 'poker', 'domino', 'damas', 'ajedrez'] as JuegoId[]) decidir(juego, REGLAS[juego].nueva(0, semilla(5), {}), 0, 'dificil', semilla(5))
   const d = Date.now() - t0
-  ok(`decidir (sin calcular la jugada) es instantáneo: ${d} ms para los seis`, d < 50)
+  ok(`decidir (sin calcular la jugada) es instantáneo: ${d} ms para los siete`, d < 50)
   const r = jugar('poker', ['dificil', 'dificil'], 9, 200)
   ok(`póker difícil: la jugada más lenta ${r.maxMs} ms`, r.maxMs < 400)
 }

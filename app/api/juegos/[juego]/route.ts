@@ -11,7 +11,7 @@ export const runtime = 'nodejs'
 usarAlmacen(ALMACEN_SUPABASE)
 
 /**
- * UNA MESA DE LA SALA DE JUEGOS (brisca, pumba, poker, domino, damas, ajedrez). Solo Raúl y Mario; a cualquier otro, 403.
+ * UNA MESA DE LA SALA DE JUEGOS (brisca, pumba, poo, poker, domino, damas, ajedrez). Solo Raúl y Mario; a cualquier otro, 403.
  *   GET  ?v=<versión>  → el estado de la mesa; si ya tienes esa versión, espera a que cambie algo (hasta 20 s)
  *   POST {accion: 'nueva' | 'rendirse' | 'tablas' | 'rechazarTablas' | 'reaccion' | la jugada de cada juego}
  * Con ?maquina=1, la mesa de quien llama contra la máquina (la `nueva` lleva `dificultad`: facil, normal o dificil).

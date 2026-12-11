@@ -5,6 +5,7 @@ import { MesaDeBrisca } from '@/components/juegos/MesaDeBrisca'
 import { MesaDeDamas } from '@/components/juegos/MesaDeDamas'
 import { MesaDeDomino } from '@/components/juegos/MesaDeDomino'
 import { MesaDePoker } from '@/components/juegos/MesaDePoker'
+import { MesaDePoo } from '@/components/juegos/MesaDePoo'
 import { MesaDePumba } from '@/components/juegos/MesaDePumba'
 import { ContraLaMaquina } from '@/components/juegos/aspecto'
 import { esJuego } from '@/lib/juegos/catalogo'
@@ -12,7 +13,7 @@ import { jugadorDeLaSala } from '@/lib/juegos/jugadores'
 
 export const dynamic = 'force-dynamic'
 
-const MESAS = { brisca: MesaDeBrisca, pumba: MesaDePumba, poker: MesaDePoker, domino: MesaDeDomino, damas: MesaDeDamas, ajedrez: MesaDeAjedrez }
+const MESAS = { brisca: MesaDeBrisca, pumba: MesaDePumba, poo: MesaDePoo, poker: MesaDePoker, domino: MesaDeDomino, damas: MesaDeDamas, ajedrez: MesaDeAjedrez }
 
 /** Una mesa de la sala de juegos: solo Raúl y Mario. Con ?contra=maquina, la de cada uno contra la máquina */
 export default async function MesaPage({ params, searchParams }: { params: { juego: string }; searchParams: { contra?: string } }) {

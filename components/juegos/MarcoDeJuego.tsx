@@ -24,6 +24,7 @@ import {
   Sparkles,
   Swords,
   Target,
+  Toilet,
   Trophy,
   Volume2,
   VolumeX,
@@ -41,7 +42,7 @@ import { PantallaDeJuego, useEsMovil, ZonaApaisada } from './pantalla'
 import { activarSonido, sonar, sonidoActivo } from './sonidos'
 import type { Mesa } from './useMesa'
 
-export const ICONO_DE_JUEGO: Record<JuegoId, LucideIcon> = { brisca: Swords, pumba: Bomb, poker: Spade, domino: Dice5, damas: Crown, ajedrez: Castle }
+export const ICONO_DE_JUEGO: Record<JuegoId, LucideIcon> = { brisca: Swords, pumba: Bomb, poo: Toilet, poker: Spade, domino: Dice5, damas: Crown, ajedrez: Castle }
 export const ICONO_DE_LOGRO: Record<string, LucideIcon> = { Sparkles, Flame, Zap, Medal, Castle, Swords, ShieldCheck, Trophy, Dice5, Target, Coins, Gem, Crown, Bot, Cpu }
 
 /** Los tapetes: verde de cartas, madera para los tableros */
@@ -70,6 +71,7 @@ export function MarcoDeJuego<V>({
   empezar,
   rendirse = { etiqueta: 'Rendirse', confirmar: '¿Seguro? Cuenta como perdida' },
   otraEtiqueta = 'Otra partida',
+  opcionesNueva,
   children,
 }: {
   juego: JuegoId
@@ -84,6 +86,8 @@ export function MarcoDeJuego<V>({
   /** null: sin botón (en el póker, si no estás sentado) */
   rendirse?: { etiqueta: string; confirmar: string } | null
   otraEtiqueta?: string
+  /** Lo que se manda siempre al empezar otra (las expansiones del Poo Fighters) */
+  opcionesNueva?: Record<string, unknown>
   children: (partida: V) => ReactNode
 }) {
   const { e, prohibido, enviando, hacer, reaccionar, maquina } = mesa
@@ -119,7 +123,7 @@ export function MarcoDeJuego<V>({
   const suNombre = e?.nombres[el] ?? ''
   const enCurso = Boolean(e?.partida && !e.final)
   const partidaId = (e?.partida as { id?: string } | null)?.id
-  const nueva = (opciones?: Record<string, unknown>) => void hacer({ ...opciones, accion: 'nueva', ...(maquina ? { dificultad } : {}) })
+  const nueva = (opciones?: Record<string, unknown>) => void hacer({ ...opcionesNueva, ...opciones, accion: 'nueva', ...(maquina ? { dificultad } : {}) })
 
   // Una partida nueva vuelve a enseñar el final cuando acabe
   useEffect(() => setVerMesa(false), [partidaId])

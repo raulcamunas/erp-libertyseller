@@ -1,4 +1,4 @@
-import { DIFICULTADES, type Dificultad, type JuegoId } from './catalogo'
+import { DIFICULTADES, juegosQueHabia, type Dificultad, type JuegoId } from './catalogo'
 import type { Jugador } from './comun'
 
 /**
@@ -25,7 +25,7 @@ export interface PartidaJugada {
   maquina?: { humano: Jugador; dificultad: Dificultad } | null
 }
 
-export const PUNTOS_POR_VICTORIA: Record<JuegoId, number> = { brisca: 10, pumba: 10, domino: 15, damas: 20, poker: 20, ajedrez: 30 }
+export const PUNTOS_POR_VICTORIA: Record<JuegoId, number> = { brisca: 10, pumba: 10, poo: 15, domino: 15, damas: 20, poker: 20, ajedrez: 30 }
 export const PUNTOS_POR_JUGAR = 2
 export const PLUS_DE_RACHA = 5
 export const XP_POR_JUGAR_CONTRA_LA_MAQUINA = 1
@@ -98,7 +98,7 @@ export const LOGROS: readonly DefinicionDeLogro[] = [
   { id: 'tiburon', nombre: 'Tiburón', texto: 'Levántate de la mesa de póker con 2.000 fichas de ganancia', icono: 'Coins' },
   { id: 'manoDeOro', nombre: 'Mano de oro', texto: 'Liga un póker o una escalera de color', icono: 'Gem' },
   { id: 'robot', nombre: 'Más listo que la máquina', texto: 'Gana a la máquina en Difícil', icono: 'Bot' },
-  { id: 'sinPiedad', nombre: 'Sin piedad', texto: 'Gana a la máquina en Difícil a los seis juegos', icono: 'Cpu' },
+  { id: 'sinPiedad', nombre: 'Sin piedad', texto: 'Gana a la máquina en Difícil a todos los juegos', icono: 'Cpu' },
   { id: 'veterano', nombre: 'Veterano', texto: 'Juega 50 partidas', icono: 'Crown' },
 ]
 
@@ -168,7 +168,6 @@ export function puntuar(filas: readonly PartidaJugada[], ahora = Date.now()): Pu
     { facil: 0, normal: 0, dificil: 0 },
   ]
   const porPartida: [number, number][] = new Array(filas.length)
-  const juegos = new Set<JuegoId>(Object.keys(PUNTOS_POR_VICTORIA) as JuegoId[])
   const haceUnaSemana = ahora - 7 * 24 * 3600 * 1000
 
   for (let k = filas.length - 1; k >= 0; k--) {
@@ -191,7 +190,7 @@ export function puntuar(filas: readonly PartidaJugada[], ahora = Date.now()): Pu
         if (f.maquina.dificultad === 'dificil') {
           dificilesGanados[j].add(f.juego)
           marcar('robot', j)
-          if (dificilesGanados[j].size === juegos.size) marcar('sinPiedad', j)
+          if (dificilesGanados[j].size >= juegosQueHabia(f.cuando)) marcar('sinPiedad', j)
         }
       }
       if (f.maquina.dificultad === 'dificil') for (const id of DE_UNA_PARTIDA) if (consigueEn(id, f, j)) marcar(id, j)
@@ -221,7 +220,7 @@ export function puntuar(filas: readonly PartidaJugada[], ahora = Date.now()): Pu
       if (racha[j] >= 3) marcar('racha3', j)
       if (racha[j] >= 5) marcar('racha5', j)
       if (jugadas[j] >= 50) marcar('veterano', j)
-      if (ganadosPorJuego[j].size === juegos.size) marcar('todoterreno', j)
+      if (ganadosPorJuego[j].size >= juegosQueHabia(f.cuando)) marcar('todoterreno', j)
     }
     porPartida[k] = ganados
   }

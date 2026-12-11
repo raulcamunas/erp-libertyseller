@@ -1,5 +1,5 @@
 /** Los juegos de la sala, en el orden en que salen. Sin iconos ni pantallas: esto lo leen también el servidor y las pruebas */
-export type JuegoId = 'brisca' | 'pumba' | 'poker' | 'domino' | 'damas' | 'ajedrez'
+export type JuegoId = 'brisca' | 'pumba' | 'poo' | 'poker' | 'domino' | 'damas' | 'ajedrez'
 
 export interface FichaDeJuego {
   id: JuegoId
@@ -10,16 +10,30 @@ export interface FichaDeJuego {
   /** «en la Brisca», «al Ajedrez»: para los avisos */
   en: string
   a: string
+  /** Desde cuándo está en la sala (los que llegaron después del principio): los logros de «todos los juegos» lo piden desde ese día */
+  desde?: string
 }
 
 export const JUEGOS: readonly FichaDeJuego[] = [
   { id: 'brisca', nombre: 'Brisca', lema: 'Baraja española, triunfo y a contar puntos', duracion: '5 min', en: 'en la Brisca', a: 'a la Brisca' },
   { id: 'pumba', nombre: 'Pumba', lema: 'Roba dos, salta, cambia palo… y canta ¡Pumba! con la última', duracion: '5 min', en: 'en el Pumba', a: 'al Pumba' },
+  {
+    id: 'poo',
+    nombre: 'Poo Fighters',
+    lema: 'Esquiva la Diarrea a golpe de papel, laxantes y ¡Ocupado!',
+    duracion: '10 min',
+    en: 'en el Poo Fighters',
+    a: 'al Poo Fighters',
+    desde: '2026-12-12',
+  },
   { id: 'poker', nombre: 'Póker', lema: "Texas Hold'em mano a mano, con banca de fichas que se guarda", duracion: 'Sin fin', en: 'en el Póker', a: 'al Póker' },
   { id: 'domino', nombre: 'Dominó', lema: 'A robar, la partida a 50 puntos', duracion: '10 min', en: 'en el Dominó', a: 'al Dominó' },
   { id: 'damas', nombre: 'Damas', lema: 'Damas españolas: tú decides si comes', duracion: '15 min', en: 'en las Damas', a: 'a las Damas' },
   { id: 'ajedrez', nombre: 'Ajedrez', lema: 'Sin reloj, con jaque mate y tablas', duracion: '30 min', en: 'en el Ajedrez', a: 'al Ajedrez' },
 ]
+
+/** Cuántos juegos había en la sala ese día (para los logros de ganar a todos) */
+export const juegosQueHabia = (cuando: string): number => JUEGOS.filter((j) => !j.desde || j.desde <= cuando.slice(0, 10)).length
 
 export const esJuego = (x: unknown): x is JuegoId => typeof x === 'string' && JUEGOS.some((j) => j.id === x)
 export const fichaDe = (id: JuegoId): FichaDeJuego => JUEGOS.find((j) => j.id === id) as FichaDeJuego
