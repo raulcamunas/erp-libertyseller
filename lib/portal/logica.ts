@@ -63,3 +63,18 @@ export function resumirFacturas(facturas: readonly FacturaPortal[]): { pendiente
   }
   return { pendiente, vencidas, total: facturas.length }
 }
+
+/** Lo que enseña cada panel del Inicio del portal (lib/portal/inicio-servidor.ts). null = ese apartado no lo tiene o no se ha podido leer */
+export interface ResumenDelInicio {
+  ventas: { moneda: string; total: number; antes: number; unidades: number; serie: number[]; desde: string; hasta: string } | null
+  facturas: {
+    total: number
+    pendiente: number
+    moneda: string
+    porPagar: number
+    vencidas: number
+    ultima: { numero: string; fecha: string; importe: number; moneda: string; estado: EstadoFactura } | null
+  } | null
+  informes: { total: number; ultimo: { tipo: 'semanal' | 'quincenal' | 'mensual'; desde: string; hasta: string; publicado: string | null } | null } | null
+  remesas: { total: number; enCamino: number; unidadesEnCamino: number; preparando: number; enElAno: number; ultima: { nombre: string | null; fecha: string; estado: string } | null } | null
+}

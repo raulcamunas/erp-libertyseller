@@ -174,6 +174,9 @@ export interface TipoDeCampana {
   ventas: number
   pedidos: number
   clics: number
+  /** Desde el 11 dic 2026: cuántas campañas de ese tipo han gastado en el periodo */
+  campanas?: number
+  impresiones?: number
 }
 
 export interface Busqueda {
@@ -182,6 +185,72 @@ export interface Busqueda {
   gasto: number
   pedidos: number
   ventas: number
+  /** Sin venta y excluida en el periodo (una negativa nuestra): «ya no gasta» (desde el 11 dic 2026) */
+  excluida?: boolean
+  impresiones?: number
+}
+
+/**
+ * UNA CAMPAÑA EN EL INFORME (Raúl, 11 dic 2026: «más info de campañas de marketing de la cuenta y más desglose… cómo van las campañas, presupuestos y todo eso»).
+ * Products, Brands y Display. El presupuesto es el diario que tenía al acabar el periodo (ads_presupuesto_dia; si no, ads_sbsd_diario o Amazon en vivo).
+ */
+export interface CampanaInforme {
+  id: string
+  /** El producto en lenguaje de cliente (el de su ficha si lo vende la cuenta, si no el del nombre de la campaña) y su ASIN si lo lleva */
+  producto: string
+  asin: string | null
+  /** El tipo en lenguaje de cliente (TIPOS_CAMPANA) */
+  tipo: string
+  red: 'sp' | 'sb' | 'sd'
+  /** País de la cuenta de anuncios, solo cuando el cliente anuncia en más de uno */
+  pais: string | null
+  gasto: number
+  ventas: number
+  pedidos: number
+  clics: number
+  impresiones: number
+  gastoAntes: number
+  ventasAntes: number
+  pedidosAntes: number
+  /** Presupuesto diario (null si no se sabe) */
+  presupuesto: number | null
+  estado: 'activa' | 'pausada' | 'archivada' | null
+  /** Días del periodo en que se quedó sin presupuesto antes de acabar el día. null = no hay lectura de presupuesto de casi todo el periodo */
+  diasAgotada: number | null
+  /** Creada en el propio periodo */
+  nueva: boolean
+}
+
+/** El presupuesto de toda la cuenta: lo que suman los presupuestos diarios de las campañas activas y lo que se ha usado */
+export interface PresupuestoInforme {
+  /** Suma de los presupuestos diarios de las campañas activas al acabar el periodo */
+  diario: number
+  /** Campañas activas con presupuesto conocido */
+  campanas: number
+  /** Inversión media al día en el periodo */
+  gastoDia: number
+  /** Campañas que se quedaron sin presupuesto algún día, y cuántos días en total (null sin lecturas suficientes) */
+  agotadas: number | null
+  diasAgotada: number | null
+}
+
+/** El reparto por emplazamiento (parte alta de la búsqueda, resto de la búsqueda, páginas de producto): Amazon lo da por campaña en un informe de 14 días */
+export interface UbicacionInforme {
+  clave: 'arriba' | 'resto' | 'producto' | 'otros'
+  nombre: string
+  gasto: number
+  ventas: number
+  pedidos: number
+  clics: number
+}
+
+/** Genérico, de marca o de producto (ASIN): qué tipo de búsqueda paga la cuenta */
+export interface ClaseDeBusqueda {
+  clase: 'generica' | 'marca' | 'producto'
+  busquedas: number
+  gasto: number
+  ventas: number
+  pedidos: number
 }
 
 /** Un tipo de cambio hecho en la cuenta, agrupado y explicado */
@@ -352,6 +421,23 @@ export interface InformeCliente {
     busquedasPeriodo: string | null
     /** Lo invertido en el periodo en campañas creadas en el propio periodo (están arrancando: su coste por venta se lee con ese contexto). Desde el 10 dic 2026 */
     gastoCampanasNuevas?: number | null
+    /* ---- Desde el 11 dic 2026: el desglose de las campañas (los informes de antes no lo traen y no se pinta) ---- */
+    /** Lo mismo por tipo, del periodo anterior (para comparar cada estrategia) */
+    porTipoAnterior?: TipoDeCampana[]
+    /** Campañas con gasto en el periodo (o en el anterior) */
+    campanas?: CampanaInforme[]
+    /** Campañas que han gastado algo en el periodo y en el anterior */
+    activas?: { actual: number; anterior: number }
+    presupuesto?: PresupuestoInforme | null
+    /** Emplazamientos: el último informe de 14 días de Amazon que cae dentro del periodo */
+    ubicaciones?: { desde: string; hasta: string; filas: UbicacionInforme[] } | null
+    /** Lo vendido por las búsquedas con venta (de la misma foto de 30 días que el resto de búsquedas) */
+    ventasBusquedas?: number
+    porClase?: ClaseDeBusqueda[]
+    /** La publicidad por producto, sumando sus campañas (vacío con un solo producto) */
+    porProducto?: Array<{ producto: string; asin: string | null; campanas: number; gasto: number; ventas: number; pedidos: number; presupuesto: number }>
+    /** Campañas con gasto que no caben en la tabla (la tabla lleva las que más invierten) */
+    campanasFuera?: number
   }
 
   trabajo: {

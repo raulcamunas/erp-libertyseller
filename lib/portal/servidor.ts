@@ -229,6 +229,9 @@ export interface UsuarioPortal {
   ventasCostes: boolean
   zohoContactos: string[]
   informesClientes: string[]
+  /** Remesas FBA (fba_accesos, la misma lista que Gestión de usuarios › Remesas): de qué clientes ve sus envíos a Amazon y si además puede crearlos y corregirlos */
+  remesasClientes: string[]
+  remesasEditar: boolean
   activo: boolean
   /** Sin fila en portal_accesos: un usuario cliente creado antes del portal (Gestión de Usuarios) */
   sinFicha: boolean
@@ -239,10 +242,11 @@ export interface UsuarioPortal {
 
 export async function listarUsuariosPortal(): Promise<{ usuarios: UsuarioPortal[]; disponible: boolean }> {
   const s = createServiceClient()
-  const [perfiles, filas, informes] = await Promise.all([
+  const [perfiles, filas, informes, remesas] = await Promise.all([
     s.from('profiles').select('id, full_name, email, created_at').eq('role', 'cliente').order('full_name'),
     s.from('portal_accesos').select('*'),
     s.from('informes_accesos').select('user_id, client_id'),
+    s.from('fba_accesos').select('user_id, client_id, puede_editar'),
   ])
   if (perfiles.error) {
     // 22P02: la base aún no admite el rol 'cliente' (migración 376)
@@ -256,6 +260,13 @@ export async function listarUsuariosPortal(): Promise<{ usuarios: UsuarioPortal[
   const porUsuario = new Map(((filas.data ?? []) as FilaPortal[]).map((f) => [f.user_id, f]))
   const infPor = new Map<string, string[]>()
   for (const x of (informes.data ?? []) as Array<{ user_id: string; client_id: string }>) infPor.set(x.user_id, [...(infPor.get(x.user_id) ?? []), x.client_id])
+  const remPor = new Map<string, { clientes: string[]; editar: boolean }>()
+  for (const x of (remesas.data ?? []) as Array<{ user_id: string; client_id: string; puede_editar: boolean | null }>) {
+    const r = remPor.get(x.user_id) ?? { clientes: [], editar: false }
+    r.clientes.push(x.client_id)
+    r.editar ||= x.puede_editar === true
+    remPor.set(x.user_id, r)
+  }
   const perfilesCliente = (perfiles.data ?? []) as Array<{ id: string; full_name: string | null; email: string | null; created_at: string | null }>
   // El último acceso, de auth (son pocos usuarios: uno a uno)
   const ultimos = await Promise.all(perfilesCliente.map((p) => s.auth.admin.getUserById(p.id).then((r) => r.data.user?.last_sign_in_at ?? null).catch(() => null)))
@@ -276,6 +287,8 @@ export async function listarUsuariosPortal(): Promise<{ usuarios: UsuarioPortal[
         ventasCostes: f?.ventas_costes === true,
         zohoContactos: f?.zoho_contactos ?? [],
         informesClientes: inf,
+        remesasClientes: remPor.get(p.id)?.clientes ?? [],
+        remesasEditar: remPor.get(p.id)?.editar ?? false,
         activo: f ? f.activo !== false : true,
         sinFicha: !f,
         logo: f?.logo_url ?? null,
@@ -344,6 +357,9 @@ export interface DatosDelAcceso {
   ventasCostes?: unknown
   zohoContactos?: unknown
   informesClientes?: unknown
+  /** Remesas FBA: los clientes (amazon_clients) y si puede crear y corregir remesas. Se escribe en fba_accesos */
+  remesasClientes?: unknown
+  remesasEditar?: unknown
 }
 
 async function guardarFicha(userId: string, d: DatosDelAcceso, adminId: string, nueva: boolean): Promise<void> {
@@ -363,6 +379,29 @@ async function guardarFicha(userId: string, d: DatosDelAcceso, adminId: string, 
   const { error } = nueva ? await s.from('portal_accesos').upsert(fila, { onConflict: 'user_id' }) : await s.from('portal_accesos').update(fila).eq('user_id', userId)
   if (error) throw isMissingSchema(error) ? new ErrorDelPortal(FALTA_384, 409) : error
   if (d.informesClientes !== undefined) await ponerAccesos(userId, lista(d.informesClientes, (x) => UUID.test(x)), adminId)
+  if (d.remesasClientes !== undefined) await ponerRemesas(userId, lista(d.remesasClientes, (x) => UUID.test(x)), d.remesasEditar === true, adminId)
+}
+
+/**
+ * LAS REMESAS FBA DE UN USUARIO CLIENTE (Raúl, 11 dic 2026: «añade remesas FBA también, de cada cliente»). Es la misma tabla que usa Gestión de usuarios › Remesas
+ * (fba_accesos, migración 193) y la misma regla que /api/fba/accesos: se SUSTITUYE la lista entera y solo se guardan clientes que existen.
+ * Con alguna fila, el cliente ve «Remesas a FBA» en su Inicio y en el menú (solo mirar, salvo que se le deje crear y corregir).
+ */
+async function ponerRemesas(userId: string, clientes: readonly string[], editar: boolean, adminId: string): Promise<void> {
+  const s = createServiceClient()
+  let validos: string[] = []
+  if (clientes.length) {
+    const { data, error } = await s.from('amazon_clients').select('id').in('id', [...clientes])
+    if (error) throw error
+    const hay = new Set(((data ?? []) as Array<{ id: string }>).map((c) => c.id))
+    validos = clientes.filter((c) => hay.has(c))
+  }
+  const { error: e1 } = await s.from('fba_accesos').delete().eq('user_id', userId)
+  if (e1) throw e1
+  if (validos.length) {
+    const { error: e2 } = await s.from('fba_accesos').insert(validos.map((c) => ({ user_id: userId, client_id: c, puede_editar: editar, created_by: adminId })))
+    if (e2) throw e2
+  }
 }
 
 async function esUsuarioCliente(userId: string): Promise<boolean> {

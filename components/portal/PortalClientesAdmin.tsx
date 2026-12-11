@@ -13,7 +13,8 @@ import type { AuditoriaPortal, UsuarioPortal } from '@/lib/portal/servidor'
  * GESTIÓN DE CUENTAS › PORTAL DE CLIENTES (migración 384). Aquí un administrador da a un cliente su usuario del ERP (correo y contraseña) y marca qué ve:
  *   · Ventas y beneficio: el Sellerboard de las cuentas que le vincule (y si puede poner costes);
  *   · Facturas: las de sus contactos de Zoho Books, con su estado y el PDF;
- *   · Informes: los informes publicados de sus clientes de Informes Clientes (es la misma lista que «Accesos de clientes» de Informes Clientes).
+ *   · Informes: los informes publicados de sus clientes de Informes Clientes (es la misma lista que «Accesos de clientes» de Informes Clientes);
+ *   · Remesas FBA (11 dic 2026): sus envíos a Amazon de los clientes que se marquen (fba_accesos, la misma lista que Gestión de usuarios › Remesas).
  * La contraseña solo se enseña al crearla o cambiarla. Cortar el acceso le cierra la sesión del portal al momento (cada pantalla y cada ruta lo vuelven a leer).
  */
 
@@ -39,6 +40,10 @@ interface Datos {
   ventasCostes: boolean
   zohoContactos: string[]
   informesClientes: string[]
+  /** Remesas FBA: no es un apartado guardado, lo dice tener algún cliente en fba_accesos */
+  conRemesas: boolean
+  remesasClientes: string[]
+  remesasEditar: boolean
 }
 
 const URL_DE_ENTRADA = 'https://app.libertyseller.com/auth/login'
@@ -59,8 +64,8 @@ function claveNueva(): string {
   crypto.getRandomValues(r)
   return Array.from(r, (n) => letras[n % letras.length]).join('')
 }
-const mensajeParaElCliente = (email: string, clave: string, apartados: Apartado[]) => {
-  const que = apartados.map((a) => NOMBRE_DEL_APARTADO[a].toLowerCase())
+const mensajeParaElCliente = (email: string, clave: string, apartados: Apartado[], remesas = false) => {
+  const que = [...apartados.map((a) => NOMBRE_DEL_APARTADO[a].toLowerCase()), ...(remesas ? ['tus envíos a Amazon'] : [])]
   const lista = que.length > 1 ? `${que.slice(0, -1).join(', ')} y ${que[que.length - 1]}` : que[0] ?? 'lo de tu cuenta'
   return `Hola. Ya tienes tu acceso al ERP de Liberty Seller, donde tienes siempre al día ${lista}:\n\n${URL_DE_ENTRADA}\nUsuario: ${email}\nContraseña: ${clave}\n\nTe recomendamos guardarla en tu gestor de contraseñas.\n— Liberty Seller`
 }
@@ -84,7 +89,7 @@ export function PortalClientesAdmin() {
   const [opciones, setOpciones] = useState<Opciones | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [editar, setEditar] = useState<UsuarioPortal | 'nuevo' | null>(null)
-  const [recien, setRecien] = useState<{ nombre: string; email: string; clave: string; apartados: Apartado[]; nuevo: boolean } | null>(null)
+  const [recien, setRecien] = useState<{ nombre: string; email: string; clave: string; apartados: Apartado[]; remesas: boolean; nuevo: boolean } | null>(null)
   const [borrar, setBorrar] = useState<UsuarioPortal | null>(null)
 
   const cargar = useCallback(async () => {
@@ -115,7 +120,7 @@ export function PortalClientesAdmin() {
     const clave = claveNueva()
     try {
       await pedir({ accion: 'clave', id: u.id, clave })
-      setRecien({ nombre: u.nombre, email: u.email ?? '', clave, apartados: u.apartados, nuevo: false })
+      setRecien({ nombre: u.nombre, email: u.email ?? '', clave, apartados: u.apartados, remesas: u.remesasClientes.length > 0, nuevo: false })
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se ha podido cambiar')
     }
@@ -138,7 +143,7 @@ export function PortalClientesAdmin() {
       <CabeceraDeModulo
         icono={UserRoundCheck}
         titulo="Portal de clientes"
-        subtitulo="Un usuario del ERP para cada cliente: ve su Sellerboard, sus facturas y sus informes, y nada más"
+        subtitulo="Un usuario del ERP para cada cliente: ve su Sellerboard, sus facturas, sus informes y sus remesas, y nada más"
         acento="cuentas"
         acciones={
           <Boton variante="primario" icono={Plus} onClick={() => setEditar('nuevo')} disabled={!lista?.disponible || !cerrada}>
@@ -213,7 +218,7 @@ export function PortalClientesAdmin() {
                 </div>
               </div>
               <div className="mt-2.5 space-y-1 text-[12.5px] text-[var(--ls-t2)]">
-                {u.apartados.length === 0 && <p className="text-[var(--ls-t3)]">Sin ningún apartado: solo ve su Inicio vacío.</p>}
+                {u.apartados.length === 0 && u.remesasClientes.length === 0 && <p className="text-[var(--ls-t3)]">Sin ningún apartado: solo ve su Inicio vacío.</p>}
                 {u.apartados.includes('ventas') && (
                   <Linea etiqueta="Ventas">
                     {u.ventasCuentas.map((c) => nombres.cuenta.get(c) ?? 'Cuenta quitada del panel').join(' · ') || '—'}
@@ -222,6 +227,12 @@ export function PortalClientesAdmin() {
                 )}
                 {u.apartados.includes('facturas') && <Linea etiqueta="Facturas">{u.zohoContactos.map((c) => nombres.contacto.get(c) ?? `Contacto ${c}`).join(' · ') || '—'}</Linea>}
                 {u.apartados.includes('informes') && <Linea etiqueta="Informes">{u.informesClientes.map((c) => nombres.cliente.get(c) ?? 'Cliente quitado').join(' · ')}</Linea>}
+                {u.remesasClientes.length > 0 && (
+                  <Linea etiqueta="Remesas FBA">
+                    {u.remesasClientes.map((c) => nombres.cliente.get(c) ?? 'Cliente quitado').join(' · ')}
+                    {u.remesasEditar ? ' · crea y corrige' : ' · solo mirar'}
+                  </Linea>
+                )}
               </div>
               <p className="mt-2 text-[11.5px] text-[var(--ls-t3)]">Último acceso: {hace(u.ultimoAcceso)}</p>
               <div className="mt-3 flex flex-wrap gap-1.5">
@@ -251,10 +262,22 @@ export function PortalClientesAdmin() {
         onGuardar={async (d) => {
           if (editar === 'nuevo') {
             await pedir({ accion: 'crear', ...d })
-            setRecien({ nombre: d.nombre, email: d.email, clave: d.clave, apartados: d.apartados, nuevo: true })
+            setRecien({ nombre: d.nombre, email: d.email, clave: d.clave, apartados: d.apartados, remesas: d.remesasClientes.length > 0, nuevo: true })
           } else if (editar) {
             // El correo y la contraseña no se cambian desde aquí (la contraseña, con «Nueva contraseña»)
-            await pedir({ accion: 'actualizar', id: editar.id, nombre: d.nombre, titulo: d.titulo, apartados: d.apartados, ventasCuentas: d.ventasCuentas, ventasCostes: d.ventasCostes, zohoContactos: d.zohoContactos, informesClientes: d.informesClientes })
+            await pedir({
+              accion: 'actualizar',
+              id: editar.id,
+              nombre: d.nombre,
+              titulo: d.titulo,
+              apartados: d.apartados,
+              ventasCuentas: d.ventasCuentas,
+              ventasCostes: d.ventasCostes,
+              zohoContactos: d.zohoContactos,
+              informesClientes: d.informesClientes,
+              remesasClientes: d.remesasClientes,
+              remesasEditar: d.remesasEditar,
+            })
             toast.success('Guardado')
           }
           setEditar(null)
@@ -273,8 +296,8 @@ export function PortalClientesAdmin() {
             <Dato etiqueta="Contraseña" valor={recien.clave} grande />
             <div>
               <p className="mb-1.5 text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[var(--ls-t3)]">Mensaje para el cliente</p>
-              <pre className="whitespace-pre-wrap rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] p-3 text-[12.5px] leading-relaxed text-[var(--ls-t1)]">{mensajeParaElCliente(recien.email, recien.clave, recien.apartados)}</pre>
-              <Boton className="mt-2" tamano="sm" variante="primario" icono={Copy} onClick={() => void copiar(mensajeParaElCliente(recien.email, recien.clave, recien.apartados), 'Mensaje copiado')}>
+              <pre className="whitespace-pre-wrap rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] p-3 text-[12.5px] leading-relaxed text-[var(--ls-t1)]">{mensajeParaElCliente(recien.email, recien.clave, recien.apartados, recien.remesas)}</pre>
+              <Boton className="mt-2" tamano="sm" variante="primario" icono={Copy} onClick={() => void copiar(mensajeParaElCliente(recien.email, recien.clave, recien.apartados, recien.remesas), 'Mensaje copiado')}>
                 Copiar el mensaje
               </Boton>
             </div>
@@ -466,7 +489,7 @@ function Elegir({ items, elegidos, onCambio, vacio }: { items: Array<{ id: strin
 }
 
 function EditorDeUsuario({ abierto, usuario, opciones, onCerrar, onGuardar }: { abierto: boolean; usuario: UsuarioPortal | null; opciones: Opciones | null; onCerrar: () => void; onGuardar: (d: Datos) => Promise<void> }) {
-  const vacio: Datos = { nombre: '', email: '', clave: '', titulo: '', apartados: [], ventasCuentas: [], ventasCostes: true, zohoContactos: [], informesClientes: [] }
+  const vacio: Datos = { nombre: '', email: '', clave: '', titulo: '', apartados: [], ventasCuentas: [], ventasCostes: true, zohoContactos: [], informesClientes: [], conRemesas: false, remesasClientes: [], remesasEditar: false }
   const [d, setD] = useState<Datos>(vacio)
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -474,7 +497,20 @@ function EditorDeUsuario({ abierto, usuario, opciones, onCerrar, onGuardar }: { 
     if (!abierto) return
     setD(
       usuario
-        ? { nombre: usuario.nombre, email: usuario.email ?? '', clave: '', titulo: usuario.titulo, apartados: usuario.apartados, ventasCuentas: usuario.ventasCuentas, ventasCostes: usuario.ventasCostes, zohoContactos: usuario.zohoContactos, informesClientes: usuario.informesClientes }
+        ? {
+            nombre: usuario.nombre,
+            email: usuario.email ?? '',
+            clave: '',
+            titulo: usuario.titulo,
+            apartados: usuario.apartados,
+            ventasCuentas: usuario.ventasCuentas,
+            ventasCostes: usuario.ventasCostes,
+            zohoContactos: usuario.zohoContactos,
+            informesClientes: usuario.informesClientes,
+            conRemesas: usuario.remesasClientes.length > 0,
+            remesasClientes: usuario.remesasClientes,
+            remesasEditar: usuario.remesasEditar,
+          }
         : { ...vacio, clave: claveNueva() },
     )
     setError(null)
@@ -499,7 +535,9 @@ function EditorDeUsuario({ abierto, usuario, opciones, onCerrar, onGuardar }: { 
               ? 'Elige al menos un contacto de Zoho'
               : tiene('informes') && d.informesClientes.length === 0
                 ? 'Elige al menos un cliente de Informes'
-                : null
+                : d.conRemesas && d.remesasClientes.length === 0
+                  ? 'Elige al menos un cliente de Remesas'
+                  : null
 
   const guardar = async () => {
     setGuardando(true)
@@ -514,6 +552,8 @@ function EditorDeUsuario({ abierto, usuario, opciones, onCerrar, onGuardar }: { 
         ventasCuentas: tiene('ventas') ? d.ventasCuentas : [],
         zohoContactos: tiene('facturas') ? d.zohoContactos : [],
         informesClientes: tiene('informes') ? d.informesClientes : [],
+        remesasClientes: d.conRemesas ? d.remesasClientes : [],
+        remesasEditar: d.conRemesas && d.remesasEditar,
       })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se ha podido guardar')
@@ -594,6 +634,18 @@ function EditorDeUsuario({ abierto, usuario, opciones, onCerrar, onGuardar }: { 
           {tiene('informes') && (
             <div className="ml-6">
               <Elegir items={opciones?.clientesInformes ?? []} elegidos={d.informesClientes} onCambio={(ids) => poner({ informesClientes: ids })} vacio={opciones ? 'Ningún cliente con ese nombre.' : 'Cargando…'} />
+            </div>
+          )}
+          <Casilla
+            si={d.conRemesas}
+            onClick={() => poner({ conRemesas: !d.conRemesas, remesasClientes: !d.conRemesas && d.remesasClientes.length === 0 ? d.informesClientes.slice(0, 1) : d.remesasClientes })}
+            titulo="Remesas FBA"
+            texto="Sus envíos a los almacenes de Amazon: qué ha salido, qué ha llegado y qué falta (los mismos que en Gestión de usuarios › Remesas)"
+          />
+          {d.conRemesas && (
+            <div className="ml-6 space-y-2">
+              <Elegir items={opciones?.clientesInformes ?? []} elegidos={d.remesasClientes} onCambio={(ids) => poner({ remesasClientes: ids })} vacio={opciones ? 'Ningún cliente con ese nombre.' : 'Cargando…'} />
+              <Casilla si={d.remesasEditar} onClick={() => poner({ remesasEditar: !d.remesasEditar })} titulo="Puede crear y corregir remesas" texto="Si no, solo las mira. Borrar, nunca." />
             </div>
           )}
         </div>

@@ -26,6 +26,7 @@ import {
   type ProductoInforme,
   type Seccion,
   type BusquedaMercado,
+  type CampanaInforme,
   type FichaTrabajada,
 } from '@/lib/informes-cliente/tipos'
 import { NOMBRE_ACCION, motivoSinGestor } from '@/lib/informes-cliente/acciones'
@@ -345,6 +346,488 @@ function FichaSeo({ f }: { f: FichaTrabajada }) {
       )}
       {f.resultado && <div className="lsi-trabajo-res">{f.resultado}</div>}
     </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Publicidad con el desglose de campañas (desde el 11 dic 2026)       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Raúl, 11 dic 2026: «más info de campañas de marketing de la cuenta y más desglose, no solo de qué se ha excluido: cómo van las campañas, presupuestos y todo eso»,
+ * con el informe de septiembre de Creative Toys de modelo. Cuatro secciones con su número: inversión y retorno, campaña a campaña con su presupuesto,
+ * emplazamiento (solo el mensual) y búsquedas. Los informes de antes no traen `campanas` y se pintan como estaban.
+ */
+type PartePublicidad = 'resumen' | 'campanas' | 'ubicaciones' | 'busquedas'
+
+function partesDePublicidad(d: InformeCliente): PartePublicidad[] {
+  const P = d.publicidad
+  const partes: PartePublicidad[] = ['resumen']
+  if (P.campanas?.length) partes.push('campanas')
+  if (d.tipo === 'mensual' && (P.ubicaciones?.filas.length ?? 0) >= 2) partes.push('ubicaciones')
+  if (P.queVenden.length || P.busquedasSinVenta > 0) partes.push('busquedas')
+  return partes
+}
+
+const acosDe = (gasto: number, ventas: number) => (ventas > 0 ? gasto / ventas : null)
+const roasDe = (gasto: number, ventas: number) => (gasto > 0 ? ventas / gasto : null)
+const fAcos = (x: number | null) => (x == null ? '—' : porcentaje(x, 1))
+const fRoas = (x: number | null) => (x == null ? '—' : x.toFixed(2).replace('.', ','))
+
+/** El nombre de un producto, corto: hasta el primer « - », « | », «:» o «,» (si deja algo con sentido) y como mucho `max` letras, cortado en una palabra */
+function nombreCorto(t: string, max = 46): string {
+  const x = t.replace(/\s+/g, ' ').trim()
+  const corte = x.search(/\s[-–|:]\s|,\s/)
+  const base = corte >= 4 ? x.slice(0, corte) : x
+  if (base.length <= max) return base
+  const cortado = base.slice(0, max)
+  return `${(cortado.lastIndexOf(' ') > max * 0.6 ? cortado.slice(0, cortado.lastIndexOf(' ')) : cortado).trimEnd()}…`
+}
+
+/** Un cociente (ACoS, ROAS, coste por clic…) frente al periodo anterior: en naranja si mejora; si no, el dato de antes en gris */
+function Antes({ actual, anterior, etiqueta, formato, menorEsMejor = false }: { actual: number | null; anterior: number | null; etiqueta: string; formato: (n: number) => string; menorEsMejor?: boolean }) {
+  if (actual == null || anterior == null) return null
+  const mejora = menorEsMejor ? actual < anterior * 0.98 : actual > anterior * 1.02
+  return mejora ? (
+    <span className="lsi-delta lsi-up">
+      {actual > anterior ? '▲' : '▼'} desde {formato(anterior)} <span className="lsi-delta-vs">en {etiqueta}</span>
+    </span>
+  ) : (
+    <span className="lsi-delta">
+      {etiqueta}: {formato(anterior)}
+    </span>
+  )
+}
+
+const Gris = ({ v }: { v: string | null }) => (v ? <div className="lsi-prod-sub">{v}</div> : null)
+
+function EstadoDeCampana({ e }: { e: CampanaInforme['estado'] }) {
+  if (!e) return <span className="lsi-gris">—</span>
+  const [texto, clase] = e === 'activa' ? ['Activa', 'sube'] : e === 'pausada' ? ['Pausada', 'media'] : ['Archivada', 'poca']
+  return <span className={`lsi-etq lsi-etq-${clase}`}>{texto}</span>
+}
+
+const CLASE_BUSQUEDA: Record<'generica' | 'marca' | 'producto', [string, string]> = {
+  generica: ['Genéricas', 'Lo que busca quien todavía no conoce la marca'],
+  marca: ['Con el nombre de la marca', 'Quien ya busca la marca o sus productos por su nombre'],
+  producto: ['En fichas de producto', 'El anuncio sale dentro de la ficha de otro producto'],
+}
+
+function PublicidadDesglose({ d, nums, ant }: { d: InformeCliente; nums: Partial<Record<PartePublicidad, string>>; ant: string }) {
+  const P = d.publicidad
+  const pa = P.actual
+  const pb = P.anterior
+  const mensual = d.tipo === 'mensual'
+  const conAntes = pb.gasto > 0
+  const acosA = acosDe(pa.gasto, pa.ventas)
+  const acosB = conAntes ? acosDe(pb.gasto, pb.ventas) : null
+  const roasA = roasDe(pa.gasto, pa.ventas)
+  const roasB = conAntes ? roasDe(pb.gasto, pb.ventas) : null
+  const cpcA = pa.clics > 0 ? pa.gasto / pa.clics : null
+  const cpcB = conAntes && pb.clics > 0 ? pb.gasto / pb.clics : null
+  const ctrA = pa.impresiones > 0 ? pa.clics / pa.impresiones : null
+  const convA = pa.clics > 0 ? pa.pedidos / pa.clics : null
+  const convB = conAntes && pb.clics > 0 ? pb.pedidos / pb.clics : null
+  const facA = d.negocio.actual.ventas
+  const facB = d.negocio.anterior.ventas
+  const pesoA = facA > 0 ? Math.min(1, pa.ventas / facA) : null
+  const pesoB = conAntes && facB > 0 ? Math.min(1, pb.ventas / facB) : null
+
+  // Lo que ha cambiado, en positivo o neutro (nada de avisos): cada frase con su cifra
+  const puntos: string[] = []
+  if (roasA != null) puntos.push(roasB != null && roasA > roasB * 1.02 ? `Cada euro invertido ha traído ${euros(roasA, 2)} en ventas, frente a ${euros(roasB, 2)} en ${ant}.` : `Cada euro invertido ha traído ${euros(roasA, 2)} en ventas.`)
+  if (conAntes && pa.gasto < pb.gasto * 0.97 && pa.ventas >= pb.ventas * 0.97)
+    puntos.push(`Se ha invertido un ${porcentaje(1 - pa.gasto / pb.gasto, 0)} menos que en ${ant} y ${pa.ventas >= pb.ventas * 1.02 ? `las ventas por anuncio suben un ${porcentaje(pa.ventas / pb.ventas - 1, 0)}` : 'las ventas por anuncio se mantienen'}.`)
+  else if (conAntes && pb.ventas > 0 && pa.ventas > pb.ventas * 1.02) puntos.push(`Las ventas por anuncio suben un ${porcentaje(pa.ventas / pb.ventas - 1, 0)} frente a ${ant}.`)
+  if (convA != null && convB != null && convA > convB * 1.02)
+    puntos.push(`La conversión del clic sube del ${porcentaje(convB, 2)} al ${porcentaje(convA, 2)}${cpcA != null && cpcB != null && Math.abs(cpcA / cpcB - 1) <= 0.05 ? `, con un coste por clic prácticamente igual (${euros(cpcB, 3)} → ${euros(cpcA, 3)})` : ''}.`)
+  // Si pesa menos que antes es porque se vende más sin anuncio: se cuenta así
+  if (pesoA != null && pesoA > 0)
+    puntos.push(
+      pesoB != null && pesoA < pesoB * 0.95
+        ? `La publicidad trae el ${porcentaje(pesoA, 1)} de la facturación del periodo: el ${porcentaje(1 - pesoA, 1)} restante llega sin anuncio (en ${ant}, el ${porcentaje(1 - pesoB, 1)}).`
+        : `La publicidad trae el ${porcentaje(pesoA, 1)} de la facturación del periodo${pesoB != null ? ` (${porcentaje(pesoB, 1)} en ${ant})` : ''}.`,
+    )
+
+  const antTipo = new Map((P.porTipoAnterior ?? []).map((t) => [t.nombre, t]))
+  const pr = P.presupuesto ?? null
+  const campanas = P.campanas ?? []
+  const propios = new Map(d.negocio.productos.map((p) => [p.asin.toLowerCase(), p.nombre]))
+  const busqueda = (t: string) => (esAsin(t) ? (propios.has(t.toLowerCase()) ? `En la ficha de ${nombreCorto(propios.get(t.toLowerCase())!, 40)}` : 'En la ficha de un competidor') : t)
+  const periodoB = P.busquedasPeriodo ? capital(periodoEnTexto(P.busquedasPeriodo.split('|')[0], P.busquedasPeriodo.split('|')[1])) : null
+  const conVentaGasto = Math.max(0, P.gastoBusquedas - P.gastoSinVenta)
+  const u = P.ubicaciones ?? null
+  const gastoU = u ? u.filas.reduce((x, f) => x + f.gasto, 0) : 0
+  const topVenden = P.queVenden.slice(0, mensual ? 8 : 5)
+
+  return (
+    <>
+      <Seccion
+        key="pub-resumen"
+        n={nums.resumen!}
+        kicker="Publicidad"
+        titulo="Inversión y retorno"
+        entradilla={
+          (P.gastoCampanasNuevas ?? 0) >= pa.gasto * 0.4
+            ? `El ${porcentaje(Math.min(1, (P.gastoCampanasNuevas ?? 0) / pa.gasto), 0)} de la inversión del periodo ha ido a campañas puestas en marcha en el propio periodo: en sus primeras semanas, una campaña está descubriendo qué búsquedas venden.`
+            : 'Lo invertido en Amazon Ads y lo que ha traído, con las cifras de Amazon (ventas atribuidas a un clic en los 7 días siguientes).'
+        }
+      >
+        <div className="lsi-kpis">
+          <Kpi hero etiqueta="Ventas por anuncio" valor={euros(pa.ventas)} nota={<Delta actual={pa.ventas} anterior={conAntes ? pb.ventas : null} etiqueta={ant} formato={(x) => euros(x)} />} />
+          <Kpi etiqueta="Inversión" valor={euros(pa.gasto)} nota={<Delta actual={pa.gasto} anterior={conAntes ? pb.gasto : null} etiqueta={ant} formato={(x) => euros(x)} menorEsMejor />} />
+          <Kpi etiqueta="ACoS" valor={fAcos(acosA)} nota={<Antes actual={acosA} anterior={acosB} etiqueta={ant} formato={fAcos} menorEsMejor />} />
+          <Kpi etiqueta="ROAS" valor={fRoas(roasA)} nota={<Antes actual={roasA} anterior={roasB} etiqueta={ant} formato={fRoas} />} />
+        </div>
+        <div className="lsi-kpis lsi-kpis-segunda">
+          <Kpi etiqueta="Clics" valor={entero(pa.clics)} nota={ctrA != null ? <span className="lsi-delta">CTR {porcentaje(ctrA, 2)}</span> : undefined} />
+          <Kpi etiqueta="Coste por clic" valor={cpcA == null ? '—' : euros(cpcA, 3)} nota={<Antes actual={cpcA} anterior={cpcB} etiqueta={ant} formato={(x) => euros(x, 3)} menorEsMejor />} />
+          <Kpi etiqueta="Conversión del clic" valor={convA == null ? '—' : porcentaje(convA, 2)} nota={<Antes actual={convA} anterior={convB} etiqueta={ant} formato={(x) => porcentaje(x, 2)} />} />
+          <Kpi etiqueta="Campañas activas" valor={entero(P.activas?.actual ?? 0)} nota={P.activas && conAntes ? <span className="lsi-delta">{ant}: {entero(P.activas.anterior)}</span> : undefined} />
+        </div>
+        {puntos.length > 0 && (
+          <div className="lsi-caja lsi-caja-puntos">
+            <div className="lsi-caja-titulo">{conAntes ? 'Qué ha cambiado' : 'En resumen'}</div>
+            <ul className="lsi-lista">
+              {puntos.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {P.porTipo.length > 0 && (
+          <>
+            <h3 className="lsi-h2">Por tipo de campaña</h3>
+            <table className="lsi-tabla">
+              <thead>
+                <tr>
+                  <th>Tipo de campaña</th>
+                  <th className="lsi-num">Camp.</th>
+                  <th className="lsi-num">Inversión</th>
+                  <th className="lsi-num">Ventas</th>
+                  <th className="lsi-num">ACoS</th>
+                  <th className="lsi-num">ROAS</th>
+                  <th className="lsi-num">Pedidos</th>
+                </tr>
+              </thead>
+              <tbody>
+                {P.porTipo.map((t) => {
+                  const o = antTipo.get(t.nombre)
+                  return (
+                    <tr key={t.nombre}>
+                      <td>
+                        <div className="lsi-fuerte">{t.nombre}</div>
+                        <div className="lsi-prod-sub">{t.explicacion}</div>
+                      </td>
+                      <td className="lsi-num">
+                        {entero(t.campanas ?? 0)}
+                        <Gris v={o ? entero(o.campanas ?? 0) : null} />
+                      </td>
+                      <td className="lsi-num">
+                        {euros(t.gasto)}
+                        <Gris v={o ? euros(o.gasto) : null} />
+                      </td>
+                      <td className="lsi-num lsi-fuerte">
+                        {euros(t.ventas)}
+                        <Gris v={o ? euros(o.ventas) : null} />
+                      </td>
+                      <td className="lsi-num">
+                        {fAcos(acosDe(t.gasto, t.ventas))}
+                        <Gris v={o ? fAcos(acosDe(o.gasto, o.ventas)) : null} />
+                      </td>
+                      <td className="lsi-num">
+                        {fRoas(roasDe(t.gasto, t.ventas))}
+                        <Gris v={o ? fRoas(roasDe(o.gasto, o.ventas)) : null} />
+                      </td>
+                      <td className="lsi-num">
+                        {entero(t.pedidos)}
+                        <Gris v={o ? entero(o.pedidos) : null} />
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+            <p className="lsi-pie">
+              {antTipo.size ? `Debajo de cada cifra, en gris, la de ${ant}. ` : ''}ACoS: lo invertido sobre lo vendido por anuncio (más bajo, mejor). ROAS: lo vendido por cada euro invertido.
+            </p>
+          </>
+        )}
+      </Seccion>
+
+      {nums.campanas && (
+        <Seccion key="pub-campanas" n={nums.campanas} kicker="Campañas" titulo="Campaña a campaña, con su presupuesto" entradilla="Cada campaña con su presupuesto diario al acabar el periodo, lo invertido, lo que ha vendido y su estado.">
+          {pr && (
+            <div className={pr.agotadas != null ? 'lsi-kpis' : 'lsi-kpis lsi-kpis-3'}>
+              <Kpi hero etiqueta="Presupuesto diario de la cuenta" valor={euros(pr.diario, 2)} nota={<span className="lsi-delta">entre {entero(pr.campanas)} {pr.campanas === 1 ? 'campaña activa' : 'campañas activas'}</span>} />
+              <Kpi etiqueta="Inversión media al día" valor={euros(pr.gastoDia, 2)} nota={pr.diario > 0 ? <span className="lsi-delta">el {porcentaje(pr.gastoDia / pr.diario, 0)} del presupuesto diario</span> : undefined} />
+              <Kpi etiqueta="Inversión del periodo" valor={euros(pa.gasto)} nota={<span className="lsi-delta">en {entero(d.dias)} días</span>} />
+              {pr.agotadas != null && (
+                <Kpi etiqueta="Campañas que llegaron a su tope" valor={entero(pr.agotadas)} nota={<span className="lsi-delta">{pr.diasAgotada ? `${entero(pr.diasAgotada)} ${pr.diasAgotada === 1 ? 'día' : 'días'} en total` : 'ningún día sin presupuesto'}</span>} />
+              )}
+            </div>
+          )}
+          <table className="lsi-tabla lsi-tabla-campanas">
+            <thead>
+              <tr>
+                <th>Campaña</th>
+                <th className="lsi-num">Presup./día</th>
+                <th className="lsi-num">Inversión</th>
+                <th className="lsi-num">Ventas</th>
+                <th className="lsi-num">Ped.</th>
+                <th className="lsi-num">ACoS</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {campanas.map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    <div className="lsi-camp-nombre" title={c.producto}>
+                      {nombreCorto(c.producto)}
+                    </div>
+                    <div className="lsi-prod-sub">
+                      {c.tipo}
+                      {c.pais ? ` · ${c.pais}` : ''}
+                      {c.nueva ? ' · nueva en el periodo' : ''}
+                    </div>
+                  </td>
+                  <td className="lsi-num">{c.presupuesto != null ? euros(c.presupuesto, 2) : '—'}</td>
+                  <td className="lsi-num">
+                    {euros(c.gasto, 2)}
+                    <Gris v={c.gastoAntes > 0 ? euros(c.gastoAntes) : null} />
+                  </td>
+                  <td className="lsi-num lsi-fuerte">
+                    {euros(c.ventas, 2)}
+                    <Gris v={c.ventasAntes > 0 ? euros(c.ventasAntes) : null} />
+                  </td>
+                  <td className="lsi-num">{entero(c.pedidos)}</td>
+                  <td className="lsi-num">{fAcos(acosDe(c.gasto, c.ventas))}</td>
+                  <td>
+                    <EstadoDeCampana e={c.estado} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="lsi-pie">
+            {campanas.some((c) => c.gastoAntes > 0 || c.ventasAntes > 0) ? `En gris, la inversión y las ventas de ${ant}. ` : ''}
+            {(P.campanasFuera ?? 0) > 0 ? `Y ${entero(P.campanasFuera!)} ${P.campanasFuera === 1 ? 'campaña más' : 'campañas más'} con menos inversión. ` : ''}
+            El presupuesto es el diario de cada campaña; Amazon puede gastar algo más un día concreto y lo compensa en el mes.
+          </p>
+          {mensual && (P.porProducto?.length ?? 0) >= 2 && (
+            <>
+              <h3 className="lsi-h2">La publicidad de cada producto</h3>
+              <table className="lsi-tabla">
+                <thead>
+                  <tr>
+                    <th>Producto</th>
+                    <th className="lsi-num">Camp.</th>
+                    <th className="lsi-num">Presup./día</th>
+                    <th className="lsi-num">Inversión</th>
+                    <th className="lsi-num">Ventas</th>
+                    <th className="lsi-num">ACoS</th>
+                    <th className="lsi-num">ROAS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {P.porProducto!.map((x) => (
+                    <tr key={x.asin ?? x.producto}>
+                      <td>
+                        <div className="lsi-camp-nombre" title={x.producto}>
+                          {nombreCorto(x.producto)}
+                        </div>
+                        {x.asin && <div className="lsi-prod-sub">{x.asin}</div>}
+                      </td>
+                      <td className="lsi-num">{entero(x.campanas)}</td>
+                      <td className="lsi-num">{x.presupuesto > 0 ? euros(x.presupuesto, 2) : '—'}</td>
+                      <td className="lsi-num">{euros(x.gasto)}</td>
+                      <td className="lsi-num lsi-fuerte">{euros(x.ventas)}</td>
+                      <td className="lsi-num">{fAcos(acosDe(x.gasto, x.ventas))}</td>
+                      <td className="lsi-num">{fRoas(roasDe(x.gasto, x.ventas))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </Seccion>
+      )}
+
+      {nums.ubicaciones && u && (
+        <Seccion
+          key="pub-ubicaciones"
+          n={nums.ubicaciones}
+          kicker="Emplazamiento"
+          titulo="Dónde sale el anuncio y cuánto vende en cada sitio"
+          entradilla="Amazon enseña el anuncio arriba del todo en los resultados de búsqueda, en el resto de la página de resultados o dentro de la ficha de otros productos. Cada sitio cuesta y vende distinto."
+        >
+          <table className="lsi-tabla">
+            <thead>
+              <tr>
+                <th>Emplazamiento</th>
+                <th>Reparto de la inversión</th>
+                <th className="lsi-num">Inversión</th>
+                <th className="lsi-num">Ventas</th>
+                <th className="lsi-num">Pedidos</th>
+                <th className="lsi-num">ACoS</th>
+                <th className="lsi-num">Clics</th>
+              </tr>
+            </thead>
+            <tbody>
+              {u.filas.map((f) => {
+                const parte = gastoU > 0 ? f.gasto / gastoU : 0
+                return (
+                  <tr key={f.clave}>
+                    <td className="lsi-fuerte">{f.nombre}</td>
+                    <td>
+                      <div className="lsi-reparto">
+                        <div className="lsi-embudo-barra">
+                          <div style={{ width: `${Math.max(2, parte * 100)}%` }} />
+                        </div>
+                        <span>{porcentaje(parte, 0)}</span>
+                      </div>
+                    </td>
+                    <td className="lsi-num">{euros(f.gasto)}</td>
+                    <td className="lsi-num lsi-fuerte">{euros(f.ventas)}</td>
+                    <td className="lsi-num">{entero(f.pedidos)}</td>
+                    <td className="lsi-num">{fAcos(acosDe(f.gasto, f.ventas))}</td>
+                    <td className="lsi-num">{entero(f.clics)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p className="lsi-pie">{capital(periodoEnTexto(u.desde, u.hasta))}: Amazon da el emplazamiento en informes de 14 días y este es el último que cae en el periodo. Solo campañas de productos patrocinados.</p>
+        </Seccion>
+      )}
+
+      {nums.busquedas && (
+        <Seccion key="pub-busquedas" n={nums.busquedas} kicker="Búsquedas" titulo="Lo que se busca antes de comprar por anuncio" entradilla={`${periodoB ?? 'Los últimos 30 días'}, según el último informe de búsquedas de Amazon Ads.`}>
+          <table className="lsi-tabla lsi-tabla-corta">
+            <thead>
+              <tr>
+                <th />
+                <th className="lsi-num">Búsquedas</th>
+                <th className="lsi-num">Inversión</th>
+                <th className="lsi-num">Ventas</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="lsi-fuerte">Con venta</td>
+                <td className="lsi-num">{entero(P.busquedasConVenta)}</td>
+                <td className="lsi-num">{euros(conVentaGasto)}</td>
+                <td className="lsi-num lsi-fuerte">{euros(P.ventasBusquedas ?? null)}</td>
+              </tr>
+              <tr>
+                <td className="lsi-fuerte">Con clics y sin venta</td>
+                <td className="lsi-num">{entero(P.busquedasSinVenta)}</td>
+                <td className="lsi-num">{euros(P.gastoSinVenta)}</td>
+                <td className="lsi-num lsi-gris">—</td>
+              </tr>
+              <tr>
+                <td className="lsi-fuerte">Total</td>
+                <td className="lsi-num lsi-fuerte">{entero(P.busquedasConVenta + P.busquedasSinVenta)}</td>
+                <td className="lsi-num lsi-fuerte">{euros(P.gastoBusquedas)}</td>
+                <td className="lsi-num lsi-fuerte">{euros(P.ventasBusquedas ?? null)}</td>
+              </tr>
+            </tbody>
+          </table>
+          {topVenden.length > 0 && (
+            <>
+              <h3 className="lsi-h2">Las búsquedas que más venden con anuncio</h3>
+              <table className="lsi-tabla">
+                <thead>
+                  <tr>
+                    <th>Búsqueda</th>
+                    <th className="lsi-num">Inversión</th>
+                    <th className="lsi-num">Ventas</th>
+                    <th className="lsi-num">Ped.</th>
+                    <th className="lsi-num">ACoS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {topVenden.map((x) => (
+                    <tr key={x.termino}>
+                      <td>
+                        <div className="lsi-fuerte">{busqueda(x.termino)}</div>
+                        {esAsin(x.termino) && <div className="lsi-prod-sub">{x.termino.toUpperCase()}</div>}
+                      </td>
+                      <td className="lsi-num">{euros(x.gasto, 2)}</td>
+                      <td className="lsi-num lsi-fuerte">{euros(x.ventas, 2)}</td>
+                      <td className="lsi-num">{entero(x.pedidos)}</td>
+                      <td className="lsi-num">{fAcos(acosDe(x.gasto, x.ventas))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+          {mensual && P.sinVenta.length > 0 && (
+            <>
+              <h3 className="lsi-h2">Las que más han gastado sin vender</h3>
+              <table className="lsi-tabla lsi-tabla-corta">
+                <thead>
+                  <tr>
+                    <th>Búsqueda</th>
+                    <th className="lsi-num">Inversión</th>
+                    <th className="lsi-num">Clics</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {P.sinVenta.slice(0, 7).map((x) => (
+                    <tr key={x.termino}>
+                      <td>
+                        <div className="lsi-fuerte">{busqueda(x.termino)}</div>
+                        {esAsin(x.termino) && <div className="lsi-prod-sub">{x.termino.toUpperCase()}</div>}
+                      </td>
+                      <td className="lsi-num">{euros(x.gasto, 2)}</td>
+                      <td className="lsi-num">{entero(x.clics)}</td>
+                      <td>{x.excluida && <span className="lsi-etq lsi-etq-gana">Excluida</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {P.sinVenta.slice(0, 7).some((x) => x.excluida) && <p className="lsi-pie">Las marcadas ya las hemos excluido: desde ese día dejan de gastar.</p>}
+            </>
+          )}
+          {mensual && (P.porClase?.length ?? 0) >= 2 && (
+            <>
+              <h3 className="lsi-h2">Genéricas, de marca o en fichas de producto</h3>
+              <table className="lsi-tabla">
+                <thead>
+                  <tr>
+                    <th>Tipo de búsqueda</th>
+                    <th className="lsi-num">Búsquedas</th>
+                    <th className="lsi-num">Inversión</th>
+                    <th className="lsi-num">Ventas</th>
+                    <th className="lsi-num">Pedidos</th>
+                    <th className="lsi-num">ACoS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {P.porClase!.map((x) => (
+                    <tr key={x.clase}>
+                      <td>
+                        <div className="lsi-fuerte">{CLASE_BUSQUEDA[x.clase][0]}</div>
+                        <div className="lsi-prod-sub">{CLASE_BUSQUEDA[x.clase][1]}</div>
+                      </td>
+                      <td className="lsi-num">{entero(x.busquedas)}</td>
+                      <td className="lsi-num">{euros(x.gasto)}</td>
+                      <td className="lsi-num lsi-fuerte">{euros(x.ventas)}</td>
+                      <td className="lsi-num">{entero(x.pedidos)}</td>
+                      <td className="lsi-num">{fAcos(acosDe(x.gasto, x.ventas))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </Seccion>
+      )}
+    </>
   )
 }
 
@@ -1144,6 +1627,11 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
         { etiqueta: 'Clics en los anuncios', a: pa.clics, b: pb.clics },
         { etiqueta: 'Veces que se ha visto el anuncio', a: pa.impresiones, b: pb.impresiones },
       ].find((x) => x.a > 0 && (!(x.b > 0) || x.a >= x.b * 0.95))
+      // Desde el 11 dic 2026, con el desglose de campañas: cuatro secciones con su número (PublicidadDesglose). Los informes de antes, como estaban
+      if (pa.gasto > 0 && !semanal && d.publicidad.campanas) {
+        const nums = Object.fromEntries(partesDePublicidad(d).map((p) => [p, sig()])) as Partial<Record<PartePublicidad, string>>
+        return <PublicidadDesglose key="publicidad" d={d} nums={nums} ant={etiquetaAnterior} />
+      }
       return pa.gasto > 0 && !semanal ? (
         <Seccion
           key="publicidad"
@@ -1636,6 +2124,10 @@ const CSS = `
 .lsi-tabla td{padding:9px 8px;border-bottom:1px solid var(--linea);vertical-align:middle}
 .lsi-tabla tr{break-inside:avoid}
 .lsi-tabla-corta{max-width:640px}
+.lsi-kpis-segunda{margin-top:10px}.lsi-caja-puntos{margin-top:14px;max-width:760px}.lsi-caja-puntos .lsi-lista{margin-top:8px}.lsi-caja-puntos .lsi-lista li{padding-bottom:5px}
+.lsi-tabla-campanas{font-size:12px}.lsi-tabla-campanas th{padding:8px 6px;letter-spacing:.04em}.lsi-tabla-campanas td{padding:7px 6px}
+.lsi-camp-nombre{font-weight:600;line-height:1.3;max-width:320px}
+.lsi-reparto{display:flex;align-items:center;gap:8px;min-width:130px;font-size:11.5px;color:var(--gris);font-variant-numeric:tabular-nums}.lsi-reparto .lsi-embudo-barra{flex:1;height:8px}
 .lsi-tareas{grid-column:1/-1}.lsi-tareas-lista{margin:10px 0 0;padding-left:18px;columns:2;column-gap:28px}.lsi-tareas-lista li{margin:0 0 6px;break-inside:avoid;color:var(--negro);font-size:12.5px;line-height:1.45}.lsi-tareas-lista li::marker{color:var(--naranja)}.lsi-tarea-area{margin-left:6px;font-size:10.5px;color:var(--gris2);white-space:nowrap}
 .lsi-num{text-align:right!important;font-variant-numeric:tabular-nums;white-space:nowrap}
 .lsi-fuerte{font-weight:600}.lsi-gris{color:var(--gris2)}

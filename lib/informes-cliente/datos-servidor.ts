@@ -21,8 +21,11 @@ import { sumarTotales, totalizar, type FilaPanel, type Totales } from '@/lib/ven
 import { AMAZON_MARKETPLACES } from '@/lib/types/amazon'
 import { construirLectura } from './lectura'
 import { datosReventa, type BuyBoxPorSku } from './reventa-servidor'
-import { NOMBRE_ACCION, desgloseDe, tipoDeCampana, type TipoAccion } from './acciones'
+import { NOMBRE_ACCION, desgloseDe, productoDeCampana, type TipoAccion } from './acciones'
 import { leerAcciones } from './acciones-servidor'
+import { campanasDe } from '@/lib/ads/campanas'
+import { busquedasPorClase, campanasDelPeriodo, estadoDeCampana, marcasDeLaCuenta, porProductoDeCampanas, porTipoDeCampana, presupuestoDeLaCuenta, ubicacionesDelPeriodo, type FilaCampana, type LecturaPresupuesto } from './campanas'
+import { marcasDe } from '@/lib/productos/imagenes-servidor'
 import { ahorroDeExclusiones, precioFrenteAlMercado, seoSinCambio, textoSeoParaCliente, textoDeSeo, textoDelResultadoSeo } from './calculos'
 import {
   DIAS,
@@ -39,7 +42,6 @@ import {
   type Mercado,
   type MovimientoRival,
   type Rival,
-  type TipoDeCampana,
   type TipoInforme,
   type Enfoque,
   type TrabajoHecho,
@@ -678,24 +680,24 @@ export async function informeCliente(
   const anunciantes = (await cuentasDeCliente(c.amazonClientId)).filter((a) => (a.moneda ?? 'EUR') === 'EUR')
   const perfiles = anunciantes.map((a) => a.id)
   const filasAds = perfiles.length
-    ? await todas<{ fecha: string; campaign_id: string | number | null; nombre: string; gasto: number; ventas: number; pedidos: number; clics: number; impresiones: number }>((i) =>
-        s.from('ads_rendimiento_diario').select('fecha, campaign_id, nombre, gasto, ventas, pedidos, clics, impresiones').in('perfil_id', perfiles).gte('fecha', anterior.desde).lte('fecha', hasta).order('fecha').order('campaign_id').range(i, i + 999),
+    ? await todas<{ perfil_id: string; fecha: string; campaign_id: string | number | null; nombre: string; gasto: number; ventas: number; pedidos: number; clics: number; impresiones: number }>((i) =>
+        s.from('ads_rendimiento_diario').select('perfil_id, fecha, campaign_id, nombre, gasto, ventas, pedidos, clics, impresiones').in('perfil_id', perfiles).gte('fecha', anterior.desde).lte('fecha', hasta).order('fecha').order('campaign_id').range(i, i + 999),
       )
     : []
-  const aP = (r: (typeof filasAds)[number]): CifrasPublicidad => ({ gasto: n(r.gasto), ventas: n(r.ventas), pedidos: n(r.pedidos), clics: n(r.clics), impresiones: n(r.impresiones) })
-  const pubActual = sumarP(filasAds.filter((r) => r.fecha >= desde).map(aP))
-  const pubAnterior = sumarP(filasAds.filter((r) => r.fecha < desde).map(aP))
-  const porTipoMap = new Map<string, TipoDeCampana>()
-  for (const r of filasAds) {
-    if (r.fecha < desde) continue
-    const t = tipoDeCampana(r.nombre)
-    const x = porTipoMap.get(t.nombre) ?? { nombre: t.nombre, explicacion: t.explicacion, gasto: 0, ventas: 0, pedidos: 0, clics: 0 }
-    x.gasto += n(r.gasto)
-    x.ventas += n(r.ventas)
-    x.pedidos += n(r.pedidos)
-    x.clics += n(r.clics)
-    porTipoMap.set(t.nombre, x)
-  }
+  // Brands y Display (ads_sbsd_diario, desde diciembre de 2026): cuentan en la inversión y en el desglose. Products va en ads_rendimiento_diario; no se repiten
+  const filasSbsd = perfiles.length
+    ? await todas<{ perfil_id: string; fecha: string; campaign_id: string; producto: string; nombre: string | null; estado: string | null; presupuesto: number | null; gasto: number; ventas: number; pedidos: number; clics: number; impresiones: number }>((i) =>
+        s.from('ads_sbsd_diario').select('perfil_id, fecha, campaign_id, producto, nombre, estado, presupuesto, gasto, ventas, pedidos, clics, impresiones').in('perfil_id', perfiles).gte('fecha', anterior.desde).lte('fecha', hasta).order('fecha').order('campaign_id').range(i, i + 999),
+      ).catch(() => [])
+    : []
+  const filasCampana: FilaCampana[] = [
+    ...filasAds.map((r) => ({ fecha: r.fecha, campaignId: String(r.campaign_id ?? ''), perfilId: r.perfil_id, nombre: r.nombre ?? '', red: 'sp' as const, gasto: n(r.gasto), ventas: n(r.ventas), pedidos: n(r.pedidos), clics: n(r.clics), impresiones: n(r.impresiones) })),
+    ...filasSbsd.map((r) => ({ fecha: r.fecha, campaignId: String(r.campaign_id), perfilId: r.perfil_id, nombre: r.nombre ?? '', red: (r.producto === 'sd' ? 'sd' : 'sb') as 'sb' | 'sd', gasto: n(r.gasto), ventas: n(r.ventas), pedidos: n(r.pedidos), clics: n(r.clics), impresiones: n(r.impresiones) })),
+  ]
+  const aP = (r: FilaCampana): CifrasPublicidad => ({ gasto: r.gasto, ventas: r.ventas, pedidos: r.pedidos, clics: r.clics, impresiones: r.impresiones })
+  const pubActual = sumarP(filasCampana.filter((r) => r.fecha >= desde).map(aP))
+  const pubAnterior = sumarP(filasCampana.filter((r) => r.fecha < desde).map(aP))
+  const porTipo = porTipoDeCampana(filasCampana, desde, hasta)
 
   /**
    * LAS BÚSQUEDAS: cada lunes se guarda una foto de los últimos 30 días (ads_terminos_semana), no semanas sueltas. Se usa, por cuenta, la foto más reciente
@@ -827,6 +829,83 @@ export async function informeCliente(
       }
     }
     hecho.push({ clave: bq.clave, titulo: bq.titulo, singular: bq.singular, porque: bq.porque, cantidad, ejemplos: desglose, desglose, resultado, ahorro, impacto })
+  }
+
+  /* ---------- el desglose de las campañas (lib/informes-cliente/campanas.ts): campaña a campaña, presupuestos, emplazamiento y tipo de búsqueda ---------- */
+  const excluidas = new Set(exclusiones.map((x) => x.termino.toLowerCase()))
+  const desgloseCampanas = quiere('publicidad') && filasCampana.length ? await leerDesgloseCampanas() : {}
+  async function leerDesgloseCampanas(): Promise<Partial<InformeCliente['publicidad']>> {
+    const [presu, ubic] = await Promise.all([
+      todas<{ perfil_id: string; campaign_id: string; fecha_local: string; presupuesto: number | null; estado_campana: string | null; agotada_min: number | null; agotada_por_estado: boolean }>((i) =>
+        s.from('ads_presupuesto_dia').select('perfil_id, campaign_id, fecha_local, presupuesto, estado_campana, agotada_min, agotada_por_estado').in('perfil_id', perfiles).gte('fecha_local', desde).lte('fecha_local', masDias(hasta, 10)).order('fecha_local').order('campaign_id').range(i, i + 999),
+      ).catch(() => []),
+      s.from('ads_ubicaciones').select('desde, hasta, filas').in('perfil_id', perfiles).then((r) => (r.data ?? []) as Array<{ desde: string | null; hasta: string | null; filas: Array<{ ubicacion?: string; gasto?: number; ventas?: number; pedidos?: number; clics?: number }> }>, () => []),
+    ])
+    const lecturas: LecturaPresupuesto[] = [
+      ...presu.map((r) => ({ campaignId: String(r.campaign_id), perfilId: r.perfil_id, fecha: r.fecha_local, presupuesto: r.presupuesto == null ? null : n(r.presupuesto), estado: r.estado_campana, agotada: r.agotada_min != null && !r.agotada_por_estado })),
+      ...filasSbsd.filter((r) => r.fecha >= desde).map((r) => ({ campaignId: String(r.campaign_id), perfilId: r.perfil_id, fecha: r.fecha, presupuesto: r.presupuesto == null ? null : n(r.presupuesto), estado: r.estado, agotada: null })),
+    ]
+    const nombreDeAsin = new Map<string, string>()
+    for (const p of productos.values()) if (/^B0[A-Z0-9]{8}$/i.test(p.asin) && p.nombre && p.nombre !== p.asin && !nombreDeAsin.has(p.asin.toUpperCase())) nombreDeAsin.set(p.asin.toUpperCase(), p.nombre)
+    const todasC = campanasDelPeriodo({
+      filas: filasCampana,
+      lecturas,
+      desde,
+      hasta,
+      nombreDeAsin,
+      paisDePerfil: new Map(anunciantes.map((a) => [a.id, anunciantes.length > 1 && a.pais ? a.pais.toUpperCase() : null])),
+      nuevas: new Set(nuevas.keys()),
+    })
+    // Las campañas sin ninguna lectura guardada (paradas antes de que se empezara a guardar el presupuesto): su presupuesto y estado de ahora, de Amazon.
+    // Solo en un informe reciente: en uno viejo, el estado de hoy no sería el de entonces
+    const sinLectura = todasC.filter((x) => x.estado == null && x.red === 'sp')
+    if (sinLectura.length && hasta >= masDias(new Date().toISOString().slice(0, 10), -45)) {
+      const vivas = new Map<string, { presupuesto: number | null; estado: string }>()
+      await Promise.race([
+        Promise.all(
+          anunciantes.map((a) =>
+            campanasDe(a.conexionId, a.profileId).then(
+              (r) => r.campanas.forEach((k) => vivas.set(String(k.campaignId), { presupuesto: k.presupuesto, estado: k.estado })),
+              () => undefined,
+            ),
+          ),
+        ),
+        new Promise((r) => setTimeout(r, 20_000)),
+      ])
+      for (const x of sinLectura) {
+        const v = vivas.get(x.id)
+        if (!v) continue
+        x.estado = estadoDeCampana(v.estado)
+        x.presupuesto = v.presupuesto
+      }
+    }
+    // Las marcas de lo que se anuncia (catálogo de Amazon) y el nombre del cliente: para separar las búsquedas de marca de las genéricas
+    const asinsAnunciados = [...new Set(todasC.map((x) => x.asin).filter((x): x is string => !!x))].slice(0, 80)
+    const marcasCat = asinsAnunciados.length
+      ? await Promise.race([marcasDe(ES, asinsAnunciados, { connectionId: conexiones[0]?.id ?? null }).catch(() => ({}) as Record<string, string | null>), new Promise<Record<string, string | null>>((r) => setTimeout(() => r({}), 15_000))])
+      : {}
+    const marcas = marcasDeLaCuenta({
+      cliente: c.nombre,
+      catalogo: Object.values(marcasCat).filter((x): x is string => !!x),
+      titulos: [...nombreDeAsin.values()],
+      nombresCampana: [...new Set(filasCampana.map((r) => productoDeCampana(r.nombre)))],
+      busquedas: todasB.map((b) => b.termino),
+    })
+    const MAX = mensual ? 40 : 25
+    return {
+      porTipoAnterior: porTipoDeCampana(filasCampana, anterior.desde, anterior.hasta),
+      campanas: todasC.slice(0, MAX),
+      campanasFuera: Math.max(0, todasC.filter((x) => x.gasto > 0).length - MAX),
+      activas: {
+        actual: new Set(filasCampana.filter((r) => r.fecha >= desde && r.gasto > 0).map((r) => r.campaignId)).size,
+        anterior: new Set(filasCampana.filter((r) => r.fecha < desde && r.gasto > 0).map((r) => r.campaignId)).size,
+      },
+      presupuesto: presupuestoDeLaCuenta(todasC, pubActual.gasto, dias),
+      ubicaciones: ubicacionesDelPeriodo(ubic, desde, hasta),
+      ventasBusquedas: Math.round(todasB.reduce((a, b) => a + b.ventas, 0) * 100) / 100,
+      porClase: busquedasPorClase(todasB, marcas),
+      porProducto: porProductoDeCampanas(todasC),
+    }
   }
 
   // Fichas cambiadas en el periodo
@@ -1306,15 +1385,16 @@ export async function informeCliente(
     publicidad: {
       actual: pubActual,
       anterior: pubAnterior,
-      porTipo: [...porTipoMap.values()].filter((t) => t.gasto > 0).sort((a, b) => b.gasto - a.gasto),
+      porTipo,
       queVenden: todasB.filter((b) => b.pedidos > 0).sort((a, b) => b.ventas - a.ventas).slice(0, 8),
-      sinVenta: sinVentaB.sort((a, b) => b.gasto - a.gasto).slice(0, 8),
+      sinVenta: sinVentaB.sort((a, b) => b.gasto - a.gasto).slice(0, 8).map((b) => (excluidas.has(b.termino.toLowerCase()) ? { ...b, excluida: true } : b)),
       gastoSinVenta: sinVentaB.reduce((a, b) => a + b.gasto, 0),
       gastoBusquedas: todasB.reduce((a, b) => a + b.gasto, 0),
       busquedasSinVenta: sinVentaB.length,
       busquedasConVenta: todasB.filter((b) => b.pedidos > 0).length,
       busquedasPeriodo,
       gastoCampanasNuevas: nuevas.size ? Math.round(filasAds.filter((r) => r.fecha >= desde && nuevas.has(String(r.campaign_id ?? ''))).reduce((a, r) => a + n(r.gasto), 0) * 100) / 100 : null,
+      ...desgloseCampanas,
     },
     trabajo: { total: hecho.reduce((a, h) => a + h.cantidad, 0), hecho: quiere('trabajo') ? hecho : [], fichas: quiere('trabajo') ? fichas : [], resultadosFichas: resultadosFichas.slice(0, 6) },
     seo,
