@@ -6,6 +6,7 @@ import type { VistaAjedrez } from '@/lib/juegos/ajedrez'
 import { EtiquetaJugador, MarcoDeJuego, TAPETE_MADERA } from './MarcoDeJuego'
 import { PiezaDeAjedrez } from './PiezaDeAjedrez'
 import { useAncho } from './efectos'
+import { useApaisado } from './pantalla'
 import { useTablero } from './aspecto'
 import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
@@ -87,8 +88,10 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaAjedrez; nombres: [s
   // El tablero a la medida de la pantalla (en el móvil, todo el ancho)
   const caja = useRef<HTMLDivElement>(null)
   const ancho = useAncho(caja)
+  const ap = useApaisado()
   const libre = ancho > 760 ? ancho - 270 : ancho
-  const tam = Math.max(34, Math.min(64, Math.floor((libre - 16) / 8)))
+  // En el móvil tumbado, el tablero ocupa todo el alto
+  const tam = ap.si ? Math.floor((ap.alto - 12) / 8) : Math.max(34, Math.min(64, Math.floor((libre - 16) / 8)))
   const orden = Array.from({ length: 64 }, (_, k) => (p.soyBlancas ? k : 63 - k))
   // Dónde se pinta cada casilla (para que la pieza que se acaba de mover se deslice desde su casilla)
   const fila = (i: number) => Math.floor((p.soyBlancas ? i : 63 - i) / 8)
@@ -111,6 +114,104 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaAjedrez; nombres: [s
   const ordenar = (xs: string[]) => [...xs].sort((a, b) => ORDEN_COMIDAS.indexOf(a.toUpperCase()) - ORDEN_COMIDAS.indexOf(b.toUpperCase()))
   const misColor = (x: string) => (p.soyBlancas ? x.toUpperCase() : x.toLowerCase())
 
+  const tablero = (
+    <div className="relative rounded-md p-1.5 sm:p-2" style={{ background: colores.marco, boxShadow: '0 18px 40px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.06)' }}>
+      <div className="grid" style={{ gridTemplateColumns: `repeat(8, ${tam}px)` }}>
+        {orden.map((i, k) => {
+          const clara = (Math.floor(i / 8) + (i % 8)) % 2 === 0
+          const pieza = p.tablero[i]
+          const destino = destinos.find((m) => m.a === i)
+          const ultima = p.ultima && (p.ultima.de === i || p.ultima.a === i)
+          const fondo = elegida === i ? (clara ? '#F5E27A' : '#D9C048') : ultima ? (clara ? '#EBDD8B' : '#C9B15A') : clara ? colores.clara : colores.oscura
+          const colTexto = clara ? colores.oscura : colores.clara
+          return (
+            <button
+              key={i}
+              type="button"
+              onClick={() => pulsar(i)}
+              className="relative grid place-items-center"
+              style={{ width: tam, height: tam, background: fondo, cursor: meToca && (movibles.has(i) || destino) ? 'pointer' : 'default' }}
+            >
+              {i === reyEnJaque && <span className="absolute inset-0" style={{ background: 'radial-gradient(circle, rgba(239,68,68,.9) 0%, rgba(239,68,68,.35) 45%, transparent 70%)' }} />}
+              {pieza && (
+                <motion.div
+                  key={`${pieza}-${i}-${p.ultima?.a === i ? p.historial.length : 0}`}
+                  initial={p.ultima?.a === i ? { x: (col(p.ultima.de) - col(i)) * tam, y: (fila(p.ultima.de) - fila(i)) * tam, scale: 1.12 } : false}
+                  animate={{ x: 0, y: 0, scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 260, damping: 26 }}
+                  className="relative z-10"
+                >
+                  <PiezaDeAjedrez p={pieza} tam={tam * 0.88} />
+                </motion.div>
+              )}
+              {destino && (pieza ? <span className="absolute inset-[3px] rounded-full border-[5px] border-black/25" /> : <span className="absolute h-5 w-5 rounded-full bg-black/25" />)}
+              {k % 8 === 0 && (
+                <span className="absolute left-1 top-0.5 text-[10px] font-semibold" style={{ color: colTexto }}>
+                  {8 - Math.floor(i / 8)}
+                </span>
+              )}
+              {k >= 56 && (
+                <span className="absolute bottom-0.5 right-1 text-[10px] font-semibold" style={{ color: colTexto }}>
+                  {'abcdefgh'[i % 8]}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+      {corona && (
+        <div className="absolute inset-0 grid place-items-center bg-black/50">
+          <div className="rounded-xl bg-[#1E1611] p-3 shadow-2xl">
+            <div className="mb-2 text-center text-xs text-white/80">Coronar a…</div>
+            <div className="flex gap-2">
+              {['Q', 'R', 'B', 'N'].map((x) => (
+                <button key={x} type="button" onClick={() => mover(corona.de, corona.a, x)} className="rounded-lg bg-[#F0D9B5] p-1 hover:bg-[#F5E27A]" title={NOMBRE_PIEZA[x]}>
+                  <PiezaDeAjedrez p={misColor(x)} tam={Math.max(36, tam * 0.8)} />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+
+  if (ap.si)
+    return (
+      <div className="flex h-full w-full items-center justify-center gap-4">
+        {tablero}
+        <div className="flex h-full min-w-0 max-w-[300px] flex-1 flex-col justify-between gap-2 py-1 text-xs text-white/75">
+          <div className="flex flex-col items-start gap-1">
+            <EtiquetaJugador nombre={nombres[el]} extra={p.soyBlancas ? 'negras' : 'blancas'} leToca={p.turno === el} />
+            <Comidas piezas={ordenar(p.comidas[1])} />
+          </div>
+          <div className={`rounded-xl p-3 text-sm font-medium ${p.jaque && meToca ? 'bg-red-500/25 text-red-100' : 'bg-black/25 text-white'}`} aria-live="polite">
+            {estado}
+          </div>
+          <div className="min-h-0 flex-1 rounded-xl bg-black/25 p-3">
+            <div className="mb-1.5 text-white">Jugadas</div>
+            {jugadas.length === 0 ? (
+              <div className="text-white/45">Todavía ninguna</div>
+            ) : (
+              <ol data-desliza className="max-h-[120px] space-y-0.5 overflow-y-auto overscroll-contain pr-1 font-mono tabular-nums">
+                {[...jugadas].reverse().map(([b, n], k) => (
+                  <li key={k} className="grid grid-cols-[26px_1fr_1fr] gap-1">
+                    <span className="text-white/40">{jugadas.length - k}.</span>
+                    <span className="text-white">{b}</span>
+                    <span className="text-white">{n ?? ''}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+          <div className="flex flex-col items-start gap-1">
+            <Comidas piezas={ordenar(p.comidas[0])} />
+            <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={p.soyBlancas ? 'blancas' : 'negras'} leToca={meToca} soyYo />
+          </div>
+        </div>
+      </div>
+    )
+
   return (
     <div ref={caja} className="flex w-full flex-col items-center gap-4 lg:flex-row lg:items-start lg:justify-center lg:gap-8">
       <div className="flex flex-col items-center gap-2">
@@ -118,65 +219,7 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaAjedrez; nombres: [s
           <EtiquetaJugador nombre={nombres[el]} extra={p.soyBlancas ? 'negras' : 'blancas'} leToca={p.turno === el} />
           <Comidas piezas={ordenar(p.comidas[1])} />
         </div>
-        <div className="relative rounded-md p-1.5 sm:p-2" style={{ background: colores.marco, boxShadow: '0 18px 40px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.06)' }}>
-          <div className="grid" style={{ gridTemplateColumns: `repeat(8, ${tam}px)` }}>
-            {orden.map((i, k) => {
-              const clara = (Math.floor(i / 8) + (i % 8)) % 2 === 0
-              const pieza = p.tablero[i]
-              const destino = destinos.find((m) => m.a === i)
-              const ultima = p.ultima && (p.ultima.de === i || p.ultima.a === i)
-              const fondo = elegida === i ? (clara ? '#F5E27A' : '#D9C048') : ultima ? (clara ? '#EBDD8B' : '#C9B15A') : clara ? colores.clara : colores.oscura
-              const colTexto = clara ? colores.oscura : colores.clara
-              return (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => pulsar(i)}
-                  className="relative grid place-items-center"
-                  style={{ width: tam, height: tam, background: fondo, cursor: meToca && (movibles.has(i) || destino) ? 'pointer' : 'default' }}
-                >
-                  {i === reyEnJaque && <span className="absolute inset-0" style={{ background: 'radial-gradient(circle, rgba(239,68,68,.9) 0%, rgba(239,68,68,.35) 45%, transparent 70%)' }} />}
-                  {pieza && (
-                    <motion.div
-                      key={`${pieza}-${i}-${p.ultima?.a === i ? p.historial.length : 0}`}
-                      initial={p.ultima?.a === i ? { x: (col(p.ultima.de) - col(i)) * tam, y: (fila(p.ultima.de) - fila(i)) * tam, scale: 1.12 } : false}
-                      animate={{ x: 0, y: 0, scale: 1 }}
-                      transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-                      className="relative z-10"
-                    >
-                      <PiezaDeAjedrez p={pieza} tam={tam * 0.88} />
-                    </motion.div>
-                  )}
-                  {destino && (pieza ? <span className="absolute inset-[3px] rounded-full border-[5px] border-black/25" /> : <span className="absolute h-5 w-5 rounded-full bg-black/25" />)}
-                  {k % 8 === 0 && (
-                    <span className="absolute left-1 top-0.5 text-[10px] font-semibold" style={{ color: colTexto }}>
-                      {8 - Math.floor(i / 8)}
-                    </span>
-                  )}
-                  {k >= 56 && (
-                    <span className="absolute bottom-0.5 right-1 text-[10px] font-semibold" style={{ color: colTexto }}>
-                      {'abcdefgh'[i % 8]}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </div>
-          {corona && (
-            <div className="absolute inset-0 grid place-items-center bg-black/50">
-              <div className="rounded-xl bg-[#1E1611] p-3 shadow-2xl">
-                <div className="mb-2 text-center text-xs text-white/80">Coronar a…</div>
-                <div className="flex gap-2">
-                  {['Q', 'R', 'B', 'N'].map((x) => (
-                    <button key={x} type="button" onClick={() => mover(corona.de, corona.a, x)} className="rounded-lg bg-[#F0D9B5] p-1 hover:bg-[#F5E27A]" title={NOMBRE_PIEZA[x]}>
-                      <PiezaDeAjedrez p={misColor(x)} tam={Math.max(36, tam * 0.8)} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        {tablero}
         <div className="flex items-center gap-2">
           <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={p.soyBlancas ? 'blancas' : 'negras'} leToca={meToca} soyYo />
           <Comidas piezas={ordenar(p.comidas[0])} />

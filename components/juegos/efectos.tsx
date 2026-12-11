@@ -124,7 +124,13 @@ export function ReaccionesFlotantes({ reacciones, yo, nombres }: { reacciones: R
 }
 
 /** El botón para mandar una reacción */
-export function BotonDeReacciones({ onReaccion }: { onReaccion: (id: string) => void }) {
+export function BotonDeReacciones({
+  onReaccion,
+  enLaBarra,
+}: {
+  onReaccion: (id: string) => void
+  /** En la barra de la izquierda (móvil tumbado): redondo y se abre a la derecha */ enLaBarra?: boolean
+}) {
   const [abierto, setAbierto] = useState(false)
   const caja = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -140,7 +146,11 @@ export function BotonDeReacciones({ onReaccion }: { onReaccion: (id: string) => 
       <button
         type="button"
         onClick={() => setAbierto((a) => !a)}
-        className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] text-[var(--ls-t2)] hover:text-[var(--ls-t1)]"
+        className={
+          enLaBarra
+            ? 'grid h-9 w-9 place-items-center rounded-full bg-black/35 text-white/85 ring-1 ring-white/10 active:bg-black/55'
+            : 'grid h-9 w-9 place-items-center rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] text-[var(--ls-t2)] hover:text-[var(--ls-t1)]'
+        }
         title="Reaccionar"
         aria-label="Reaccionar"
       >
@@ -152,7 +162,7 @@ export function BotonDeReacciones({ onReaccion }: { onReaccion: (id: string) => 
             initial={{ opacity: 0, y: -6, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.96 }}
-            className="absolute right-0 top-11 z-40 w-[264px] rounded-2xl border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-2 shadow-2xl"
+            className={`absolute z-50 w-[264px] rounded-2xl border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-2 shadow-2xl ${enLaBarra ? 'left-11 top-0' : 'right-0 top-11'}`}
           >
             <div className="grid grid-cols-7 gap-1">
               {REACCIONES.filter((r) => !r.frase).map((r) => (

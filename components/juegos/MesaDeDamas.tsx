@@ -6,6 +6,7 @@ import { Crown } from 'lucide-react'
 import type { Casilla, VistaDamas } from '@/lib/juegos/damas'
 import { EtiquetaJugador, MarcoDeJuego, TAPETE_MADERA } from './MarcoDeJuego'
 import { useAncho } from './efectos'
+import { useApaisado } from './pantalla'
 import { useTablero } from './aspecto'
 import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
@@ -97,8 +98,10 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaDamas; nombres: [str
   // El tablero a la medida de la pantalla (en el móvil, todo el ancho)
   const caja = useRef<HTMLDivElement>(null)
   const ancho = useAncho(caja)
+  const ap = useApaisado()
   const libre = ancho > 760 ? ancho - 260 : ancho
-  const tam = Math.max(34, Math.min(62, Math.floor((libre - 16) / 8)))
+  // En el móvil tumbado, el tablero ocupa todo el alto
+  const tam = ap.si ? Math.floor((ap.alto - 12) / 8) : Math.max(34, Math.min(62, Math.floor((libre - 16) / 8)))
   const orden = Array.from({ length: 64 }, (_, k) => (p.soyBlancas ? k : 63 - k))
   const fila = (i: number) => Math.floor((p.soyBlancas ? i : 63 - i) / 8)
   const col = (i: number) => (p.soyBlancas ? i : 63 - i) % 8
@@ -117,63 +120,90 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaDamas; nombres: [str
   const ultima = new Set(p.ultima?.camino ?? [])
   const estado = p.turno === null ? 'Partida terminada' : meToca ? (puedeComer ? 'Te toca: puedes comer' : 'Te toca mover') : `Le toca a ${nombres[el]}`
 
+  const tablero = (
+    <div className="rounded-lg p-1.5 sm:p-2" style={{ background: colores.marco, boxShadow: '0 18px 40px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.06)' }}>
+      <div className="grid" style={{ gridTemplateColumns: `repeat(8, ${tam}px)` }}>
+        {orden.map((i) => {
+          const oscura = (Math.floor(i / 8) + (i % 8)) % 2 === 1
+          const pieza: Casilla = p.tablero[i]
+          const elegida = camino[0] === i
+          const enCamino = camino.slice(1).includes(i)
+          return (
+            <button
+              key={i}
+              type="button"
+              onClick={() => pulsar(i)}
+              disabled={!oscura}
+              className="relative grid place-items-center"
+              style={{
+                width: tam,
+                height: tam,
+                background: oscura ? (ultima.has(i) ? `color-mix(in srgb, ${colores.oscura} 72%, #FACC15)` : colores.oscura) : colores.clara,
+                cursor: meToca && (movibles.has(i) || destinos.has(i)) ? 'pointer' : 'default',
+              }}
+            >
+              {pieza && !(elegida && camino.length > 1) && (
+                <motion.div
+                  key={deslizar?.a === i ? `mueve-${p.jugadas}` : 'quieta'}
+                  initial={deslizar?.a === i ? { x: (col(deslizar.de) - col(i)) * tam, y: (fila(deslizar.de) - fila(i)) * tam, scale: 1.1 } : false}
+                  animate={{ x: 0, y: 0, scale: elegida ? 1.08 : 1, opacity: comiendo.has(i) ? 0.35 : 1 }}
+                  transition={{ type: 'spring', stiffness: 220, damping: 24 }}
+                  className="relative z-10"
+                >
+                  <div
+                    style={{
+                      outline: meToca && movibles.has(i) && !camino.length ? '2px solid rgba(250,204,21,.75)' : elegida ? '3px solid #FACC15' : 'none',
+                      outlineOffset: 2,
+                      borderRadius: 999,
+                    }}
+                  >
+                    <Disco blanca={pieza.blanca} dama={pieza.dama} tam={tam * 0.78} />
+                  </div>
+                </motion.div>
+              )}
+              {enCamino &&
+                camino[camino.length - 1] === i &&
+                (() => {
+                  const pz = p.tablero[camino[0]]
+                  return pz ? <Disco blanca={pz.blanca} dama={pz.dama} tam={tam * 0.78} /> : null
+                })()}
+              {destinos.has(i) && <span className="absolute h-4 w-4 rounded-full bg-amber-300/90 shadow-[0_0_10px_rgba(250,204,21,.8)]" />}
+              {p.ultima?.capturas.includes(i) && !pieza && <span className="absolute h-3 w-3 rounded-full border-2 border-red-300/70" />}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+
+  if (ap.si)
+    return (
+      <div className="flex h-full w-full items-center justify-center gap-4">
+        {tablero}
+        <div className="flex h-full min-w-0 max-w-[300px] flex-1 flex-col justify-between gap-2 py-1 text-xs text-white/75">
+          <EtiquetaJugador nombre={nombres[el]} extra={`${p.soyBlancas ? 'negras' : 'blancas'} · te ha comido ${p.comidas[1]}`} leToca={p.turno === el} />
+          <div className="rounded-xl bg-black/25 p-3 text-sm font-medium text-white" aria-live="polite">
+            {estado}
+          </div>
+          <div className="rounded-xl bg-black/25 p-3">
+            <div className="mb-2 text-white">Comidas</div>
+            <FilaDeComidas n={p.comidas[0]} blanca={!p.soyBlancas} texto="Tú" />
+            <FilaDeComidas n={p.comidas[1]} blanca={p.soyBlancas} texto={nombres[el]} />
+            <div className="mt-2 tabular-nums text-white/60">
+              Jugada {p.jugadas + 1}
+              {p.sinAvance >= 20 && <span className="text-amber-200/90"> · {p.sinAvance} sin comer ni mover peón (a las 50, tablas)</span>}
+            </div>
+          </div>
+          <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={`${p.soyBlancas ? 'blancas' : 'negras'} · has comido ${p.comidas[0]}`} leToca={meToca} soyYo />
+        </div>
+      </div>
+    )
+
   return (
     <div ref={caja} className="flex w-full flex-col items-center gap-4 lg:flex-row lg:items-start lg:justify-center lg:gap-8">
       <div className="flex flex-col items-center gap-2">
         <EtiquetaJugador nombre={nombres[el]} extra={`${p.soyBlancas ? 'negras' : 'blancas'} · te ha comido ${p.comidas[1]}`} leToca={p.turno === el} />
-        <div className="rounded-lg p-1.5 sm:p-2" style={{ background: colores.marco, boxShadow: '0 18px 40px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.06)' }}>
-          <div className="grid" style={{ gridTemplateColumns: `repeat(8, ${tam}px)` }}>
-            {orden.map((i) => {
-              const oscura = (Math.floor(i / 8) + (i % 8)) % 2 === 1
-              const pieza: Casilla = p.tablero[i]
-              const elegida = camino[0] === i
-              const enCamino = camino.slice(1).includes(i)
-              return (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => pulsar(i)}
-                  disabled={!oscura}
-                  className="relative grid place-items-center"
-                  style={{
-                    width: tam,
-                    height: tam,
-                    background: oscura ? (ultima.has(i) ? `color-mix(in srgb, ${colores.oscura} 72%, #FACC15)` : colores.oscura) : colores.clara,
-                    cursor: meToca && (movibles.has(i) || destinos.has(i)) ? 'pointer' : 'default',
-                  }}
-                >
-                  {pieza && !(elegida && camino.length > 1) && (
-                    <motion.div
-                      key={deslizar?.a === i ? `mueve-${p.jugadas}` : 'quieta'}
-                      initial={deslizar?.a === i ? { x: (col(deslizar.de) - col(i)) * tam, y: (fila(deslizar.de) - fila(i)) * tam, scale: 1.1 } : false}
-                      animate={{ x: 0, y: 0, scale: elegida ? 1.08 : 1, opacity: comiendo.has(i) ? 0.35 : 1 }}
-                      transition={{ type: 'spring', stiffness: 220, damping: 24 }}
-                      className="relative z-10"
-                    >
-                      <div
-                        style={{
-                          outline: meToca && movibles.has(i) && !camino.length ? '2px solid rgba(250,204,21,.75)' : elegida ? '3px solid #FACC15' : 'none',
-                          outlineOffset: 2,
-                          borderRadius: 999,
-                        }}
-                      >
-                        <Disco blanca={pieza.blanca} dama={pieza.dama} tam={tam * 0.78} />
-                      </div>
-                    </motion.div>
-                  )}
-                  {enCamino &&
-                    camino[camino.length - 1] === i &&
-                    (() => {
-                      const pz = p.tablero[camino[0]]
-                      return pz ? <Disco blanca={pz.blanca} dama={pz.dama} tam={tam * 0.78} /> : null
-                    })()}
-                  {destinos.has(i) && <span className="absolute h-4 w-4 rounded-full bg-amber-300/90 shadow-[0_0_10px_rgba(250,204,21,.8)]" />}
-                  {p.ultima?.capturas.includes(i) && !pieza && <span className="absolute h-3 w-3 rounded-full border-2 border-red-300/70" />}
-                </button>
-              )
-            })}
-          </div>
-        </div>
+        {tablero}
         <div className="flex items-center gap-3">
           <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={`${p.soyBlancas ? 'blancas' : 'negras'} · has comido ${p.comidas[0]}`} leToca={meToca} soyYo />
         </div>

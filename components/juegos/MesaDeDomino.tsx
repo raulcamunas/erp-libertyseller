@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { idFicha, type Ficha, type Lado, type VistaDomino } from '@/lib/juegos/domino'
 import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
+import { useApaisado } from './pantalla'
 import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
 import { lisoDelReverso, useReverso, type DeQuien } from './aspecto'
@@ -173,6 +174,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDomino; nombres: [str
   useEffect(() => setElegida(null), [p.linea.length, p.turno, p.numero])
 
   // La línea cabe siempre: las fichas se encogen según crece
+  const ap = useApaisado()
   const caja = useRef<HTMLDivElement>(null)
   const [ancho, setAncho] = useState(900)
   useEffect(() => {
@@ -220,6 +222,125 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDomino; nombres: [str
         ? `Has pasado. Le toca a ${suNombre}`
         : `Le toca a ${suNombre}${p.robadas[el] ? ` (ha robado ${p.robadas[el]})` : ''}`
 
+  const lineaDe = (unidad: number) => (
+    <div className="flex flex-wrap items-center justify-center gap-[3px]">
+      {lados.includes('izq') && <Hueco unidad={unidad} onClick={() => poner(elegida as string, 'izq')} />}
+      <AnimatePresence initial={false}>
+        {p.linea.map((x, i) => (
+          <motion.div
+            key={`${Math.min(x.a, x.b)}-${Math.max(x.a, x.b)}`}
+            layout
+            initial={{ opacity: 0, scale: 0.4, y: p.ultima?.j === p.yo ? 80 : -80, rotate: 30 }}
+            animate={{ opacity: 1, scale: 1, y: 0, rotate: 0 }}
+            transition={{ type: 'spring', stiffness: 300, damping: 22 }}
+          >
+            <FichaDeDomino a={x.a} b={x.b} unidad={unidad} vertical={x.a === x.b} luz={i === ultimaIdx ? 'rgba(250,204,21,.9)' : undefined} />
+          </motion.div>
+        ))}
+      </AnimatePresence>
+      {lados.includes('der') && <Hueco unidad={unidad} onClick={() => poner(elegida as string, 'der')} />}
+    </div>
+  )
+  const manoDe = (unidadMano: number) => (
+    <AnimatePresence initial={false}>
+      {miMano.map((f) => {
+        const id = idFicha(f)
+        const vale = meToca && !enviando && Boolean(p.jugables[id])
+        return (
+          <motion.button
+            key={id}
+            type="button"
+            layout
+            initial={{ opacity: 0, y: 30 }}
+            animate={{ opacity: 1, y: elegida === id ? -16 : 0 }}
+            exit={{ opacity: 0, y: -60 }}
+            whileHover={vale ? { y: -10 } : undefined}
+            disabled={!vale}
+            onClick={() => {
+              const ls = p.jugables[id] ?? []
+              if (ls.length > 1 && p.linea.length) setElegida(elegida === id ? null : id)
+              else poner(id, ls[0])
+            }}
+            title={vale ? `Poner el ${f[0]}-${f[1]}` : `${f[0]}-${f[1]}`}
+            className={vale ? 'cursor-pointer' : 'cursor-default'}
+          >
+            <FichaDeDomino a={f[0]} b={f[1]} unidad={unidadMano} vertical luz={elegida === id ? 'rgba(250,204,21,.9)' : undefined} apagada={meToca && !vale} />
+          </motion.button>
+        )
+      })}
+    </AnimatePresence>
+  )
+  const botones = (
+    <>
+      {p.puedoRobar && (
+        <button
+          type="button"
+          disabled={enviando}
+          onClick={() => void hacer({ accion: 'robar' })}
+          className="rounded-lg bg-white/90 px-3 py-1 text-xs font-semibold text-black hover:bg-white disabled:opacity-50"
+        >
+          Robar
+        </button>
+      )}
+      {p.puedoPasar && (
+        <button
+          type="button"
+          disabled={enviando}
+          onClick={() => void hacer({ accion: 'pasar' })}
+          className="rounded-lg bg-white/90 px-3 py-1 text-xs font-semibold text-black hover:bg-white disabled:opacity-50"
+        >
+          Pasar
+        </button>
+      )}
+    </>
+  )
+
+  // EN EL MÓVIL TUMBADO: arriba el marcador, el otro y el pozo; en medio la línea; abajo tus fichas con los botones al lado
+  if (ap.si) {
+    const q = (n: number) => Math.round(n * Math.min(1.2, ap.alto / 378))
+    const unidadA = Math.max(15, Math.min(q(30), Math.floor((ancho - p.linea.length * 3 - 24) / Math.max(unidades, 1))))
+    return (
+      <div className="flex h-full w-full flex-col justify-between gap-2">
+        <div className="flex items-start justify-between gap-3">
+          <Marcador p={p} nombres={nombres} />
+          <div className="flex flex-col items-center gap-1.5">
+            <EtiquetaJugador nombre={suNombre} extra={`${p.fichasDelOtro} ${p.fichasDelOtro === 1 ? 'ficha' : 'fichas'}`} leToca={p.turno === el} />
+            <div className="flex flex-wrap justify-center gap-1">
+              {r
+                ? r.manos[el].map((f) => <FichaDeDomino key={idFicha(f)} a={f[0]} b={f[1]} unidad={q(16)} vertical />)
+                : Array.from({ length: p.fichasDelOtro }, (_, i) => <FichaDeDomino key={i} a={0} b={0} unidad={q(14)} vertical bocaAbajo de="suyo" />)}
+            </div>
+          </div>
+          <div className="flex min-w-[110px] flex-col items-end gap-1 text-xs text-white/75">
+            <div className="relative mt-1.5 h-[40px] w-[36px]">
+              {Array.from({ length: Math.min(4, Math.ceil(p.enPozo / 4)) }, (_, k) => (
+                <div key={k} className="absolute" style={{ left: k * 2, top: -k * 2 + 4 }}>
+                  <FichaDeDomino a={0} b={0} unidad={17} vertical bocaAbajo />
+                </div>
+              ))}
+            </div>
+            <span className="tabular-nums">{p.enPozo ? `${p.enPozo} en el pozo` : 'Sin pozo'}</span>
+          </div>
+        </div>
+        <div ref={caja} className="flex min-h-0 flex-1 items-center justify-center">
+          {p.linea.length === 0 ? <div className="rounded-xl border border-dashed border-white/20 px-6 py-6 text-sm text-white/55">La mesa está vacía</div> : lineaDe(unidadA)}
+        </div>
+        <div className="flex items-end justify-between gap-3">
+          <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
+            <div className="text-center text-sm font-medium text-white" aria-live="polite">
+              {estado}
+            </div>
+            <div className="flex flex-wrap items-end justify-center gap-1.5">{manoDe(q(28))}</div>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-2 pb-1">
+            <div className="flex gap-2">{botones}</div>
+            <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'ficha' : 'fichas'}`} leToca={meToca} soyYo />
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="flex min-h-[520px] flex-col justify-between gap-4 sm:min-h-[560px]">
       {/* El otro y el marcador */}
@@ -247,27 +368,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDomino; nombres: [str
 
       {/* La línea */}
       <div ref={caja} className="flex min-h-[130px] items-center justify-center">
-        {p.linea.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/20 px-6 py-8 text-sm text-white/55">La mesa está vacía</div>
-        ) : (
-          <div className="flex flex-wrap items-center justify-center gap-[3px]">
-            {lados.includes('izq') && <Hueco unidad={unidad} onClick={() => poner(elegida as string, 'izq')} />}
-            <AnimatePresence initial={false}>
-              {p.linea.map((x, i) => (
-                <motion.div
-                  key={`${Math.min(x.a, x.b)}-${Math.max(x.a, x.b)}`}
-                  layout
-                  initial={{ opacity: 0, scale: 0.4, y: p.ultima?.j === p.yo ? 80 : -80, rotate: 30 }}
-                  animate={{ opacity: 1, scale: 1, y: 0, rotate: 0 }}
-                  transition={{ type: 'spring', stiffness: 300, damping: 22 }}
-                >
-                  <FichaDeDomino a={x.a} b={x.b} unidad={unidad} vertical={x.a === x.b} luz={i === ultimaIdx ? 'rgba(250,204,21,.9)' : undefined} />
-                </motion.div>
-              ))}
-            </AnimatePresence>
-            {lados.includes('der') && <Hueco unidad={unidad} onClick={() => poner(elegida as string, 'der')} />}
-          </div>
-        )}
+        {p.linea.length === 0 ? <div className="rounded-xl border border-dashed border-white/20 px-6 py-8 text-sm text-white/55">La mesa está vacía</div> : lineaDe(unidad)}
       </div>
 
       {/* Tú */}
@@ -275,57 +376,10 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDomino; nombres: [str
         <div className="min-h-[22px] text-sm font-medium text-white" aria-live="polite">
           {estado}
         </div>
-        <div className="flex min-h-[92px] flex-wrap items-end justify-center gap-2">
-          <AnimatePresence initial={false}>
-            {miMano.map((f) => {
-              const id = idFicha(f)
-              const vale = meToca && !enviando && Boolean(p.jugables[id])
-              return (
-                <motion.button
-                  key={id}
-                  type="button"
-                  layout
-                  initial={{ opacity: 0, y: 30 }}
-                  animate={{ opacity: 1, y: elegida === id ? -16 : 0 }}
-                  exit={{ opacity: 0, y: -60 }}
-                  whileHover={vale ? { y: -10 } : undefined}
-                  disabled={!vale}
-                  onClick={() => {
-                    const ls = p.jugables[id] ?? []
-                    if (ls.length > 1 && p.linea.length) setElegida(elegida === id ? null : id)
-                    else poner(id, ls[0])
-                  }}
-                  title={vale ? `Poner el ${f[0]}-${f[1]}` : `${f[0]}-${f[1]}`}
-                  className={vale ? 'cursor-pointer' : 'cursor-default'}
-                >
-                  <FichaDeDomino a={f[0]} b={f[1]} unidad={unidadMano} vertical luz={elegida === id ? 'rgba(250,204,21,.9)' : undefined} apagada={meToca && !vale} />
-                </motion.button>
-              )
-            })}
-          </AnimatePresence>
-        </div>
+        <div className="flex min-h-[92px] flex-wrap items-end justify-center gap-2">{manoDe(unidadMano)}</div>
         <div className="flex min-h-[34px] flex-wrap items-center justify-center gap-3">
           <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'ficha' : 'fichas'}`} leToca={meToca} soyYo />
-          {p.puedoRobar && (
-            <button
-              type="button"
-              disabled={enviando}
-              onClick={() => void hacer({ accion: 'robar' })}
-              className="rounded-lg bg-white/90 px-3 py-1 text-xs font-semibold text-black hover:bg-white disabled:opacity-50"
-            >
-              Robar
-            </button>
-          )}
-          {p.puedoPasar && (
-            <button
-              type="button"
-              disabled={enviando}
-              onClick={() => void hacer({ accion: 'pasar' })}
-              className="rounded-lg bg-white/90 px-3 py-1 text-xs font-semibold text-black hover:bg-white disabled:opacity-50"
-            >
-              Pasar
-            </button>
-          )}
+          {botones}
         </div>
       </div>
     </div>

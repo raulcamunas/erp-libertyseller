@@ -27,6 +27,7 @@ import {
   Trophy,
   Volume2,
   VolumeX,
+  X,
   Zap,
   type LucideIcon,
 } from 'lucide-react'
@@ -36,6 +37,7 @@ import type { Lugar } from '@/lib/juegos/mesa-servidor'
 import { LOGROS, rangoDelNivel } from '@/lib/juegos/puntos'
 import { AspectoDeMesa, Avatar, Celebracion, MuestraDeObjeto, useAspecto, useContraLaMaquina, type Aspecto } from './aspecto'
 import { BotonDeReacciones, haceCuanto, ReaccionesFlotantes } from './efectos'
+import { PantallaDeJuego, useEsMovil, ZonaApaisada } from './pantalla'
 import { activarSonido, sonar, sonidoActivo } from './sonidos'
 import type { Mesa } from './useMesa'
 
@@ -103,6 +105,7 @@ export function MarcoDeJuego<V>({
   const [confirmar, setConfirmar] = useState(false)
   const [verMesa, setVerMesa] = useState(false)
   const [conSonido, setConSonido] = useState(true)
+  const movil = useEsMovil()
   const [, setReloj] = useState(0)
   useEffect(() => setConSonido(sonidoActivo()), [])
   useEffect(() => {
@@ -156,6 +159,312 @@ export function MarcoDeJuego<V>({
   const aspecto: Aspecto = e ? { mio: e.aspecto[yo], suyo: e.aspecto[el], niveles: [e.niveles[yo], e.niveles[el]] } : { mio: EQUIPO_INICIAL, suyo: EQUIPO_INICIAL, niveles: [1, 1] }
   const miTapete = TAPETES[aspecto.mio.tapete]
   const fondo = miTapete?.fondo ?? tapete
+
+  const alternarSonido = () => {
+    const si = !conSonido
+    activarSonido(si)
+    setConSonido(si)
+    if (si) sonar('ficha')
+  }
+  const pulsarRendirse = () => {
+    if (!confirmar) {
+      setConfirmar(true)
+      setTimeout(() => setConfirmar(false), 3500)
+      return
+    }
+    setConfirmar(false)
+    void hacer({ accion: 'rendirse' })
+  }
+  const textoPortada = maquina
+    ? 'La máquina contesta al momento y la partida se queda guardada si te vas. Contra ella se gana menos experiencia que contra el otro: cuanto más difícil, más.'
+    : e?.rival.aqui
+      ? `${suNombre} ya está aquí: a jugar en directo.`
+      : `${suNombre} no está ahora: empieza y le llegará el aviso. Cada uno juega cuando puede y la partida se queda guardada.`
+  const botonEmpezar = empezar ? (
+    empezar(nueva, enviando)
+  ) : (
+    <button
+      type="button"
+      disabled={enviando}
+      onClick={() => nueva()}
+      className="rounded-xl bg-[var(--ls-acc)] px-6 py-2.5 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] hover:opacity-90 disabled:opacity-50"
+    >
+      Empezar
+    </button>
+  )
+
+  // El final: el título, la experiencia, la subida de nivel, los logros y lo desbloqueado (en el móvil tumbado se reparten en dos columnas)
+  const tituloFinal = !e?.final
+    ? ''
+    : e.final.ganador === null
+      ? e.admiteTablas
+        ? 'Tablas'
+        : 'Empate'
+      : yoGano
+        ? maquina
+          ? '¡Le has ganado a la máquina!'
+          : '¡Has ganado!'
+        : maquina
+          ? 'Te gana la máquina'
+          : `Gana ${suNombre}`
+  const cabezaFinal = e?.partida && e.final && (
+    <>
+      <motion.div initial={{ rotate: -20, scale: 0.4 }} animate={{ rotate: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 10, delay: 0.1 }}>
+        <Trophy className={`h-10 w-10 ${yoGano ? 'text-amber-400 drop-shadow-[0_0_18px_rgba(251,191,36,.6)]' : 'text-white/40'}`} />
+      </motion.div>
+      <div className="text-xl font-semibold text-white sm:text-2xl">{tituloFinal}</div>
+      <div className="text-sm text-white/75">{e.final.motivo}</div>
+      {finalExtra?.(e.partida)}
+    </>
+  )
+  const experiencia = premio && (
+    <div className="flex items-center justify-center gap-3 text-sm">
+      <motion.span
+        initial={{ scale: 0.5, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ delay: 0.35, type: 'spring' }}
+        className="rounded-full bg-[var(--ls-acc)]/20 px-3 py-1 font-semibold text-[#FF8A3D]"
+      >
+        +{premio.xp[yo]} de experiencia
+      </motion.span>
+      {maquina ? (
+        <span className="text-white/50">en {dificultadDe(e?.maquina?.dificultad ?? dificultad).nombre}</span>
+      ) : (
+        <span className="text-white/50">
+          {suNombre} +{premio.xp[el]}
+        </span>
+      )}
+    </div>
+  )
+  const subida = premio && subo && <SubidaDeNivel antes={premio.nivel[yo][0]} despues={premio.nivel[yo][1]} />
+  const novedades = premio
+    ? [
+        ...[...misLogros.map((id) => ({ id, mio: true })), ...susLogros.map((id) => ({ id, mio: false }))].map(({ id, mio }, i) => {
+          const l = LOGROS.find((x) => x.id === id)
+          if (!l) return null
+          const I = ICONO_DE_LOGRO[l.icono] ?? Medal
+          return (
+            <motion.div
+              key={`logro-${id}-${mio}`}
+              initial={{ x: -20, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              transition={{ delay: 0.6 + i * 0.15 }}
+              className={`flex items-center gap-3 rounded-xl px-3 py-2 text-left ${mio ? 'bg-amber-400/15 ring-1 ring-amber-300/40' : 'bg-white/5'}`}
+            >
+              <I className={`h-5 w-5 shrink-0 ${mio ? 'text-amber-300' : 'text-white/50'}`} />
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-white">
+                  {mio ? 'Logro nuevo' : `Logro de ${suNombre}`}: {l.nombre}
+                </div>
+                <div className="text-xs text-white/60">{l.texto}</div>
+              </div>
+            </motion.div>
+          )
+        }),
+        ...premio.desbloqueos[yo].map((clave, i) => {
+          const [cat, id] = clave.split(':') as [Categoria, string]
+          const o = objetoDe(cat, id)
+          if (!o || !e) return null
+          return (
+            <motion.div
+              key={clave}
+              initial={{ scale: 0.8, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ delay: 1 + i * 0.18, type: 'spring', stiffness: 260, damping: 16 }}
+              className="flex items-center gap-3 rounded-xl bg-gradient-to-r from-[#F26212]/25 to-transparent px-3 py-2 text-left ring-1 ring-[#F26212]/40"
+            >
+              <MuestraDeObjeto o={o} nombre={e.nombres[yo]} tam={36} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[10px] font-semibold uppercase tracking-wider text-[#FF8A3D]">Nuevo · {CATEGORIAS.find((c) => c.id === cat)?.nombre}</div>
+                <div className="text-sm font-semibold text-white">{o.nombre}</div>
+              </div>
+              <Link href="/dashboard/juegos#coleccion" className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1 text-xs text-white hover:bg-white/20">
+                Ponérmelo
+              </Link>
+            </motion.div>
+          )
+        }),
+      ].filter(Boolean)
+    : []
+  const botonesFinal = (
+    <div className="mt-1 flex items-center justify-center gap-2">
+      <button type="button" onClick={() => setVerMesa(true)} className="rounded-xl border border-white/15 px-4 py-2 text-sm text-white/80 hover:text-white">
+        Ver la mesa
+      </button>
+      <button type="button" disabled={enviando} onClick={() => nueva()} className="rounded-xl bg-[var(--ls-acc)] px-5 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50">
+        {otraEtiqueta}
+      </button>
+    </div>
+  )
+  const hayFinal = Boolean(e?.partida && e.final && !verMesa)
+
+  // EN EL MÓVIL: a pantalla completa y tumbado. A la izquierda una barra fina (salir, sonido, reacciones, reglas, tablas, rendirse y el marcador) y el resto es la mesa
+  if (movil) {
+    const botonBarra = 'grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black/35 text-white/85 ring-1 ring-white/10 active:bg-black/55 disabled:opacity-50'
+    return (
+      <AspectoDeMesa valor={aspecto}>
+        <PantallaDeJuego fondo={fondo} mueve={miTapete?.mueve}>
+          {(ancho, alto) => (
+            <>
+              <div className="absolute left-0 top-0 z-20 flex h-full w-[46px] flex-col items-center gap-2 py-1.5">
+                <Link href="/dashboard/juegos" className={`${botonBarra} bg-white/15 text-white`} title="Salir" aria-label="Salir">
+                  <ArrowLeft className="h-4 w-4" />
+                </Link>
+                <button type="button" onClick={alternarSonido} className={botonBarra} aria-label={conSonido ? 'Quitar el sonido' : 'Poner el sonido'}>
+                  {conSonido ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                </button>
+                {e && <BotonDeReacciones enLaBarra onReaccion={(id) => void reaccionar(id)} />}
+                <button type="button" onClick={() => setVerReglas((v) => !v)} className={botonBarra} aria-label="Reglas">
+                  <BookOpen className="h-4 w-4" />
+                </button>
+                {enCurso && e?.admiteTablas && (
+                  <button type="button" disabled={enviando || e.tablas === yo} onClick={() => void hacer({ accion: 'tablas' })} className={botonBarra} aria-label="Ofrecer tablas">
+                    <Handshake className="h-4 w-4" />
+                  </button>
+                )}
+                {enCurso
+                  ? rendirse &&
+                    (confirmar ? (
+                      <button
+                        type="button"
+                        disabled={enviando}
+                        onClick={pulsarRendirse}
+                        className="relative z-30 h-9 self-start whitespace-nowrap rounded-full bg-red-500 px-3 text-xs font-semibold text-white shadow-lg"
+                      >
+                        <Flag className="mr-1 inline h-3.5 w-3.5" />
+                        {rendirse.confirmar}
+                      </button>
+                    ) : (
+                      <button type="button" disabled={enviando} onClick={pulsarRendirse} className={botonBarra} aria-label={rendirse.etiqueta}>
+                        <Flag className="h-4 w-4" />
+                      </button>
+                    ))
+                  : e?.partida && (
+                      <button type="button" disabled={enviando} onClick={() => nueva()} className={`${botonBarra} bg-[var(--ls-acc)] text-white`} aria-label={otraEtiqueta}>
+                        <Play className="h-4 w-4" />
+                      </button>
+                    )}
+                {e && (
+                  <div
+                    className="mt-auto flex w-9 flex-col items-center rounded-full bg-black/35 py-1.5 text-[11px] font-semibold tabular-nums leading-tight text-white ring-1 ring-white/10"
+                    title={`Partidas de ${ficha.nombre} ganadas`}
+                  >
+                    <Trophy className="mb-0.5 h-3 w-3 text-amber-400" />
+                    <span>{e.marcador.ganadas[yo]}</span>
+                    <span className="text-white/40">{e.marcador.ganadas[el]}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="absolute" style={{ left: 50, top: 6, width: ancho - 56, height: alto - 12 }}>
+                <ZonaApaisada ancho={ancho - 56} alto={alto - 12}>
+                  {!e ? (
+                    <div className="grid h-full place-items-center text-sm text-white/70">
+                      <motion.span animate={{ opacity: [0.4, 1, 0.4] }} transition={{ repeat: Infinity, duration: 1.6 }}>
+                        Sentándose a la mesa…
+                      </motion.span>
+                    </div>
+                  ) : !e.partida ? (
+                    <div className="flex h-full items-center justify-center gap-8">
+                      <motion.div className="shrink-0" initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 160, damping: 16 }}>
+                        {portada}
+                      </motion.div>
+                      <div data-desliza className="flex max-h-full w-[380px] max-w-[58%] flex-col items-center gap-2.5 overflow-y-auto overscroll-contain py-1 text-center">
+                        <div className="flex items-center gap-2 text-lg font-semibold text-white">
+                          <Icono className="h-5 w-5 text-[#FF8A3D]" /> {ficha.nombre}
+                          {maquina && <span className="text-sm font-normal text-emerald-300">· contra la máquina</span>}
+                        </div>
+                        <p className="text-xs leading-snug text-white/75">{textoPortada}</p>
+                        {maquina && <SelectorDeDificultad valor={dificultad} onCambiar={elegirDificultad} compacto={Boolean(empezar)} />}
+                        {botonEmpezar}
+                      </div>
+                    </div>
+                  ) : (
+                    children(e.partida)
+                  )}
+                </ZonaApaisada>
+              </div>
+
+              {e && <ReaccionesFlotantes reacciones={e.reacciones} yo={yo} nombres={e.nombres} />}
+
+              {enCurso && e?.tablas === el && (
+                <div className="absolute left-1/2 top-2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/75 py-1.5 pl-3 pr-1.5 text-xs text-white shadow-xl ring-1 ring-amber-300/40">
+                  <Handshake className="h-4 w-4 text-amber-300" />
+                  <span>
+                    <b>{suNombre}</b> te ofrece tablas
+                  </span>
+                  <button
+                    type="button"
+                    disabled={enviando}
+                    onClick={() => void hacer({ accion: 'tablas' })}
+                    className="rounded-full bg-amber-300 px-3 py-1 font-semibold text-black disabled:opacity-50"
+                  >
+                    Aceptar
+                  </button>
+                  <button type="button" disabled={enviando} onClick={() => void hacer({ accion: 'rechazarTablas' })} className="rounded-full bg-white/10 px-3 py-1 disabled:opacity-50">
+                    Seguir
+                  </button>
+                </div>
+              )}
+
+              <AnimatePresence>
+                {verReglas && (
+                  <motion.div
+                    initial={{ x: 40, opacity: 0 }}
+                    animate={{ x: 0, opacity: 1 }}
+                    exit={{ x: 40, opacity: 0 }}
+                    data-desliza
+                    className="absolute bottom-2 right-2 top-2 z-40 w-[min(480px,70%)] overflow-y-auto overscroll-contain rounded-2xl bg-[#14100C]/95 p-4 pr-10 text-sm leading-relaxed text-white/80 shadow-2xl ring-1 ring-white/10 [&_b]:text-white [&_p+p]:mt-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setVerReglas(false)}
+                      className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-white/10 text-white"
+                      aria-label="Cerrar las reglas"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                    {reglas}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {hayFinal && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="absolute bottom-0 left-[46px] right-0 top-0 z-30 grid place-items-center bg-black/60 p-3 backdrop-blur-[2px]"
+                  >
+                    {(yoGano || subo) && <Celebracion tipo={aspecto.mio.celebracion} />}
+                    <motion.div
+                      initial={{ scale: 0.85, y: 20 }}
+                      animate={{ scale: 1, y: 0 }}
+                      transition={{ type: 'spring', stiffness: 260, damping: 18 }}
+                      data-desliza
+                      className="relative z-40 grid max-h-full w-full max-w-[700px] grid-cols-2 gap-4 overflow-y-auto overscroll-contain rounded-2xl border border-white/10 bg-[#101814]/95 p-4 shadow-2xl"
+                    >
+                      <div className="flex flex-col items-center justify-center gap-2 text-center">
+                        {cabezaFinal}
+                        {experiencia}
+                      </div>
+                      <div className="flex flex-col justify-center gap-2">
+                        {subida}
+                        {novedades}
+                        {maquina && <SelectorDeDificultad valor={dificultad} onCambiar={elegirDificultad} compacto />}
+                        {botonesFinal}
+                      </div>
+                    </motion.div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </>
+          )}
+        </PantallaDeJuego>
+      </AspectoDeMesa>
+    )
+  }
 
   return (
     <AspectoDeMesa valor={aspecto}>
@@ -211,12 +520,7 @@ export function MarcoDeJuego<V>({
           <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end">
             <button
               type="button"
-              onClick={() => {
-                const si = !conSonido
-                activarSonido(si)
-                setConSonido(si)
-                if (si) sonar('ficha')
-              }}
+              onClick={alternarSonido}
               className={botonCabecera}
               title={conSonido ? 'Quitar el sonido' : 'Poner el sonido'}
               aria-label={conSonido ? 'Quitar el sonido' : 'Poner el sonido'}
@@ -237,15 +541,7 @@ export function MarcoDeJuego<V>({
                   <button
                     type="button"
                     disabled={enviando}
-                    onClick={() => {
-                      if (!confirmar) {
-                        setConfirmar(true)
-                        setTimeout(() => setConfirmar(false), 3500)
-                        return
-                      }
-                      setConfirmar(false)
-                      void hacer({ accion: 'rendirse' })
-                    }}
+                    onClick={pulsarRendirse}
                     className={confirmar ? 'flex h-9 items-center gap-1.5 rounded-xl bg-red-500 px-3 text-sm font-medium text-white disabled:opacity-50' : botonCabecera}
                     title={rendirse.etiqueta}
                   >
@@ -321,26 +617,9 @@ export function MarcoDeJuego<V>({
                 <motion.div initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 160, damping: 16 }}>
                   {portada}
                 </motion.div>
-                <p className="max-w-sm px-2 text-sm text-white/80">
-                  {maquina
-                    ? 'La máquina contesta al momento y la partida se queda guardada si te vas. Contra ella se gana menos experiencia que contra el otro: cuanto más difícil, más.'
-                    : e.rival.aqui
-                      ? `${suNombre} ya está aquí: a jugar en directo.`
-                      : `${suNombre} no está ahora: empieza y le llegará el aviso. Cada uno juega cuando puede y la partida se queda guardada.`}
-                </p>
+                <p className="max-w-sm px-2 text-sm text-white/80">{textoPortada}</p>
                 {maquina && <SelectorDeDificultad valor={dificultad} onCambiar={elegirDificultad} />}
-                {empezar ? (
-                  empezar(nueva, enviando)
-                ) : (
-                  <button
-                    type="button"
-                    disabled={enviando}
-                    onClick={() => nueva()}
-                    className="rounded-xl bg-[var(--ls-acc)] px-6 py-2.5 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] hover:opacity-90 disabled:opacity-50"
-                  >
-                    Empezar
-                  </button>
-                )}
+                {botonEmpezar}
               </div>
             </div>
           ) : (
@@ -350,7 +629,7 @@ export function MarcoDeJuego<V>({
           {e && <ReaccionesFlotantes reacciones={e.reacciones} yo={yo} nombres={e.nombres} />}
 
           <AnimatePresence>
-            {e?.partida && e.final && !verMesa && (
+            {hayFinal && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-30 grid place-items-center bg-black/60 p-3 backdrop-blur-[2px]">
                 {(yoGano || subo) && <Celebracion tipo={aspecto.mio.celebracion} />}
                 <motion.div
@@ -359,105 +638,16 @@ export function MarcoDeJuego<V>({
                   transition={{ type: 'spring', stiffness: 260, damping: 18 }}
                   className="relative z-40 flex w-full max-w-md flex-col items-center gap-3 rounded-2xl border border-white/10 bg-[#101814]/95 px-5 py-6 text-center shadow-2xl sm:px-8"
                 >
-                  <motion.div initial={{ rotate: -20, scale: 0.4 }} animate={{ rotate: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 10, delay: 0.1 }}>
-                    <Trophy className={`h-10 w-10 ${yoGano ? 'text-amber-400 drop-shadow-[0_0_18px_rgba(251,191,36,.6)]' : 'text-white/40'}`} />
-                  </motion.div>
-                  <div className="text-xl font-semibold text-white sm:text-2xl">
-                    {e.final.ganador === null
-                      ? e.admiteTablas
-                        ? 'Tablas'
-                        : 'Empate'
-                      : yoGano
-                        ? maquina
-                          ? '¡Le has ganado a la máquina!'
-                          : '¡Has ganado!'
-                        : maquina
-                          ? 'Te gana la máquina'
-                          : `Gana ${suNombre}`}
-                  </div>
-                  <div className="text-sm text-white/75">{e.final.motivo}</div>
-                  {finalExtra?.(e.partida)}
+                  {cabezaFinal}
                   {premio && (
                     <div className="flex w-full flex-col gap-2">
-                      <div className="flex items-center justify-center gap-3 text-sm">
-                        <motion.span
-                          initial={{ scale: 0.5, opacity: 0 }}
-                          animate={{ scale: 1, opacity: 1 }}
-                          transition={{ delay: 0.35, type: 'spring' }}
-                          className="rounded-full bg-[var(--ls-acc)]/20 px-3 py-1 font-semibold text-[#FF8A3D]"
-                        >
-                          +{premio.xp[yo]} de experiencia
-                        </motion.span>
-                        {maquina ? (
-                          <span className="text-white/50">en {dificultadDe(e.maquina?.dificultad ?? dificultad).nombre}</span>
-                        ) : (
-                          <span className="text-white/50">
-                            {suNombre} +{premio.xp[el]}
-                          </span>
-                        )}
-                      </div>
-                      {subo && <SubidaDeNivel antes={premio.nivel[yo][0]} despues={premio.nivel[yo][1]} />}
-                      {[...misLogros.map((id) => ({ id, mio: true })), ...susLogros.map((id) => ({ id, mio: false }))].map(({ id, mio }, i) => {
-                        const l = LOGROS.find((x) => x.id === id)
-                        if (!l) return null
-                        const I = ICONO_DE_LOGRO[l.icono] ?? Medal
-                        return (
-                          <motion.div
-                            key={`${id}-${mio}`}
-                            initial={{ x: -20, opacity: 0 }}
-                            animate={{ x: 0, opacity: 1 }}
-                            transition={{ delay: 0.6 + i * 0.15 }}
-                            className={`flex items-center gap-3 rounded-xl px-3 py-2 text-left ${mio ? 'bg-amber-400/15 ring-1 ring-amber-300/40' : 'bg-white/5'}`}
-                          >
-                            <I className={`h-5 w-5 shrink-0 ${mio ? 'text-amber-300' : 'text-white/50'}`} />
-                            <div className="min-w-0">
-                              <div className="text-sm font-semibold text-white">
-                                {mio ? 'Logro nuevo' : `Logro de ${suNombre}`}: {l.nombre}
-                              </div>
-                              <div className="text-xs text-white/60">{l.texto}</div>
-                            </div>
-                          </motion.div>
-                        )
-                      })}
-                      {premio.desbloqueos[yo].map((clave, i) => {
-                        const [cat, id] = clave.split(':') as [Categoria, string]
-                        const o = objetoDe(cat, id)
-                        if (!o) return null
-                        return (
-                          <motion.div
-                            key={clave}
-                            initial={{ scale: 0.8, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            transition={{ delay: 1 + i * 0.18, type: 'spring', stiffness: 260, damping: 16 }}
-                            className="flex items-center gap-3 rounded-xl bg-gradient-to-r from-[#F26212]/25 to-transparent px-3 py-2 text-left ring-1 ring-[#F26212]/40"
-                          >
-                            <MuestraDeObjeto o={o} nombre={e.nombres[yo]} tam={36} />
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-[10px] font-semibold uppercase tracking-wider text-[#FF8A3D]">Nuevo · {CATEGORIAS.find((c) => c.id === cat)?.nombre}</div>
-                              <div className="text-sm font-semibold text-white">{o.nombre}</div>
-                            </div>
-                            <Link href="/dashboard/juegos#coleccion" className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1 text-xs text-white hover:bg-white/20">
-                              Ponérmelo
-                            </Link>
-                          </motion.div>
-                        )
-                      })}
+                      {experiencia}
+                      {subida}
+                      {novedades}
                     </div>
                   )}
                   {maquina && <SelectorDeDificultad valor={dificultad} onCambiar={elegirDificultad} compacto />}
-                  <div className="mt-1 flex items-center gap-2">
-                    <button type="button" onClick={() => setVerMesa(true)} className="rounded-xl border border-white/15 px-4 py-2 text-sm text-white/80 hover:text-white">
-                      Ver la mesa
-                    </button>
-                    <button
-                      type="button"
-                      disabled={enviando}
-                      onClick={() => nueva()}
-                      className="rounded-xl bg-[var(--ls-acc)] px-5 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
-                    >
-                      {otraEtiqueta}
-                    </button>
-                  </div>
+                  {botonesFinal}
                 </motion.div>
               </motion.div>
             )}
