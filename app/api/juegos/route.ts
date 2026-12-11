@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
-import { jugadorDeLaSala } from '@/lib/juegos/jugadores'
+import { quienJuega } from '@/lib/juegos/quien-juega'
 import { equipar, estadoDeLaSala, pedirRescate, usarAlmacen } from '@/lib/juegos/mesa-servidor'
 import { ALMACEN_SUPABASE } from '@/lib/juegos/almacen-servidor'
 
@@ -9,11 +8,6 @@ export const runtime = 'nodejs'
 
 usarAlmacen(ALMACEN_SUPABASE)
 
-async function quienJuega() {
-  const supabase = await createClient()
-  const { data } = await supabase.auth.getUser()
-  return jugadorDeLaSala(data.user?.id)
-}
 const prohibido = () => NextResponse.json({ error: 'La sala de juegos es solo para Raúl y Mario.' }, { status: 403 })
 
 /** LA SALA DE JUEGOS: clasificación, nivel y experiencia, logros, colección, banca, últimas partidas y cómo está cada mesa. Solo Raúl y Mario */

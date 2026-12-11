@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
 import { esJuego } from '@/lib/juegos/catalogo'
-import { jugadorDeLaSala } from '@/lib/juegos/jugadores'
+import { quienJuega } from '@/lib/juegos/quien-juega'
 import { actuar, esperarCambio, usarAlmacen } from '@/lib/juegos/mesa-servidor'
 import { ALMACEN_SUPABASE } from '@/lib/juegos/almacen-servidor'
 
@@ -17,11 +16,6 @@ usarAlmacen(ALMACEN_SUPABASE)
  * Con ?maquina=1, la mesa de quien llama contra la máquina (la `nueva` lleva `dificultad`: facil, normal o dificil).
  */
 const opciones = (request: NextRequest) => ({ maquina: request.nextUrl.searchParams.get('maquina') === '1' })
-async function quienJuega() {
-  const supabase = await createClient()
-  const { data } = await supabase.auth.getUser()
-  return jugadorDeLaSala(data.user?.id)
-}
 const prohibido = () => NextResponse.json({ error: 'Esta mesa es solo para Raúl y Mario.' }, { status: 403 })
 
 export async function GET(request: NextRequest, { params }: { params: { juego: string } }) {

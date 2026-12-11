@@ -1,37 +1,53 @@
-import type { Carta, Palo } from './brisca'
 import { barajar, copiar, otro, type Contexto, type Final, type Hecho, type Jugador, type Reglas } from './comun'
 
 /**
- * EL PUMBA A DOS, solo las reglas (puro; las pruebas en pumba.prueba.ts). El juego de quitarse cartas de toda la vida con la baraja española.
+ * EL PUMBA A DOS, solo las reglas (puro; las pruebas en pumba.prueba.ts). El juego de quitarse cartas de COLORES (desde el 12 dic 2026; antes era con
+ * la baraja española y las partidas de entonces se pasan solas a colores con `pumbaAlDia`).
  *
- * Siete cartas a cada uno y una boca arriba. En tu turno echas una carta del mismo PALO o del mismo NÚMERO que la de arriba; si no puedes o no
- * quieres, robas una: si esa vale la puedes echar, y si no, pasas. Gana el primero que se queda sin cartas.
+ * Una baraja propia de 108: cuatro colores (rojo, azul, verde y amarillo, cada uno con su forma para no confundirlos) con un 0, dos de cada número del
+ * 1 al 9, dos «Chúpate 2», dos «Salta» y dos «Vuelta»; y además cuatro «Color» y cuatro «Chúpate 4» sin color.
  *
- * Las especiales: el 2 hace robar dos al otro (y se acumula si contesta con otro 2: entonces solo puede echar un 2 o robar todo lo acumulado);
- * el 1 salta al otro y el 12 cambia el sentido (a dos, las dos cosas son volver a tirar); la sota (10) se echa sobre lo que sea y cambia el palo.
+ * Siete cartas a cada uno y una de número boca arriba. En tu turno echas una del MISMO COLOR o del MISMO NÚMERO (o símbolo) que la de arriba; las de
+ * «Color» y «Chúpate 4» valen siempre y eliges el color que sigue. Si no puedes o no quieres, robas una: si esa vale la puedes echar, y si no, pasas.
+ * Gana el primero que se queda sin cartas.
  *
- * ¡PUMBA! Quien se queda con una carta tiene que cantarlo (antes de echar la penúltima o justo después). Si no lo canta y el otro le pilla antes
- * de su siguiente jugada, roba dos.
+ * «Chúpate 2»: el otro roba dos, salvo que conteste con otro «Chúpate 2» o con un «Chúpate 4» (y se acumulan). «Chúpate 4»: roba cuatro, salvo que
+ * conteste con otro «Chúpate 4». «Salta» y «Vuelta»: a dos, el otro se queda sin turno y vuelves a tirar.
+ *
+ * ¡PUMBA! Quien se queda con una carta tiene que cantarlo (antes de echar la penúltima o justo después). Si no lo canta y el otro le pilla antes de
+ * su siguiente jugada, roba dos.
  */
 
-export type { Carta, Palo }
-export const PALOS_P: readonly Palo[] = ['oros', 'copas', 'espadas', 'bastos']
-export const NUMEROS_P: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12]
+export type Color = 'rojo' | 'azul' | 'verde' | 'amarillo'
+export type Especial = 'mas2' | 'salta' | 'vuelta' | 'color' | 'mas4'
+export type Valor = number | Especial
+export interface Carta {
+  /** Único en la baraja (hay dos de casi todas) */
+  id: string
+  /** null: las de «Color» y «Chúpate 4» */
+  color: Color | null
+  valor: Valor
+}
+
+export const COLORES: readonly Color[] = ['rojo', 'azul', 'verde', 'amarillo']
 export const CARTAS_POR_MANO = 7
 export const CASTIGO = 2
 
-export const esEspecial = (c: Carta) => c.n === 1 || c.n === 2 || c.n === 10 || c.n === 12
-export const mismaCarta = (a: Carta, b: Carta) => a.palo === b.palo && a.n === b.n
-export const nombreDeCarta = (c: Carta): string => `${{ 1: 'el as', 10: 'la sota', 11: 'el caballo', 12: 'el rey' }[c.n] ?? `el ${c.n}`} de ${c.palo}`
+export const esComodin = (c: Carta) => c.valor === 'color' || c.valor === 'mas4'
+export const esEspecial = (c: Carta) => typeof c.valor !== 'number'
+export const chupa = (c: Carta) => (c.valor === 'mas2' ? 2 : c.valor === 'mas4' ? 4 : 0)
+
+const NOMBRE_VALOR: Record<Especial, string> = { mas2: 'un Chúpate 2', salta: 'un Salta', vuelta: 'una Vuelta', color: 'un Cambio de color', mas4: 'un Chúpate 4' }
+export const nombreDeCarta = (c: Carta): string => (typeof c.valor === 'number' ? `el ${c.valor} ${c.color}` : `${NOMBRE_VALOR[c.valor]}${c.color ? ` ${c.color}` : ''}`)
 
 export interface UltimaPumba {
   j: Jugador
   que: 'echa' | 'roba' | 'pasa' | 'canta' | 'caza'
   carta?: Carta
-  /** Cartas robadas (robar, castigo de los doses o por no cantar) */
+  /** Cartas robadas (robar, chuparse lo acumulado o por no cantar) */
   n?: number
-  /** El palo elegido con una sota */
-  palo?: Palo
+  /** El color elegido con un comodín */
+  color?: Color
 }
 
 export interface Pumba {
@@ -42,9 +58,9 @@ export interface Pumba {
   descarte: Carta[]
   manos: [Carta[], Carta[]]
   turno: Jugador
-  /** El palo que manda (el de la carta de arriba, o el que se pidió con la sota) */
-  palo: Palo
-  /** Cartas que tiene que robar el que tiene el turno por los doses */
+  /** El color que manda (el de la carta de arriba, o el que se pidió con un comodín) */
+  color: Color
+  /** Cartas que tiene que chuparse el que tiene el turno */
   acumulado: number
   /** El que tiene el turno ya ha robado: la robada (si vale) o pasar */
   robada: Carta | null
@@ -59,17 +75,31 @@ export interface Pumba {
   ganador: Jugador | null
 }
 
-export function baraja40(): Carta[] {
-  return PALOS_P.flatMap((palo) => NUMEROS_P.map((n) => ({ palo, n })))
+const INICIAL: Record<Color, string> = { rojo: 'r', azul: 'a', verde: 'v', amarillo: 'm' }
+
+export function baraja(): Carta[] {
+  const cartas: Carta[] = []
+  for (const color of COLORES) {
+    const k = INICIAL[color]
+    cartas.push({ id: `${k}0`, color, valor: 0 })
+    for (let n = 1; n <= 9; n++) for (const x of ['a', 'b']) cartas.push({ id: `${k}${n}${x}`, color, valor: n })
+    for (const v of ['mas2', 'salta', 'vuelta'] as const) for (const x of ['a', 'b']) cartas.push({ id: `${k}-${v}-${x}`, color, valor: v })
+  }
+  for (let i = 0; i < 4; i++) {
+    cartas.push({ id: `color-${i}`, color: null, valor: 'color' })
+    cartas.push({ id: `mas4-${i}`, color: null, valor: 'mas4' })
+  }
+  return cartas
 }
 
-const arriba = (p: Pumba): Carta => p.descarte[p.descarte.length - 1]
+const arriba = (p: Pick<Pumba, 'descarte'>): Carta => p.descarte[p.descarte.length - 1]
 
 /** Si `c` se puede echar ahora mismo */
-export function vale(p: Pick<Pumba, 'descarte' | 'palo' | 'acumulado'>, c: Carta): boolean {
-  const a = p.descarte[p.descarte.length - 1]
-  if (p.acumulado > 0) return c.n === 2
-  return c.n === 10 || c.palo === p.palo || c.n === a.n
+export function vale(p: Pick<Pumba, 'descarte' | 'color' | 'acumulado'>, c: Carta): boolean {
+  const a = arriba(p)
+  // Con algo acumulado solo se contesta chupando: a un «Chúpate 2», con otro o con un 4; a un «Chúpate 4», solo con otro 4
+  if (p.acumulado > 0) return c.valor === 'mas4' || (c.valor === 'mas2' && a.valor === 'mas2')
+  return esComodin(c) || c.color === p.color || c.valor === a.valor
 }
 
 /** Roba `n` cartas para `j`: si el mazo se acaba, se baraja el montón menos la de arriba */
@@ -90,10 +120,10 @@ function robar(q: Pumba, j: Jugador, n: number, azar: () => number): Carta[] {
 }
 
 export function nuevaPartidaDePumba(id: string, empieza: Jugador, azar: () => number): Pumba {
-  const mazo = barajar(baraja40(), azar)
+  const mazo = barajar(baraja(), azar)
   const manos: [Carta[], Carta[]] = [[], []]
   for (let i = 0; i < CARTAS_POR_MANO * 2; i++) manos[(i % 2 === 0 ? otro(empieza) : empieza) as Jugador].push(mazo.shift() as Carta)
-  // La primera de arriba, una normal: las especiales vuelven al fondo
+  // La primera de arriba, una de número
   const k = mazo.findIndex((c) => !esEspecial(c))
   const primera = mazo.splice(k, 1)[0]
   return {
@@ -103,7 +133,7 @@ export function nuevaPartidaDePumba(id: string, empieza: Jugador, azar: () => nu
     descarte: [primera],
     manos,
     turno: empieza,
-    palo: primera.palo,
+    color: primera.color as Color,
     acumulado: 0,
     robada: null,
     cantado: [false, false],
@@ -115,9 +145,9 @@ export function nuevaPartidaDePumba(id: string, empieza: Jugador, azar: () => nu
   }
 }
 
-function esPalo(x: unknown): x is Palo {
-  return typeof x === 'string' && (PALOS_P as readonly string[]).includes(x)
-}
+const esColor = (x: unknown): x is Color => typeof x === 'string' && (COLORES as readonly string[]).includes(x)
+/** La carta que manda la pantalla: el id (o, por si acaso, la carta entera) */
+const idDe = (x: unknown): string | null => (typeof x === 'string' ? x : x && typeof x === 'object' && typeof (x as Carta).id === 'string' ? (x as Carta).id : null)
 
 export function actuarPumba(p: Pumba, j: Jugador, c: Record<string, unknown>, ctx: Pick<Contexto, 'azar'>): Hecho<Pumba> {
   if (p.ganador !== null) return { ok: false, error: 'La partida ha terminado.' }
@@ -151,27 +181,31 @@ export function actuarPumba(p: Pumba, j: Jugador, c: Record<string, unknown>, ct
 
   switch (c.accion) {
     case 'echar': {
-      const carta = c.carta as Partial<Carta> | undefined
-      const i = q.manos[j].findIndex((x) => x.palo === carta?.palo && x.n === carta?.n)
+      const cual = idDe(c.carta)
+      const i = q.manos[j].findIndex((x) => x.id === cual)
       if (i < 0) return { ok: false, error: 'No tienes esa carta.' }
       const x = q.manos[j][i]
-      if (q.robada && !mismaCarta(q.robada, x)) return { ok: false, error: 'Después de robar solo puedes echar la robada (o pasar).' }
-      if (!vale(q, x)) return { ok: false, error: q.acumulado ? `Echa un 2 o roba ${q.acumulado}.` : 'Esa carta no vale: mismo palo o mismo número (o una sota).' }
+      if (q.robada && q.robada.id !== x.id) return { ok: false, error: 'Después de robar solo puedes echar la robada (o pasar).' }
+      if (!vale(q, x)) {
+        if (q.acumulado) return { ok: false, error: `Contesta con un Chúpate ${arriba(q).valor === 'mas4' ? '4' : '2 o un 4'}, o chúpate ${q.acumulado}.` }
+        return { ok: false, error: 'Esa carta no vale: mismo color o mismo número.' }
+      }
+      if (esComodin(x) && !esColor(c.color)) return { ok: false, error: 'Elige el color que sigue.' }
       q.manos[j].splice(i, 1)
       q.descarte.push(x)
-      q.palo = x.n === 10 && esPalo(c.palo) ? c.palo : x.palo
+      q.color = esComodin(x) ? (c.color as Color) : (x.color as Color)
       q.robada = null
       q.jugadas++
-      q.ultima = { j, que: 'echa', carta: x, palo: x.n === 10 ? q.palo : undefined }
+      q.ultima = { j, que: 'echa', carta: x, color: esComodin(x) ? q.color : undefined }
       if (!q.manos[j].length) {
         q.ganador = j
         return { ok: true, partida: q }
       }
       if (q.manos[j].length === 1 && !q.cantado[j]) q.sinCantar = j
       q.cantado[j] = false
-      if (x.n === 2) q.acumulado += CASTIGO
-      // El as salta al otro y el rey cambia el sentido: a dos, vuelves a tirar
-      q.turno = x.n === 1 || x.n === 12 ? j : o
+      q.acumulado += chupa(x)
+      // «Salta» y «Vuelta»: a dos, vuelves a tirar
+      q.turno = x.valor === 'salta' || x.valor === 'vuelta' ? j : o
       return { ok: true, partida: q }
     }
     case 'robar': {
@@ -206,9 +240,58 @@ export function actuarPumba(p: Pumba, j: Jugador, c: Record<string, unknown>, ct
   }
 }
 
+// ─── Las partidas de antes (baraja española) ────────────────────────────────────────────────────────────────────────
+
+type CartaVieja = { palo: string; n: number }
+const COLOR_DE_PALO: Record<string, Color> = { oros: 'amarillo', copas: 'rojo', espadas: 'azul', bastos: 'verde' }
+const VALOR_VIEJO: Record<number, Valor> = { 1: 'salta', 2: 'mas2', 10: 'color', 11: 8, 12: 'vuelta' }
+
+/**
+ * Una partida guardada con la baraja española (antes del 12 dic 2026) se sigue jugando con colores: cada palo pasa a un color, el as a «Salta», el 2 a
+ * «Chúpate 2», la sota a «Cambio de color», el caballo a un 8 y el rey a «Vuelta». Las de ahora pasan tal cual; lo que no se entiende, null.
+ */
+export function pumbaAlDia(x: unknown): Pumba | null {
+  if (!x || typeof x !== 'object') return null
+  const p = x as Record<string, unknown>
+  if (esColor(p.color) && Array.isArray(p.descarte)) return x as Pumba
+  if (typeof p.palo !== 'string' || !Array.isArray(p.descarte) || !Array.isArray(p.mazo) || !Array.isArray(p.manos)) return null
+  let k = 0
+  const nueva = (c: CartaVieja): Carta => {
+    const valor = VALOR_VIEJO[c.n] ?? c.n
+    return { id: `v${k++}`, color: valor === 'color' ? null : (COLOR_DE_PALO[c.palo] ?? 'rojo'), valor }
+  }
+  const pasar = (cs: unknown) => (Array.isArray(cs) ? (cs as CartaVieja[]).map(nueva) : [])
+  const manosViejas = p.manos as CartaVieja[][]
+  const manos: [Carta[], Carta[]] = [pasar(manosViejas[0]), pasar(manosViejas[1])]
+  const robadaVieja = p.robada as CartaVieja | null
+  const turno = (p.turno === 1 ? 1 : 0) as Jugador
+  const robada = robadaVieja ? (manos[turno][(manosViejas[turno] ?? []).findIndex((c) => c.palo === robadaVieja.palo && c.n === robadaVieja.n)] ?? null) : null
+  const descarte = pasar(p.descarte)
+  if (!descarte.length) return null
+  const u = p.ultima as (Omit<UltimaPumba, 'carta' | 'color'> & { carta?: CartaVieja; palo?: string }) | null
+  return {
+    id: String(p.id ?? 'x'),
+    empezo: (p.empezo === 1 ? 1 : 0) as Jugador,
+    mazo: pasar(p.mazo),
+    descarte,
+    manos,
+    turno,
+    color: COLOR_DE_PALO[p.palo] ?? 'rojo',
+    acumulado: Number(p.acumulado) || 0,
+    robada,
+    cantado: (p.cantado as [boolean, boolean]) ?? [false, false],
+    sinCantar: (p.sinCantar as Jugador | null) ?? null,
+    cazadas: (p.cazadas as [number, number]) ?? [0, 0],
+    ultima: u ? { j: u.j, que: u.que, n: u.n, carta: u.carta ? nueva(u.carta) : undefined, color: u.palo ? COLOR_DE_PALO[u.palo] : undefined } : null,
+    jugadas: Number(p.jugadas) || 0,
+    ganador: (p.ganador as Jugador | null) ?? null,
+  }
+}
+
 // ─── Lo que ve cada uno ─────────────────────────────────────────────────────────────────────────────────────────────
 
-const ORDEN_PALO: Record<Palo, number> = { oros: 0, copas: 1, espadas: 2, bastos: 3 }
+const ORDEN_COLOR: Record<string, number> = { rojo: 0, azul: 1, verde: 2, amarillo: 3 }
+const ORDEN_VALOR = (v: Valor) => (typeof v === 'number' ? v : { mas2: 10, salta: 11, vuelta: 12, color: 13, mas4: 14 }[v])
 
 export interface VistaPumba {
   id: string
@@ -222,7 +305,7 @@ export interface VistaPumba {
   arriba: Carta
   /** Las de debajo de la de arriba, para pintar el montón */
   debajo: Carta[]
-  palo: Palo
+  color: Color
   acumulado: number
   enMazo: number
   turno: Jugador | null
@@ -240,18 +323,18 @@ export interface VistaPumba {
 }
 
 export function vistaPumba(p: Pumba, yo: Jugador): VistaPumba {
-  const mia = [...p.manos[yo]].sort((a, b) => ORDEN_PALO[a.palo] - ORDEN_PALO[b.palo] || a.n - b.n)
+  const mia = [...p.manos[yo]].sort((a, b) => (ORDEN_COLOR[a.color ?? ''] ?? 9) - (ORDEN_COLOR[b.color ?? ''] ?? 9) || ORDEN_VALOR(a.valor) - ORDEN_VALOR(b.valor) || (a.id < b.id ? -1 : 1))
   const miTurno = p.ganador === null && p.turno === yo
   return {
     id: p.id,
     yo,
     miMano: mia,
-    jugables: miTurno ? mia.flatMap((c, i) => ((!p.robada || mismaCarta(p.robada, c)) && vale(p, c) ? [i] : [])) : [],
+    jugables: miTurno ? mia.flatMap((c, i) => ((!p.robada || p.robada.id === c.id) && vale(p, c) ? [i] : [])) : [],
     cartasDelOtro: p.manos[otro(yo)].length,
     manoDelOtro: p.ganador !== null ? p.manos[otro(yo)] : null,
     arriba: arriba(p),
     debajo: p.descarte.slice(-4, -1),
-    palo: p.palo,
+    color: p.color,
     acumulado: p.acumulado,
     enMazo: p.mazo.length,
     turno: p.ganador === null ? p.turno : null,
@@ -280,10 +363,14 @@ export const REGLAS_PUMBA: Reglas<Pumba, VistaPumba> = {
     return { ganador: p.ganador, motivo: `Al otro le ${n === 1 ? 'quedaba 1 carta' : `quedaban ${n} cartas`}`, detalle: { restantes: n, cazadas: p.cazadas, jugadas: p.jugadas } }
   },
   turno: (p) => (p.ganador === null ? p.turno : null),
+  alDia: pumbaAlDia,
   ultimaJugada(p) {
     const u = p.ultima
     if (!u) return null
-    if (u.que === 'echa' && u.carta) return u.carta.n === 2 ? `ha echado ${nombreDeCarta(u.carta)}: te toca robar ${p.acumulado} o contestar con un 2` : `ha echado ${nombreDeCarta(u.carta)}`
+    if (u.que === 'echa' && u.carta) {
+      const pide = u.color ? ` y pide ${u.color}` : ''
+      return chupa(u.carta) ? `ha echado ${nombreDeCarta(u.carta)}${pide}: chúpate ${p.acumulado} o contesta` : `ha echado ${nombreDeCarta(u.carta)}${pide}`
+    }
     if (u.que === 'roba') return `ha robado ${u.n === 1 ? 'una carta' : `${u.n} cartas`}`
     if (u.que === 'caza') return 'te ha pillado sin cantar ¡Pumba!'
     return u.que === 'pasa' ? 'ha pasado' : '¡ha cantado Pumba!'

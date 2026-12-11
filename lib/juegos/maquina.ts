@@ -187,10 +187,11 @@ const cerebroBrisca: Cerebro<B.Partida> = (p, yo, d, azar) => {
 
 // ─── Pumba ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-function paloParaSota(mano: readonly PU.Carta[], sin: PU.Carta, azar: Azar): PU.Palo {
-  const cuenta = new Map<PU.Palo, number>()
-  for (const c of mano) if (c !== sin && c.n !== 10) cuenta.set(c.palo, (cuenta.get(c.palo) ?? 0) + 1)
-  if (!cuenta.size) return alAzar(PU.PALOS_P, azar)
+/** El color que más tiene en la mano (sin contar `sin` ni los comodines) */
+function colorParaComodin(mano: readonly PU.Carta[], sin: PU.Carta, azar: Azar): PU.Color {
+  const cuenta = new Map<PU.Color, number>()
+  for (const c of mano) if (c.id !== sin.id && c.color) cuenta.set(c.color, (cuenta.get(c.color) ?? 0) + 1)
+  if (!cuenta.size) return alAzar(PU.COLORES, azar)
   return [...cuenta.entries()].sort((a, b) => b[1] - a[1] || azar() - 0.5)[0][0]
 }
 
@@ -199,7 +200,11 @@ export function jugadaPumba(p: PU.Pumba, yo: Jugador, d: Dificultad, azar: Azar)
   if (v.turno !== yo) return null
   // Con dos en la mano, se canta antes de echar (el fácil se olvida a menudo y se le puede pillar)
   if (v.puedoCantar && v.miMano.length === 2 && !v.cantado[yo] && azar() < segun(d, { facil: 0.45, normal: 0.9, dificil: 1 })) return { accion: 'pumba' }
-  const echar = (c: PU.Carta) => ({ accion: 'echar', carta: { palo: c.palo, n: c.n }, ...(c.n === 10 ? { palo: d === 'facil' ? alAzar(PU.PALOS_P, azar) : paloParaSota(v.miMano, c, azar) } : {}) })
+  const echar = (c: PU.Carta) => ({
+    accion: 'echar',
+    carta: c.id,
+    ...(PU.esComodin(c) ? { color: d === 'facil' ? alAzar(PU.COLORES, azar) : colorParaComodin(v.miMano, c, azar) } : {}),
+  })
   if (v.robada) return echar(v.robada)
   const jugables = v.jugables.map((i) => v.miMano[i])
   if (!jugables.length) return v.puedoRobar ? { accion: 'robar' } : v.puedoPasar ? { accion: 'pasar' } : null
@@ -208,12 +213,16 @@ export function jugadaPumba(p: PU.Pumba, yo: Jugador, d: Dificultad, azar: Azar)
   const otrasJugables = jugables.length - 1
   return echar(
     mejorPor(jugables, (c) => {
-      const delPalo = v.miMano.filter((x) => x !== c && x.palo === c.palo).length
-      let nota = delPalo * 1.2 + azar() * 0.4
-      if (c.n === 10) nota -= rival <= 2 ? 0 : 6
-      if (c.n === 2) nota += 2 + (rival <= 3 ? 4 : 0)
-      if (c.n === 1 || c.n === 12) nota += 1.5 + (otrasJugables > 0 ? 2 : 0)
-      if (d === 'dificil' && rival <= 1 && PU.esEspecial(c) && c.n !== 10) nota += 6
+      // Mejor seguir por el color del que más tiene, y guardarse los comodines para cuando hagan falta
+      const delColor = c.color ? v.miMano.filter((x) => x.id !== c.id && x.color === c.color).length : 0
+      let nota = delColor * 1.2 + azar() * 0.4
+      if (c.valor === 'color') nota += rival <= 2 ? 1 : -6
+      if (c.valor === 'mas4') nota += v.acumulado ? 0 : rival <= 2 ? 3 : -8
+      if (c.valor === 'mas2') nota += 2 + (rival <= 3 ? 4 : 0)
+      if (c.valor === 'salta' || c.valor === 'vuelta') nota += 1.5 + (otrasJugables > 0 ? 2 : 0)
+      if (d === 'dificil' && rival <= 1 && PU.esEspecial(c) && c.valor !== 'color') nota += 6
+      // El difícil suelta antes los números altos (por si acaso) y cambia de color hacia el suyo
+      if (d === 'dificil' && typeof c.valor === 'number') nota += c.valor * 0.05
       return nota
     }),
   )

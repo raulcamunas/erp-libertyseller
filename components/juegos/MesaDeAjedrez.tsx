@@ -5,6 +5,7 @@ import { motion } from 'framer-motion'
 import type { VistaAjedrez } from '@/lib/juegos/ajedrez'
 import { EtiquetaJugador, MarcoDeJuego, TAPETE_MADERA } from './MarcoDeJuego'
 import { PiezaDeAjedrez } from './PiezaDeAjedrez'
+import { useArrastre } from './arrastre'
 import { useAncho } from './efectos'
 import { useApaisado } from './pantalla'
 import { useTablero } from './aspecto'
@@ -51,7 +52,42 @@ function ReglasDelAjedrez() {
 const ORDEN_COMIDAS = 'QRBNP'
 const NOMBRE_PIEZA: Record<string, string> = { Q: 'Dama', R: 'Torre', B: 'Alfil', N: 'Caballo' }
 
-function Tablero({ p, nombres, enviando, hacer }: { p: VistaAjedrez; nombres: [string, string]; enviando: boolean; hacer: (c: Record<string, unknown>) => Promise<boolean> }) {
+/** La jugada ya hecha, sin esperar al servidor (que contesta lo mismo, con la jugada escrita, un momento después). Con el enroque y al paso */
+function preverAjedrez(de: number, a: number, promocion?: string) {
+  return (v: VistaAjedrez): VistaAjedrez => {
+    const t = [...v.tablero]
+    const pz = t[de]
+    if (!pz) return v
+    const blanca = pz === pz.toUpperCase()
+    const peon = pz.toUpperCase() === 'P'
+    if (peon && de % 8 !== a % 8 && !t[a]) t[a + (blanca ? 8 : -8)] = null
+    if (pz.toUpperCase() === 'K' && Math.abs((a % 8) - (de % 8)) === 2) {
+      const fila = a - (a % 8)
+      if (a % 8 === 6) {
+        t[fila + 5] = t[fila + 7]
+        t[fila + 7] = null
+      } else {
+        t[fila + 3] = t[fila]
+        t[fila] = null
+      }
+    }
+    t[a] = promocion ? (blanca ? promocion.toUpperCase() : promocion.toLowerCase()) : pz
+    t[de] = null
+    return { ...v, tablero: t, ultima: { de, a }, historial: [...v.historial, '…'], misJugadas: [], turno: v.yo === 0 ? 1 : 0, mueven: v.mueven === 'w' ? 'b' : 'w', jaque: false }
+  }
+}
+
+function Tablero({
+  p,
+  nombres,
+  enviando,
+  hacer,
+}: {
+  p: VistaAjedrez
+  nombres: [string, string]
+  enviando: boolean
+  hacer: (c: Record<string, unknown>, prever?: (v: VistaAjedrez) => VistaAjedrez) => Promise<boolean>
+}) {
   const colores = useTablero({ clara: '#F0D9B5', oscura: '#B58863', marco: '#2A1C13' })
   const yo = p.yo
   const el = yo === 0 ? 1 : 0
@@ -70,10 +106,13 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaAjedrez; nombres: [s
   const mover = (de: number, a: number, promocion?: string) => {
     setElegida(null)
     setCorona(null)
-    void hacer({ accion: 'mover', de, a, promocion })
+    void hacer({ accion: 'mover', de, a, promocion }, preverAjedrez(de, a, promocion))
   }
+  /** Dónde se quedó la pieza al soltarla (respecto a su casilla nueva): la que llega sale de ahí y se asienta */
+  const [aterrizaje, setAterrizaje] = useState<{ a: number; n: number; x: number; y: number } | null>(null)
 
   const pulsar = (i: number) => {
+    if (arr.fueArrastre()) return
     if (!meToca || enviando) return
     const d = destinos.find((m) => m.a === i)
     if (elegida !== null && d) {
@@ -96,6 +135,32 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaAjedrez; nombres: [s
   // Dónde se pinta cada casilla (para que la pieza que se acaba de mover se deslice desde su casilla)
   const fila = (i: number) => Math.floor((p.soyBlancas ? i : 63 - i) / 8)
   const col = (i: number) => (p.soyBlancas ? i : 63 - i) % 8
+  const inicioDeLaQueLlega = (i: number) => {
+    if (aterrizaje && aterrizaje.a === i && aterrizaje.n === p.historial.length) return { x: aterrizaje.x, y: aterrizaje.y, scale: 1.12 }
+    const de = p.ultima?.de ?? i
+    return { x: (col(de) - col(i)) * tam, y: (fila(de) - fila(i)) * tam, scale: 1.1 }
+  }
+
+  // Arrastrar: se agarra una pieza que puede mover y se suelta en su destino (si es un peón que corona, se elige después a qué)
+  const arr = useArrastre({
+    puede: (i) => meToca && !enviando && movibles.has(i),
+    alEmpezar: (i) => {
+      setCorona(null)
+      setElegida(i)
+    },
+    alSoltar: (de, a) => {
+      const d = a === null ? undefined : p.misJugadas.find((m) => m.de === de && m.a === a)
+      if (!d || a === null) return false
+      if (d.corona) {
+        setCorona({ de, a })
+        return false
+      }
+      const donde = { x: arr.x.get(), y: arr.y.get() }
+      setAterrizaje({ a, n: p.historial.length + 1, x: donde.x - (col(a) - col(de)) * tam, y: donde.y - (fila(a) - fila(de)) * tam })
+      mover(de, a)
+      return true
+    },
+  })
 
   // Suena cada jugada: comer, jaque o mover
   const jugadasAntes = useRef<number | null>(null)
@@ -128,20 +193,33 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaAjedrez; nombres: [s
             <button
               key={i}
               type="button"
+              data-casilla={i}
               onClick={() => pulsar(i)}
               className="relative grid place-items-center"
-              style={{ width: tam, height: tam, background: fondo, cursor: meToca && (movibles.has(i) || destino) ? 'pointer' : 'default' }}
+              style={{
+                width: tam,
+                height: tam,
+                background: arr.agarrada !== null && arr.sobre === i && destino ? (clara ? '#F2E58F' : '#CDB45A') : fondo,
+                cursor: meToca && (movibles.has(i) || destino) ? 'pointer' : 'default',
+              }}
             >
               {i === reyEnJaque && <span className="absolute inset-0" style={{ background: 'radial-gradient(circle, rgba(239,68,68,.9) 0%, rgba(239,68,68,.35) 45%, transparent 70%)' }} />}
               {pieza && (
                 <motion.div
                   key={`${pieza}-${i}-${p.ultima?.a === i ? p.historial.length : 0}`}
-                  initial={p.ultima?.a === i ? { x: (col(p.ultima.de) - col(i)) * tam, y: (fila(p.ultima.de) - fila(i)) * tam, scale: 1.12 } : false}
+                  initial={p.ultima?.a === i ? inicioDeLaQueLlega(i) : false}
                   animate={{ x: 0, y: 0, scale: 1 }}
-                  transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-                  className="relative z-10"
+                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                  className="relative"
+                  style={{ zIndex: arr.agarrada === i ? 50 : 10 }}
                 >
-                  <PiezaDeAjedrez p={pieza} tam={tam * 0.88} />
+                  <motion.div
+                    onPointerDown={(ev) => arr.empezar(i, ev)}
+                    className="touch-none"
+                    style={arr.agarrada === i ? { x: arr.x, y: arr.y, scale: 1.18, pointerEvents: 'none' } : { cursor: meToca && movibles.has(i) ? 'grab' : undefined }}
+                  >
+                    <PiezaDeAjedrez p={pieza} tam={tam * 0.88} />
+                  </motion.div>
                 </motion.div>
               )}
               {destino && (pieza ? <span className="absolute inset-[3px] rounded-full border-[5px] border-black/25" /> : <span className="absolute h-5 w-5 rounded-full bg-black/25" />)}

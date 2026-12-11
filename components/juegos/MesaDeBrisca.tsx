@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect, useMemo, useRef } from 'react'
+import { type CSSProperties, useEffect, useMemo, useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { fuerza, ganaLaBaza, idDe, nombreDeCarta, PALOS, valor, type Carta, type Palo, type VistaDePartida } from '@/lib/juegos/brisca'
 import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
 import { Naipe, SimboloDePalo } from './Naipe'
 import { useAncho } from './efectos'
 import { useApaisado } from './pantalla'
+import { useManoViva } from './mano'
 import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
 
@@ -59,7 +60,26 @@ function ReglasDeLaBrisca() {
   )
 }
 
-function Tapete({ p, nombres, enviando, hacer }: { p: VistaDePartida; nombres: [string, string]; enviando: boolean; hacer: (c: Record<string, unknown>) => Promise<boolean> }) {
+/** Echar una carta ya, sin esperar al servidor: sale de la mano y cae en la mesa (el servidor contesta lo mismo un momento después) */
+function preverBrisca(carta: Carta) {
+  return (v: VistaDePartida): VistaDePartida => {
+    const resto = v.miMano.filter((c) => idDe(c) !== idDe(carta))
+    if (resto.length === v.miMano.length) return v
+    return { ...v, miMano: resto, mesa: [...v.mesa, { jugador: v.yo, carta }], turno: v.mesa.length === 0 ? (v.yo === 0 ? 1 : 0) : v.turno, puedoCambiar: null }
+  }
+}
+
+function Tapete({
+  p,
+  nombres,
+  enviando,
+  hacer,
+}: {
+  p: VistaDePartida
+  nombres: [string, string]
+  enviando: boolean
+  hacer: (c: Record<string, unknown>, prever?: (v: VistaDePartida) => VistaDePartida) => Promise<boolean>
+}) {
   const yo = p.yo
   const el = yo === 0 ? 1 : 0
   const miNombre = nombres[yo]
@@ -72,6 +92,10 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDePartida; nombres: [
     const t = p.triunfo
     return [...p.miMano].sort((a, b) => (a.palo === t ? 1 : 0) - (b.palo === t ? 1 : 0) || ORDEN_PALO[a.palo] - ORDEN_PALO[b.palo] || fuerza(b) - fuerza(a))
   }, [p])
+
+  // Pasar el dedo o el ratón por la mano levanta las cartas; tocar una la echa
+  const mano = useManoViva()
+  const echar = (c: Carta) => void hacer({ accion: 'jugar', carta: idDe(c) }, preverBrisca(c))
 
   // Con las dos cartas en la mesa: cuál se lleva la baza
   const ganadoraEnMesa = p && p.mesa.length === 2 ? p.mesa[ganaLaBaza(p.mesa[0].carta, p.mesa[1].carta, p.triunfo)] : null
@@ -177,10 +201,19 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDePartida; nombres: [
           <div className="text-center text-sm font-medium text-white" aria-live="polite">
             {estadoTexto}
           </div>
-          <div className="flex items-end justify-center gap-2" style={{ height: q(128) }}>
+          <div className="flex items-end justify-center gap-2" {...mano.contenedor} style={{ height: q(128), ...mano.contenedor.style }}>
             <AnimatePresence initial={false}>
-              {miMano.map((c) => (
-                <CartaDeMiMano key={idDe(c)} carta={c} ancho={q(78)} activa={meToca && !enviando} triunfo={p.triunfo} onEchar={() => void hacer({ accion: 'jugar', carta: idDe(c) })} />
+              {miMano.map((c, i) => (
+                <CartaDeMiMano
+                  key={idDe(c)}
+                  i={i}
+                  estilo={mano.levantar(i, q(78) * 1.5, meToca && !enviando)}
+                  carta={c}
+                  ancho={q(78)}
+                  activa={meToca && !enviando}
+                  triunfo={p.triunfo}
+                  onEchar={() => echar(c)}
+                />
               ))}
             </AnimatePresence>
           </div>
@@ -293,10 +326,19 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDePartida; nombres: [
         <div className="text-sm font-medium text-white" aria-live="polite">
           {estadoTexto}
         </div>
-        <div className="flex items-end justify-center gap-2 sm:gap-3" style={{ minHeight: z(150) }}>
+        <div className="flex items-end justify-center gap-2 sm:gap-3" {...mano.contenedor} style={{ minHeight: z(150), ...mano.contenedor.style }}>
           <AnimatePresence initial={false}>
-            {miMano.map((c) => (
-              <CartaDeMiMano key={idDe(c)} carta={c} ancho={z(92)} activa={meToca && !enviando} triunfo={p.triunfo} onEchar={() => void hacer({ accion: 'jugar', carta: idDe(c) })} />
+            {miMano.map((c, i) => (
+              <CartaDeMiMano
+                key={idDe(c)}
+                i={i}
+                estilo={mano.levantar(i, z(92) * 1.5, meToca && !enviando)}
+                carta={c}
+                ancho={z(92)}
+                activa={meToca && !enviando}
+                triunfo={p.triunfo}
+                onEchar={() => echar(c)}
+              />
             ))}
           </AnimatePresence>
         </div>
@@ -318,23 +360,25 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDePartida; nombres: [
   )
 }
 
-function CartaDeMiMano({ carta, ancho, activa, triunfo, onEchar }: { carta: Carta; ancho: number; activa: boolean; triunfo: Palo; onEchar: () => void }) {
+/** Una carta de tu mano: entra desde el mazo, se levanta al pasar el ratón o el dedo (estilo de useManoViva) y al tocarla se echa */
+function CartaDeMiMano({ carta, ancho, activa, triunfo, onEchar, i, estilo }: { carta: Carta; ancho: number; activa: boolean; triunfo: Palo; onEchar: () => void; i: number; estilo: CSSProperties }) {
   return (
     <motion.button
       type="button"
-      layout
+      layout="position"
+      data-mano={i}
       initial={{ opacity: 0, y: -60, scale: 0.9 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -80, scale: 0.9 }}
-      whileHover={activa ? { y: -14 } : undefined}
-      transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-      disabled={!activa}
-      onClick={onEchar}
+      exit={{ opacity: 0, y: -90, scale: 0.92, transition: { duration: 0.18 } }}
+      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+      aria-disabled={!activa}
+      onClick={() => activa && onEchar()}
       title={activa ? `Echar ${nombreDeCarta(carta).toLowerCase()}` : nombreDeCarta(carta)}
       className={`rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${activa ? 'cursor-pointer' : 'cursor-default'}`}
-      style={{ filter: activa ? undefined : 'saturate(.85) brightness(.92)' }}
     >
-      <Naipe carta={carta} ancho={ancho} luz={carta.palo === triunfo ? 'rgba(242,98,18,.55)' : undefined} />
+      <div style={estilo}>
+        <Naipe carta={carta} ancho={ancho} luz={carta.palo === triunfo ? 'rgba(242,98,18,.55)' : undefined} style={activa ? undefined : { opacity: 0.88 }} />
+      </div>
     </motion.button>
   )
 }

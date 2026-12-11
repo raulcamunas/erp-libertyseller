@@ -2,6 +2,10 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
 export async function middleware(request: NextRequest) {
+  // LOS JUEGOS (solo Raúl y Mario) pasan sin consultar nada: cada jugada y cada espera de la mesa hacía aquí getUser y la lectura del rol, y la carta
+  // tardaba en salir. La ruta se protege sola (lib/juegos/quien-juega.ts valida el token con Supabase y solo deja a esos dos ids; al resto, 403).
+  if (request.nextUrl.pathname.startsWith('/api/juegos')) return NextResponse.next({ request })
+
   let supabaseResponse = NextResponse.next({
     request,
   })

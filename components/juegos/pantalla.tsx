@@ -35,6 +35,14 @@ export function ZonaApaisada({ ancho, alto, children }: { ancho: number; alto: n
   return <ApaisadoCtx.Provider value={{ si: true, ancho, alto }}>{children}</ApaisadoCtx.Provider>
 }
 
+/** Cómo está puesta la pantalla del juego: girada 90° o no y a qué escala (para pasar lo que se mueve el dedo a lo que se mueve en la mesa) */
+const PantallaCtx = createContext<{ girada: boolean; escala: number }>({ girada: false, escala: 1 })
+/** Pasa un desplazamiento del puntero (en píxeles de la ventana) a píxeles de la mesa, esté girada o escalada */
+export function useDeltaDeMesa() {
+  const { girada, escala } = useContext(PantallaCtx)
+  return (dx: number, dy: number): [number, number] => (girada ? [dy / escala, -dx / escala] : [dx / escala, dy / escala])
+}
+
 export function useEsMovil(): boolean {
   const [si, setSi] = useState(false)
   usarLayout(() => {
@@ -155,7 +163,7 @@ export function PantallaDeJuego({ fondo, mueve, children }: { fondo: string; mue
         />
         <div className="absolute" style={{ left: pad.izq, top: pad.arr, width: Ws, height: Hs }}>
           <div className="relative" style={{ width: ancho, height: alto, transform: `scale(${s})`, transformOrigin: 'top left' }}>
-            {children(ancho, alto)}
+            <PantallaCtx.Provider value={{ girada: vertical, escala: s }}>{children(ancho, alto)}</PantallaCtx.Provider>
           </div>
         </div>
       </div>

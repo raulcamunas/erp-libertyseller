@@ -320,6 +320,16 @@ async function cargar(): Promise<void> {
       if (!donde) continue
       const m = mesa(donde.juego, donde.humano)
       for (const k of GUARDABLES) if (k in e) (m as unknown as Record<string, unknown>)[k] = e[k]
+      // Una partida guardada con una versión anterior del juego, a la de ahora (o fuera si ya no se entiende)
+      const alDia = REGLAS[donde.juego].alDia
+      if (m.partida && alDia) {
+        try {
+          m.partida = alDia(m.partida)
+        } catch {
+          m.partida = null
+        }
+        if (!m.partida) m.forzado = null
+      }
       if (!esDificultad(m.dificultad)) m.dificultad = null
       // Una versión nueva para que las pantallas abiertas antes del reinicio pidan el estado otra vez
       m.version = Math.max(m.version, Number(g.version) || 0) + 1

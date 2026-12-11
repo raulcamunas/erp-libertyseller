@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Crown } from 'lucide-react'
-import type { Casilla, VistaDamas } from '@/lib/juegos/damas'
+import type { Casilla, Movimiento, VistaDamas } from '@/lib/juegos/damas'
+import { useArrastre } from './arrastre'
 import { EtiquetaJugador, MarcoDeJuego, TAPETE_MADERA } from './MarcoDeJuego'
 import { useAncho } from './efectos'
 import { useApaisado } from './pantalla'
@@ -61,7 +62,41 @@ export function Disco({ blanca, dama, tam }: { blanca: boolean; dama: boolean; t
   )
 }
 
-function Tablero({ p, nombres, enviando, hacer }: { p: VistaDamas; nombres: [string, string]; enviando: boolean; hacer: (c: Record<string, unknown>) => Promise<boolean> }) {
+/** La jugada ya hecha, sin esperar al servidor (que contesta lo mismo un momento después) */
+function preverDamas(m: Movimiento) {
+  return (v: VistaDamas): VistaDamas => {
+    const t = [...v.tablero]
+    const de = m.camino[0]
+    const a = m.camino[m.camino.length - 1]
+    const pz = t[de]
+    if (!pz) return v
+    t[de] = null
+    for (const c of m.capturas) t[c] = null
+    const corona = !pz.dama && Math.floor(a / 8) === (pz.blanca ? 0 : 7)
+    t[a] = { blanca: pz.blanca, dama: pz.dama || corona }
+    return {
+      ...v,
+      tablero: t,
+      ultima: { camino: m.camino, capturas: m.capturas },
+      jugadas: v.jugadas + 1,
+      misMovimientos: [],
+      turno: v.yo === 0 ? 1 : 0,
+      comidas: [v.comidas[0] + m.capturas.length, v.comidas[1]],
+    }
+  }
+}
+
+function Tablero({
+  p,
+  nombres,
+  enviando,
+  hacer,
+}: {
+  p: VistaDamas
+  nombres: [string, string]
+  enviando: boolean
+  hacer: (c: Record<string, unknown>, prever?: (v: VistaDamas) => VistaDamas) => Promise<boolean>
+}) {
   const colores = useTablero({ clara: '#E9D3AE', oscura: '#7A4E2D', marco: '#2A1C13' })
   const yo = p.yo
   const el = yo === 0 ? 1 : 0
@@ -76,7 +111,15 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaDamas; nombres: [str
   const comiendo = useMemo(() => new Set(posibles[0] ? posibles[0].capturas.slice(0, camino.length - 1) : []), [posibles, camino])
   const puedeComer = p.misMovimientos.some((m) => m.capturas.length > 0)
 
+  /** Dónde se quedó la pieza al soltarla (respecto a su casilla nueva): la que llega sale de ahí y se asienta */
+  const [aterrizaje, setAterrizaje] = useState<{ a: number; jugadas: number; x: number; y: number } | null>(null)
+  const jugar = (m: Movimiento) => {
+    setCamino([])
+    void hacer({ accion: 'mover', camino: m.camino }, preverDamas(m))
+  }
+
   const pulsar = (i: number) => {
+    if (arr.fueArrastre()) return
     if (!meToca || enviando) return
     if (movibles.has(i) && (camino.length <= 1 || !destinos.has(i))) {
       setCamino(camino[0] === i ? [] : [i])
@@ -89,10 +132,8 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaDamas; nombres: [str
     const nuevo = [...camino, i]
     const completo = p.misMovimientos.find((m) => m.camino.length === nuevo.length && m.camino.every((c, k) => c === nuevo[k]))
     const sigue = p.misMovimientos.some((m) => m.camino.length > nuevo.length && nuevo.every((c, k) => m.camino[k] === c))
-    if (completo && !sigue) {
-      setCamino(nuevo)
-      void hacer({ accion: 'mover', camino: nuevo }).then((ok) => !ok && setCamino([]))
-    } else setCamino(nuevo)
+    if (completo && !sigue) jugar(completo)
+    else setCamino(nuevo)
   }
 
   // El tablero a la medida de la pantalla (en el móvil, todo el ancho)
@@ -105,9 +146,38 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaDamas; nombres: [str
   const orden = Array.from({ length: 64 }, (_, k) => (p.soyBlancas ? k : 63 - k))
   const fila = (i: number) => Math.floor((p.soyBlancas ? i : 63 - i) / 8)
   const col = (i: number) => (p.soyBlancas ? i : 63 - i) % 8
-  // La última jugada del otro se ve: la pieza se desliza desde donde estaba (la mía ya la he visto moverse)
+  // La última jugada se ve: la pieza se desliza desde donde estaba (o, si la he arrastrado yo, desde donde la he soltado)
   const ult = p.ultima
-  const deslizar = ult && p.turno !== el ? { a: ult.camino[ult.camino.length - 1], de: ult.camino[0] } : null
+  const llega = ult ? ult.camino[ult.camino.length - 1] : null
+  const inicioDeLaQueLlega = (i: number) => {
+    if (aterrizaje && aterrizaje.a === i && aterrizaje.jugadas === p.jugadas) return { x: aterrizaje.x, y: aterrizaje.y, scale: 1.12 }
+    const de = ult ? ult.camino[0] : i
+    return { x: (col(de) - col(i)) * tam, y: (fila(de) - fila(i)) * tam, scale: 1.08 }
+  }
+
+  // Arrastrar: se agarra una pieza que puede mover y se suelta en su destino (o en el siguiente salto, si come varias)
+  const arr = useArrastre({
+    puede: (i) => meToca && !enviando && camino.length <= 1 && movibles.has(i),
+    alEmpezar: (i) => setCamino([i]),
+    alSoltar: (de, a, donde) => {
+      if (a === null || a === de) {
+        setCamino([de])
+        return false
+      }
+      const enteras = p.misMovimientos.filter((m) => m.camino[0] === de && m.camino[m.camino.length - 1] === a).sort((x, y) => y.capturas.length - x.capturas.length)
+      if (enteras[0]) {
+        setAterrizaje({ a, jugadas: p.jugadas + 1, x: donde.x - (col(a) - col(de)) * tam, y: donde.y - (fila(a) - fila(de)) * tam })
+        jugar(enteras[0])
+        return true
+      }
+      // Un salto de varios: se queda en la primera casilla y sigue tocando (o arrastrando) las demás
+      if (p.misMovimientos.some((m) => m.camino[0] === de && m.camino[1] === a && m.camino.length > 2)) {
+        setCamino([de, a])
+        return true
+      }
+      return false
+    },
+  })
 
   // Suena cada jugada: comer o mover
   const jugadasAntes = useRef<number | null>(null)
@@ -132,33 +202,47 @@ function Tablero({ p, nombres, enviando, hacer }: { p: VistaDamas; nombres: [str
             <button
               key={i}
               type="button"
+              data-casilla={oscura ? i : undefined}
               onClick={() => pulsar(i)}
               disabled={!oscura}
               className="relative grid place-items-center"
               style={{
                 width: tam,
                 height: tam,
-                background: oscura ? (ultima.has(i) ? `color-mix(in srgb, ${colores.oscura} 72%, #FACC15)` : colores.oscura) : colores.clara,
+                background: oscura
+                  ? arr.agarrada !== null && arr.sobre === i && destinos.has(i)
+                    ? `color-mix(in srgb, ${colores.oscura} 55%, #FACC15)`
+                    : ultima.has(i)
+                      ? `color-mix(in srgb, ${colores.oscura} 72%, #FACC15)`
+                      : colores.oscura
+                  : colores.clara,
                 cursor: meToca && (movibles.has(i) || destinos.has(i)) ? 'pointer' : 'default',
               }}
             >
               {pieza && !(elegida && camino.length > 1) && (
                 <motion.div
-                  key={deslizar?.a === i ? `mueve-${p.jugadas}` : 'quieta'}
-                  initial={deslizar?.a === i ? { x: (col(deslizar.de) - col(i)) * tam, y: (fila(deslizar.de) - fila(i)) * tam, scale: 1.1 } : false}
-                  animate={{ x: 0, y: 0, scale: elegida ? 1.08 : 1, opacity: comiendo.has(i) ? 0.35 : 1 }}
-                  transition={{ type: 'spring', stiffness: 220, damping: 24 }}
-                  className="relative z-10"
+                  key={llega === i ? `llega-${p.jugadas}` : 'quieta'}
+                  initial={llega === i ? inicioDeLaQueLlega(i) : false}
+                  animate={{ x: 0, y: 0, scale: elegida && arr.agarrada !== i ? 1.08 : 1, opacity: comiendo.has(i) ? 0.35 : 1 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                  className="relative"
+                  style={{ zIndex: arr.agarrada === i ? 50 : 10 }}
                 >
-                  <div
-                    style={{
-                      outline: meToca && movibles.has(i) && !camino.length ? '2px solid rgba(250,204,21,.75)' : elegida ? '3px solid #FACC15' : 'none',
-                      outlineOffset: 2,
-                      borderRadius: 999,
-                    }}
+                  <motion.div
+                    onPointerDown={(ev) => arr.empezar(i, ev)}
+                    className="touch-none"
+                    style={arr.agarrada === i ? { x: arr.x, y: arr.y, scale: 1.14, pointerEvents: 'none' } : { cursor: meToca && movibles.has(i) ? 'grab' : undefined }}
                   >
-                    <Disco blanca={pieza.blanca} dama={pieza.dama} tam={tam * 0.78} />
-                  </div>
+                    <div
+                      style={{
+                        outline: meToca && movibles.has(i) && !camino.length ? '2px solid rgba(250,204,21,.75)' : elegida ? '3px solid #FACC15' : 'none',
+                        outlineOffset: 2,
+                        borderRadius: 999,
+                      }}
+                    >
+                      <Disco blanca={pieza.blanca} dama={pieza.dama} tam={tam * 0.78} />
+                    </div>
+                  </motion.div>
                 </motion.div>
               )}
               {enCamino &&

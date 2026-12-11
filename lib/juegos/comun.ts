@@ -52,6 +52,8 @@ export interface Reglas<P, V> {
   ultimaJugada?(p: P): string | null
   /** Una partida que aún no ha empezado de verdad y se puede cambiar por otra sin que cuente (la mesa de póker sin nadie sentado) */
   descartable?(p: P): boolean
+  /** Al leer una partida guardada: la pasa a la forma de ahora (el Pumba de la baraja española a colores). null: no se puede seguir y se quita */
+  alDia?(guardada: unknown): P | null
 }
 
 /** Fisher–Yates con el azar que se le pase (Math.random en el servidor; uno fijo en las pruebas) */

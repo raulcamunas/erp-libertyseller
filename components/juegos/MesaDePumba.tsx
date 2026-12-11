@@ -2,21 +2,42 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { PALOS_P, type Carta, type Palo, type VistaPumba } from '@/lib/juegos/pumba'
+import { chupa, COLORES, esComodin, type Carta, type Color, type VistaPumba } from '@/lib/juegos/pumba'
+import { CartaPumba, FormaDeColor, TONOS } from './CartaPumba'
 import { useAncho } from './efectos'
-import { EtiquetaJugador, MarcoDeJuego, TAPETE_ROJO } from './MarcoDeJuego'
+import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
+import { useManoViva } from './mano'
+import { Naipe } from './Naipe'
 import { useApaisado } from './pantalla'
-import { Naipe, SimboloDePalo } from './Naipe'
 import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
 
 /**
- * LA MESA DEL PUMBA (baraja española, mano a mano). Las reglas en lib/juegos/pumba.ts: se echa carta del mismo palo o número; el 2 hace robar dos
- * (y se acumula), el as y el rey te dejan volver a tirar, la sota cambia el palo y con la penúltima hay que cantar ¡Pumba! o te pillan y robas dos.
+ * LA MESA DEL PUMBA (cartas de colores, mano a mano; desde el 12 dic 2026). Las reglas en lib/juegos/pumba.ts: se echa carta del mismo color o
+ * número; «Chúpate 2» y «Chúpate 4» hacen robar (y se acumulan si se contesta), «Salta» y «Vuelta» te dejan volver a tirar, los comodines cambian el
+ * color y con la penúltima hay que cantar ¡Pumba! o te pillan y robas dos.
+ *
+ * Rápido en el móvil: la mano se mueve solo con transformaciones (nada de `left`, filtros ni `layoutId`), se levanta al pasar el dedo y la carta que
+ * echas cae en el montón al momento, sin esperar al servidor.
  */
 
-const id = (c: Carta) => `${c.palo}-${c.n}`
-const NOMBRE_PALO: Record<Palo, string> = { oros: 'oros', copas: 'copas', espadas: 'espadas', bastos: 'bastos' }
+/** Un tapete neutro, oscuro: las cartas de colores destacan encima */
+const TAPETE_PUMBA = 'radial-gradient(120% 90% at 50% 28%, #2E2850 0%, #1D1936 52%, #0D0B1C 100%)'
+
+/** Un giro pequeño y fijo para cada carta del montón (el mismo arriba que debajo: no salta al taparla) */
+const giroDe = (id: string) => {
+  let h = 0
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0
+  return (Math.abs(h) % 19) - 9
+}
+
+const DE_PORTADA: Carta[] = [
+  { id: 'p1', color: 'rojo', valor: 7 },
+  { id: 'p2', color: 'azul', valor: 'mas2' },
+  { id: 'p3', color: 'verde', valor: 'salta' },
+  { id: 'p4', color: 'amarillo', valor: 'vuelta' },
+  { id: 'p5', color: null, valor: 'mas4' },
+]
 
 export function MesaDePumba() {
   const mesa = useMesa<VistaPumba>('pumba')
@@ -24,19 +45,19 @@ export function MesaDePumba() {
     <MarcoDeJuego
       juego="pumba"
       mesa={mesa}
-      tapete={TAPETE_ROJO}
+      tapete={TAPETE_PUMBA}
       reglas={<ReglasDelPumba />}
       portada={
         <div className="flex flex-col items-center gap-3">
           <div className="flex -space-x-6">
-            {[{ palo: 'oros', n: 2 } as Carta, { palo: 'copas', n: 1 } as Carta, { palo: 'espadas', n: 10 } as Carta, { palo: 'bastos', n: 12 } as Carta].map((c, i) => (
+            {DE_PORTADA.map((c, i) => (
               <motion.div
-                key={id(c)}
+                key={c.id}
                 initial={{ rotate: 0, y: 40, opacity: 0 }}
-                animate={{ rotate: (i - 1.5) * 10, y: Math.abs(i - 1.5) * 7, opacity: 1 }}
-                transition={{ delay: i * 0.08, type: 'spring', stiffness: 200, damping: 14 }}
+                animate={{ rotate: (i - 2) * 9, y: Math.abs(i - 2) * 7, opacity: 1 }}
+                transition={{ delay: i * 0.07, type: 'spring', stiffness: 220, damping: 16 }}
               >
-                <Naipe carta={c} ancho={72} />
+                <CartaPumba carta={c} ancho={70} />
               </motion.div>
             ))}
           </div>
@@ -53,9 +74,9 @@ export function MesaDePumba() {
         (p.ganador === p.yo ? (p.manoDelOtro ?? []) : p.miMano).length > 0 ? (
           <div className="flex flex-col items-center gap-2">
             <div className="text-xs text-white/60">{p.ganador === p.yo ? 'Lo que le quedaba' : 'Lo que te quedaba'}</div>
-            <div className="flex -space-x-4">
+            <div className="flex flex-wrap justify-center -space-x-4">
               {(p.ganador === p.yo ? (p.manoDelOtro ?? []) : p.miMano).map((c) => (
-                <Naipe key={id(c)} carta={c} ancho={42} />
+                <CartaPumba key={c.id} carta={c} ancho={42} />
               ))}
             </div>
           </div>
@@ -68,15 +89,23 @@ export function MesaDePumba() {
 }
 
 function ReglasDelPumba() {
+  const mini = (c: Carta) => <CartaPumba carta={c} ancho={30} style={{ display: 'inline-block', verticalAlign: 'middle', margin: '0 2px' }} />
   return (
     <>
       <p>
-        <b>Siete cartas para cada uno.</b> En tu turno echas una carta del <b>mismo palo o del mismo número</b> que la de arriba. Si no puedes (o no quieres), robas una: si vale, puedes echarla; si
-        no, pasas. Gana quien se queda antes sin cartas.
+        <b>Siete cartas para cada uno.</b> En tu turno echas una del <b>mismo color o del mismo número</b> (o del mismo dibujo) que la de arriba. Si no puedes (o no quieres), robas una: si vale,
+        puedes echarla; si no, pasas. Gana quien se queda antes sin cartas.
       </p>
       <p>
-        <b>El 2</b>: el otro roba dos, salvo que conteste con otro 2 (y entonces se acumulan). <b>El as</b> salta al otro y <b>el rey</b> cambia el sentido: a dos, en los dos casos vuelves a tirar.{' '}
-        <b>La sota</b> se echa sobre cualquier carta y eliges el palo que sigue.
+        Cada color tiene su forma para no confundirlos: <b>rojo</b> círculo, <b>azul</b> rombo, <b>verde</b> triángulo y <b>amarillo</b> estrella.
+      </p>
+      <p>
+        {mini({ id: 'r1', color: 'rojo', valor: 'mas2' })} <b>Chúpate 2</b>: el otro roba dos, salvo que conteste con otro Chúpate 2 o con un Chúpate 4 (y se acumulan).{' '}
+        {mini({ id: 'r2', color: null, valor: 'mas4' })} <b>Chúpate 4</b>: roba cuatro y eliges el color; solo se contesta con otro Chúpate 4.
+      </p>
+      <p>
+        {mini({ id: 'r3', color: 'azul', valor: 'salta' })} <b>Salta</b> y {mini({ id: 'r4', color: 'verde', valor: 'vuelta' })} <b>Vuelta</b>: a dos jugadores, el otro se queda sin turno y vuelves a
+        tirar. {mini({ id: 'r5', color: null, valor: 'color' })} <b>Cambio de color</b>: se echa sobre lo que sea y eliges el color que sigue.
       </p>
       <p>
         Cuando te quedan dos cartas, antes de echar la penúltima pulsa <b>¡Pumba!</b>. Si te quedas con una sin cantarlo y el otro te pilla antes de jugar, robas dos. Si te acuerdas tarde, aún puedes
@@ -86,9 +115,9 @@ function ReglasDelPumba() {
   )
 }
 
-/** El grito: ¡PUMBA! o ¡Pillado! en grande, un momento */
-function Grito({ ultima, yo, nombres }: { ultima: VistaPumba['ultima']; yo: number; nombres: [string, string] }) {
-  const [grito, setGrito] = useState<{ k: number; texto: string; sub: string } | null>(null)
+/** El grito: ¡PUMBA!, ¡Pillado! o ¡+4! en grande, un momento */
+function Grito({ ultima, yo, nombres, acumulado }: { ultima: VistaPumba['ultima']; yo: number; nombres: [string, string]; acumulado: number }) {
+  const [grito, setGrito] = useState<{ k: number; texto: string; sub: string; color?: string } | null>(null)
   const previa = useRef<string | null>(null)
   useEffect(() => {
     const clave = ultima ? JSON.stringify(ultima) : null
@@ -101,11 +130,14 @@ function Grito({ ultima, yo, nombres }: { ultima: VistaPumba['ultima']; yo: numb
     } else if (ultima.que === 'caza') {
       sonar('comer')
       setGrito({ k: Date.now(), texto: '¡PILLADO!', sub: ultima.j === yo ? `${nombres[ultima.j === 0 ? 1 : 0]} roba ${ultima.n ?? 2}` : `No has cantado: robas ${ultima.n ?? 2}` })
+    } else if (ultima.que === 'echa' && ultima.carta && chupa(ultima.carta) && ultima.j !== yo) {
+      sonar('comer')
+      setGrito({ k: Date.now(), texto: `+${acumulado || chupa(ultima.carta)}`, sub: `Contesta o chúpate ${acumulado || chupa(ultima.carta)}`, color: '#FCA5A5' })
     } else sonar('carta')
-  }, [ultima, yo, nombres])
+  }, [ultima, yo, nombres, acumulado])
   useEffect(() => {
     if (!grito) return
-    const t = setTimeout(() => setGrito(null), 1700)
+    const t = setTimeout(() => setGrito(null), 1500)
     return () => clearTimeout(t)
   }, [grito])
   return (
@@ -115,11 +147,13 @@ function Grito({ ultima, yo, nombres }: { ultima: VistaPumba['ultima']; yo: numb
           <motion.div
             initial={{ scale: 0.2, rotate: -14 }}
             animate={{ scale: [0.2, 1.25, 1], rotate: [-14, 6, -3] }}
-            transition={{ duration: 0.55, ease: 'easeOut' }}
+            transition={{ duration: 0.5, ease: 'easeOut' }}
             className="flex flex-col items-center"
           >
-            <span className="text-5xl font-black tracking-tight text-amber-300 drop-shadow-[0_6px_0_rgba(0,0,0,.45)] sm:text-7xl">{grito.texto}</span>
-            <span className="mt-1 rounded-full bg-black/50 px-3 py-1 text-sm font-semibold text-white">{grito.sub}</span>
+            <span className="text-5xl font-black tracking-tight drop-shadow-[0_6px_0_rgba(0,0,0,.45)] sm:text-7xl" style={{ color: grito.color ?? '#FCD34D' }}>
+              {grito.texto}
+            </span>
+            <span className="mt-1 rounded-full bg-black/55 px-3 py-1 text-sm font-semibold text-white">{grito.sub}</span>
           </motion.div>
         </motion.div>
       )}
@@ -127,7 +161,42 @@ function Grito({ ultima, yo, nombres }: { ultima: VistaPumba['ultima']; yo: numb
   )
 }
 
-function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [string, string]; enviando: boolean; hacer: (c: Record<string, unknown>) => Promise<boolean> }) {
+/** Echar una carta ya, sin esperar al servidor: sale de la mano y cae en el montón (el servidor contesta lo mismo un momento después) */
+function preverPumba(c: Carta, color?: Color) {
+  return (v: VistaPumba): VistaPumba => {
+    const resto = v.miMano.filter((x) => x.id !== c.id)
+    if (resto.length === v.miMano.length) return v
+    const otraVez = c.valor === 'salta' || c.valor === 'vuelta'
+    return {
+      ...v,
+      miMano: resto,
+      jugables: [],
+      arriba: c,
+      debajo: [...v.debajo, v.arriba].slice(-3),
+      color: color ?? (c.color as Color),
+      acumulado: v.acumulado + chupa(c),
+      robada: null,
+      puedoRobar: false,
+      puedoPasar: false,
+      puedoCantar: resto.length === 1 && !v.cantado[v.yo],
+      turno: resto.length === 0 ? null : otraVez ? v.yo : v.yo === 0 ? 1 : 0,
+      ultima: { j: v.yo, que: 'echa', carta: c, color },
+      jugadas: v.jugadas + 1,
+    }
+  }
+}
+
+function Tapete({
+  p,
+  nombres,
+  enviando,
+  hacer,
+}: {
+  p: VistaPumba
+  nombres: [string, string]
+  enviando: boolean
+  hacer: (c: Record<string, unknown>, prever?: (v: VistaPumba) => VistaPumba) => Promise<boolean>
+}) {
   const caja = useRef<HTMLDivElement>(null)
   const anchoMedido = useAncho(caja)
   const ap = useApaisado()
@@ -137,31 +206,47 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
   const yo = p.yo
   const el = yo === 0 ? 1 : 0
   const meToca = p.turno === yo
-  const [sota, setSota] = useState<Carta | null>(null)
-  useEffect(() => setSota(null), [p.turno, p.miMano.length])
+  const [comodin, setComodin] = useState<Carta | null>(null)
+  useEffect(() => setComodin(null), [p.turno, p.miMano.length])
+  const mano = useManoViva()
 
   // Tamaños: la mano en abanico cabe en el ancho
   const w = ap.si ? q(60) : Math.max(54, Math.min(84, Math.floor(ancho * 0.15)))
+  const alto = Math.round(w * 1.5)
   const centro = ap.si ? q(64) : Math.max(64, Math.min(96, Math.floor(ancho * 0.2)))
-  const paso = (n: number, ww: number) => (n <= 1 ? 0 : Math.min(ww * 0.78, (Math.min(ancho, 760) - ww - 8) / (n - 1)))
-  const pasoMio = paso(p.miMano.length, w)
+  const anchoMano = Math.max(w, Math.min(ancho, 760))
+  const paso = (n: number, ww: number, caben: number) => (n <= 1 ? 0 : Math.min(ww * 0.78, (caben - ww - 8) / (n - 1)))
+  const pasoMio = paso(p.miMano.length, w, anchoMano)
+  const margenMio = (anchoMano - (w + pasoMio * Math.max(0, p.miMano.length - 1))) / 2
   const wSuyo = ap.si ? q(42) : Math.round(w * 0.62)
-  const pasoSuyo = paso(p.cartasDelOtro, wSuyo) * 0.7
+  const anchoSuyo = Math.max(wSuyo, Math.min(ancho * 0.7, 520))
+  const pasoSuyo = paso(p.cartasDelOtro, wSuyo, anchoSuyo) * 0.7
+  const margenSuyo = (anchoSuyo - (wSuyo + pasoSuyo * Math.max(0, p.cartasDelOtro - 1))) / 2
 
   const jugables = new Set(p.jugables)
-  const echar = (c: Carta, palo?: Palo) => void hacer({ accion: 'echar', carta: c, ...(palo ? { palo } : {}) })
+  const echar = (c: Carta, color?: Color) => void hacer({ accion: 'echar', carta: c.id, ...(color ? { color } : {}) }, preverPumba(c, color))
   const pulsar = (c: Carta, i: number) => {
     if (!jugables.has(i) || enviando) return
-    if (c.n === 10) setSota(c)
+    if (esComodin(c)) setComodin(c)
     else echar(c)
   }
 
   const u = p.ultima
   const quien = (j: number) => (j === yo ? 'Has' : `${nombres[j]} ha`)
+  const textoCarta = (c: Carta, j: number, color?: Color) =>
+    c.valor === 'color'
+      ? `un cambio de color: pide ${color ?? p.color}`
+      : c.valor === 'mas4'
+        ? `un Chúpate 4 y pide ${color ?? p.color}`
+        : c.valor === 'mas2'
+          ? `un Chúpate 2${p.acumulado > 2 ? `: +${p.acumulado} acumuladas` : ''}`
+          : c.valor === 'salta' || c.valor === 'vuelta'
+            ? `${c.valor === 'salta' ? 'un Salta' : 'una Vuelta'}: ${j === yo ? 'vuelves' : 'vuelve'} a tirar`
+            : `el ${c.valor} ${c.color}`
   const ultimaTexto = !u
     ? null
     : u.que === 'echa' && u.carta
-      ? `${quien(u.j)} echado ${u.carta.n === 10 ? `la sota y pide ${u.palo}` : u.carta.n === 1 ? 'el as: vuelve a tirar' : u.carta.n === 12 ? 'el rey: vuelve a tirar' : u.carta.n === 2 ? `un 2: ${p.acumulado ? `+${p.acumulado} acumuladas` : 'roba dos'}` : `el ${u.carta.n} de ${u.carta.palo}`}`
+      ? `${quien(u.j)} echado ${textoCarta(u.carta, u.j, u.color)}`
       : u.que === 'roba'
         ? `${quien(u.j)} robado ${u.n === 1 ? 'una' : u.n}`
         : u.que === 'pasa'
@@ -176,7 +261,9 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
       : !meToca
         ? `Le toca a ${nombres[el]}`
         : p.acumulado
-          ? `Echa un 2 o roba ${p.acumulado}`
+          ? jugables.size
+            ? `Contesta con un Chúpate ${p.arriba.valor === 'mas4' ? '4' : '2 o 4'}, o chúpate ${p.acumulado}`
+            : `Chúpate ${p.acumulado}`
           : p.robada
             ? jugables.size
               ? 'Echa la robada o pasa'
@@ -185,19 +272,20 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
               ? 'Echa una carta o roba'
               : 'No tienes ninguna: roba'
 
+  const tono = TONOS[p.color]
   const susCartas = (
-    <div className="relative flex justify-center" style={{ height: Math.round(wSuyo * 1.5) + 8, width: Math.max(wSuyo, wSuyo + pasoSuyo * (p.cartasDelOtro - 1)) }}>
+    <div className="relative" style={{ height: Math.round(wSuyo * 1.5) + 8, width: anchoSuyo }}>
       <AnimatePresence initial={false}>
         {Array.from({ length: p.cartasDelOtro }, (_, i) => {
           const giro = (i - (p.cartasDelOtro - 1) / 2) * 3
           return (
             <motion.div
               key={i}
-              className="absolute top-0"
-              initial={{ y: 60, opacity: 0 }}
-              animate={{ left: i * pasoSuyo, y: Math.abs(giro) * 0.6, rotate: -giro, opacity: 1 }}
-              exit={{ y: 120, opacity: 0, scale: 0.8 }}
-              transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+              className="absolute left-0 top-0"
+              initial={{ x: margenSuyo + i * pasoSuyo, y: 60, opacity: 0 }}
+              animate={{ x: margenSuyo + i * pasoSuyo, y: Math.abs(giro) * 0.6, rotate: -giro, opacity: 1 }}
+              exit={{ y: 120, opacity: 0, scale: 0.8, transition: { duration: 0.2 } }}
+              transition={{ type: 'spring', stiffness: 380, damping: 32 }}
             >
               <Naipe bocaAbajo ancho={wSuyo} de="suyo" />
             </motion.div>
@@ -224,6 +312,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
       )}
     </AnimatePresence>
   )
+  const llegaLaDeArriba = u && u.que === 'echa' && u.carta?.id === p.arriba.id
   const centroJSX = (
     <>
       <div className="flex items-center justify-center gap-6 sm:gap-10">
@@ -232,7 +321,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
           disabled={!p.puedoRobar || enviando}
           onClick={() => void hacer({ accion: 'robar' })}
           className="group relative disabled:cursor-default"
-          title={p.puedoRobar ? (p.acumulado ? `Robar ${p.acumulado}` : 'Robar una') : 'El mazo'}
+          title={p.puedoRobar ? (p.acumulado ? `Chúpate ${p.acumulado}` : 'Robar una') : 'El mazo'}
         >
           {[2, 1, 0].map((k) => (
             <div key={k} className="absolute" style={{ top: -k * 2, left: k * 2 }}>
@@ -240,26 +329,27 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
             </div>
           ))}
           <motion.div animate={p.puedoRobar ? { y: [0, -5, 0] } : { y: 0 }} transition={{ repeat: p.puedoRobar ? Infinity : 0, duration: 1.4 }} className="relative">
-            <Naipe bocaAbajo ancho={centro} luz={p.puedoRobar ? 'rgba(252,211,77,.85)' : undefined} />
+            <Naipe bocaAbajo ancho={centro} luz={p.puedoRobar ? (p.acumulado ? 'rgba(248,113,113,.9)' : 'rgba(252,211,77,.85)') : undefined} />
           </motion.div>
           <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white">{p.enMazo}</span>
         </button>
 
         <div className="relative" style={{ width: centro, height: Math.round(centro * 1.5) }}>
-          {p.debajo.map((c, i) => (
-            <div key={`${id(c)}-d`} className="absolute inset-0" style={{ transform: `rotate(${((i * 37) % 24) - 12}deg)` }}>
-              <Naipe carta={c} ancho={centro} />
+          {p.debajo.map((c) => (
+            <div key={`${c.id}-d`} className="absolute inset-0" style={{ transform: `rotate(${giroDe(c.id)}deg)` }}>
+              <CartaPumba carta={c} ancho={centro} />
             </div>
           ))}
           <motion.div
-            key={id(p.arriba)}
-            layoutId={`pumba-${id(p.arriba)}`}
+            key={p.arriba.id}
             className="absolute inset-0"
-            initial={u && u.j !== yo && u.que === 'echa' ? { y: -180, rotate: 25, opacity: 0 } : false}
-            animate={{ y: 0, rotate: 0, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+            initial={
+              llegaLaDeArriba ? (u.j === yo ? { y: 150, scale: 1.12, rotate: giroDe(p.arriba.id) - 8, opacity: 0.4 } : { y: -170, scale: 1.05, rotate: giroDe(p.arriba.id) + 25, opacity: 0 }) : false
+            }
+            animate={{ y: 0, scale: 1, rotate: giroDe(p.arriba.id), opacity: 1 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 30 }}
           >
-            <Naipe carta={p.arriba} ancho={centro} />
+            <CartaPumba carta={p.arriba} ancho={centro} pedido={esComodin(p.arriba) ? p.color : null} />
           </motion.div>
           <AnimatePresence>
             {p.acumulado > 0 && (
@@ -277,14 +367,16 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
         </div>
 
         <motion.div
-          key={p.palo}
+          key={p.color}
           initial={{ scale: 0.6, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          className="flex flex-col items-center gap-1 rounded-xl bg-black/25 px-2.5 py-2"
-          title="El palo que manda"
+          transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+          className="flex flex-col items-center gap-1 rounded-2xl px-3 py-2"
+          style={{ background: `linear-gradient(160deg, ${tono.claro}, ${tono.base} 55%, ${tono.oscuro})`, boxShadow: `0 0 0 2px rgba(255,255,255,.75), 0 0 26px ${tono.base}AA` }}
+          title="El color que manda"
         >
-          <SimboloDePalo palo={p.palo} tamano={28} />
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-white/70">{NOMBRE_PALO[p.palo]}</span>
+          <FormaDeColor color={p.color} tam={ap.si ? q(24) : 28} relleno="#fff" />
+          <span className="text-[10px] font-black uppercase tracking-wide text-white">{tono.nombre}</span>
         </motion.div>
       </div>
       <div className="flex min-h-[40px] flex-col items-center text-center">
@@ -298,29 +390,36 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
     </>
   )
   const abanico = (
-    <div className="relative mx-auto" style={{ height: Math.round(w * 1.5) + 22, width: Math.max(w, w + pasoMio * (p.miMano.length - 1)) }}>
-      {p.miMano.map((c, i) => {
-        const vale = jugables.has(i)
-        const giro = (i - (p.miMano.length - 1) / 2) * (p.miMano.length > 8 ? 2 : 4)
-        const esRobada = p.robada !== null && p.robada.palo === c.palo && p.robada.n === c.n
-        return (
-          <motion.button
-            key={id(c)}
-            layoutId={`pumba-${id(c)}`}
-            type="button"
-            onClick={() => pulsar(c, i)}
-            disabled={!vale || enviando}
-            className="absolute top-[14px] disabled:cursor-default"
-            initial={{ y: -160, opacity: 0 }}
-            animate={{ left: i * pasoMio, y: (vale ? -12 : 0) + Math.abs(giro) * 0.8, rotate: giro, opacity: 1, filter: meToca && !vale ? 'brightness(.6)' : 'brightness(1)' }}
-            whileHover={vale ? { y: -26, scale: 1.04 } : undefined}
-            transition={{ type: 'spring', stiffness: 300, damping: 24 }}
-            style={{ zIndex: i }}
-          >
-            <Naipe carta={c} ancho={w} luz={esRobada ? 'rgba(96,165,250,.9)' : vale ? 'rgba(252,211,77,.8)' : undefined} />
-          </motion.button>
-        )
-      })}
+    <div className="relative isolate mx-auto" {...mano.contenedor} style={{ height: alto + 22, width: anchoMano, ...mano.contenedor.style }}>
+      <AnimatePresence initial={false}>
+        {p.miMano.map((c, i) => {
+          const vale = jugables.has(i)
+          const giro = (i - (p.miMano.length - 1) / 2) * (p.miMano.length > 8 ? 2 : 4)
+          const esRobada = p.robada !== null && p.robada.id === c.id
+          return (
+            <motion.div
+              key={c.id}
+              className="absolute left-0 top-[14px]"
+              initial={{ x: margenMio + i * pasoMio, y: -150, rotate: giro, opacity: 0 }}
+              animate={{ x: margenMio + i * pasoMio, y: (vale ? -12 : 0) + Math.abs(giro) * 0.8, rotate: giro, opacity: 1 }}
+              exit={{ y: -170, opacity: 0, scale: 0.9, transition: { duration: 0.16 } }}
+              transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+              style={{ zIndex: mano.sobre === i ? 100 : i }}
+            >
+              <button
+                type="button"
+                data-mano={i}
+                onClick={() => pulsar(c, i)}
+                aria-disabled={!vale || enviando}
+                className={`block rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${vale ? 'cursor-pointer' : 'cursor-default'}`}
+                style={mano.levantar(i, alto, vale)}
+              >
+                <CartaPumba carta={c} ancho={w} apagada={meToca && !vale} luz={esRobada ? 'rgba(96,165,250,.9)' : vale ? 'rgba(252,211,77,.8)' : undefined} />
+              </button>
+            </motion.div>
+          )
+        })}
+      </AnimatePresence>
     </div>
   )
   const botones = (
@@ -333,7 +432,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
           onClick={() => void hacer({ accion: 'robar' })}
           className={`rounded-xl px-4 py-2 text-sm font-semibold shadow disabled:opacity-50 ${p.acumulado ? 'bg-red-500 text-white' : 'bg-white/90 text-black hover:bg-white'}`}
         >
-          {p.acumulado ? `Robar ${p.acumulado}` : 'Robar'}
+          {p.acumulado ? `Chúpate ${p.acumulado}` : 'Robar'}
         </motion.button>
       )}
       {p.puedoPasar && (
@@ -355,9 +454,8 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
             exit={{ scale: 0 }}
             transition={{ scale: { repeat: Infinity, duration: 0.9 } }}
             type="button"
-            disabled={enviando}
             onClick={() => void hacer({ accion: 'pumba' })}
-            className="grid h-14 w-14 place-items-center rounded-full bg-amber-300 text-[13px] font-black text-black shadow-[0_0_24px_rgba(252,211,77,.7)] ring-4 ring-amber-200/40 disabled:opacity-60"
+            className="grid h-14 w-14 place-items-center rounded-full bg-amber-300 text-[13px] font-black text-black shadow-[0_0_24px_rgba(252,211,77,.7)] ring-4 ring-amber-200/40"
           >
             ¡PUMBA!
           </motion.button>
@@ -365,42 +463,53 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
       </AnimatePresence>
     </>
   )
-  const elegirPalo = (
+  const elegirColor = (
     <AnimatePresence>
-      {sota && (
+      {comodin && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="absolute inset-0 z-30 grid place-items-center bg-black/55 backdrop-blur-[2px]"
-          onClick={() => setSota(null)}
+          transition={{ duration: 0.12 }}
+          className="absolute inset-0 z-30 grid place-items-center bg-black/55"
+          onClick={() => setComodin(null)}
         >
           <motion.div
             initial={{ scale: 0.85, y: 10 }}
             animate={{ scale: 1, y: 0 }}
-            className="flex flex-col items-center gap-3 rounded-2xl bg-[#1A0D10]/95 p-5 shadow-2xl"
+            transition={{ type: 'spring', stiffness: 480, damping: 30 }}
+            className="flex flex-col items-center gap-3 rounded-2xl bg-[#15132A]/95 p-5 shadow-2xl ring-1 ring-white/10"
             onClick={(ev) => ev.stopPropagation()}
           >
-            <div className="text-sm font-semibold text-white">¿Qué palo pides?</div>
-            <div className="grid grid-cols-4 gap-2">
-              {PALOS_P.map((palo) => (
-                <motion.button
-                  key={palo}
-                  whileHover={{ scale: 1.08, y: -3 }}
-                  whileTap={{ scale: 0.94 }}
-                  type="button"
-                  onClick={() => {
-                    echar(sota, palo)
-                    setSota(null)
-                  }}
-                  className="flex flex-col items-center gap-1 rounded-xl bg-white/95 px-3 py-2.5 text-black"
-                >
-                  <SimboloDePalo palo={palo} tamano={34} />
-                  <span className="text-[11px] font-semibold capitalize">{palo}</span>
-                </motion.button>
-              ))}
+            <div className="flex items-center gap-3">
+              <CartaPumba carta={comodin} ancho={44} />
+              <div className="text-sm font-semibold text-white">{comodin.valor === 'mas4' ? 'Chúpate 4: ¿qué color pides?' : '¿Qué color pides?'}</div>
             </div>
-            <button type="button" onClick={() => setSota(null)} className="text-xs text-white/60 hover:text-white">
+            <div className="grid grid-cols-4 gap-2">
+              {COLORES.map((color) => {
+                const t = TONOS[color]
+                const tengo = p.miMano.filter((x) => x.color === color).length
+                return (
+                  <motion.button
+                    key={color}
+                    whileHover={{ scale: 1.07, y: -3 }}
+                    whileTap={{ scale: 0.94 }}
+                    type="button"
+                    onClick={() => {
+                      echar(comodin, color)
+                      setComodin(null)
+                    }}
+                    className="flex w-[72px] flex-col items-center gap-1 rounded-xl px-2 py-3 text-white"
+                    style={{ background: `linear-gradient(160deg, ${t.claro}, ${t.base} 55%, ${t.oscuro})`, boxShadow: `0 6px 18px ${t.base}66` }}
+                  >
+                    <FormaDeColor color={color} tam={30} relleno="#fff" />
+                    <span className="text-[12px] font-black">{t.nombre}</span>
+                    <span className="text-[10px] font-semibold opacity-85">tienes {tengo}</span>
+                  </motion.button>
+                )
+              })}
+            </div>
+            <button type="button" onClick={() => setComodin(null)} className="text-xs text-white/60 hover:text-white">
               Cancelar
             </button>
           </motion.div>
@@ -413,13 +522,13 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
   if (ap.si)
     return (
       <div className="relative flex h-full w-full gap-3">
-        <Grito ultima={p.ultima} yo={yo} nombres={nombres} />
+        <Grito ultima={p.ultima} yo={yo} nombres={nombres} acumulado={p.acumulado} />
         <div className="flex min-w-0 flex-1 flex-col items-center justify-between">
           {susCartas}
           <div className="flex flex-col items-center gap-2">{centroJSX}</div>
           {abanico}
         </div>
-        <div className="flex shrink-0 flex-col items-end justify-between gap-2 py-1" style={{ width: q(150) }}>
+        <div className="flex shrink-0 flex-col items-end justify-between gap-2 py-1 pr-1.5" style={{ width: q(150) }}>
           <div className="flex flex-col items-end gap-2">
             <div className="flex items-center gap-1.5">
               <EtiquetaJugador nombre={nombres[el]} extra={`${p.cartasDelOtro} ${p.cartasDelOtro === 1 ? 'carta' : 'cartas'}`} leToca={p.turno === el} />
@@ -435,13 +544,13 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
             </div>
           </div>
         </div>
-        {elegirPalo}
+        {elegirColor}
       </div>
     )
 
   return (
     <div ref={caja} className="relative flex min-h-[540px] flex-col justify-between gap-3 sm:min-h-[560px]">
-      <Grito ultima={p.ultima} yo={yo} nombres={nombres} />
+      <Grito ultima={p.ultima} yo={yo} nombres={nombres} acumulado={p.acumulado} />
 
       {/* El otro: sus cartas boca abajo */}
       <div className="flex flex-col items-center gap-2">
@@ -453,7 +562,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
         {cazar}
       </div>
 
-      {/* El centro: el mazo y el montón */}
+      {/* El centro: el mazo, el montón y el color que manda */}
       <div className="flex flex-col items-center gap-3">{centroJSX}</div>
 
       {/* Tú: tu mano en abanico */}
@@ -466,8 +575,8 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPumba; nombres: [stri
         <div className="flex min-h-[48px] flex-wrap items-center justify-center gap-2">{botones}</div>
       </div>
 
-      {/* Elegir el palo con la sota */}
-      {elegirPalo}
+      {/* Elegir el color con un comodín */}
+      {elegirColor}
     </div>
   )
 }

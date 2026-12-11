@@ -19,12 +19,18 @@ export function useMesa<V>(juego: JuegoId) {
   const [prohibido, setProhibido] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
   const version = useRef(-1)
+  /** Lo último que ha dicho el servidor (para deshacer una jugada adelantada que no vale) */
+  const delServidor = useRef<EstadoDeMesa<V> | null>(null)
+  /** Con una jugada adelantada en el aire: la versión que había al mandarla (lo que llegue igual o más viejo no la pisa) */
+  const enElAire = useRef<number | null>(null)
   const maquina = useContraLaMaquina()
   const api = maquina ? `/api/juegos/${juego}?maquina=1` : `/api/juegos/${juego}`
 
   const aplicar = useCallback((d: EstadoDeMesa<V>) => {
     if (d.version < version.current) return
     version.current = d.version
+    delServidor.current = d
+    if (enElAire.current !== null && d.version <= enElAire.current) return
     setE(d)
   }, [])
 
@@ -53,22 +59,45 @@ export function useMesa<V>(juego: JuegoId) {
     }
   }, [api, aplicar])
 
+  /**
+   * Manda una jugada. Con `prever`, la jugada se ve YA (la carta sale, la pieza se queda donde la sueltas) sin esperar al servidor, que tarda lo que
+   * tarde la red; cuando contesta manda lo suyo, y si no la acepta se deshace.
+   */
   const hacer = useCallback(
-    async (cuerpo: Record<string, unknown>) => {
+    async (cuerpo: Record<string, unknown>, prever?: (v: V) => V) => {
       setEnviando(true)
+      const deshacer = () => {
+        if (prever && delServidor.current) setE(delServidor.current)
+      }
+      if (prever) {
+        enElAire.current = version.current
+        setE((x) => {
+          if (!x?.partida) return x
+          try {
+            return { ...x, partida: prever(x.partida as V) }
+          } catch {
+            return x
+          }
+        })
+      }
       try {
         const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) })
         const d = (await r.json().catch(() => ({}))) as EstadoDeMesa<V> & { error?: string }
+        enElAire.current = null
         if (!r.ok) {
+          deshacer()
           toast.error(d.error ?? 'No se ha podido.')
           return false
         }
         aplicar(d)
         return true
       } catch {
+        enElAire.current = null
+        deshacer()
         toast.error('Sin conexión con la mesa.')
         return false
       } finally {
+        enElAire.current = null
         setEnviando(false)
       }
     },
