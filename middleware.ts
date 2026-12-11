@@ -194,7 +194,8 @@ export async function middleware(request: NextRequest) {
      * Lo que ve dentro de cada una lo decide la propia ruta (portal_accesos, informes_accesos, fba_accesos).
      */
     if (userRole === 'cliente' && pathname.startsWith('/api/')) {
-      const suyas = ['/api/portal/', '/api/mis-informes', '/api/informes-clientes/acciones', '/api/fba', '/api/version', '/api/ventas-cliente/', '/api/auth/']
+      // /api/productos/imagenes: las fotos públicas del catálogo de Amazon (Remesas las pinta); la ruta no le deja elegir la conexión
+      const suyas = ['/api/portal/', '/api/mis-informes', '/api/informes-clientes/acciones', '/api/fba', '/api/version', '/api/ventas-cliente/', '/api/auth/', '/api/productos/imagenes']
       if (!suyas.some((r) => pathname === r.replace(/\/$/, '') || pathname.startsWith(r))) {
         return NextResponse.json({ error: 'No tienes acceso a esto.' }, { status: 403 })
       }

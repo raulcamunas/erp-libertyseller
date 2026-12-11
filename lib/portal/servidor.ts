@@ -35,6 +35,8 @@ interface FilaPortal {
   activo: boolean | null
   creado_por: string | null
   creado_en: string
+  /** Migración 387: el logo del cliente (almacén público portal-logos) */
+  logo_url?: string | null
 }
 
 /** Lo que ve un usuario cliente: lo que lee cada pantalla y cada ruta del portal */
@@ -49,6 +51,8 @@ export interface AccesoPortal {
   zohoContactos: string[]
   informesClientes: string[]
   conRemesas: boolean
+  /** Su logo (migración 387), para su Inicio. null = sin logo: sus iniciales */
+  logo: string | null
 }
 
 /* ------------------------------------------------------------------ */
@@ -143,6 +147,7 @@ export async function accesoDelCliente(userId: string): Promise<AccesoPortal | n
     zohoContactos: f?.zoho_contactos ?? [],
     informesClientes: informes,
     conRemesas: (remesas.count ?? 0) > 0,
+    logo: f?.logo_url ?? null,
   }
 }
 
@@ -226,6 +231,7 @@ export interface UsuarioPortal {
   activo: boolean
   /** Sin fila en portal_accesos: un usuario cliente creado antes del portal (Gestión de Usuarios) */
   sinFicha: boolean
+  logo: string | null
   ultimoAcceso: string | null
   creadoEn: string | null
 }
@@ -271,6 +277,7 @@ export async function listarUsuariosPortal(): Promise<{ usuarios: UsuarioPortal[
         informesClientes: inf,
         activo: f ? f.activo !== false : true,
         sinFicha: !f,
+        logo: f?.logo_url ?? null,
         ultimoAcceso: ultimos[i],
         creadoEn: f?.creado_en ?? p.created_at,
       }
@@ -448,4 +455,66 @@ export async function borrarUsuarioPortal(userId: string): Promise<void> {
   if (error) throw new ErrorDelPortal(`No se ha podido borrar: ${error.message}`)
   // El perfil cuelga de auth.users; por si la base vieja no lo borra en cascada
   await s.from('profiles').delete().eq('id', userId)
+  // Y su logo, si tenía (387)
+  await borrarLogos(userId).catch(() => undefined)
+}
+
+/* ------------------------------------------------------------------ */
+/* El logo del cliente (migración 387)                                  */
+/* ------------------------------------------------------------------ */
+
+const BUCKET_LOGOS = 'portal-logos'
+export const FALTA_387 = 'Falta lanzar la migración 387 (logo del cliente) en Supabase.'
+const MAX_LOGO = 2 * 1024 * 1024
+/** El tipo de verdad, por los primeros bytes (no por lo que diga el navegador) */
+function tipoDeImagen(b: Uint8Array): { tipo: string; ext: string } | null {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return { tipo: 'image/png', ext: 'png' }
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { tipo: 'image/jpeg', ext: 'jpg' }
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return { tipo: 'image/webp', ext: 'webp' }
+  return null
+}
+
+async function borrarLogos(userId: string, salvo?: string): Promise<void> {
+  const s = createServiceClient()
+  const { data } = await s.storage.from(BUCKET_LOGOS).list(userId, { limit: 100 })
+  const sobran = (data ?? []).map((f) => `${userId}/${f.name}`).filter((r) => r !== salvo)
+  if (sobran.length) await s.storage.from(BUCKET_LOGOS).remove(sobran)
+}
+
+/** Sube el logo de un usuario cliente y lo deja en su ficha. Devuelve su dirección pública */
+export async function ponerLogoDelPortal(userId: string, bytes: Uint8Array): Promise<string> {
+  if (!(await esUsuarioCliente(userId))) throw new ErrorDelPortal('Ese usuario no es un cliente.', 404)
+  if (bytes.length === 0) throw new ErrorDelPortal('La imagen está vacía.')
+  if (bytes.length > MAX_LOGO) throw new ErrorDelPortal('El logo pesa más de 2 MB: guárdalo más pequeño.')
+  const t = tipoDeImagen(bytes)
+  if (!t) throw new ErrorDelPortal('El logo tiene que ser PNG, JPG o WebP.')
+  const s = createServiceClient()
+  const { data: ficha, error: e1 } = await s.from('portal_accesos').select('user_id').eq('user_id', userId).maybeSingle()
+  if (e1) throw isMissingSchema(e1) ? new ErrorDelPortal(FALTA_384, 409) : e1
+  if (!ficha) throw new ErrorDelPortal('Configura antes su acceso (Editar) y luego pon el logo.')
+  // Un nombre nuevo cada vez: la dirección cambia y nadie ve el logo de antes guardado en su navegador
+  const ruta = `${userId}/${Date.now()}.${t.ext}`
+  const subir = () => s.storage.from(BUCKET_LOGOS).upload(ruta, bytes, { contentType: t.tipo, upsert: true, cacheControl: '31536000' })
+  let { error } = await subir()
+  if (error && /bucket not found/i.test(error.message)) {
+    // Sin la 387 todavía: se crea el almacén aquí (público, solo imágenes de 2 MB) y se vuelve a intentar
+    await s.storage.createBucket(BUCKET_LOGOS, { public: true, fileSizeLimit: MAX_LOGO, allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'] })
+    ;({ error } = await subir())
+  }
+  if (error) throw new Error(`No se ha podido subir el logo: ${error.message}`)
+  const url = s.storage.from(BUCKET_LOGOS).getPublicUrl(ruta).data.publicUrl
+  const { error: e2 } = await s.from('portal_accesos').update({ logo_url: url, actualizado_en: new Date().toISOString() }).eq('user_id', userId)
+  if (e2) {
+    await s.storage.from(BUCKET_LOGOS).remove([ruta])
+    throw isMissingSchema(e2) || /logo_url/.test(e2.message) ? new ErrorDelPortal(FALTA_387, 409) : e2
+  }
+  await borrarLogos(userId, ruta).catch(() => undefined)
+  return url
+}
+
+export async function quitarLogoDelPortal(userId: string): Promise<void> {
+  if (!(await esUsuarioCliente(userId))) throw new ErrorDelPortal('Ese usuario no es un cliente.', 404)
+  const { error } = await createServiceClient().from('portal_accesos').update({ logo_url: null, actualizado_en: new Date().toISOString() }).eq('user_id', userId)
+  if (error) throw isMissingSchema(error) || /logo_url/.test(error.message) ? new ErrorDelPortal(FALTA_387, 409) : error
+  await borrarLogos(userId).catch(() => undefined)
 }

@@ -8,5 +8,5 @@ export const dynamic = 'force-dynamic'
 export default async function PaginaPortal() {
   const a = await sesionDePortal()
   if (!a) redirect('/auth/login')
-  return <InicioDelPortal nombre={a.nombre} titulo={a.titulo} apartados={a.apartados} conRemesas={a.conRemesas} />
+  return <InicioDelPortal nombre={a.nombre} titulo={a.titulo} apartados={a.apartados} conRemesas={a.conRemesas} logo={a.logo} />
 }

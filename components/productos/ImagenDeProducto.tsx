@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { Package } from 'lucide-react'
 import { imagenEnTamano } from '@/lib/productos/imagenes'
+import { esPanelDeCliente, rutaVentas } from '@/components/ventas/api'
 
 /**
  * LA IMAGEN PRINCIPAL DE UN PRODUCTO (SEO, Marketing Test, Remesas). Se pide a /api/productos/imagenes JUNTANDO todas las que pinta la pantalla en una sola llamada (por país, en
@@ -33,7 +34,9 @@ async function vaciar() {
       const trozo = asins.slice(i, i + 100)
       let imagenes: Record<string, string | null> = {}
       try {
-        const r = await fetch(`/api/productos/imagenes?mkt=${encodeURIComponent(mkt)}&asins=${trozo.join(',')}`, { credentials: 'same-origin' })
+        const q = `mkt=${encodeURIComponent(mkt)}&asins=${trozo.join(',')}`
+        // En el Sellerboard de un cliente (portal o enlace con clave) se piden a SU ruta, que mira su acceso: /api/productos/imagenes es del equipo
+        const r = await fetch(esPanelDeCliente() ? rutaVentas(`?que=imagenes&${q}`) : `/api/productos/imagenes?${q}`, { credentials: 'same-origin' })
         if (r.ok) imagenes = ((await r.json()) as { imagenes?: Record<string, string | null> }).imagenes ?? {}
       } catch {
         // sin imagen: se enseña el paquete

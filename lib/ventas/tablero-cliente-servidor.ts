@@ -39,6 +39,16 @@ export async function getTableroCliente(request: NextRequest, a: AccesoTablero):
     return NextResponse.json({ cuentas, libres: [], puedeCostes: a.puedeCostes }, { headers: sinCache })
   }
   if (q.get('que') === 'cambios') return NextResponse.json({ porEuro: (await tiposDeCambio()).porEuro }, { headers: sinCache })
+  // La foto de sus productos (11 dic 2026: en el portal y en el enlace no salía ninguna, porque /api/productos/imagenes pide una sesión del equipo).
+  // Son las imágenes públicas del catálogo de Amazon, con caché de 30 días; solo ASIN bien formados y de 100 en 100
+  if (q.get('que') === 'imagenes') {
+    const mkt = (q.get('mkt') ?? '').trim()
+    if (!/^[A-Z0-9]{8,20}$/.test(mkt)) return no(400, 'Falta el país.')
+    const asins = [...new Set((q.get('asins') ?? '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z0-9]{10}$/.test(x)))].slice(0, 100)
+    if (!asins.length) return NextResponse.json({ imagenes: {} }, { headers: sinCache })
+    const { imagenesDe } = await import('@/lib/productos/imagenes-servidor')
+    return NextResponse.json({ imagenes: await imagenesDe(mkt, asins) }, { headers: { 'Cache-Control': 'private, max-age=3600' } })
+  }
   const cuenta = q.get('cuenta')
   if (!suya(cuenta)) return no(404, `Esa cuenta no está en ${a.donde}.`)
   if (q.get('que') === 'productos') return NextResponse.json({ productos: await productosDelPanel(cuenta) }, { headers: sinCache })

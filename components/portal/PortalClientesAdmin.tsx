@@ -1,8 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Check, Copy, KeyRound, Loader2, Pencil, Plus, Power, RefreshCw, ShieldAlert, ShieldCheck, Trash2, UserRoundCheck } from 'lucide-react'
+import { Check, Copy, ImagePlus, KeyRound, Loader2, Pencil, Plus, Power, RefreshCw, ShieldAlert, ShieldCheck, Trash2, UserRoundCheck, X } from 'lucide-react'
 import { Boton, CabeceraDeModulo, Confirmacion, EstadoVacio, Insignia } from '@/components/ui-ls'
 import { PanelLateral } from '@/components/ui-ls/PanelLateral'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
@@ -193,20 +193,25 @@ export function PortalClientesAdmin() {
         <div className="grid gap-3 lg:grid-cols-2">
           {lista.usuarios.map((u) => (
             <div key={u.id} className="rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-4" style={{ opacity: u.activo ? 1 : 0.6 }}>
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="min-w-0 truncate text-[15px] font-semibold text-[var(--ls-t1)]">{u.titulo || u.nombre}</h3>
-                <Insignia tono={u.activo ? 'verde' : 'gris'} tamano="sm">
-                  {u.activo ? 'Activo' : 'Cortado'}
-                </Insignia>
-                {u.sinFicha && (
-                  <Insignia tono="ambar" tamano="sm" title="Usuario cliente creado antes del portal: edítalo para darle apartados">
-                    Sin configurar
-                  </Insignia>
-                )}
+              <div className="flex items-center gap-3">
+                <LogoDelCliente usuario={u} alCambiar={() => void cargar()} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="min-w-0 truncate text-[15px] font-semibold text-[var(--ls-t1)]">{u.titulo || u.nombre}</h3>
+                    <Insignia tono={u.activo ? 'verde' : 'gris'} tamano="sm">
+                      {u.activo ? 'Activo' : 'Cortado'}
+                    </Insignia>
+                    {u.sinFicha && (
+                      <Insignia tono="ambar" tamano="sm" title="Usuario cliente creado antes del portal: edítalo para darle apartados">
+                        Sin configurar
+                      </Insignia>
+                    )}
+                  </div>
+                  <p className="mt-0.5 truncate text-[12.5px] text-[var(--ls-t3)]">
+                    {u.nombre} · {u.email}
+                  </p>
+                </div>
               </div>
-              <p className="mt-0.5 truncate text-[12.5px] text-[var(--ls-t3)]">
-                {u.nombre} · {u.email}
-              </p>
               <div className="mt-2.5 space-y-1 text-[12.5px] text-[var(--ls-t2)]">
                 {u.apartados.length === 0 && <p className="text-[var(--ls-t3)]">Sin ningún apartado: solo ve su Inicio vacío.</p>}
                 {u.apartados.includes('ventas') && (
@@ -295,6 +300,89 @@ export function PortalClientesAdmin() {
           } catch (e) {
             toast.error(e instanceof Error ? e.message : 'No se ha podido borrar')
           }
+        }}
+      />
+    </div>
+  )
+}
+
+/** El logo del cliente (migración 387): sale grande en el Inicio de su portal. Clic para subirlo o cambiarlo; la X lo quita */
+function LogoDelCliente({ usuario: u, alCambiar }: { usuario: UsuarioPortal; alCambiar: () => void }) {
+  const entrada = useRef<HTMLInputElement>(null)
+  const [subiendo, setSubiendo] = useState(false)
+  const subir = async (f: File) => {
+    if (f.size > 2 * 1024 * 1024) return toast.error('El logo pesa más de 2 MB: guárdalo más pequeño.')
+    setSubiendo(true)
+    try {
+      const form = new FormData()
+      form.append('id', u.id)
+      form.append('logo', f)
+      const r = await fetch('/api/portal-clientes/logo', { method: 'POST', body: form })
+      const j = (await r.json().catch(() => ({}))) as { error?: string }
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`)
+      toast.success('Logo puesto: ya sale en su Inicio')
+      alCambiar()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se ha podido subir')
+    } finally {
+      setSubiendo(false)
+    }
+  }
+  const quitar = async () => {
+    try {
+      const r = await fetch(`/api/portal-clientes/logo?id=${u.id}`, { method: 'DELETE' })
+      const j = (await r.json().catch(() => ({}))) as { error?: string }
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`)
+      toast.success('Logo quitado')
+      alCambiar()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se ha podido quitar')
+    }
+  }
+  return (
+    <div className="group relative shrink-0">
+      <button
+        type="button"
+        onClick={() => entrada.current?.click()}
+        disabled={subiendo}
+        title={u.logo ? 'Cambiar el logo' : 'Poner su logo (PNG, JPG o WebP, hasta 2 MB)'}
+        aria-label={u.logo ? 'Cambiar el logo' : 'Poner el logo'}
+        className={`flex h-14 w-14 items-center justify-center overflow-hidden rounded-[14px] transition-all ${
+          u.logo ? 'bg-white p-1.5 shadow-[0_1px_6px_rgba(0,0,0,0.3)] hover:ring-2 hover:ring-[#F26212]/60' : 'border border-dashed border-[var(--ls-linea)] text-[var(--ls-t4)] hover:border-[#F26212]/60 hover:text-[#F26212]'
+        }`}
+      >
+        {subiendo ? (
+          <Loader2 className="h-5 w-5 animate-spin text-[var(--ls-t3)]" />
+        ) : u.logo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={u.logo} alt={`Logo de ${u.titulo || u.nombre}`} className="h-full w-full object-contain" />
+        ) : (
+          <span className="flex flex-col items-center gap-0.5 text-[9.5px] font-medium">
+            <ImagePlus className="h-[18px] w-[18px]" />
+            Logo
+          </span>
+        )}
+      </button>
+      {u.logo && !subiendo && (
+        <button
+          type="button"
+          onClick={() => void quitar()}
+          aria-label="Quitar el logo"
+          title="Quitar el logo"
+          className="absolute -right-1.5 -top-1.5 hidden h-5 w-5 items-center justify-center rounded-full border border-[var(--ls-linea)] bg-[var(--ls-sup)] text-[var(--ls-t3)] shadow-sm hover:text-[#EF4444] group-hover:flex"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      )}
+      <input
+        ref={entrada}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) void subir(f)
         }}
       />
     </div>
