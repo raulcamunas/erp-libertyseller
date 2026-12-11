@@ -586,8 +586,8 @@ export function aplicarEdiciones(d: InformeCliente, e: Ediciones | null | undefi
   // Con tareas añadidas y «Cómo ha ido» sin tocar, se cuenta en una línea, después de lo del trabajo (lo primero si no hay)
   let puntos = e.puntos ?? d.lectura.puntos
   if (!e.puntos && tareas.length) {
-    const linea = `El equipo de Liberty Seller ha completado ${tareas.length === 1 ? '1 tarea' : `${tareas.length} tareas`} en la cuenta en el periodo${tareas.length <= 2 ? `: ${tareas.map((t) => primeraEnMinuscula(t.texto.replace(/\.$/, ''))).join(' y ')}` : ''}.`
-    const tras = puntos.findIndex((p) => /^(Liberty Seller ha|Ha salido|Han salido)/.test(p))
+    const linea = `Hemos completado ${tareas.length === 1 ? '1 tarea' : `${tareas.length} tareas`} en la cuenta en el periodo${tareas.length <= 2 ? `: ${tareas.map((t) => primeraEnMinuscula(t.texto.replace(/\.$/, ''))).join(' y ')}` : ''}.`
+    const tras = puntos.findIndex((p) => /^(Hemos |Liberty Seller ha|Ha salido|Han salido)/.test(p))
     puntos = tras < 0 ? [linea, ...puntos] : [...puntos.slice(0, tras + 1), linea, ...puntos.slice(tras + 1)]
   }
   return {

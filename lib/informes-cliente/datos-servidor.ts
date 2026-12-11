@@ -1323,16 +1323,16 @@ export async function informeCliente(
     fichas: saludFichas,
     alertas,
     fuentes: [
-      { dato: 'Ventas, unidades, pedidos, devoluciones y publicidad sobre la venta total', fuente: 'Panel de ventas de Liberty Seller (informes de pedidos y finanzas de Amazon)' },
+      { dato: 'Ventas, unidades, pedidos, devoluciones y publicidad sobre la venta total', fuente: 'Nuestro panel de ventas (informes de pedidos y finanzas de Amazon)' },
       { dato: 'Sesiones y conversión', fuente: 'Informe de ventas y tráfico de Amazon' },
       { dato: 'Inversión, clics, ventas por publicidad y búsquedas', fuente: 'Amazon Ads (ventas atribuidas a un clic en los 7 días siguientes)' },
       { dato: 'Cuota de mercado y precio del sector', fuente: 'Amazon Brand Analytics · Rendimiento de consultas de búsqueda' },
       { dato: 'Competencia', fuente: 'Fotos diarias de los productos que se siguen (precio, ranking y ficha)' },
-      { dato: 'Optimizaciones y su resultado', fuente: 'Registro de trabajo de Liberty Seller, medido antes y después de cada acción' },
-      ...(reventa?.buybox ? [{ dato: 'Buy Box y precios', fuente: 'Motor de precios de Liberty Seller (lectura de las ofertas de Amazon)' }] : []),
-      ...(reventa?.stock ? [{ dato: 'Stock y reposición', fuente: 'Plan de reposición de Liberty Seller con el inventario FBA de Amazon' }] : []),
+      { dato: 'Optimizaciones y su resultado', fuente: 'Nuestro registro de trabajo, medido antes y después de cada acción' },
+      ...(reventa?.buybox ? [{ dato: 'Buy Box y precios', fuente: 'Nuestro motor de precios (lectura de las ofertas de Amazon)' }] : []),
+      ...(reventa?.stock ? [{ dato: 'Stock y reposición', fuente: 'Nuestro plan de reposición, con el inventario FBA de Amazon' }] : []),
       ...(resenas ? [{ dato: 'Reseñas', fuente: 'Nota y número de reseñas de cada producto, una lectura al día (Keepa)' }] : []),
-      ...(seo ? [{ dato: 'Fichas trabajadas', fuente: 'Cambios de ficha aplicados por Liberty Seller en Amazon, con su porqué y su resultado medido con Brand Analytics' }] : []),
+      ...(seo ? [{ dato: 'Fichas trabajadas', fuente: 'Cambios de ficha que hemos aplicado en Amazon, con su porqué y su resultado medido con Brand Analytics' }] : []),
     ],
   }
   return { ...base, lectura: construirLectura(base) }

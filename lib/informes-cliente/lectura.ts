@@ -71,7 +71,8 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
   const puntos: string[] = []
 
   // 1 · El trabajo, lo primero
-  const ademas = [montajeTxt ? `ha puesto en marcha ${montajeTxt}` : null, nFichas ? `ha actualizado ${nFichas} ${nFichas === 1 ? 'ficha' : 'fichas'}` : null].filter((x): x is string => Boolean(x))
+  // En primera persona del plural, nunca «Liberty Seller ha…» (Raúl, 11 dic 2026: «pon hemos analizado, no Liberty Seller desde tercera persona»)
+  const ademas = [montajeTxt ? `hemos puesto en marcha ${montajeTxt}` : null, nFichas ? `hemos actualizado ${nFichas} ${nFichas === 1 ? 'ficha' : 'fichas'}` : null].filter((x): x is string => Boolean(x))
   if (n > 0) {
     // Los bloques (7 dic 2026) traen su desglose («312 búsquedas excluidas», «7 pujas bajadas»): hasta cuatro líneas, de lo más numeroso
     const partes = [...optimizaciones]
@@ -80,9 +81,9 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
       .slice(0, 4)
     const ahorro = optimizaciones.find((h) => h.ahorro != null)?.ahorro ?? null
     puntos.push(
-      `Liberty Seller ha ${reventa ? 'vigilado la cuenta' : 'analizado la publicidad'} a diario y ha aplicado ${n} ${n === 1 ? 'optimización' : 'optimizaciones'}${partes.length ? ` (${lista(partes)})` : ''}${ademas.length ? `; además, ${lista(ademas)}` : ''}.${ahorro ? ` Las búsquedas excluidas habían gastado ${euros(ahorro)} en el mes anterior sin traer ninguna venta: ese dinero queda para lo que vende.` : ''}`,
+      `Hemos ${reventa ? 'vigilado la cuenta' : 'analizado la publicidad'} a diario y hemos aplicado ${n} ${n === 1 ? 'optimización' : 'optimizaciones'}${partes.length ? ` (${lista(partes)})` : ''}${ademas.length ? `; además, ${lista(ademas)}` : ''}.${ahorro ? ` Las búsquedas excluidas habían gastado ${euros(ahorro)} en el mes anterior sin traer ninguna venta: ese dinero queda para lo que vende.` : ''}`,
     )
-  } else if (ademas.length) puntos.push(`Liberty Seller ${lista(ademas)}.`)
+  } else if (ademas.length) puntos.push(`${capital(lista(ademas))}.`)
   // Sin optimizaciones no se dice nada: «no ha hecho falta aplicar cambios» suena a que no se ha hecho nada (Raúl, 7 dic 2026: «la 1 no la ponemos»)
   if (envios && envios.cantidad > 0)
     puntos.push(`${envios.cantidad === 1 ? 'Ha salido 1 envío' : `Han salido ${envios.cantidad} envíos`} a los almacenes de Amazon${envios.desglose?.length ? ` (${envios.desglose[0]})` : ''}.`)
@@ -162,7 +163,7 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
     if (bb.cambiosPrecio > 0)
       logros.push({
         peso: 86,
-        texto: `El motor de precios de Liberty Seller ha ajustado ${entero(bb.cambiosPrecio)} ${bb.cambiosPrecio === 1 ? 'precio' : 'precios'} en el periodo${bb.subidas > 0 && bb.bajadas > 0 ? ` (${entero(bb.subidas)} ${bb.subidas === 1 ? 'subida' : 'subidas'} donde había margen y ${entero(bb.bajadas)} ${bb.bajadas === 1 ? 'bajada' : 'bajadas'} para recuperar la Buy Box)` : ''}.`,
+        texto: `Nuestro motor de precios ha ajustado ${entero(bb.cambiosPrecio)} ${bb.cambiosPrecio === 1 ? 'precio' : 'precios'} en el periodo${bb.subidas > 0 && bb.bajadas > 0 ? ` (${entero(bb.subidas)} ${bb.subidas === 1 ? 'subida' : 'subidas'} donde había margen y ${entero(bb.bajadas)} ${bb.bajadas === 1 ? 'bajada' : 'bajadas'} para recuperar la Buy Box)` : ''}.`,
       })
   }
   // El beneficio, cuando sube (lo que baja no se destaca)

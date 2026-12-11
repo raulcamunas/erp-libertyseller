@@ -107,7 +107,7 @@ const et = limpiarEdiciones({ tareas: [{ id: 't1', texto: '  Títulos de 12 fich
 ok('limpiar tareas: sin repetidas ni sin id', et.tareas?.length === 2 && et.tareas[0].id === 't1')
 const dt = aplicarEdiciones(base, et)
 ok('aplicar tareas: las vacías no salen', dt.trabajo.tareas?.length === 1 && dt.trabajo.tareas[0].texto.trim() === 'Títulos de 12 fichas revisados')
-ok('aplicar tareas: una línea en «Cómo ha ido» si no se han tocado los puntos', dt.lectura.puntos.some((p) => p.startsWith('El equipo de Liberty Seller ha completado 1 tarea en la cuenta en el periodo: títulos de 12 fichas revisados')))
+ok('aplicar tareas: una línea en «Cómo ha ido» si no se han tocado los puntos', dt.lectura.puntos.some((p) => p.startsWith('Hemos completado 1 tarea en la cuenta en el periodo: títulos de 12 fichas revisados')))
 ok('aplicar tareas: con los puntos editados, no se añade nada', aplicarEdiciones(base, { ...et, puntos: ['x'] }).lectura.puntos.join() === 'x')
 ok('aplicar tareas: sin tareas, «Cómo ha ido» igual', aplicarEdiciones(base, { titular: 'T' }).lectura.puntos.join() === 'a,b')
 

@@ -733,7 +733,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
               <span className="lsi-trabajo-n">{entero(tareas.length)}</span>
               <div>
                 <div className="lsi-trabajo-titulo">{tareas.length === 1 ? 'Tarea del equipo' : 'Tareas del equipo'}</div>
-                <div className="lsi-trabajo-porque">Lo que el equipo de Liberty Seller ha completado en la cuenta en el periodo.</div>
+                <div className="lsi-trabajo-porque">Lo que nuestro equipo ha completado en la cuenta en el periodo.</div>
               </div>
             </div>
             <ul className="lsi-tareas-lista">
@@ -756,8 +756,8 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
             semanal
               ? undefined
               : nOptimizaciones
-                ? 'Liberty Seller analiza la cuenta todos los días con su sistema de optimización y su equipo. Este es el trabajo del periodo, agrupado, con el motivo y, cuando ya se puede medir, su resultado en euros.'
-                : 'Lo que Liberty Seller ha hecho en la cuenta en el periodo, con el motivo de cada cosa.'
+                ? 'Analizamos la cuenta todos los días con nuestro sistema de optimización y nuestro equipo. Este es el trabajo del periodo, agrupado, con el motivo y, cuando ya se puede medir, su resultado en euros.'
+                : 'Lo que hemos hecho en la cuenta en el periodo, con el motivo de cada cosa.'
           }
         >
           {semanal ? (
@@ -1487,7 +1487,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
       .filter((f) => FUENTE_DE.find(([re]) => re.test(f.dato))?.[1] ?? true)
       // Sin publicidad en la cuenta, la línea de ventas no la nombra
       .map((f) => (!conPublicidad && /^Ventas, unidades/.test(f.dato) ? { ...f, dato: f.dato.replace(' y publicidad sobre la venta total', '') } : f)),
-    ...(tareas.length ? [{ dato: 'Tareas del equipo', fuente: 'Tablero de tareas de Liberty Seller de la cuenta' }] : []),
+    ...(tareas.length ? [{ dato: 'Tareas del equipo', fuente: 'Nuestro tablero de tareas de la cuenta' }] : []),
     ...(!conCostes && pinta.has('rentabilidad') && (d.facturacionPorMarca?.length ?? 0) >= 2 ? [{ dato: 'Marca de cada referencia', fuente: 'Catálogo de la cuenta en Amazon' }] : []),
   ]
 
@@ -1574,10 +1574,10 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                   <div className="lsi-caja-negra">
                     <div className="lsi-caja-titulo">Sobre este informe</div>
                     <p>
-                      Resume la evolución de la cuenta {periodoEnTexto(d.desde, d.hasta)} y el trabajo que Liberty Seller ha hecho en ella. Todas las cifras salen directamente de Amazon y del registro de trabajo de la agencia.
+                      Resume la evolución de la cuenta {periodoEnTexto(d.desde, d.hasta)} y el trabajo que hemos hecho en ella. Todas las cifras salen directamente de Amazon y de nuestro registro de trabajo.
                     </p>
                   </div>
-                  {d.fichas && <p className="lsi-pie">Liberty Seller revisa cada día las {entero(d.fichas.revisadas)} fichas de la cuenta frente a las normas de Amazon.</p>}
+                  {d.fichas && <p className="lsi-pie">Revisamos cada día las {entero(d.fichas.revisadas)} fichas de la cuenta frente a las normas de Amazon.</p>}
                   <div className="lsi-fin">
                     <div className="lsi-fuentes">
                       <div className="lsi-caja-titulo">De dónde sale cada dato</div>

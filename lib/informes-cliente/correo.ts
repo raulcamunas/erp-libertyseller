@@ -110,7 +110,7 @@ export function correoDelInforme(d: InformeCliente, enlace: string | null, t: Pi
 <tr><td style="padding:10px 28px 4px">${destacado}${bloqueTrabajo}${nota}</td></tr>
 ${enlace ? `<tr><td style="padding:20px 28px 6px"><a href="${esc(enlace)}" style="display:inline-block;background:#F26212;color:#141414;font-weight:700;text-decoration:none;padding:11px 18px;border-radius:10px">${semanal ? 'Ver el detalle de la cuenta' : 'Abrir el informe completo'}</a></td></tr>` : ''}
 <tr><td style="padding:18px 28px 6px;white-space:pre-line">${esc(t.firma)}</td></tr>
-<tr><td style="padding:12px 28px 24px;color:#9C9289;font-size:12px">Cifras de Amazon y trabajo de Liberty Seller en tu cuenta. ${semanal ? 'Cada quince días llega el informe completo.' : 'El informe completo también se puede descargar en PDF desde el enlace.'}</td></tr>
+<tr><td style="padding:12px 28px 24px;color:#9C9289;font-size:12px">Cifras de Amazon y nuestro trabajo en tu cuenta. ${semanal ? 'Cada quince días llega el informe completo.' : 'El informe completo también se puede descargar en PDF desde el enlace.'}</td></tr>
 </table></td></tr></table></body></html>`
   const texto = [
     t.saludo,
