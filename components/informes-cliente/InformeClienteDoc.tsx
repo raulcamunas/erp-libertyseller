@@ -30,6 +30,7 @@ import {
   type FichaTrabajada,
 } from '@/lib/informes-cliente/tipos'
 import { NOMBRE_ACCION, motivoSinGestor } from '@/lib/informes-cliente/acciones'
+import { AccionesUnaAUna } from './AccionesUnaAUna'
 import { cifrasDeEstrella } from '@/lib/informes-cliente/calculos'
 
 const ETIQUETAS: Record<string, { clase: string; explica: string }> = {
@@ -834,6 +835,8 @@ function PublicidadDesglose({ d, nums, ant }: { d: InformeCliente; nums: Partial
 type ElementoKpi = { id: string; el: ReactNode } | null
 
 export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHref?: string | null }) {
+  // Las acciones una a una, en JSON: la misma ruta que el Excel con `formato=json` (AccionesUnaAUna)
+  const jsonHref = excelHref ? `${excelHref}${excelHref.includes('?') ? '&' : '?'}formato=json` : null
   const a = d.negocio.actual
   const b = d.negocio.anterior
   const pa = d.publicidad.actual
@@ -1402,16 +1405,11 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
           titulo={mt ? 'Cada acción en la publicidad, una a una' : `Las ${entero(ac.total)} acciones en la publicidad, una a una`}
           entradilla={
             mt
-              ? `${nOptim > 0 ? `Las ${entero(nOptim)} ${nOptim === 1 ? 'optimización' : 'optimizaciones'} del periodo y las` : 'Las'} ${entero(mt.total)} acciones que ha llevado poner en marcha ${mt.campanas > 0 ? `las ${campanasTxt}` : campanasTxt}, agrupadas por tipo. El Excel trae todas, una por fila: fecha, producto, búsqueda, cómo estaba, cómo queda y por qué.`
-              : 'Cada cambio aplicado en las campañas durante el periodo, agrupado por tipo. El Excel trae todas, una por fila: fecha, producto, búsqueda, cómo estaba, cómo queda y por qué.'
+              ? `${nOptim > 0 ? `Las ${entero(nOptim)} ${nOptim === 1 ? 'optimización' : 'optimizaciones'} del periodo y las` : 'Las'} ${entero(mt.total)} acciones que ha llevado poner en marcha ${mt.campanas > 0 ? `las ${campanasTxt}` : campanasTxt}, agrupadas por tipo y, debajo, una a una: fecha, producto, búsqueda, cómo estaba, cómo queda y por qué.`
+              : 'Cada cambio aplicado en las campañas durante el periodo, agrupado por tipo y, debajo, uno a uno: fecha, producto, búsqueda, cómo estaba, cómo queda y por qué.'
           }
           salto={mensual}
         >
-          {excelHref && (
-            <a className="lsi-boton no-imprimir" href={excelHref}>
-              Descargar las {entero(ac.total)} acciones en Excel
-            </a>
-          )}
           {mt ? (
             <>
               {ac.porTipo.length > 0 && (
@@ -1426,8 +1424,10 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
           ) : (
             tablaTipos(ac.porTipo)
           )}
+          {/* En la web, TODAS una a una (Raúl, 11 dic 2026: «el Excel igual ni lo leen»); en el PDF, la muestra de las últimas */}
+          {jsonHref && excelHref && <AccionesUnaAUna jsonHref={jsonHref} excelHref={excelHref} />}
           {!semanal && ac.muestra.length > 0 && (
-            <>
+            <div className={jsonHref ? 'lsi-solo-papel' : undefined}>
               <h3 className="lsi-h2">Algunas de las últimas</h3>
               <table className="lsi-tabla lsi-tabla-acciones">
                 <thead>
@@ -1457,9 +1457,9 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                   ))}
                 </tbody>
               </table>
-            </>
+            </div>
           )}
-          <p className="lsi-pie">{excelHref ? 'Todas las acciones, con su motivo, en el Excel.' : `Las ${entero(ac.total)} acciones, una a una, están en el Excel que se descarga desde el informe en la web.`}</p>
+          <p className={`lsi-pie${jsonHref ? ' lsi-solo-papel' : ''}`}>{`Las ${entero(ac.total)} acciones, una a una y con su motivo, están en el informe en la web, y también en Excel.`}</p>
         </Seccion>
       )
     },
@@ -2155,7 +2155,7 @@ const CSS = `
 
 .lsi-tabla-mercado{font-size:12px}.lsi-tabla-mercado th{letter-spacing:.04em;padding:8px 6px}.lsi-tabla-mercado td{padding:8px 6px}.lsi-tabla-mercado td:first-child{min-width:150px}
 .lsi-cierre{padding-top:30px}
-.lsi-pagina{width:100%;border-collapse:collapse;border-spacing:0}.lsi-pagina>thead>tr>td,.lsi-pagina>tfoot>tr>td,.lsi-pagina>tbody>tr>td{padding:0;border:0}.lsi-margen{height:0}
+.lsi-pagina{width:100%;border-collapse:collapse;border-spacing:0;table-layout:fixed}.lsi-pagina>thead>tr>td,.lsi-pagina>tfoot>tr>td,.lsi-pagina>tbody>tr>td{padding:0;border:0}.lsi-margen{height:0}
 .lsi-kpi-celda{display:contents}
 .lsi-naranja{color:var(--naranja)!important}.lsi-si{color:var(--naranja);font-weight:600}
 .lsi-boton{display:inline-flex;align-items:center;gap:8px;background:var(--negro);color:#fff;text-decoration:none;border-radius:10px;padding:9px 14px;font-weight:600;font-size:12.5px;margin:2px 0 6px}.lsi-boton:hover{background:#000}
@@ -2185,5 +2185,34 @@ const CSS = `
 .lsi-frente-cuerpo{flex:1;min-width:0}.lsi-frente-cifras{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.lsi-frente-cifras>div{background:var(--soft);border-radius:10px;padding:7px 11px}.lsi-frente-cifras b{display:block;font-family:Sora,Inter,sans-serif;font-size:16px;color:var(--naranja)}.lsi-frente-cifras span{font-size:11px;color:var(--gris)}
 .lsi-firma{margin-top:26px;padding-top:14px;border-top:1px solid var(--linea);font-family:Sora,Inter,sans-serif;font-size:12px;color:var(--gris)}.lsi-firma span{color:var(--naranja)}
 @media (max-width:720px){.lsi-cabecera{padding:26px 20px}.lsi-logo{height:22px}.lsi-logo-cliente{top:18px;right:20px;height:52px;padding:8px 10px;max-width:130px}.lsi-logo-cliente img{max-height:36px;max-width:110px}.lsi-cuerpo{padding:4px 18px 30px}.lsi-cab-cifras,.lsi-kpis,.lsi-estrella-cifras{grid-template-columns:1fr 1fr}.lsi-estrella{flex-direction:column}.lsi-dos,.lsi-dos-igual,.lsi-trabajo,.lsi-rivales,.lsi-leyenda,.lsi-seo-titulos{grid-template-columns:1fr}.lsi-embudo-fila{grid-template-columns:110px 1fr 54px}.lsi-tabla{display:block;overflow-x:auto}.lsi-cab-titulo{font-size:27px}}
-@media print{.no-imprimir{display:none!important}.lsi-tabla-entera,.lsi-junto{break-inside:avoid}.lsi{box-shadow:none;max-width:none;font-size:12px}.lsi-kicker,.lsi-h1,.lsi-regla,.lsi-entradilla,.lsi-h2{break-after:avoid}.lsi-pie{break-before:avoid}.lsi-cierre{padding-top:18px}.lsi-fin,.lsi-embudo,.lsi-kpis,.lsi-leyenda,.lsi-estrella,.lsi-seo,.lsi-frente,.lsi-precio{break-inside:avoid}.lsi-cabeza-seccion{break-inside:avoid}.lsi-cabeza-seccion::after{content:'';display:block;height:160px;margin-bottom:-160px}.lsi-tabla thead{display:table-header-group}.lsi-cabecera{-webkit-print-color-adjust:exact;print-color-adjust:exact}.lsi *{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{size:A4;margin:0}.lsi-margen{height:12mm}.lsi-fondo{padding:0!important;background:#fff!important;min-height:0!important}}
+.lsi-una{margin-top:6px}
+.lsi-una-grupos{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.lsi-una-grupos button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--linea);background:#fff;border-radius:999px;padding:6px 12px;font:500 12px Inter,sans-serif;color:var(--negro);cursor:pointer;transition:background .15s,border-color .15s}
+.lsi-una-grupos button:hover{border-color:var(--g,var(--negro))}
+.lsi-una-grupos button i{width:9px;height:9px;border-radius:50%;background:var(--g,var(--negro))}
+.lsi-una-grupos button b{font-weight:600;color:var(--gris);font-variant-numeric:tabular-nums}
+.lsi-una-grupos button[data-activo='true']{background:var(--gf);border-color:var(--g);color:var(--g);font-weight:600}.lsi-una-grupos button[data-activo='true'] b{color:var(--g)}
+.lsi-una-grupos .lsi-una-todas[data-activo='true']{background:var(--negro);border-color:var(--negro);color:#fff}.lsi-una-grupos .lsi-una-todas[data-activo='true'] b{color:#B8AE9F}
+.lsi-una-explica{font-size:12px;color:var(--gris);margin:0 0 8px;max-width:680px}
+.lsi-una-filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 10px}
+.lsi-una-filtros input,.lsi-una-filtros select{border:1px solid var(--linea);border-radius:10px;padding:8px 11px;font:400 12.5px Inter,sans-serif;background:#fff;color:var(--negro);min-width:0;outline:none}
+.lsi-una-filtros input:focus,.lsi-una-filtros select:focus{border-color:var(--naranja)}
+.lsi-una-filtros input{flex:1 1 240px}.lsi-una-filtros select{flex:0 1 280px;max-width:100%}
+.lsi-una-excel{font-size:12.5px;font-weight:600;color:var(--naranja);text-decoration:none;white-space:nowrap}.lsi-una-filtros .lsi-una-excel{margin-left:auto}.lsi-una-excel:hover{text-decoration:underline}
+.lsi-una-cuenta{font-size:11.5px;color:var(--gris);margin:0 0 6px}
+.lsi-una-aviso{font-size:12.5px;color:var(--gris);margin:8px 0}
+.lsi-una-lista{border-top:2px solid var(--negro)}
+.lsi-una-fila{display:grid;grid-template-columns:52px 1fr;gap:12px;padding:10px 8px 10px 12px;border-bottom:1px solid var(--linea);box-shadow:inset 3px 0 0 var(--g)}
+.lsi-una-fecha{font-size:12px;color:var(--gris);font-variant-numeric:tabular-nums;padding-top:2px;white-space:nowrap}
+.lsi-una-arriba{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 9px;font-size:12.5px}
+.lsi-una-tipo{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--g);background:var(--gf);border-radius:6px;padding:2px 7px;white-space:nowrap}
+.lsi-una-objeto{font-weight:600;color:var(--negro);word-break:break-word}
+.lsi-una-cambio{font-size:12px;color:var(--gris);font-variant-numeric:tabular-nums}.lsi-una-cambio b{color:var(--negro);font-weight:600}
+.lsi-una-motivo{font-size:12px;color:#3d3833;margin-top:3px;max-width:640px}
+.lsi-una-prod{font-size:11.5px;color:var(--gris);margin-top:2px}
+.lsi-una-mas{margin:12px 0 0;border:1px solid var(--linea);background:var(--soft);border-radius:10px;padding:9px 14px;font:600 12.5px Inter,sans-serif;cursor:pointer;color:var(--negro);width:100%}.lsi-una-mas:hover{border-color:var(--naranja)}
+.lsi-una-hueco{height:46px;border-radius:8px;margin-top:8px;background:linear-gradient(90deg,var(--soft) 25%,#fff 50%,var(--soft) 75%);background-size:200% 100%;animation:lsiHueco 1.2s linear infinite}
+@keyframes lsiHueco{from{background-position:200% 0}to{background-position:-200% 0}}
+.lsi-solo-papel{display:none}
+@media print{.no-imprimir{display:none!important}.lsi-solo-papel{display:block!important}.lsi-tabla-entera,.lsi-junto{break-inside:avoid}.lsi{box-shadow:none;max-width:none;font-size:12px}.lsi-kicker,.lsi-h1,.lsi-regla,.lsi-entradilla,.lsi-h2{break-after:avoid}.lsi-pie{break-before:avoid}.lsi-cierre{padding-top:18px}.lsi-fin,.lsi-embudo,.lsi-kpis,.lsi-leyenda,.lsi-estrella,.lsi-seo,.lsi-frente,.lsi-precio{break-inside:avoid}.lsi-cabeza-seccion{break-inside:avoid}.lsi-cabeza-seccion::after{content:'';display:block;height:160px;margin-bottom:-160px}.lsi-tabla thead{display:table-header-group}.lsi-cabecera{-webkit-print-color-adjust:exact;print-color-adjust:exact}.lsi *{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{size:A4;margin:0}.lsi-margen{height:12mm}.lsi-fondo{padding:0!important;background:#fff!important;min-height:0!important}}
 `

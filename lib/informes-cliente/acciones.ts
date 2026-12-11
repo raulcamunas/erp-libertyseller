@@ -99,6 +99,9 @@ export interface AccionPpc {
   quien: string
 }
 
+/** Una acción tal y como la ve el cliente en el informe web (todas, una a una): sin «quién» (lo hacemos siempre nosotros) y con el motivo ya sin «gestor» */
+export type AccionDelInforme = Omit<AccionPpc, 'quien'>
+
 export interface DesgloseAcciones {
   total: number
   /** Con `montaje`, solo las optimizaciones; sin él (informes de antes del 11 dic 2026), todas */
@@ -394,4 +397,58 @@ export function desgloseDe(acciones: readonly AccionPpc[], muestra = 10, esMonta
     montaje: montaje.length ? { total: montaje.length, campanas: campanasNuevas, porTipo: resumenPorTipo(montaje) } : undefined,
     muestra: elegidas,
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Grupos de color (Excel e informe web)                               */
+/* ------------------------------------------------------------------ */
+
+export type IdGrupoAccion = 'recorte' | 'impulso' | 'captacion' | 'orden' | 'montaje'
+
+export interface GrupoAccion {
+  id: IdGrupoAccion
+  nombre: string
+  explica: string
+  /** El color fuerte: la tira de la fila y el texto de la acción */
+  color: string
+  /** El mismo, muy claro: el fondo de la acción */
+  fondo: string
+}
+
+/** Los cinco grupos de color de las acciones: los mismos en el Excel y en el informe web. `color` y `fondo` en hexadecimal sin «#» (el Excel los quiere así) */
+export const GRUPOS_ACCION: readonly GrupoAccion[] = [
+  { id: 'recorte', nombre: 'Recortar gasto', explica: 'Para que el anuncio no gaste donde no vende: búsquedas y fichas excluidas (sin ventas o que no son del producto), pujas y presupuestos bajados y segmentaciones pausadas.', color: 'D9542B', fondo: 'FCEBE4' },
+  { id: 'impulso', nombre: 'Impulsar lo que vende', explica: 'Más puja o presupuesto, o una campaña propia, para lo que ya está vendiendo.', color: '3C9A5F', fondo: 'E5F3EA' },
+  { id: 'captacion', nombre: 'Captar búsquedas nuevas', explica: 'Palabras clave nuevas y fichas de la competencia donde interesa que salga el anuncio.', color: '2F7BBF', fondo: 'E3EEF8' },
+  { id: 'orden', nombre: 'Ordenar las campañas', explica: 'Exclusiones y ajustes para que nuestras campañas no compitan entre sí por la misma búsqueda.', color: 'B8860B', fondo: 'F8F0DA' },
+  { id: 'montaje', nombre: 'Montar campañas nuevas', explica: 'Las campañas, grupos y anuncios creados para poner en marcha un producto.', color: '8256B8', fondo: 'EFE8F7' },
+]
+
+export const GRUPO_DE_ACCION: Record<TipoAccion, IdGrupoAccion> = {
+  negativa: 'recorte',
+  'negativa-producto': 'recorte',
+  'puja-baja': 'recorte',
+  pausa: 'recorte',
+  'presupuesto-baja': 'recorte',
+  'puja-sube': 'impulso',
+  'presupuesto-sube': 'impulso',
+  activa: 'impulso',
+  promovida: 'impulso',
+  'keyword-nueva': 'captacion',
+  'producto-nuevo': 'captacion',
+  'negativa-orden': 'orden',
+  segmentacion: 'orden',
+  'campana-nueva': 'montaje',
+  estructura: 'montaje',
+}
+export const grupoDeAccion = (t: TipoAccion): GrupoAccion => GRUPOS_ACCION.find((g) => g.id === GRUPO_DE_ACCION[t]) ?? GRUPOS_ACCION[0]
+
+/**
+ * El nombre del producto, corto: los títulos de Amazon son de 200 caracteres («Creative Toys It’s a Dog’s Life Party Game | Autoconocimiento y
+ * Eneagrama | Juego Mesa con 126 Cartas…»). Se queda la primera parte, que es el nombre, y como mucho 80 caracteres.
+ */
+export function productoCorto(t: string): string {
+  const limpio = t.replace(/\s+/g, ' ').trim()
+  const primera = limpio.split(/\s[|–—]\s|\s-\s/)[0]?.trim() || limpio
+  return primera.length > 80 ? `${primera.slice(0, 79).replace(/[\s,.;:]+\S*$/, '')}…` : primera
 }

@@ -3,10 +3,10 @@ import { fail, UUID } from '@/lib/amazon/api'
 import { createClient } from '@/lib/supabase/server'
 import { requireAppDeCuentas } from '@/lib/cuentas/acceso'
 import { clientesDelUsuario, leerInforme } from '@/lib/informes-cliente/servidor'
-import { respuestaExcelDeAcciones } from '@/lib/informes-cliente/acciones-excel-servidor'
+import { respuestaExcelDeAcciones, respuestaJsonDeAcciones } from '@/lib/informes-cliente/acciones-excel-servidor'
 
 /**
- * EL EXCEL DE LAS ACCIONES DE PUBLICIDAD DE UN INFORME: GET ?id=<informe>.
+ * EL EXCEL DE LAS ACCIONES DE PUBLICIDAD DE UN INFORME: GET ?id=<informe>. Con `&formato=json`, las mismas en JSON (el informe web las enseña una a una).
  *   · Un cliente (rol 'cliente'): solo de sus informes publicados (informes_accesos, 375).
  *   · El equipo: quien entra en Informes Clientes, de cualquiera (también de un borrador, para revisarlo antes de publicar).
  */
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
       if (sesion instanceof NextResponse) return sesion
       if (!inf) return fail(404, 'Ese informe no existe.')
     }
-    return await respuestaExcelDeAcciones(inf)
+    return request.nextUrl.searchParams.get('formato') === 'json' ? await respuestaJsonDeAcciones(inf) : await respuestaExcelDeAcciones(inf)
   } catch (error) {
     console.error('Informes clientes: Excel de acciones:', error)
     return fail(500, 'No se ha podido preparar el Excel.')
