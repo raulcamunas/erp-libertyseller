@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { idFicha, type Ficha, type Lado, type VistaDomino } from '@/lib/juegos/domino'
 import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
 import { useApaisado } from './pantalla'
+import { useManoViva } from './mano'
 import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
 import { lisoDelReverso, useReverso, type DeQuien } from './aspecto'
@@ -165,7 +166,32 @@ export function FichaDeDomino({
   )
 }
 
-function Tapete({ p, nombres, enviando, hacer }: { p: VistaDomino; nombres: [string, string]; enviando: boolean; hacer: (c: Record<string, unknown>) => Promise<boolean> }) {
+/** Poner una ficha ya, sin esperar al servidor (que contesta lo mismo un momento después): sale de la mano y casa en la línea por su lado */
+function preverDomino(f: Ficha, lado?: Lado) {
+  return (v: VistaDomino): VistaDomino => {
+    const id = idFicha(f)
+    const resto = v.miMano.filter((x) => idFicha(x) !== id)
+    if (resto.length === v.miMano.length) return v
+    const linea = [...v.linea]
+    const l: Lado = lado ?? ((v.jugables[id] ?? []).includes('der') ? 'der' : 'izq')
+    if (!linea.length) linea.push({ a: f[0], b: f[1] })
+    else if (l === 'izq') linea.unshift(f[1] === linea[0].a ? { a: f[0], b: f[1] } : { a: f[1], b: f[0] })
+    else linea.push(f[0] === linea[linea.length - 1].b ? { a: f[0], b: f[1] } : { a: f[1], b: f[0] })
+    return { ...v, miMano: resto, linea, jugables: {}, puedoRobar: false, puedoPasar: false, turno: resto.length ? (v.yo === 0 ? 1 : 0) : null, ultima: { j: v.yo, que: 'pone', ficha: f, lado: l } }
+  }
+}
+
+function Tapete({
+  p,
+  nombres,
+  enviando,
+  hacer,
+}: {
+  p: VistaDomino
+  nombres: [string, string]
+  enviando: boolean
+  hacer: (c: Record<string, unknown>, prever?: (v: VistaDomino) => VistaDomino) => Promise<boolean>
+}) {
   const yo = p.yo
   const el = yo === 0 ? 1 : 0
   const suNombre = nombres[el]
@@ -198,7 +224,11 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDomino; nombres: [str
     if (antes !== null && p.linea.length > antes) sonar('pieza')
   }, [p.linea.length])
 
-  const poner = (id: string, lado?: Lado) => void hacer({ accion: 'poner', ficha: id, lado })
+  const mano = useManoViva()
+  const poner = (id: string, lado?: Lado) => {
+    const f = p.miMano.find((x) => idFicha(x) === id)
+    void hacer({ accion: 'poner', ficha: id, lado }, f ? preverDomino(f, lado) : undefined)
+  }
   const lados = elegida ? (p.jugables[elegida] ?? []) : []
   const ultimaIdx = p.ultima?.que === 'pone' ? (p.ultima.lado === 'izq' ? 0 : p.linea.length - 1) : -1
   const miMano = useMemo(() => [...p.miMano].sort((x, y) => x[0] + x[1] - (y[0] + y[1])), [p.miMano])
@@ -229,10 +259,10 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDomino; nombres: [str
         {p.linea.map((x, i) => (
           <motion.div
             key={`${Math.min(x.a, x.b)}-${Math.max(x.a, x.b)}`}
-            layout
+            layout={ap.si ? false : 'position'}
             initial={{ opacity: 0, scale: 0.4, y: p.ultima?.j === p.yo ? 80 : -80, rotate: 30 }}
             animate={{ opacity: 1, scale: 1, y: 0, rotate: 0 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 22 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 30 }}
           >
             <FichaDeDomino a={x.a} b={x.b} unidad={unidad} vertical={x.a === x.b} luz={i === ultimaIdx ? 'rgba(250,204,21,.9)' : undefined} />
           </motion.div>
@@ -241,34 +271,40 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDomino; nombres: [str
       {lados.includes('der') && <Hueco unidad={unidad} onClick={() => poner(elegida as string, 'der')} />}
     </div>
   )
+  // Pasar el dedo o el ratón por tus fichas las levanta; tocar una la pone (o la elige, si casa por los dos lados)
   const manoDe = (unidadMano: number) => (
-    <AnimatePresence initial={false}>
-      {miMano.map((f) => {
-        const id = idFicha(f)
-        const vale = meToca && !enviando && Boolean(p.jugables[id])
-        return (
-          <motion.button
-            key={id}
-            type="button"
-            layout
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: elegida === id ? -16 : 0 }}
-            exit={{ opacity: 0, y: -60 }}
-            whileHover={vale ? { y: -10 } : undefined}
-            disabled={!vale}
-            onClick={() => {
-              const ls = p.jugables[id] ?? []
-              if (ls.length > 1 && p.linea.length) setElegida(elegida === id ? null : id)
-              else poner(id, ls[0])
-            }}
-            title={vale ? `Poner el ${f[0]}-${f[1]}` : `${f[0]}-${f[1]}`}
-            className={vale ? 'cursor-pointer' : 'cursor-default'}
-          >
-            <FichaDeDomino a={f[0]} b={f[1]} unidad={unidadMano} vertical luz={elegida === id ? 'rgba(250,204,21,.9)' : undefined} apagada={meToca && !vale} />
-          </motion.button>
-        )
-      })}
-    </AnimatePresence>
+    <div className="flex flex-wrap items-end justify-center" {...mano.contenedor} style={{ gap: Math.round(unidadMano * 0.18), ...mano.contenedor.style }}>
+      <AnimatePresence initial={false}>
+        {miMano.map((f, i) => {
+          const id = idFicha(f)
+          const vale = meToca && !enviando && Boolean(p.jugables[id])
+          return (
+            <motion.button
+              key={id}
+              type="button"
+              data-mano={i}
+              initial={{ opacity: 0, y: 30 }}
+              animate={{ opacity: 1, y: elegida === id ? -16 : 0 }}
+              exit={{ opacity: 0, y: -70, transition: { duration: 0.16 } }}
+              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              aria-disabled={!vale}
+              onClick={() => {
+                if (!vale) return
+                const ls = p.jugables[id] ?? []
+                if (ls.length > 1 && p.linea.length) setElegida(elegida === id ? null : id)
+                else poner(id, ls[0])
+              }}
+              title={vale ? `Poner el ${f[0]}-${f[1]}` : `${f[0]}-${f[1]}`}
+              className={vale ? 'cursor-pointer' : 'cursor-default'}
+            >
+              <div style={mano.levantar(i, unidadMano * 2, vale)}>
+                <FichaDeDomino a={f[0]} b={f[1]} unidad={unidadMano} vertical luz={elegida === id ? 'rgba(250,204,21,.9)' : undefined} apagada={meToca && !vale} />
+              </div>
+            </motion.button>
+          )
+        })}
+      </AnimatePresence>
+    </div>
   )
   const botones = (
     <>
@@ -330,7 +366,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDomino; nombres: [str
             <div className="text-center text-sm font-medium text-white" aria-live="polite">
               {estado}
             </div>
-            <div className="flex flex-wrap items-end justify-center gap-1.5">{manoDe(q(28))}</div>
+            {manoDe(q(28))}
           </div>
           <div className="flex shrink-0 flex-col items-end gap-2 pb-1">
             <div className="flex gap-2">{botones}</div>
@@ -376,7 +412,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaDomino; nombres: [str
         <div className="min-h-[22px] text-sm font-medium text-white" aria-live="polite">
           {estado}
         </div>
-        <div className="flex min-h-[92px] flex-wrap items-end justify-center gap-2">{manoDe(unidadMano)}</div>
+        <div className="flex min-h-[92px] items-end justify-center">{manoDe(unidadMano)}</div>
         <div className="flex min-h-[34px] flex-wrap items-center justify-center gap-3">
           <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'ficha' : 'fichas'}`} leToca={meToca} soyYo />
           {botones}

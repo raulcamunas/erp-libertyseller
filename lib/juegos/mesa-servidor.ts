@@ -3,7 +3,7 @@ import { desbloqueosNuevos, equipoDeLaMaquina, equipoValido, esCategoria, objeto
 import { otro, type Final, type Jugador } from './comun'
 import { JUGADORES } from './jugadores'
 import { decidir } from './maquina'
-import { BANCA_INICIAL, miles, type Poker } from './poker'
+import { BANCA_INICIAL, miles, MONTONES_PRACTICA, type Poker } from './poker'
 import { logrosNuevos, puntuar, type Nivel, type PartidaJugada, type Puntuacion } from './puntos'
 import { REGLAS } from './reglas'
 
@@ -138,6 +138,8 @@ interface Mesa {
   dificultad: Dificultad | null
   /** Contra la máquina, las fichas del póker no salen de la banca: son de práctica */
   bancaPractica: [number, number]
+  /** El montón de práctica elegido la última vez (la siguiente sesión empieza con el mismo si no se dice otro) */
+  montonPractica: number
   partida: object | null
   version: number
   esperando: Array<() => void>
@@ -156,7 +158,7 @@ interface Mesa {
   reacciones: Reaccion[]
 }
 /** Lo de la mesa que se guarda */
-const GUARDABLES = ['partida', 'forzado', 'tablas', 'apuntada', 'turnoDe', 'turnoDesde', 'ultimaJugada', 'avisado', 'premio', 'dificultad', 'bancaPractica'] as const
+const GUARDABLES = ['partida', 'forzado', 'tablas', 'apuntada', 'turnoDe', 'turnoDesde', 'ultimaJugada', 'avisado', 'premio', 'dificultad', 'bancaPractica', 'montonPractica'] as const
 
 interface Salon {
   mesas: Record<string, Mesa>
@@ -271,6 +273,7 @@ function mesa(juego: JuegoId, contraLaMaquina: Jugador | null = null): Mesa {
     humano: contraLaMaquina,
     dificultad: null,
     bancaPractica: [BANCA_INICIAL, BANCA_INICIAL],
+    montonPractica: BANCA_INICIAL,
     partida: null,
     version: 1,
     esperando: [],
@@ -703,8 +706,11 @@ function jugar(m: Mesa, yo: Jugador, cuerpo: Record<string, unknown>): Respuesta
     if (contraLaMaquina) {
       if (yo !== m.humano) return { ok: false, error: 'Esta mesa no es tuya.' }
       m.dificultad = esDificultad(cuerpo.dificultad) ? cuerpo.dificultad : (m.dificultad ?? 'normal')
-      // Cada sesión de práctica empieza con la banca llena (la de la máquina no se acaba)
-      m.bancaPractica = m.humano === 0 ? [BANCA_INICIAL, 1_000_000] : [1_000_000, BANCA_INICIAL]
+      // Cada sesión de práctica empieza con la banca llena, con el montón que se elija (la de la máquina no se acaba)
+      const monton = MONTONES_PRACTICA.includes(Number(cuerpo.monton)) ? Number(cuerpo.monton) : MONTONES_PRACTICA.includes(m.montonPractica) ? m.montonPractica : BANCA_INICIAL
+      m.montonPractica = monton
+      const suya = Math.max(1_000_000, monton * 4)
+      m.bancaPractica = m.humano === 0 ? [monton, suya] : [suya, monton]
     }
     // Empieza el que no empezó la anterior; la primera vez, según las que se llevan jugadas (contra la máquina, tú)
     const empieza: Jugador = m.partida

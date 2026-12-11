@@ -82,13 +82,20 @@ export const ESTACAS: readonly [number, number][] = [
   [25, 50],
   [50, 100],
   [100, 200],
+  // Las mesas grandes (12 dic 2026: «montones de monedas»): para cuando la banca ha crecido, o con un montón de práctica gordo
+  [250, 500],
+  [500, 1000],
+  [1000, 2000],
+  [2500, 5000],
 ]
 export const ESTACA_POR_DEFECTO = 1
 /** Con cuánto se sienta uno, en ciegas grandes */
 export const COMPRA_MIN = 20
-export const COMPRA_MAX = 200
+export const COMPRA_MAX = 300
 /** Las fichas con las que empieza la banca de cada uno */
 export const BANCA_INICIAL = 10_000
+/** Contra la máquina, el montón con el que empieza cada sesión (se elige al abrir la mesa; son fichas de práctica) */
+export const MONTONES_PRACTICA: readonly number[] = [10_000, 50_000, 250_000, 1_000_000]
 const PUNTOS_DE_EVOLUCION = 120
 
 /** Lo que se queda a la vista el resultado de una mano antes de repartir la siguiente */

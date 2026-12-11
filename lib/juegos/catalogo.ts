@@ -55,8 +55,8 @@ export const REACCIONES: readonly { id: string; texto: string; frase?: boolean }
 ]
 
 /** La banca del póker: el rescate cuando uno se queda casi sin nada (una vez al día) */
-export const RESCATE = 2_000
-export const UMBRAL_DE_RESCATE = 1_000
+export const RESCATE = 5_000
+export const UMBRAL_DE_RESCATE = 2_500
 
 /** CONTRA LA MÁQUINA: tres dificultades. Se gana menos experiencia que contra el otro (`xp`: la parte de lo que daría ganarle a él) */
 export type Dificultad = 'facil' | 'normal' | 'dificil'

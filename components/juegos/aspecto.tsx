@@ -209,6 +209,56 @@ export function FichaDePoker({ tam = 16, id }: { tam?: number; id: string }) {
   )
 }
 
+/** Los valores de las fichas del casino, cada uno con su color de toda la vida */
+const VALORES_DE_FICHA = [
+  { v: 1, cara: '#F1F5F9', canto: '#64748B' },
+  { v: 5, cara: '#DC2626', canto: '#FEE2E2' },
+  { v: 25, cara: '#16A34A', canto: '#DCFCE7' },
+  { v: 100, cara: '#1F2937', canto: '#E5E7EB' },
+  { v: 500, cara: '#7C3AED', canto: '#EDE9FE' },
+  { v: 1000, cara: '#F26212', canto: '#FFE4D2' },
+  { v: 5000, cara: '#D4A017', canto: '#FFF4C2' },
+  { v: 25_000, cara: '#0EA5E9', canto: '#E0F2FE' },
+  { v: 100_000, cara: '#DB2777', canto: '#FCE7F3' },
+]
+
+/**
+ * UN MONTÓN DE FICHAS como en el casino: columnas de hasta 10 fichas. Cuantas más fichas hay, más alto y más columnas (crece siempre con la cifra,
+ * poco a poco: de 1 ficha con 50 a 40 con un millón), y del color del valor que toca; la última columna, con fichas de cambio del valor de abajo.
+ * Sin animaciones: se pinta de una vez. La cifra exacta va al lado.
+ */
+export function MontonDeFichas({ n, tam = 16, max = 4 }: { n: number; tam?: number; max?: number }) {
+  const cuanto = Math.max(0, Math.floor(n))
+  if (!cuanto) return null
+  let k = 0
+  for (let i = 0; i < VALORES_DE_FICHA.length; i++) if (cuanto / VALORES_DE_FICHA[i].v >= 10) k = i
+  const d = VALORES_DE_FICHA[k]
+  const cambio = VALORES_DE_FICHA[Math.max(0, k - 1)]
+  const fichas = Math.max(1, Math.min(max * 10, Math.round(3 * Math.log2(Math.max(1, cuanto / 50)))))
+  const columnas = Math.ceil(fichas / 10)
+  const alto = tam * 0.55
+  const paso = tam * 0.17
+  return (
+    <div className="flex items-end" style={{ gap: tam * 0.1 }} aria-hidden>
+      {Array.from({ length: columnas }, (_, c) => {
+        const h = Math.min(10, fichas - c * 10)
+        const f = columnas > 1 && c === columnas - 1 ? cambio : d
+        return (
+          <div key={c} className="relative" style={{ width: tam, height: alto + (h - 1) * paso }}>
+            {Array.from({ length: h }, (_, i) => (
+              <span
+                key={i}
+                className="absolute left-0 block rounded-[50%] border-2 border-dashed"
+                style={{ bottom: i * paso, width: tam, height: alto, background: f.cara, borderColor: f.canto, boxShadow: '0 1.5px 0 rgba(0,0,0,.4)' }}
+              />
+            ))}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 /** Una pila de fichas de póker de lado */
 export function PilaDeFichasDe({ n, id, tam = 26, animada = true }: { n: number; id: string; tam?: number; animada?: boolean }) {
   const f = FICHAS[id] ?? FICHAS.naranja
