@@ -19,10 +19,12 @@
  */
 
 import { campanasDe } from './campanas'
-import { archivarCampana, configurarAutomatica, crearAnuncio, crearCampana, crearGrupo, ponerEstadoDeCampana } from './escritura'
+import { anunciosDeCampana, archivarCampana, configurarAutomatica, crearAnuncio, crearCampana, crearGrupo, gruposActivosDe, ponerEstadoDeCampana } from './escritura'
 import { anotarCambio, guardarEstructura, type CuentaDeAnunciante, type ProductoDeAds } from './cuenta'
 import { diagnosticoDeProducto, planDeEstructura, yaExistentes, type CampanaPlan, type DiagnosticoDeProducto, type OpcionesDePlan, type Rol } from './estructura'
 import { AdsError } from './oauth'
+import { anunciosQueFaltan, type Variante } from './variantes'
+import { asinDeCampana } from './productos-agrupar'
 
 export interface VistaPrevia {
   campanas: Array<CampanaPlan & { yaExiste: boolean }>
@@ -66,6 +68,8 @@ export interface ResultadoDeCampana {
   /** Solo en las creadas: si ha quedado activa (lo normal) o en pausa porque activarla falló */
   activa?: boolean
   error?: string
+  /** Lo que no ha salido y no impide que la campaña funcione (p. ej. el anuncio de una variante) */
+  avisos?: string[]
 }
 
 const euros = (n: number) => `${n.toFixed(2).replace('.', ',')}`
@@ -99,6 +103,19 @@ export async function crear(cuenta: CuentaDeAnunciante & { id: string }, product
       await crearAnuncio(cuenta.conexionId, cuenta.profileId, campaignId, adGroupId, { asin: producto.asin, sku: producto.sku }, cuenta.tipo)
       await anotarCambio({ ...comun, campaignId, entidad: 'anuncio', accion: 'crear', campo: cuenta.tipo === 'vendor' ? 'ASIN' : 'SKU', valorNuevo: cuenta.tipo === 'vendor' ? producto.asin : producto.sku })
 
+      // Las variantes (otros colores o tallas) van en el mismo grupo. Si una falla, la campaña sigue: se apunta y se dice, sin archivar nada
+      const avisos: string[] = []
+      for (const v of producto.variantes ?? []) {
+        try {
+          await crearAnuncio(cuenta.conexionId, cuenta.profileId, campaignId, adGroupId, v, cuenta.tipo)
+          await anotarCambio({ ...comun, campaignId, entidad: 'anuncio', accion: 'crear', campo: cuenta.tipo === 'vendor' ? 'ASIN' : 'SKU', valorNuevo: cuenta.tipo === 'vendor' ? v.asin : v.sku, motivo: `Variante de ${producto.resumen}` })
+        } catch (e) {
+          const m = e instanceof Error ? e.message : String(e)
+          avisos.push(`Variante ${v.sku} (${v.asin}): ${m}`)
+          await anotarCambio({ ...comun, campaignId, entidad: 'anuncio', accion: 'crear', campo: 'SKU', valorNuevo: v.sku, ok: false, error: m, motivo: `Variante de ${producto.resumen}: no se ha podido anunciar` })
+        }
+      }
+
       if (c.targetsAuto) {
         await configurarAutomatica(cuenta.conexionId, cuenta.profileId, campaignId, adGroupId, c.targetsAuto, c.pujaBase)
         await anotarCambio({
@@ -124,7 +141,7 @@ export async function crear(cuenta: CuentaDeAnunciante & { id: string }, product
         porQueNo = e instanceof Error ? e.message : String(e)
         await anotarCambio({ ...comun, campaignId, entidad: 'campaña', accion: 'cambiar', campo: 'estado', valorAnterior: 'PAUSADA', valorNuevo: 'ACTIVA', ok: false, error: porQueNo, motivo: 'No se ha podido activar: queda creada y en pausa' })
       }
-      resultados.push({ rol: c.rol, nombre: c.nombre, estado: 'creada', campaignId, adGroupId, activa, ...(porQueNo ? { error: `Creada, pero sigue en pausa: no se ha podido activar (${porQueNo}). Actívala desde Campañas.` } : {}) })
+      resultados.push({ rol: c.rol, nombre: c.nombre, estado: 'creada', campaignId, adGroupId, activa, ...(porQueNo ? { error: `Creada, pero sigue en pausa: no se ha podido activar (${porQueNo}). Actívala desde Campañas.` } : {}), ...(avisos.length ? { avisos } : {}) })
     } catch (e) {
       const mensaje = e instanceof Error ? e.message : String(e)
       await anotarCambio({ ...comun, campaignId, entidad: 'campaña', accion: 'crear', ok: false, error: mensaje, motivo: 'La creación se ha cortado' })
@@ -144,4 +161,50 @@ export async function crear(cuenta: CuentaDeAnunciante & { id: string }, product
     }
   }
   return { ok: true, resultados }
+}
+
+export interface ResultadoDeVariantes {
+  /** Campañas del producto que se han mirado (no archivadas, con su ASIN en el nombre) */
+  campanas: number
+  creados: number
+  errores: string[]
+  /** La lista de campañas vino cortada: puede haber alguna sin mirar */
+  listaTruncada: boolean
+}
+
+/**
+ * PONE LAS VARIANTES (y el producto principal, si faltara) EN TODAS LAS CAMPAÑAS DEL PRODUCTO que ya existen: las que llevan su ASIN en el nombre, de cualquier
+ * papel, activas o en pausa (Sponsored Products: las de Brands y Display llevan sus propios anuncios). Por cada grupo de anuncios activo crea el anuncio de lo que falte. Lo que ya está (también en pausa) no se toca: alguien lo pausó.
+ * ESCRIBE en la cuenta del cliente; cada anuncio queda en el log.
+ */
+export async function ponerVariantesEnCampanas(cuenta: CuentaDeAnunciante & { id: string }, producto: ProductoDeAds, userId: string): Promise<ResultadoDeVariantes> {
+  const familia: Variante[] = [{ asin: producto.asin.trim().toUpperCase(), sku: producto.sku.trim() }, ...(producto.variantes ?? [])]
+  const { campanas, truncado } = await campanasDe(cuenta.conexionId, cuenta.profileId)
+  const asin = producto.asin.trim().toUpperCase()
+  // Las del producto por el ASIN del nombre: la nomenclatura del ERP o cualquier otra que lo lleve
+  const suyas = campanas.filter((c) => c.estado !== 'ARCHIVED' && asinDeCampana(c.nombre) === asin)
+  const r: ResultadoDeVariantes = { campanas: suyas.length, creados: 0, errores: [], listaTruncada: truncado }
+  for (const c of suyas) {
+    try {
+      const [grupos, anuncios] = await Promise.all([gruposActivosDe(cuenta.conexionId, cuenta.profileId, c.campaignId), anunciosDeCampana(cuenta.conexionId, cuenta.profileId, c.campaignId)])
+      const faltan = anunciosQueFaltan(grupos.map((g) => ({ campaignId: c.campaignId, adGroupId: g.adGroupId })), anuncios, familia, cuenta.tipo)
+      for (const f of faltan) {
+        const comun = { perfilId: cuenta.id, productoId: producto.id, nombreCampana: c.nombre, origen: 'estructura' as const, userId, campaignId: c.campaignId }
+        try {
+          await crearAnuncio(cuenta.conexionId, cuenta.profileId, c.campaignId, f.adGroupId, f.variante, cuenta.tipo)
+          r.creados++
+          await anotarCambio({ ...comun, entidad: 'anuncio', accion: 'crear', campo: cuenta.tipo === 'vendor' ? 'ASIN' : 'SKU', valorNuevo: cuenta.tipo === 'vendor' ? f.variante.asin : f.variante.sku, motivo: `Variante de ${producto.resumen} en su campaña` })
+        } catch (e) {
+          const m = e instanceof Error ? e.message : String(e)
+          r.errores.push(`${c.nombre} · ${f.variante.sku}: ${m}`)
+          await anotarCambio({ ...comun, entidad: 'anuncio', accion: 'crear', campo: 'SKU', valorNuevo: f.variante.sku, ok: false, error: m, motivo: `Variante de ${producto.resumen}: no se ha podido anunciar` })
+          if (e instanceof AdsError && e.esDeAutorizacion) return r
+        }
+      }
+    } catch (e) {
+      r.errores.push(`${c.nombre}: ${e instanceof Error ? e.message : String(e)}`)
+      if (e instanceof AdsError && e.esDeAutorizacion) return r
+    }
+  }
+  return r
 }

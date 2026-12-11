@@ -128,6 +128,7 @@ export async function anadirDetectados(cuenta: Cuenta, asins: readonly string[] 
         acosObjetivoPct: null,
         activo: true,
         notas: null,
+        variantes: [],
       },
       userId
     )

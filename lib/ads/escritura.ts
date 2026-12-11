@@ -415,6 +415,27 @@ export async function gruposActivosDe(conexionId: string, profileId: number, cam
   return (res.adGroups ?? []).filter((g) => g.adGroupId != null).map((g) => ({ adGroupId: String(g.adGroupId), nombre: g.name ?? '', pujaPorDefecto: typeof g.defaultBid === 'number' ? g.defaultBid : null }))
 }
 
+/** Los anuncios de producto de una campaña (activos y en pausa), con su grupo, ASIN y SKU: para saber qué variantes faltan en cada grupo. Lectura */
+export async function anunciosDeCampana(conexionId: string, profileId: number, campaignId: string): Promise<Array<{ adId: string; adGroupId: string; asin: string | null; sku: string | null; estado: string | null }>> {
+  const salida: Array<{ adId: string; adGroupId: string; asin: string | null; sku: string | null; estado: string | null }> = []
+  let token: string | undefined
+  for (let pagina = 0; pagina < 10; pagina++) {
+    const res = await llamarAds<{ productAds?: Array<Record<string, unknown>>; nextToken?: string }>(conexionId, '/sp/productAds/list', {
+      perfilId: profileId,
+      metodo: 'POST',
+      cabeceras: cabeceras(T_ANUNCIO),
+      cuerpo: { campaignIdFilter: { include: [campaignId] }, stateFilter: { include: ['ENABLED', 'PAUSED'] }, maxResults: 1000, ...(token ? { nextToken: token } : {}) },
+    })
+    for (const a of res.productAds ?? []) {
+      if (a.adId == null || a.adGroupId == null) continue
+      salida.push({ adId: String(a.adId), adGroupId: String(a.adGroupId), asin: a.asin == null ? null : String(a.asin).toUpperCase(), sku: a.sku == null ? null : String(a.sku), estado: a.state == null ? null : String(a.state) })
+    }
+    token = res.nextToken
+    if (!token) break
+  }
+  return salida
+}
+
 /**
  * Pone la puja de una keyword (`objetivoTipo` 'keyword') o de una segmentación por producto o automática. El motor la usa para aplicar y deshacer; el log lo escribe quien llama.
  * La puja va con el mínimo y los decimales de Amazon en la moneda de la cuenta (`cuenta.moneda`; sin ella, 0,02 y céntimos)

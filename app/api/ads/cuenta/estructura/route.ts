@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { olvidarCampanasPorAsin } from '@/lib/ads/productos-detectados'
 import { UUID, fail } from '@/lib/amazon/api'
 import { productoDeCuenta, productosDeCuenta } from '@/lib/ads/cuenta'
-import { crear, faltantesDeCuenta, previsualizar } from '@/lib/ads/crear-estructura'
+import { crear, faltantesDeCuenta, ponerVariantesEnCampanas, previsualizar } from '@/lib/ads/crear-estructura'
 import { abrirCuenta, errorDeRuta } from '@/lib/ads/ruta'
 import { ROLES, ROLES_DE_ARRANQUE, type Rol } from '@/lib/ads/estructura'
 
@@ -14,7 +14,10 @@ import { ROLES, ROLES_DE_ARRANQUE, type Rol } from '@/lib/ads/estructura'
  * `roles` (opcional): solo esas campañas de la estructura (p. ej. DOMINIO y ESTABILIDAD en un producto que ya tiene las demás). El presupuesto se reparte como si fuera
  * la estructura entera: `presupuestoDiario` es el total del producto y a cada una le toca su parte.
  *
- * «previsualizar» solo lee (las campañas que ya hay) y devuelve el plan; «crear» lo ejecuta y deja las campañas PAUSADAS. Pausadas y sin keywords: no gastan nada hasta que alguien las active.
+ * «previsualizar» solo lee (las campañas que ya hay) y devuelve el plan; «crear» lo ejecuta: cada campaña se monta en pausa y se activa al final, vacía de keywords.
+ * Las variantes del producto (otros colores o tallas) van como anuncios en cada campaña.
+ *
+ *   POST {perfilId, productoId, accion: 'variantes'} → pone las variantes del producto en todas sus campañas que ya existen (lo que falte en cada grupo).
  */
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -32,6 +35,10 @@ export async function POST(request: NextRequest) {
     const producto = await productoDeCuenta(a.cuenta.id, body.productoId)
     if (!producto) return fail(404, 'Ese producto no está en esta cuenta.')
     if (!producto.activo) return fail(400, 'Ese producto está marcado como inactivo.')
+    if (body.accion === 'variantes') {
+      if (producto.variantes.length === 0) return fail(400, 'Este producto no tiene variantes: añádelas en Productos.')
+      return NextResponse.json(await ponerVariantesEnCampanas(a.cuenta, producto, a.sesion.userId))
+    }
 
     const presupuestoDiario = Number(body.presupuestoDiario)
     const pujaBase = Number(body.pujaBase)

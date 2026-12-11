@@ -17,6 +17,7 @@ import type { Rol } from './estructura'
 import { competenciaDe, consultasGuardadas, cuentasSeoDeClientes, fichasGuardadas, preciosDeListings } from '@/lib/seo/datos'
 import { guardarImportacion, ultimoCerebro } from '@/lib/seo/helium-servidor'
 import { diagnosticarTodas, esRelevante } from '@/lib/seo/embudo'
+import { asinsPropios } from './variantes'
 
 export interface Propuesta {
   semillas: Semilla[]
@@ -31,7 +32,8 @@ export async function proponerSemillas(
 ): Promise<Propuesta> {
   const fuentes: Propuesta['fuentes'] = []
   const asin = producto.asin.toUpperCase()
-  const propios = new Set((await productosDeCuenta(cuenta.id).catch(() => [])).map((p) => p.asin.toUpperCase()))
+  // Los productos de la cuenta Y sus variantes: nunca se atacan ni se usan de semilla
+  const propios = asinsPropios(await productosDeCuenta(cuenta.id).catch(() => []))
   propios.add(asin)
 
   // Términos de la cuenta: los de las campañas de este producto, y la conversión de toda la cuenta

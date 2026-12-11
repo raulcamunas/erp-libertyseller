@@ -22,6 +22,7 @@ import { margenDeProducto, precioParaMotor } from '../margen'
 import { todasLasFilas } from '../paginar'
 import { nombreDePais } from '../paises'
 import { asinDeCampana } from '../productos-agrupar'
+import { stockDeFamilias } from '../variantes'
 import { partesDeNombre } from '../reglas'
 import type { CuentaParaSincronizar } from '../sincronizar'
 import { SIN_VENDEDOR } from '../tacos'
@@ -484,7 +485,10 @@ export async function leerStockPorAsin(perfilId: string): Promise<{ ok: boolean;
     if (!locales.has(asin) && e.fuente.startsWith('sin dato')) continue
     salida.set(asin, { ...e, enCamino: enCamino.get(asin.toUpperCase()) ?? null })
   }
-  return { ok: true, error: null, porAsin: salida }
+  // Los productos con variantes (otros colores o tallas en sus mismas campañas): el ASIN principal lleva el stock de la familia, para no frenar el producto
+  // entero cuando se agota un color y quedan otros. Si no se pueden leer los productos, cada ASIN con el suyo (como antes)
+  const productos = await productosDeCuenta(perfilId).catch(() => [])
+  return { ok: true, error: null, porAsin: stockDeFamilias(salida, productos) as Map<string, StockDeAsin> }
 }
 
 /* =============================================================================================================================================================

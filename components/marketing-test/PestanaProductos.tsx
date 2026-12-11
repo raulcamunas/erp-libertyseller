@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { AVISO, BOTON, CAMPO, COLOR_ESTADO, TABLA, TEXTO, TIPO, TITULO } from '@/lib/estilo/denso'
 import { CAJA as TARJETA } from './piezas'
 import { Cargando, Vacio } from '@/components/plataforma/comun'
@@ -13,6 +13,7 @@ import { fmt, llamar } from './llamar'
 import type { DatosDeAmazon, FuenteDeDato } from '@/lib/ads/datos-amazon'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { mktDePais } from '@/lib/productos/imagenes'
+import type { Variante } from '@/lib/ads/variantes'
 
 interface Form {
   id?: string
@@ -29,6 +30,8 @@ interface Form {
   acosObjetivoPct: string
   notas: string
   activo: boolean
+  /** Otros colores o tallas: van como anuncios dentro de las campañas de este producto */
+  variantes: Variante[]
 }
 
 const num = (s: string): number | null => {
@@ -38,7 +41,7 @@ const num = (s: string): number | null => {
   return Number.isFinite(n) ? n : null
 }
 
-const vacio = (pais: string): Form => ({ asin: '', sku: '', titulo: '', resumen: '', precio: '', ivaPct: String(ivaPorDefecto(pais)), costeProducto: '', comisionPct: '15', tarifaFba: '0', otrosCostes: '0', acosObjetivoPct: '', notas: '', activo: true })
+const vacio = (pais: string): Form => ({ asin: '', sku: '', titulo: '', resumen: '', precio: '', ivaPct: String(ivaPorDefecto(pais)), costeProducto: '', comisionPct: '15', tarifaFba: '0', otrosCostes: '0', acosObjetivoPct: '', notas: '', activo: true, variantes: [] })
 
 const deProducto = (p: ProductoDeAds): Form => ({
   id: p.id,
@@ -55,6 +58,7 @@ const deProducto = (p: ProductoDeAds): Form => ({
   acosObjetivoPct: p.acosObjetivoPct == null ? '' : String(p.acosObjetivoPct),
   notas: p.notas ?? '',
   activo: p.activo,
+  variantes: p.variantes ?? [],
 })
 
 const margenDe = (f: { precio: number | null; ivaPct: number; costeProducto: number | null; comisionPct: number; tarifaFba: number; otrosCostes: number }) => margenDeProducto(f)
@@ -101,14 +105,39 @@ export function PestanaProductos({ perfilId, pais, moneda }: { perfilId: string;
     setOcupado(true)
     try {
       const cuerpo = { perfilId, ...editor }
-      await llamar(`/api/ads/cuenta/productos`, { metodo: editor.id ? 'PUT' : 'POST', cuerpo })
+      const antes = editor.id ? productos?.find((x) => x.id === editor.id) : undefined
+      const r = await llamar<{ producto: ProductoDeAds }>(`/api/ads/cuenta/productos`, { metodo: editor.id ? 'PUT' : 'POST', cuerpo })
       toast.success(editor.id ? 'Producto actualizado.' : 'Producto añadido.')
       setEditor(null)
       await cargar()
+      // Variantes NUEVAS en un producto que ya tiene campañas: se ofrece ponerlas en ellas (escribe en Amazon, así que se pregunta)
+      const guardado = r?.producto
+      const nuevas = (guardado?.variantes ?? []).filter((v) => !(antes?.variantes ?? []).some((x) => x.sku === v.sku))
+      const c = guardado ? campanasPorAsin?.[guardado.asin.toUpperCase()] : undefined
+      if (guardado && nuevas.length > 0 && c && c.activas + c.pausadas > 0) await ponerVariantes(guardado, nuevas.length)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se ha podido guardar.')
     } finally {
       setOcupado(false)
+    }
+  }
+
+  const [poniendo, setPoniendo] = useState<string | null>(null)
+  async function ponerVariantes(p: ProductoDeAds, nuevas?: number) {
+    const c = campanasPorAsin?.[p.asin.toUpperCase()]
+    const n = c ? c.activas + c.pausadas : 0
+    const que = nuevas != null ? `${nuevas === 1 ? 'la variante nueva' : `las ${nuevas} variantes nuevas`}` : `${p.variantes.length === 1 ? 'su variante' : `sus ${p.variantes.length} variantes`}`
+    if (!window.confirm(`¿Anunciar ${que} de «${p.resumen}» en ${n === 1 ? 'su campaña' : `sus ${n} campañas`} de Amazon Ads?\n\nSe crea el anuncio de cada variante en cada grupo de anuncios donde no esté (lo que ya está, también en pausa, no se toca). Escribe en la cuenta del cliente.`)) return
+    setPoniendo(p.id)
+    try {
+      const r = await llamar<{ campanas: number; creados: number; errores: string[]; listaTruncada: boolean }>('/api/ads/cuenta/estructura', { metodo: 'POST', cuerpo: { perfilId, productoId: p.id, accion: 'variantes' } })
+      if (r.errores.length) toast.error(`${r.creados} anuncios creados; ${r.errores.length} con error: ${r.errores.slice(0, 2).join(' · ')}${r.errores.length > 2 ? '…' : ''}`)
+      else toast.success(r.creados === 0 ? `Las variantes ya estaban en sus ${r.campanas} campañas.` : `${r.creados} ${r.creados === 1 ? 'anuncio creado' : 'anuncios creados'} en ${r.campanas} ${r.campanas === 1 ? 'campaña' : 'campañas'}.`)
+      if (r.listaTruncada) toast.warning('La cuenta tiene tantas campañas que no se han visto todas: puede que falte alguna.')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se han podido poner las variantes.')
+    } finally {
+      setPoniendo(null)
     }
   }
 
@@ -231,7 +260,7 @@ export function PestanaProductos({ perfilId, pais, moneda }: { perfilId: string;
                           <ImagenDeProducto asin={p.asin} mkt={mktDePais(pais)} lado={40} redondeo={8} />
                           <div className="min-w-0">
                             <div className={`${TEXTO.t1} font-medium`}>{p.resumen}{!p.activo && <span className={`${TEXTO.t4} font-normal`}> · inactivo</span>}</div>
-                            <div className={`${TIPO.xs} ${TEXTO.t3}`}>{p.asin} · {p.sku}</div>
+                            <div className={`${TIPO.xs} ${TEXTO.t3}`}>{p.asin} · {p.sku}{p.variantes?.length ? <span title={p.variantes.map((v) => `${v.asin} · ${v.sku}`).join('\n')}> · +{p.variantes.length} {p.variantes.length === 1 ? 'variante' : 'variantes'}</span> : null}</div>
                           </div>
                         </div>
                       </td>
@@ -262,6 +291,9 @@ export function PestanaProductos({ perfilId, pais, moneda }: { perfilId: string;
                         })()}
                       </td>
                       <td className={`${TABLA.celda} ${TABLA.derecha}`}>
+                        {p.variantes?.length > 0 && (campanasPorAsin?.[p.asin.toUpperCase()]?.activas ?? 0) + (campanasPorAsin?.[p.asin.toUpperCase()]?.pausadas ?? 0) > 0 && (
+                          <button type="button" className={BOTON.icono} disabled={poniendo !== null} title="Anunciar sus variantes en sus campañas (crea los anuncios que falten)" onClick={() => void ponerVariantes(p)}><Layers className="h-3 w-3" /></button>
+                        )}
                         <button type="button" className={BOTON.icono} title="Editar" onClick={() => { setEditor(deProducto(p)); setEligiendo(false) }}><Pencil className="h-3 w-3" /></button>
                         <button type="button" className={BOTON.icono} title={n > 0 ? 'Tiene campañas: márcalo como inactivo en vez de quitarlo' : 'Quitar'} onClick={() => quitar(p)}><Trash2 className="h-3 w-3" /></button>
                       </td>
@@ -277,7 +309,7 @@ export function PestanaProductos({ perfilId, pais, moneda }: { perfilId: string;
   )
 }
 
-function Selector({ perfilId, moneda, cerrar, elegir }: { perfilId: string; moneda: string | null; cerrar: () => void; elegir: (p: ProductoDelCatalogo) => void }) {
+function Selector({ perfilId, moneda, cerrar, elegir, titulo = 'Elegir un producto del catálogo de la cuenta', bloqueado }: { perfilId: string; moneda: string | null; cerrar: () => void; elegir: (p: ProductoDelCatalogo) => void; titulo?: string; bloqueado?: (p: ProductoDelCatalogo) => string | null }) {
   const [q, setQ] = useState('')
   const [lista, setLista] = useState<ProductoDelCatalogo[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -299,7 +331,7 @@ function Selector({ perfilId, moneda, cerrar, elegir }: { perfilId: string; mone
   return (
     <section className={TARJETA.base}>
       <header className={TARJETA.cabecera}>
-        <h2 className={TITULO.seccion}>Elegir un producto del catálogo de la cuenta</h2>
+        <h2 className={TITULO.seccion}>{titulo}</h2>
         <button type="button" onClick={cerrar} className={`${BOTON.base} ${BOTON.secundario} ml-auto`}>Cerrar</button>
       </header>
       <div className={`${TARJETA.cuerpo} flex flex-col gap-2`}>
@@ -315,7 +347,10 @@ function Selector({ perfilId, moneda, cerrar, elegir }: { perfilId: string; mone
                   <div className={`${TIPO.xs} ${TEXTO.t3}`}>{p.asin} · {p.sku}{p.stockFba != null ? ` · ${p.stockFba} en FBA` : ''}</div>
                 </div>
                 <span className={`${TIPO.s} ${TEXTO.t2} tabular-nums`}>{p.precio == null ? '' : `${fmt(p.precio)} ${p.moneda ?? moneda ?? ''}`}</span>
-                <button type="button" disabled={p.yaAnadido} onClick={() => elegir(p)} className={`${BOTON.base} ${BOTON.secundario}`}>{p.yaAnadido ? 'Ya está' : 'Elegir'}</button>
+                {(() => {
+                  const motivo = bloqueado ? bloqueado(p) : p.yaAnadido ? 'Ya está' : null
+                  return <button type="button" disabled={motivo !== null} onClick={() => elegir(p)} className={`${BOTON.base} ${BOTON.secundario}`}>{motivo ?? 'Elegir'}</button>
+                })()}
               </div>
             ))}
           </div>
@@ -450,6 +485,7 @@ function Editor({ perfilId, form, cambiar, guardar, cancelar, ocupado, moneda }:
         <div className="grid gap-3 sm:grid-cols-3">
           {campo('resumen', 'Nombre corto para las campañas', { nota: 'Sale solo del título. Va en «ASIN | SKU | RESUMEN | ESTRATEGIA».' })}
         </div>
+        <Variantes perfilId={perfilId} moneda={moneda} form={form} cambiar={cambiar} />
         <label className={`flex items-center gap-[6px] ${TIPO.s} ${TEXTO.t2}`}>
           <input type="checkbox" checked={form.activo} onChange={(e) => cambiar({ ...form, activo: e.target.checked })} /> Activo (se le pueden crear campañas)
         </label>
@@ -493,5 +529,45 @@ function PegarCostes({ perfilId, cerrar, hecho }: { perfilId: string; cerrar: ()
         </div>
       </div>
     </section>
+  )
+}
+
+/**
+ * LAS VARIANTES DEL PRODUCTO (otros colores o tallas). No llevan campañas propias: van como anuncios dentro de las de este producto, que comparten las mismas
+ * búsquedas. Así los datos no se parten entre colores y, si se agota uno, la campaña sigue con los demás (lib/ads/variantes.ts).
+ */
+function Variantes({ perfilId, moneda, form, cambiar }: { perfilId: string; moneda: string | null; form: Form; cambiar: (f: Form) => void }) {
+  const [eligiendo, setEligiendo] = useState(false)
+  const quitar = (sku: string) => cambiar({ ...form, variantes: form.variantes.filter((v) => v.sku !== sku) })
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`${TIPO.s} ${TEXTO.t1} font-semibold`}>Variantes</span>
+        <span className={`${TIPO.xs} ${TEXTO.t3}`}>Otros colores o tallas del mismo producto: se anuncian dentro de sus campañas, no llevan campañas propias.</span>
+        <button type="button" onClick={() => setEligiendo((x) => !x)} className={`${BOTON.base} ${BOTON.secundario} ml-auto`}>
+          <Plus className="h-3 w-3" /> Añadir variante
+        </button>
+      </div>
+      {form.variantes.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {form.variantes.map((v) => (
+            <span key={v.sku} className={`inline-flex items-center gap-[6px] rounded-[8px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-2 py-[3px] ${TIPO.xs} ${TEXTO.t2}`}>
+              {v.asin} · {v.sku}
+              <button type="button" className={BOTON.icono} title="Quitar de las variantes (no toca los anuncios que ya estén en Amazon)" onClick={() => quitar(v.sku)}><X className="h-3 w-3" /></button>
+            </span>
+          ))}
+        </div>
+      )}
+      {eligiendo && (
+        <Selector
+          perfilId={perfilId}
+          moneda={moneda}
+          titulo="Elegir una variante del catálogo de la cuenta"
+          cerrar={() => setEligiendo(false)}
+          bloqueado={(p) => (p.asin.toUpperCase() === form.asin.trim().toUpperCase() || p.sku === form.sku.trim() ? 'Es este' : form.variantes.some((v) => v.sku === p.sku || v.asin === p.asin.toUpperCase()) ? 'Ya está' : null)}
+          elegir={(p) => cambiar({ ...form, variantes: [...form.variantes, { asin: p.asin.toUpperCase(), sku: p.sku }] })}
+        />
+      )}
+    </div>
   )
 }

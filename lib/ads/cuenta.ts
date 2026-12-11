@@ -10,6 +10,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { isMissingSchema } from '@/lib/plataforma/eventos'
 import { AMAZON_MARKETPLACES } from '@/lib/types/amazon'
 import type { Rol } from './estructura'
+import { variantesDeFila, type Variante } from './variantes'
 
 export const esSinMigracion = isMissingSchema
 
@@ -310,30 +311,39 @@ export interface ProductoDeAds {
   acosObjetivoPct: number | null
   activo: boolean
   notas: string | null
+  /** Otros colores o tallas del mismo producto: se anuncian dentro de sus campañas (lib/ads/variantes.ts). Vacío sin la migración 388 */
+  variantes: Variante[]
 }
 
 const COLUMNAS_BASE_PRODUCTO = 'id, asin, sku, titulo, resumen, precio, iva_pct, coste_producto, comision_pct, tarifa_fba, otros_costes, activo, notas'
-const COLUMNAS_PRODUCTO = `${COLUMNAS_BASE_PRODUCTO}, acos_objetivo_pct`
 
 /**
  * SIN LA MIGRACIÓN 295 NO EXISTE LA COLUMNA `acos_objetivo_pct`: una lectura que la pidiera daría error y se llevaría por delante TODA la pestaña de productos. Se prueba con ella y, si Amazon... si la base
  * dice que no existe, se recuerda y se lee sin ella (el ACoS objetivo sale vacío). Guardar un ACoS objetivo sin la columna lanza un error que dice qué migración falta.
  */
 let hayColumnaDeAcos: boolean | null = null
-const columnasDeProducto = () => (hayColumnaDeAcos === false ? COLUMNAS_BASE_PRODUCTO : COLUMNAS_PRODUCTO)
-const faltaLaColumnaDeAcos = (error: unknown) => isMissingSchema(error) && /acos_objetivo_pct/.test(String((error as { message?: string })?.message ?? ''))
+/** Lo mismo con `variantes` (migración 388): sin ella, los productos se leen sin variantes y guardar una lanza un error que dice qué falta */
+let hayColumnaDeVariantes: boolean | null = null
+const columnasDeProducto = () => `${COLUMNAS_BASE_PRODUCTO}${hayColumnaDeAcos === false ? '' : ', acos_objetivo_pct'}${hayColumnaDeVariantes === false ? '' : ', variantes'}`
+const faltaLaColumna = (error: unknown, columna: string) => isMissingSchema(error) && new RegExp(columna).test(String((error as { message?: string })?.message ?? ''))
 
 async function conRespaldoDeAcos<T>(consulta: () => PromiseLike<{ data: T; error: { code?: string; message?: string } | null }>): Promise<T> {
-  const r = await consulta()
-  if (r.error && faltaLaColumnaDeAcos(r.error)) {
-    hayColumnaDeAcos = false
-    const otra = await consulta()
-    if (otra.error) throw otra.error
-    return otra.data
+  // Hasta dos reintentos: puede faltar una columna, la otra o las dos
+  for (let intento = 0; ; intento++) {
+    const r = await consulta()
+    if (r.error && intento < 2 && faltaLaColumna(r.error, 'acos_objetivo_pct') && hayColumnaDeAcos !== false) {
+      hayColumnaDeAcos = false
+      continue
+    }
+    if (r.error && intento < 2 && faltaLaColumna(r.error, 'variantes') && hayColumnaDeVariantes !== false) {
+      hayColumnaDeVariantes = false
+      continue
+    }
+    if (r.error) throw r.error
+    if (hayColumnaDeAcos === null) hayColumnaDeAcos = true
+    if (hayColumnaDeVariantes === null) hayColumnaDeVariantes = true
+    return r.data
   }
-  if (r.error) throw r.error
-  if (hayColumnaDeAcos === null) hayColumnaDeAcos = true
-  return r.data
 }
 
 function productoDeFila(f: Record<string, unknown>): ProductoDeAds {
@@ -353,6 +363,7 @@ function productoDeFila(f: Record<string, unknown>): ProductoDeAds {
     acosObjetivoPct: n(f.acos_objetivo_pct),
     activo: f.activo as boolean,
     notas: (f.notas as string | null) ?? null,
+    variantes: variantesDeFila(f.variantes),
   }
 }
 
@@ -371,6 +382,7 @@ export type CamposDeProducto = Omit<ProductoDeAds, 'id'>
 const aFila = (c: CamposDeProducto) => {
   // Sin la columna (migración 295 sin lanzar) no se puede guardar un ACoS objetivo: se dice en vez de perderlo en silencio
   if (hayColumnaDeAcos === false && c.acosObjetivoPct != null) throw new Error('Falta lanzar la migración 295 en Supabase para poder guardar el ACoS objetivo del producto.')
+  if (hayColumnaDeVariantes === false && c.variantes.length > 0) throw new Error('Falta lanzar la migración 388 en Supabase para poder guardar las variantes del producto.')
   return {
   asin: c.asin.trim().toUpperCase(),
   sku: c.sku.trim(),
@@ -385,6 +397,7 @@ const aFila = (c: CamposDeProducto) => {
   ...(hayColumnaDeAcos === false ? {} : { acos_objetivo_pct: c.acosObjetivoPct }),
   activo: c.activo,
   notas: c.notas,
+  ...(hayColumnaDeVariantes === false ? {} : { variantes: c.variantes }),
   }
 }
 

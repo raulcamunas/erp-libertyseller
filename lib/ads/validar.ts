@@ -7,6 +7,7 @@
 
 import { resumenNormalizado } from './estructura'
 import type { CamposDeFicha, CamposDeProducto } from './cuenta'
+import { variantesDesde } from './variantes'
 
 type Resultado<T> = { ok: true; campos: T } | { ok: false; error: string }
 
@@ -92,6 +93,8 @@ export function productoDesdeCuerpo(c: unknown): Resultado<CamposDeProducto> {
 
   const titulo = typeof b.titulo === 'string' ? b.titulo.trim().slice(0, 300) : ''
   const notas = typeof b.notas === 'string' ? b.notas.trim().slice(0, 2000) : ''
+  const variantes = variantesDesde(b.variantes, { asin, sku })
+  if (!variantes.ok) return variantes
   return {
     ok: true,
     campos: {
@@ -108,6 +111,7 @@ export function productoDesdeCuerpo(c: unknown): Resultado<CamposDeProducto> {
       acosObjetivoPct: acosObjetivo,
       activo: b.activo !== false,
       notas: notas || null,
+      variantes: variantes.variantes,
     },
   }
 }

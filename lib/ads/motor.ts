@@ -95,6 +95,7 @@ import {
 } from './motor-calculo'
 import { asinDeCampana } from './productos-agrupar'
 import { completarDominio } from './dominio'
+import { asinsPropios } from './variantes'
 import { esAsin, normalizarTexto, palabrasDe, partesDeNombre, type ObjetivosParaReglas, type TipoDePropuesta } from './reglas'
 import { cambiarEstado, leerEstadoDeSegmentacion } from './segmentaciones'
 import { cvrsDeCuenta, leerUmbrales } from './umbrales-cuenta'
@@ -589,6 +590,10 @@ export async function generarPropuestas(cuenta: CuentaParaSincronizar): Promise<
     nuevasDelPlan = d.nuevas
     dominio = { anadidas: d.anadidas, redirigidas: d.redirigidas }
   }
+  // Un ASIN propio (otro producto de la cuenta o una VARIANTE de este: el anuncio sale en la ficha de su hermano) nunca se cosecha a ATAQUE ASIN: sería pujar contra
+  // nosotros mismos. Si no se pueden leer los productos, se sigue sin este filtro (como antes de las variantes)
+  const propios = asinsPropios(await productosDeCuenta(cuenta.id).catch(() => []))
+  nuevasDelPlan = nuevasDelPlan.filter((n) => !(n.tipo === 'promover' && n.esAsin && propios.has(n.termino.trim().toUpperCase())))
 
   // Las NEGATIVAS pendientes que ya no tocan con los términos de ahora (el término vende, o hay una cosecha del mismo término en la misma campaña, pendiente o
   // nueva): se caducan. Si no, se aplicarían con métricas de hasta 14 días y la negativa iría antes que la cosecha
