@@ -101,7 +101,10 @@ export interface AccionPpc {
 
 export interface DesgloseAcciones {
   total: number
+  /** Con `montaje`, solo las optimizaciones; sin él (informes de antes del 11 dic 2026), todas */
   porTipo: Array<{ tipo: TipoAccion; cantidad: number; ejemplos: string[] }>
+  /** Lo que es poner en marcha las campañas nuevas (grupos, anuncios, segmentación, activarlas), aparte de las optimizaciones */
+  montaje?: { total: number; campanas: number; porTipo: Array<{ tipo: TipoAccion; cantidad: number; ejemplos: string[] }> }
   /** Unas cuantas, las últimas de los tipos que más pesan, para enseñar en el informe (todas van en el Excel) */
   muestra: AccionPpc[]
 }
@@ -322,8 +325,7 @@ export function ejemploDeAccion(a: AccionPpc): string {
   return a.objeto
 }
 
-/** PURO. El resumen por tipo y una muestra para el informe (todas las acciones van en el Excel) */
-export function desgloseDe(acciones: readonly AccionPpc[], muestra = 10): DesgloseAcciones {
+const resumenPorTipo = (acciones: readonly AccionPpc[]) => {
   const porTipo = new Map<TipoAccion, { cantidad: number; ejemplos: string[] }>()
   for (const a of acciones) {
     const x = porTipo.get(a.tipo) ?? { cantidad: 0, ejemplos: [] }
@@ -332,17 +334,41 @@ export function desgloseDe(acciones: readonly AccionPpc[], muestra = 10): Desglo
     if (x.ejemplos.length < 3 && !x.ejemplos.includes(ej)) x.ejemplos.push(ej)
     porTipo.set(a.tipo, x)
   }
-  const tipos = ORDEN_ACCIONES.filter((t) => porTipo.has(t)).map((t) => ({ tipo: t, ...porTipo.get(t)! }))
-  // La muestra: de cada tipo que pesa (sin la estructura), las más recientes, repartidas; con antes y después primero porque se entienden solas
-  const utiles = tipos.filter((t) => t.tipo !== 'estructura' && t.tipo !== 'negativa-orden')
+  return ORDEN_ACCIONES.filter((t) => porTipo.has(t)).map((t) => ({ tipo: t, ...porTipo.get(t)! }))
+}
+
+/** La muestra: de cada tipo que pesa (sin la estructura), las más recientes, repartidas; con antes y después primero porque se entienden solas */
+const muestraDe = (acciones: readonly AccionPpc[], cuantas: number): AccionPpc[] => {
+  const utiles = resumenPorTipo(acciones).filter((t) => t.tipo !== 'estructura' && t.tipo !== 'negativa-orden')
   const elegidas: AccionPpc[] = []
-  for (let vuelta = 0; elegidas.length < muestra && vuelta < 10; vuelta++) {
+  for (let vuelta = 0; elegidas.length < cuantas && vuelta < 10; vuelta++) {
     for (const t of utiles) {
       const delTipo = acciones.filter((a) => a.tipo === t.tipo).sort((a, b) => b.fecha.localeCompare(a.fecha) || Number(Boolean(b.antes)) - Number(Boolean(a.antes)))
       const sig = delTipo[vuelta]
-      if (sig && elegidas.length < muestra) elegidas.push(sig)
+      if (sig && elegidas.length < cuantas) elegidas.push(sig)
     }
   }
+  return elegidas
+}
+
+/**
+ * PURO. El resumen por tipo y una muestra para el informe (todas las acciones van en el Excel). Con `esMontaje`, lo que es poner en marcha una campaña nueva
+ * va aparte (11 dic 2026: el mensual de Solter decía «27 optimizaciones» arriba y «Las 260 acciones» abajo) y la muestra enseña primero optimizaciones.
+ */
+export function desgloseDe(acciones: readonly AccionPpc[], muestra = 10, esMontaje?: (i: number) => boolean, campanasNuevas = 0): DesgloseAcciones {
+  if (!esMontaje) {
+    const elegidas = muestraDe(acciones, muestra).sort((a, b) => b.fecha.localeCompare(a.fecha))
+    return { total: acciones.length, porTipo: resumenPorTipo(acciones), muestra: elegidas }
+  }
+  const optim = acciones.filter((_, i) => !esMontaje(i))
+  const montaje = acciones.filter((_, i) => esMontaje(i))
+  const elegidas = muestraDe(optim, muestra)
+  if (elegidas.length < muestra) elegidas.push(...muestraDe(montaje, muestra - elegidas.length))
   elegidas.sort((a, b) => b.fecha.localeCompare(a.fecha))
-  return { total: acciones.length, porTipo: tipos, muestra: elegidas }
+  return {
+    total: acciones.length,
+    porTipo: resumenPorTipo(optim),
+    montaje: montaje.length ? { total: montaje.length, campanas: campanasNuevas, porTipo: resumenPorTipo(montaje) } : undefined,
+    muestra: elegidas,
+  }
 }

@@ -88,6 +88,11 @@ const muchas = [...Array.from({ length: 5 }, (_, i) => clasificarAccion(fila({ a
 const des = desgloseDe(muchas, 3)
 ok('desglose: total, por tipo ordenado y con hasta 3 ejemplos', des.total === 7 && des.porTipo[0].tipo === 'negativa' && des.porTipo[0].cantidad === 5 && des.porTipo[0].ejemplos.length <= 3)
 ok('desglose: la muestra respeta el tope', des.muestra.length <= 3 && des.muestra.length > 0)
+// 11 dic 2026: el montaje de campañas nuevas, aparte de las optimizaciones (el mensual de Solter decía «27 optimizaciones» y luego «Las 260 acciones»)
+const conMontaje = desgloseDe(muchas, 3, (i) => i < 5, 2)
+ok('desglose con montaje: las optimizaciones por un lado y el montaje por otro', conMontaje.total === 7 && conMontaje.porTipo.reduce((s, t) => s + t.cantidad, 0) === 2 && conMontaje.montaje?.total === 5 && conMontaje.montaje.campanas === 2 && conMontaje.montaje.porTipo[0].tipo === 'negativa')
+ok('desglose con montaje: la muestra enseña primero optimizaciones', conMontaje.muestra.length === 3 && conMontaje.muestra.filter((a) => a.tipo !== 'negativa').length === 2)
+ok('desglose sin montaje: como antes', desgloseDe(muchas, 3).montaje === undefined)
 
 /* ---------- tareas de Tareas Clientes en el informe (7 dic 2026) ---------- */
 ok('mismo cliente: igual sin tildes ni mayúsculas', mismoCliente('ShoesF', 'SHOESF') && mismoCliente('Farmacia Garrachón', 'farmacia garrachon'))

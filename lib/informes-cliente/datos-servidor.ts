@@ -556,6 +556,12 @@ export async function informeCliente(
     for (const [sku, t] of Object.entries(catalogo.titulos)) if (t?.titulo) titulosPorSku[sku] = t.titulo
     for (const [sku, u] of Object.entries(catalogo.stock ?? {})) stockPorSku[sku] = Math.max(stockPorSku[sku] ?? 0, Number(u) || 0)
     for (const [sku, inv] of Object.entries(catalogo.inventario ?? {})) if (inv?.ritmo) ritmoPorSku[sku] = Math.max(ritmoPorSku[sku] ?? 0, inv.ritmo)
+    // El día que un SKU gasta en anuncios sin vender, su fila no trae ASIN: se le pone el de sus otras filas (o el del catálogo) para que ese gasto
+    // cuente en su producto y no en una ficha suelta que no sale (Solter, noviembre: 15 € de 203 € llegaban a los productos)
+    const asinDeSku = new Map<string, string>()
+    for (const [sku, t] of Object.entries(catalogo.titulos)) if (t?.asin) asinDeSku.set(sku, t.asin)
+    for (const f of filas) if (f.sku && f.asin) asinDeSku.set(f.sku, f.asin)
+    const asinDe = (f: FilaPanel) => f.asin ?? (f.sku ? asinDeSku.get(f.sku) : undefined) ?? f.sku
     for (const f of filas) {
       const mes = f.dia.slice(0, 7)
       const m = serieMeses.get(mes) ?? { ventas: 0, publicidad: 0 }
@@ -569,7 +575,7 @@ export async function informeCliente(
     totalesAnterior.push(totalizar(ant, ivaEsta, cst))
     for (const f of filas) {
       if (!f.sku || !f.unidades) continue
-      const k = `${f.mkt}|${f.asin ?? f.sku}`
+      const k = `${f.mkt}|${asinDe(f)}`
       const m = unidadesDia.get(k) ?? new Map<string, number>()
       m.set(f.dia, (m.get(f.dia) ?? 0) + f.unidades)
       unidadesDia.set(k, m)
@@ -584,7 +590,7 @@ export async function informeCliente(
     }
     // Producto a producto (por ASIN y mercado)
     for (const f of [...act, ...ant]) {
-      const asin = f.asin ?? f.sku
+      const asin = asinDe(f)
       const k = `${f.mkt}|${asin}`
       const p =
         productos.get(k) ??
@@ -1286,7 +1292,7 @@ export async function informeCliente(
     enfoque,
     reventa,
     modulos,
-    acciones: quiere('acciones') && acciones.length ? desgloseDe(acciones) : null,
+    acciones: quiere('acciones') && acciones.length ? desgloseDe(acciones, 10, (i) => bloqueDe(i) === 'montaje', nuevas.size) : null,
     resenas,
     tipo,
     cliente: c.nombre,

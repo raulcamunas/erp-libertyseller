@@ -601,8 +601,16 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
         </p>
       )
       const top = lista[0]
-      // Solo los que compran en sus búsquedas: una fila con 0 compras y «0,0 %» de conversión no suma
-      const conTrafico = (dos ? propias : lista).filter((p) => p.busquedas && p.busquedas.clics > 0 && p.busquedas.compras > 0).slice(0, mensual ? 8 : 5)
+      // Solo los que compran en sus búsquedas: una fila con 0 compras y «0,0 %» de conversión no suma. Ni los que convierten por debajo del mercado
+      // («0,6 %» junto a «▲ 7,1× la media» se lee como un suspenso: Solter, noviembre 2026)
+      const conTrafico = (dos ? propias : lista)
+        .filter((p) => {
+          const t = p.busquedas
+          if (!t || !(t.clics > 0) || !(t.compras > 0)) return false
+          const mercado = t.clicsMercado > 0 ? t.comprasMercado / t.clicsMercado : null
+          return mercado == null || t.compras / t.clics >= mercado
+        })
+        .slice(0, mensual ? 8 : 5)
       return (
         <Seccion
           key="productos"
@@ -898,13 +906,41 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
     acciones: () => {
       const ac = d.acciones
       if (!ac || !ac.total) return null
+      const mt = ac.montaje
+      const nOptim = mt ? ac.total - mt.total : ac.total
+      const tablaTipos = (filas: typeof ac.porTipo) => (
+        <table className="lsi-tabla">
+          <thead>
+            <tr>
+              <th>Acción</th>
+              <th className="lsi-num">Cantidad</th>
+              <th>Por ejemplo</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.slice(0, 12).map((t) => (
+              <tr key={t.tipo}>
+                <td className="lsi-fuerte">{capital(NOMBRE_ACCION[t.tipo][t.cantidad === 1 ? 0 : 1])}</td>
+                <td className="lsi-num lsi-fuerte">{entero(t.cantidad)}</td>
+                <td className="lsi-prod-sub lsi-ejemplos">{t.ejemplos.slice(0, 2).join(' · ')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )
+      // Con el montaje aparte, el título cuadra con la portada («27 optimizaciones y 56 campañas nuevas»), no «Las 260 acciones»
+      const campanasTxt = mt && mt.campanas > 0 ? `${entero(mt.campanas)} ${mt.campanas === 1 ? 'campaña nueva' : 'campañas nuevas'}` : 'las campañas nuevas'
       return (
         <Seccion
           key="acciones"
           n={sig()}
           kicker="Desglose de acciones"
-          titulo={`Las ${entero(ac.total)} acciones en la publicidad, una a una`}
-          entradilla="Cada cambio aplicado en las campañas durante el periodo, agrupado por tipo. El Excel trae todas, una por fila: fecha, producto, búsqueda, cómo estaba, cómo queda y por qué."
+          titulo={mt ? 'Cada acción en la publicidad, una a una' : `Las ${entero(ac.total)} acciones en la publicidad, una a una`}
+          entradilla={
+            mt
+              ? `${nOptim > 0 ? `Las ${entero(nOptim)} ${nOptim === 1 ? 'optimización' : 'optimizaciones'} del periodo y las` : 'Las'} ${entero(mt.total)} acciones que ha llevado poner en marcha ${mt.campanas > 0 ? `las ${campanasTxt}` : campanasTxt}, agrupadas por tipo. El Excel trae todas, una por fila: fecha, producto, búsqueda, cómo estaba, cómo queda y por qué.`
+              : 'Cada cambio aplicado en las campañas durante el periodo, agrupado por tipo. El Excel trae todas, una por fila: fecha, producto, búsqueda, cómo estaba, cómo queda y por qué.'
+          }
           salto={mensual}
         >
           {excelHref && (
@@ -912,24 +948,20 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
               Descargar las {entero(ac.total)} acciones en Excel
             </a>
           )}
-          <table className="lsi-tabla">
-            <thead>
-              <tr>
-                <th>Acción</th>
-                <th className="lsi-num">Cantidad</th>
-                <th>Por ejemplo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ac.porTipo.slice(0, 12).map((t) => (
-                <tr key={t.tipo}>
-                  <td className="lsi-fuerte">{capital(NOMBRE_ACCION[t.tipo][t.cantidad === 1 ? 0 : 1])}</td>
-                  <td className="lsi-num lsi-fuerte">{entero(t.cantidad)}</td>
-                  <td className="lsi-prod-sub lsi-ejemplos">{t.ejemplos.slice(0, 2).join(' · ')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {mt ? (
+            <>
+              {ac.porTipo.length > 0 && (
+                <>
+                  <h3 className="lsi-h2">{`${entero(nOptim)} ${nOptim === 1 ? 'optimización' : 'optimizaciones'}`}</h3>
+                  {tablaTipos(ac.porTipo)}
+                </>
+              )}
+              <h3 className="lsi-h2">{mt.campanas > 0 ? `La puesta en marcha de las ${campanasTxt}` : 'La puesta en marcha de las campañas nuevas'}</h3>
+              {tablaTipos(mt.porTipo)}
+            </>
+          ) : (
+            tablaTipos(ac.porTipo)
+          )}
           {!semanal && ac.muestra.length > 0 && (
             <>
               <h3 className="lsi-h2">Algunas de las últimas</h3>
@@ -1049,9 +1081,11 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
           <div className="lsi-kpis">
             <Kpi hero etiqueta="Unidades en Amazon" valor={entero(st.vendibles)} nota="listas para vender" />
             {st.deCamino > 0 && <Kpi etiqueta="De camino" valor={entero(st.deCamino)} nota="unidades hacia Amazon" />}
-            <Kpi etiqueta="Referencias vigiladas" valor={entero(st.referencias)} nota="con su ritmo de venta" />
           </div>
+          {/* Sin «Referencias vigiladas»: contaba también las de poco stock que la tabla no enseña (4 arriba y 2 filas debajo, Solter noviembre) */}
           {!semanal && conStock.length > 0 && (
+            <>
+            <h3 className="lsi-h2">Las referencias con más stock</h3>
             <table className="lsi-tabla">
               <thead>
                 <tr>
@@ -1073,6 +1107,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                 ))}
               </tbody>
             </table>
+            </>
           )}
         </Seccion>
       )
