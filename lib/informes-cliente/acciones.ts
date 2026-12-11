@@ -190,6 +190,11 @@ export function motivoParaElCliente(tipo: TipoAccion, motivo: string | null): st
   if (/recorte del mes/i.test(m)) return 'Ajuste para que el mes cierre dentro del presupuesto acordado'
   if (/para que no compita/i.test(m)) return PORQUE['negativa-orden']
   if (/no comparte ninguna palabra|no tiene que ver|no corresponde|irrelevante|otro producto|marca ajena/i.test(m)) return 'Búsqueda que no corresponde al producto'
+  // Las búsquedas que se excluyen al estudiar el producto («Cerebro · Marca competidora»): su porqué, no el de una palabra clave nueva
+  if (/^cerebro/i.test(m) && (tipo === 'negativa' || tipo === 'negativa-producto')) {
+    const porque = Object.entries(EXCLUIDA_DEL_ESTUDIO).find(([clave]) => m.toLowerCase().includes(clave))
+    return porque ? porque[1] : 'Búsqueda que no corresponde al producto'
+  }
   if ((x = /^cerebro: ?([\d.]+) búsquedas al mes/i.exec(m))) return `Palabra clave del estudio de búsquedas del producto: ${x[1]} búsquedas al mes`
   if (/^cerebro/i.test(m)) return PORQUE['keyword-nueva']
   if (/asin grabber/i.test(m)) {
@@ -204,9 +209,27 @@ export function motivoParaElCliente(tipo: TipoAccion, motivo: string | null): st
   if (/brand analytics|desde seo/i.test(m)) return 'Búsqueda con potencial en los datos de búsqueda de Amazon'
   // Sin el «(17.65 % del presupuesto)» del registro: es el reparto interno del presupuesto entre las campañas del arranque y al cliente no le dice nada
   if (/estructura de arranque/i.test(m)) return PORQUE['campana-nueva']
-  if (/cambio a mano|edición a mano|lo cambia una persona/i.test(m)) return 'Ajuste del gestor de la cuenta'
+  if (/cambio a mano|edición a mano|lo cambia una persona/i.test(m)) return AJUSTE_REVISADO
   return PORQUE[tipo]
 }
+
+/** El porqué de las búsquedas que se excluyen al estudiar el producto, como lo apunta el registro («Cerebro · Otra categoría o falso amigo») */
+const EXCLUIDA_DEL_ESTUDIO: Record<string, string> = {
+  'otra categoría': 'Búsqueda de otra categoría: no corresponde al producto',
+  'formato incompatible': 'Busca otro formato del producto',
+  'producto ajeno': 'Búsqueda que no corresponde al producto',
+  'marca competidora': 'Busca otra marca',
+  'aparatos o servicios': 'Busca aparatos o servicios, no este producto',
+  'intención no comercial': 'Búsqueda sin intención de compra',
+  'segmento equivocado': 'Busca otro tipo de producto o de cliente',
+}
+
+/**
+ * Lo que hace una persona del equipo a mano. Sin «gestor de la cuenta» ni «sistema de optimización»: para el cliente lo hacemos
+ * siempre nosotros (Raúl, 11 dic 2026). Los informes guardados antes de ese día traen el texto viejo: `motivoSinGestor` lo cambia al pintarlos.
+ */
+const AJUSTE_REVISADO = 'Ajuste tras revisar la campaña'
+export const motivoSinGestor = (m: string): string => (/gestor de la cuenta/i.test(m) ? AJUSTE_REVISADO : m)
 
 const QUIEN: Record<string, string> = { agente: 'Sistema de optimización', automatico: 'Sistema de optimización', manual: 'Gestor de la cuenta', estructura: 'Montaje de campañas' }
 

@@ -28,7 +28,7 @@ import {
   type BusquedaMercado,
   type FichaTrabajada,
 } from '@/lib/informes-cliente/tipos'
-import { NOMBRE_ACCION } from '@/lib/informes-cliente/acciones'
+import { NOMBRE_ACCION, motivoSinGestor } from '@/lib/informes-cliente/acciones'
 
 const ETIQUETAS: Record<string, { clase: string; explica: string }> = {
   'Búsqueda ganada': { clase: 'gana', explica: 'La cuenta se lleva al menos un tercio de las compras de esa búsqueda.' },
@@ -367,6 +367,8 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
   const b = d.negocio.anterior
   const pa = d.publicidad.actual
   const pb = d.publicidad.anterior
+  // Lo pone el servidor al abrir el informe (no es una cifra congelada): ver lib/informes-cliente/servidor.ts, conLogo
+  const logoCliente = (d as InformeCliente & { logoCliente?: string | null }).logoCliente ?? null
   const mensual = d.tipo === 'mensual'
   const semanal = d.tipo === 'semanal'
   const enfoque: Enfoque = d.enfoque ?? 'marca_propia'
@@ -515,7 +517,6 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
     const col = {
       bsr: tipoTabla === 'propia' && filas.some((p) => p.bsr),
       conv: tipoTabla === 'propia' && filas.some((p) => p.conversion != null),
-      pub: tipoTabla === 'propia' && filas.some((p) => p.acos != null),
       nota: tipoTabla === 'propia' && mensual && filas.some((p) => p.valoracion != null),
       margen: conCostes && tipoTabla === 'reventa' && filas.some((p) => p.margenUnidad != null && p.margenUnidad > 0),
       bb: motor && tipoTabla === 'reventa' && filas.some((p) => p.buybox != null),
@@ -529,7 +530,6 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
             <th className="lsi-num">Uds.</th>
             {col.bsr && <th className="lsi-num" title="Puesto del producto en su categoría de Amazon (cuanto más bajo, mejor)">Ranking</th>}
             {col.conv && <th className="lsi-num">Conversión</th>}
-            {col.pub && <th className="lsi-num" title="Lo invertido en anuncios por cada 100 € que la referencia vende con anuncio">Anuncio / 100 €</th>}
             {col.nota && <th className="lsi-num">Nota</th>}
             {col.margen && <th className="lsi-num">Margen / ud.</th>}
             {col.bb && <th className="lsi-num">Buy Box</th>}
@@ -558,7 +558,6 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                 </td>
               )}
               {col.conv && <td className="lsi-num">{p.conversion != null ? porcentaje(p.conversion) : '—'}</td>}
-              {col.pub && <td className="lsi-num">{p.acos != null ? euros(p.acos * 100, p.acos < 0.1 ? 2 : 0) : '—'}</td>}
               {col.nota && (
                 <td className="lsi-num">
                   {p.valoracion != null ? `${p.valoracion.toFixed(1).replace('.', ',')} ★` : '—'}
@@ -592,9 +591,6 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
       const lista = enfoque === 'reventa' ? reventas.length ? reventas : vendidos : propias.length ? propias : vendidos
       const pieProductos = (
         <p className="lsi-pie">
-          {enfoque !== 'reventa' && (dos ? propias : lista).some((p) => p.acos != null && p.propia !== false)
-            ? '«Anuncio / 100 €»: lo invertido en anuncios por cada 100 € que la referencia vende con anuncio. '
-            : ''}
           {enfoque !== 'marca_propia' && conCostes && vendidos.some((p) => p.margenUnidad != null && p.margenUnidad > 0)
             ? `«Margen / ud.»: lo que deja cada unidad tras el coste del producto, las tarifas de Amazon${conPublicidad ? ', la publicidad' : ''} y el IVA.`
             : ''}
@@ -988,7 +984,7 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
                         <div>{corto(x.objeto, 44)}</div>
                         {x.antes && x.despues ? <div className="lsi-prod-sub">{`${x.antes} → ${x.despues}`}</div> : x.despues ? <div className="lsi-prod-sub">{x.despues}</div> : null}
                       </td>
-                      <td className="lsi-prod-sub">{x.motivo}</td>
+                      <td className="lsi-prod-sub">{motivoSinGestor(x.motivo)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1516,9 +1512,14 @@ export function InformeClienteDoc({ d, excelHref }: { d: InformeCliente; excelHr
             <td>
               {/* ---------------- Cabecera ---------------- */}
               <header className="lsi-cabecera">
-                <div className="lsi-marca">
-                  Liberty <span>Seller</span>
-                </div>
+                {/* Nuestro logo (el de public/logos, blanco y naranja: va sobre la banda oscura), no el nombre escrito con la letra del informe */}
+                <img className="lsi-logo" src="/logos/logo.png" alt="Liberty Seller" width={1024} height={162} />
+                {/* El logo del cliente, si se ha subido en «Portal de clientes» (lib/informes-cliente/servidor.ts, conLogo): en blanco, porque cada logo es de un color */}
+                {logoCliente && (
+                  <div className="lsi-logo-cliente">
+                    <img src={logoCliente} alt={d.cliente} />
+                  </div>
+                )}
                 <div className="lsi-cab-kicker">{TITULO[d.tipo]}</div>
                 <h1 className="lsi-cab-titulo">
                   {d.cliente}
@@ -1622,7 +1623,7 @@ const CSS = `
 .lsi *{box-sizing:border-box}
 .lsi-cabecera{background:#0E0E0E;color:#fff;padding:34px 44px 30px;border-top:4px solid var(--naranja);position:relative;overflow:hidden}
 .lsi-cabecera:after{content:"";position:absolute;right:-120px;top:-120px;width:340px;height:340px;border-radius:50%;background:radial-gradient(circle,rgba(242,98,18,.28),transparent 70%)}
-.lsi-marca{font-family:Sora,Inter,sans-serif;font-weight:700;font-size:19px;letter-spacing:-.01em}.lsi-marca span{color:var(--naranja);font-weight:400}
+.lsi-logo{display:block;height:28px;width:auto;max-width:none}.lsi-logo-cliente{position:absolute;top:26px;right:44px;z-index:1;background:#fff;border-radius:12px;padding:10px 14px;display:flex;align-items:center;justify-content:center;height:68px;max-width:200px;box-sizing:border-box}.lsi-logo-cliente img{display:block;max-height:48px;max-width:172px;width:auto;height:auto;object-fit:contain}.lsi-marca{font-family:Sora,Inter,sans-serif;font-weight:700;font-size:19px;letter-spacing:-.01em}.lsi-marca span{color:var(--naranja);font-weight:400}
 .lsi-cab-kicker{margin-top:30px;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--naranja);font-weight:600}
 .lsi-cab-titulo{font-family:Sora,Inter,sans-serif;font-size:34px;font-weight:700;line-height:1.1;margin:8px 0 0;letter-spacing:-.02em}.lsi-cab-titulo span{display:block;color:var(--naranja);font-weight:600;font-size:22px;margin-top:4px}
 .lsi-cab-periodo{margin-top:10px;color:var(--crema);font-size:13px;opacity:.85}
@@ -1712,6 +1713,6 @@ const CSS = `
 .lsi-frentes{display:grid;gap:10px}.lsi-frente{display:flex;gap:14px;align-items:flex-start;border:1px solid var(--linea);border-radius:14px;padding:12px 14px;break-inside:avoid}.lsi-frente>img,.lsi-frente>.lsi-prod-sin{width:60px;height:60px;object-fit:contain;border-radius:10px;border:1px solid var(--linea);background:#fff;flex-shrink:0}
 .lsi-frente-cuerpo{flex:1;min-width:0}.lsi-frente-cifras{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.lsi-frente-cifras>div{background:var(--soft);border-radius:10px;padding:7px 11px}.lsi-frente-cifras b{display:block;font-family:Sora,Inter,sans-serif;font-size:16px;color:var(--naranja)}.lsi-frente-cifras span{font-size:11px;color:var(--gris)}
 .lsi-firma{margin-top:26px;padding-top:14px;border-top:1px solid var(--linea);font-family:Sora,Inter,sans-serif;font-size:12px;color:var(--gris)}.lsi-firma span{color:var(--naranja)}
-@media (max-width:720px){.lsi-cabecera{padding:26px 20px}.lsi-cuerpo{padding:4px 18px 30px}.lsi-cab-cifras,.lsi-kpis,.lsi-estrella-cifras{grid-template-columns:1fr 1fr}.lsi-estrella{flex-direction:column}.lsi-dos,.lsi-dos-igual,.lsi-trabajo,.lsi-rivales,.lsi-leyenda,.lsi-seo-titulos{grid-template-columns:1fr}.lsi-embudo-fila{grid-template-columns:110px 1fr 54px}.lsi-tabla{display:block;overflow-x:auto}.lsi-cab-titulo{font-size:27px}}
+@media (max-width:720px){.lsi-cabecera{padding:26px 20px}.lsi-logo{height:22px}.lsi-logo-cliente{top:18px;right:20px;height:52px;padding:8px 10px;max-width:130px}.lsi-logo-cliente img{max-height:36px;max-width:110px}.lsi-cuerpo{padding:4px 18px 30px}.lsi-cab-cifras,.lsi-kpis,.lsi-estrella-cifras{grid-template-columns:1fr 1fr}.lsi-estrella{flex-direction:column}.lsi-dos,.lsi-dos-igual,.lsi-trabajo,.lsi-rivales,.lsi-leyenda,.lsi-seo-titulos{grid-template-columns:1fr}.lsi-embudo-fila{grid-template-columns:110px 1fr 54px}.lsi-tabla{display:block;overflow-x:auto}.lsi-cab-titulo{font-size:27px}}
 @media print{.no-imprimir{display:none!important}.lsi-tabla-entera,.lsi-junto{break-inside:avoid}.lsi{box-shadow:none;max-width:none;font-size:12px}.lsi-kicker,.lsi-h1,.lsi-regla,.lsi-entradilla,.lsi-h2{break-after:avoid}.lsi-pie{break-before:avoid}.lsi-cierre{padding-top:18px}.lsi-fin,.lsi-embudo,.lsi-kpis,.lsi-leyenda,.lsi-estrella,.lsi-seo,.lsi-frente,.lsi-precio{break-inside:avoid}.lsi-cabeza-seccion{break-inside:avoid}.lsi-cabeza-seccion::after{content:'';display:block;height:160px;margin-bottom:-160px}.lsi-tabla thead{display:table-header-group}.lsi-cabecera{-webkit-print-color-adjust:exact;print-color-adjust:exact}.lsi *{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{size:A4;margin:0}.lsi-margen{height:12mm}.lsi-fondo{padding:0!important;background:#fff!important;min-height:0!important}}
 `

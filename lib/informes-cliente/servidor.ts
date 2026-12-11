@@ -101,7 +101,38 @@ export async function listarInformes(f: { desde?: string; hasta?: string; client
 export async function leerInforme(id: string): Promise<InformeCompleto | null> {
   const { data, error } = await createServiceClient().from('cuentas_informes').select(COMPLETO).eq('id', id).maybeSingle()
   if (error) throw error
-  return data ? completo(data as Record<string, unknown>) : null
+  return data ? conLogo(completo(data as Record<string, unknown>)) : null
+}
+
+/**
+ * EL LOGO DEL CLIENTE, el que se sube en «Portal de clientes» (portal_accesos.logo_url, 387), de cualquiera de sus usuarios con acceso a sus
+ * informes. null si no hay. Se lee al abrir el informe, no se congela con las cifras: si se cambia el logo, cambia en todos sus informes.
+ */
+export async function logoDelCliente(amazonClientId: string): Promise<string | null> {
+  try {
+    const s = createServiceClient()
+    const { data: accesos, error } = await s.from('informes_accesos').select('user_id').eq('client_id', amazonClientId)
+    if (error || !accesos?.length) return null
+    const { data } = await s
+      .from('portal_accesos')
+      .select('logo_url')
+      .in('user_id', (accesos as Array<{ user_id: string }>).map((a) => a.user_id))
+      .not('logo_url', 'is', null)
+      .order('creado_en', { ascending: false })
+      .limit(1)
+    const url = ((data ?? []) as Array<{ logo_url: string | null }>)[0]?.logo_url ?? null
+    return url && /^https:\/\//.test(url) ? url : null
+  } catch {
+    // Sin la 387 o sin portal: el informe sale con nuestro logo solo
+    return null
+  }
+}
+
+/** El informe nuevo (version 2) con el logo del cliente dentro de sus datos, para que lo pinten la web, el editor, el PDF y «Mis informes» */
+async function conLogo(inf: InformeCompleto): Promise<InformeCompleto> {
+  if (inf.version !== 2) return inf
+  const logo = await logoDelCliente(inf.amazonClientId)
+  return logo ? { ...inf, datos: { ...(inf.datos as InformeCliente), logoCliente: logo } as InformeCliente } : inf
 }
 
 /** Para la página pública /informe/<token>. null si no existe, si no está publicado o si falta la 375 (entonces la página usa lo de antes) */
@@ -113,7 +144,7 @@ export async function informePublicadoPorToken(token: string): Promise<InformeCo
     throw error
   }
   const inf = data ? completo(data as Record<string, unknown>) : null
-  return inf && inf.estado === 'publicado' ? inf : null
+  return inf && inf.estado === 'publicado' ? conLogo(inf) : null
 }
 
 export const urlDelInforme = (token: string) => `${urlBaseApp()}/informe/${token}`

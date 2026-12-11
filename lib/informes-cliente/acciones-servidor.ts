@@ -1,8 +1,7 @@
 import 'server-only'
-import * as XLSX from 'xlsx'
 import { createServiceClient } from '@/lib/supabase/service'
 import { cuentasDeCliente } from '@/lib/ads/cuenta'
-import { NOMBRE_ACCION, clasificarAccion, desgloseDe, type AccionPpc, type FilaDelRegistro, type TipoAccion } from './acciones'
+import { clasificarAccion, type AccionPpc, type FilaDelRegistro, type TipoAccion } from './acciones'
 
 /**
  * LAS ACCIONES DE PUBLICIDAD DE UN PERIODO, del registro de cambios (ads_cambios_log, solo lo aplicado). SOLO SERVIDOR, solo lectura.
@@ -90,36 +89,6 @@ export async function leerAcciones(perfiles: ReadonlyArray<{ id: string; pais: s
   })
   return { acciones, campanas, campanaDe, exclusiones }
 }
-
-/** El Excel con todas las acciones: una hoja de resumen y otra con una fila por acción */
-export function excelDeAcciones(e: { cliente: string; periodo: string; acciones: readonly AccionPpc[] }): Buffer {
-  const d = desgloseDe(e.acciones)
-  const wb = XLSX.utils.book_new()
-  const resumen: Array<Array<string | number>> = [
-    [`Acciones de publicidad · ${e.cliente}`],
-    [e.periodo],
-    [],
-    ['Tipo de acción', 'Cantidad'],
-    ...d.porTipo.map((t) => [capital(NOMBRE_ACCION[t.tipo][1]), t.cantidad]),
-    [],
-    ['Total', d.total],
-  ]
-  const h1 = XLSX.utils.aoa_to_sheet(resumen)
-  h1['!cols'] = [{ wch: 46 }, { wch: 12 }]
-  XLSX.utils.book_append_sheet(wb, h1, 'Resumen')
-
-  const cabecera = ['Fecha', 'País', 'Producto', 'Tipo de campaña', 'Acción', 'Sobre qué', 'Antes', 'Después', 'Motivo', 'Quién']
-  const filas = [...e.acciones]
-    .sort((a, b) => a.fecha.localeCompare(b.fecha))
-    .map((a) => [a.fecha.split('-').reverse().join('/'), a.pais ?? '', a.producto, a.campana, capital(NOMBRE_ACCION[a.tipo][0]), a.objeto, a.antes ?? '', a.despues ?? '', a.motivo, a.quien])
-  const h2 = XLSX.utils.aoa_to_sheet([cabecera, ...filas])
-  h2['!cols'] = [{ wch: 11 }, { wch: 5 }, { wch: 34 }, { wch: 28 }, { wch: 30 }, { wch: 40 }, { wch: 14 }, { wch: 24 }, { wch: 70 }, { wch: 22 }]
-  h2['!autofilter'] = { ref: `A1:J${filas.length + 1}` }
-  XLSX.utils.book_append_sheet(wb, h2, 'Acciones')
-  return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer
-}
-
-const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 
 /** El nombre del fichero: «acciones-publicidad-opinas-2026-11.xlsx» */
 export function nombreDelExcel(cliente: string, desde: string, hasta: string): string {

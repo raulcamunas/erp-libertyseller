@@ -1,6 +1,7 @@
 import 'server-only'
 import { NextResponse } from 'next/server'
-import { excelDeAcciones, leerAcciones, nombreDelExcel, perfilesDelCliente } from './acciones-servidor'
+import { excelDeAcciones } from './acciones-excel'
+import { leerAcciones, nombreDelExcel, perfilesDelCliente } from './acciones-servidor'
 import type { InformeCompleto } from './servidor'
 import { periodoEnTexto } from './tipos'
 
@@ -8,7 +9,7 @@ import { periodoEnTexto } from './tipos'
 export async function respuestaExcelDeAcciones(inf: InformeCompleto): Promise<NextResponse> {
   const { acciones } = await leerAcciones(await perfilesDelCliente(inf.amazonClientId), inf.desde, inf.hasta)
   const buf = excelDeAcciones({ cliente: inf.cliente, periodo: `Acciones aplicadas ${periodoEnTexto(inf.desde, inf.hasta)}`, acciones })
-  return new NextResponse(new Uint8Array(buf), {
+  return new NextResponse(Buffer.from(buf), {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${nombreDelExcel(inf.cliente, inf.desde, inf.hasta)}"`,
