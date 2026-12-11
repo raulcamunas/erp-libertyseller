@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Coins, LifeBuoy } from 'lucide-react'
 import { toast } from 'sonner'
 import { COMPRA_MAX, COMPRA_MIN, ESTACA_POR_DEFECTO, ESTACAS, idCartaF, miles, MONTONES_PRACTICA, type CartaF, type VistaPoker } from '@/lib/juegos/poker'
-import { RESCATE } from '@/lib/juegos/catalogo'
+import { RESCATE, UMBRAL_DE_RESCATE } from '@/lib/juegos/catalogo'
 import { NumeroAnimado, useAncho } from './efectos'
 import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
 import { useApaisado } from './pantalla'
@@ -97,19 +97,20 @@ function ReglasDelPoker() {
 /** Contra la máquina: con qué montón de práctica empiezas la sesión y en qué mesa */
 function EmpezarPractica({ nueva, enviando }: { nueva: (opciones?: Record<string, unknown>) => void; enviando: boolean }) {
   const [monton, setMonton] = useState(MONTONES_PRACTICA[0])
+  const ap = useApaisado()
   return (
-    <div className="flex flex-col items-center gap-3">
-      <div className="text-xs text-white/70">¿Con cuántas fichas de práctica empiezas?</div>
-      <div className="grid w-full max-w-[360px] grid-cols-4 gap-1.5">
+    <div className={`flex flex-col items-center ${ap.si ? 'gap-1.5' : 'gap-3'}`}>
+      <div className={`${ap.si ? 'text-[11px]' : 'text-xs'} text-white/70`}>¿Con cuántas fichas de práctica empiezas?</div>
+      <div className={`grid w-full grid-cols-4 ${ap.si ? 'max-w-[320px] gap-1' : 'max-w-[360px] gap-1.5'}`}>
         {MONTONES_PRACTICA.map((m) => (
           <button
             key={m}
             type="button"
             onClick={() => setMonton(m)}
-            className={`flex flex-col items-center justify-end gap-1 rounded-xl px-1 pb-1.5 pt-2 transition ${monton === m ? 'bg-white text-black shadow-lg' : 'bg-black/25 text-white hover:bg-black/40'}`}
+            className={`flex items-center justify-center gap-1 rounded-xl px-1 transition ${ap.si ? 'flex-row py-1' : 'flex-col justify-end pb-1.5 pt-2'} ${monton === m ? 'bg-white text-black shadow-lg' : 'bg-black/25 text-white hover:bg-black/40'}`}
           >
-            <div className="flex h-[40px] items-end">
-              <MontonDeFichas n={m} tam={13} />
+            <div className={`flex items-end ${ap.si ? 'h-[22px]' : 'h-[40px]'}`}>
+              <MontonDeFichas n={m} tam={ap.si ? 9 : 13} max={ap.si ? 2 : 4} />
             </div>
             <span className="text-[11px] font-bold tabular-nums">{m >= 1_000_000 ? '1 millón' : miles(m)}</span>
           </button>
@@ -122,6 +123,8 @@ function EmpezarPractica({ nueva, enviando }: { nueva: (opciones?: Record<string
 
 function ElegirCiegas({ onElegir, enviando, banca, boton }: { onElegir: (estaca: number) => void; enviando: boolean; banca: number; boton: string }) {
   const [estaca, setEstaca] = useState(ESTACA_POR_DEFECTO)
+  // En el móvil tumbado, más compacto: que el botón de abrir quepa sin tener que deslizar
+  const ap = useApaisado()
   // Si con la banca (o el montón) no llega para la mesa elegida, la más alta que sí
   useEffect(() => {
     setEstaca((e) => {
@@ -131,11 +134,11 @@ function ElegirCiegas({ onElegir, enviando, banca, boton }: { onElegir: (estaca:
     })
   }, [banca])
   return (
-    <div className="flex flex-col items-center gap-3">
-      <div className="text-xs text-white/70">
+    <div className={`flex flex-col items-center ${ap.si ? 'gap-1.5' : 'gap-3'}`}>
+      <div className={`${ap.si ? 'text-[11px]' : 'text-xs'} text-white/70`}>
         Tu banca: <b className="tabular-nums text-white">{miles(banca)}</b> fichas · elige las ciegas
       </div>
-      <div className="flex flex-wrap justify-center gap-2">
+      <div className={`flex flex-wrap justify-center ${ap.si ? 'max-w-[420px] gap-1' : 'gap-2'}`}>
         {ESTACAS.map(([pq, gr], i) => {
           const llega = banca >= gr * COMPRA_MIN
           return (
@@ -144,23 +147,31 @@ function ElegirCiegas({ onElegir, enviando, banca, boton }: { onElegir: (estaca:
               type="button"
               onClick={() => setEstaca(i)}
               disabled={!llega}
-              className={`flex flex-col items-center rounded-xl px-3 py-2 text-sm transition disabled:opacity-35 ${estaca === i ? 'bg-white text-black shadow-lg' : 'bg-black/25 text-white hover:bg-black/40'}`}
+              title={`Te sientas con ${miles(gr * COMPRA_MIN)}–${miles(gr * COMPRA_MAX)}`}
+              className={`flex flex-col items-center transition disabled:opacity-35 ${ap.si ? 'rounded-lg px-2 py-1 text-xs' : 'rounded-xl px-3 py-2 text-sm'} ${estaca === i ? 'bg-white text-black shadow-lg' : 'bg-black/25 text-white hover:bg-black/40'}`}
             >
               <span className="font-semibold tabular-nums">
                 {pq}/{gr}
               </span>
-              <span className={`text-[10px] tabular-nums ${estaca === i ? 'text-black/60' : 'text-white/55'}`}>
-                {miles(gr * COMPRA_MIN)}–{miles(gr * COMPRA_MAX)}
-              </span>
+              {!ap.si && (
+                <span className={`text-[10px] tabular-nums ${estaca === i ? 'text-black/60' : 'text-white/55'}`}>
+                  {miles(gr * COMPRA_MIN)}–{miles(gr * COMPRA_MAX)}
+                </span>
+              )}
             </button>
           )
         })}
       </div>
+      {ap.si && (
+        <div className="text-[10px] tabular-nums text-white/55">
+          Te sientas con {miles(ESTACAS[estaca][1] * COMPRA_MIN)}–{miles(ESTACAS[estaca][1] * COMPRA_MAX)}
+        </div>
+      )}
       <button
         type="button"
         disabled={enviando}
         onClick={() => onElegir(estaca)}
-        className="rounded-xl bg-[var(--ls-acc)] px-6 py-2.5 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
+        className={`rounded-xl bg-[var(--ls-acc)] font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50 ${ap.si ? 'px-5 py-2 text-sm' : 'px-6 py-2.5 text-sm'}`}
       >
         {boton}
       </button>
@@ -400,6 +411,8 @@ function ElegirCantidad({
         </span>
         {practica ? (
           <span className="text-xs text-white/65">Son fichas de práctica: empieza otra sesión con un montón más grande.</span>
+        ) : banca >= UMBRAL_DE_RESCATE ? (
+          <span className="text-xs text-white/65">Elige unas ciegas más bajas para sentarte con lo que tienes.</span>
         ) : (
           <div className="flex flex-wrap justify-center gap-2">
             <button

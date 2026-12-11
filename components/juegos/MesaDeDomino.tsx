@@ -124,7 +124,13 @@ export function FichaDeDomino({
       width={ancho}
       height={alto}
       viewBox={vertical ? '0 0 100 200' : '0 0 200 100'}
-      style={{ display: 'block', filter: `drop-shadow(0 ${unidad > 24 ? 4 : 2}px ${unidad > 24 ? 6 : 3}px rgba(0,0,0,.4))${luz ? ` drop-shadow(0 0 6px ${luz})` : ''}`, opacity: apagada ? 0.5 : 1 }}
+      // Sombra con box-shadow y esquinas redondeadas (no `filter`: con muchas fichas moviéndose, en el móvil, los filtros pesan)
+      style={{
+        display: 'block',
+        borderRadius: Math.round(unidad * 0.15),
+        boxShadow: `0 ${unidad > 24 ? 4 : 2}px ${unidad > 24 ? 6 : 3}px rgba(0,0,0,.4)${luz ? `, 0 0 6px 1px ${luz}` : ''}`,
+        opacity: apagada ? 0.5 : 1,
+      }}
       aria-label={bocaAbajo ? 'Ficha' : `${a}-${b}`}
     >
       <defs>

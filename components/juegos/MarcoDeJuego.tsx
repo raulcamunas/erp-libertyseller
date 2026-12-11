@@ -439,7 +439,7 @@ export function MarcoDeJuego<V>({
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    className="absolute bottom-0 left-[46px] right-0 top-0 z-30 grid place-items-center bg-black/60 p-3 backdrop-blur-[2px]"
+                    className="absolute bottom-0 left-[46px] right-0 top-0 z-30 grid place-items-center bg-black/70 p-3"
                   >
                     {(yoGano || subo) && <Celebracion tipo={aspecto.mio.celebracion} />}
                     <motion.div
@@ -634,7 +634,7 @@ export function MarcoDeJuego<V>({
 
           <AnimatePresence>
             {hayFinal && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-30 grid place-items-center bg-black/60 p-3 backdrop-blur-[2px]">
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-30 grid place-items-center bg-black/70 p-3">
                 {(yoGano || subo) && <Celebracion tipo={aspecto.mio.celebracion} />}
                 <motion.div
                   initial={{ scale: 0.85, y: 20 }}
