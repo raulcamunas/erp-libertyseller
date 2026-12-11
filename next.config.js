@@ -7,6 +7,16 @@ const nextConfig = {
   },
 
   /**
+   * EN EL SERVIDOR NO SE VUELVEN A COMPROBAR LOS TIPOS (Raúl, 11 dic 2026: los despliegues tardaban 15-21 min).
+   *
+   * Los tipos se comprueban antes de cada push (`tsc --noEmit` + `next build` en una copia limpia), así que repetirlo en el build de Easypanel eran minutos de
+   * CPU de un servidor pequeño y compartido. Solo se salta con SALTAR_TIPOS=1, que pone el Dockerfile: un `next build` en local sigue comprobándolos.
+   */
+  typescript: {
+    ignoreBuildErrors: process.env.SALTAR_TIPOS === '1',
+  },
+
+  /**
    * NO ANUNCIAR CON QUÉ ESTÁ HECHO EL ERP.
    *
    * Antes toda respuesta llevaba `X-Powered-By: Next.js` (comprobado con

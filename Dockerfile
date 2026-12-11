@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM node:20-alpine
 
 WORKDIR /app
@@ -22,8 +23,14 @@ COPY . .
 ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL
 ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
 
-# Construir la aplicación
-RUN npm run build
+# Construir la aplicación.
+#
+# Dos cosas para que el despliegue no tarde 15-21 min (Raúl, 11 dic 2026):
+#   - La caché de compilación de Next (.next/cache) se guarda ENTRE despliegues con una caché de BuildKit: lo que no ha cambiado no se recompila. No entra en la
+#     imagen (en marcha Next crea la suya si la necesita).
+#   - SALTAR_TIPOS=1: los tipos ya se comprueban antes de cada push (next.config.js).
+# Si el Docker de Easypanel no tuviera BuildKit, el build falla al leer «--mount» y producción sigue con la versión anterior: se quita la opción y listo.
+RUN --mount=type=cache,target=/app/.next/cache SALTAR_TIPOS=1 npm run build
 
 # Configurar scripts del entrypoint y cron
 RUN chmod +x /app/docker-entrypoint.sh /app/scripts/supabase-ping.sh /app/scripts/google-calendar-sync.sh /app/scripts/amazon-sync.sh /app/scripts/amazon-jobs.sh /app/scripts/entrais-precios.sh /app/scripts/pcc-precios.sh
