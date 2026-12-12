@@ -1604,15 +1604,21 @@ function Destellos({ d }: { d: { k: number; t: Destello } | null }) {
       )}
       {d?.t === 'fetida' && (
         <motion.div key={d.k} className="pointer-events-none absolute inset-0 z-[37] overflow-hidden" initial={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.4 } }}>
+          {/* Cada nube va en una franja del ancho de la mesa que se desplaza con transform (el % de x es del ancho de la franja): sin `left` ni `blur`, que en el móvil se repintan en cada fotograma */}
           {Array.from({ length: 9 }, (_, i) => (
             <motion.div
               key={i}
-              className="absolute rounded-full bg-lime-400/40 blur-xl"
-              style={{ width: 120 + (i % 3) * 50, height: 90 + (i % 2) * 40, top: `${8 + ((i * 37) % 80)}%` }}
-              initial={{ x: '-30%', left: `${-20 + (i % 4) * 8}%`, opacity: 0 }}
-              animate={{ left: `${60 + (i % 3) * 15}%`, opacity: [0, 0.9, 0] }}
+              className="absolute inset-x-0"
+              style={{ top: `${8 + ((i * 37) % 80)}%`, willChange: 'transform, opacity' }}
+              initial={{ x: `${-20 + (i % 4) * 8}%`, opacity: 0 }}
+              animate={{ x: `${60 + (i % 3) * 15}%`, opacity: [0, 0.9, 0] }}
               transition={{ duration: 1.8, delay: i * 0.06, ease: 'easeOut' }}
-            />
+            >
+              <div
+                className="rounded-full"
+                style={{ transform: 'translateX(-30%)', width: 150 + (i % 3) * 60, height: 110 + (i % 2) * 50, background: 'radial-gradient(closest-side, rgba(163,230,53,.5), rgba(163,230,53,.28) 55%, rgba(163,230,53,0))' }}
+              />
+            </motion.div>
           ))}
         </motion.div>
       )}
@@ -1625,7 +1631,7 @@ function Remolino() {
   return (
     <motion.div
       className="pointer-events-none absolute -inset-4 rounded-full"
-      style={{ background: 'conic-gradient(from 0deg, rgba(56,189,248,.0), rgba(56,189,248,.75), rgba(224,242,254,.9), rgba(56,189,248,.0) 70%)', filter: 'blur(1px)' }}
+      style={{ background: 'conic-gradient(from 0deg, rgba(56,189,248,.0), rgba(56,189,248,.75), rgba(224,242,254,.9), rgba(56,189,248,.0) 70%)' }}
       initial={{ scale: 1.6, rotate: 0, opacity: 0 }}
       animate={{ scale: [1.6, 1, 0.1], rotate: 900, opacity: [0, 1, 0] }}
       exit={{ opacity: 0 }}
