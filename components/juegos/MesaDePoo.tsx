@@ -1133,8 +1133,8 @@ function Peste({ texto }: { texto: string }) {
       {[0, 1, 2].map((i) => (
         <motion.span
           key={i}
-          className="absolute h-2.5 w-2.5 rounded-full bg-lime-300/60 blur-[1px]"
-          style={{ left: 4 + i * 10, top: -4 }}
+          className="absolute h-3 w-3 rounded-full"
+          style={{ left: 4 + i * 10, top: -4, background: 'radial-gradient(closest-side, rgba(190,242,100,.7), rgba(190,242,100,0))' }}
           animate={{ y: [0, -9, -16], opacity: [0, 0.9, 0], scale: [0.6, 1.1, 1.5] }}
           transition={{ repeat: Infinity, duration: 1.8, delay: i * 0.55 }}
         />

@@ -731,7 +731,8 @@ function SubidaDeNivel({ antes, despues }: { antes: number; despues: number }) {
     >
       <motion.span
         aria-hidden
-        className="absolute inset-y-0 w-1/3 bg-white/40 blur-md"
+        className="absolute inset-y-0 w-1/3"
+        style={{ background: 'linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.45), rgba(255,255,255,0))' }}
         initial={{ x: '-150%' }}
         animate={{ x: '400%' }}
         transition={{ delay: 1.1, duration: 1.1, ease: 'easeInOut' }}

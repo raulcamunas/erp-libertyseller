@@ -173,17 +173,20 @@ export function SalaDeJuegos() {
                     </div>
                     <div className="relative mt-1 h-2 overflow-hidden rounded-full bg-white/10">
                       <motion.div
-                        className="h-full rounded-full bg-gradient-to-r from-[#F26212] to-[#FACC15]"
+                        className="relative h-full overflow-hidden rounded-full bg-gradient-to-r from-[#F26212] to-[#FACC15]"
                         initial={{ width: 0 }}
                         animate={{ width: `${Math.round(nivel.avance * 100)}%` }}
                         transition={{ duration: 0.9, ease: 'easeOut' }}
-                      />
-                      <motion.span
-                        aria-hidden
-                        className="absolute inset-y-0 w-10 bg-white/30 blur-sm"
-                        animate={{ x: ['-40px', '260px'] }}
-                        transition={{ repeat: Infinity, duration: 2.8, repeatDelay: 2.5, ease: 'easeInOut' }}
-                      />
+                      >
+                        {/* El brillo pasa solo por lo que llevas de nivel, no por la parte vacía */}
+                        <motion.span
+                          aria-hidden
+                          className="absolute inset-y-0 left-0 w-10"
+                          style={{ background: 'linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.5), rgba(255,255,255,0))' }}
+                          animate={{ x: ['-40px', '260px'] }}
+                          transition={{ repeat: Infinity, duration: 2.8, repeatDelay: 2.5, ease: 'easeInOut' }}
+                        />
+                      </motion.div>
                     </div>
                   </div>
                 )}
