@@ -26,23 +26,30 @@ export function PiezaDeAjedrez({ p, tam }: { p: string; tam: number }) {
   const relleno = blanca ? '#FBF8F1' : '#2A2522'
   const trazo = blanca ? '#2B2B2B' : '#0B0908'
   const detalle = blanca ? '#2B2B2B' : '#E9E2D4'
+  // La silueta, dos veces: debajo, oscura y algo desplazada, hace de sombra (sin `filter`, que en el móvil se repinta caro al arrastrar)
+  const silueta = (fill: string, stroke: string, ancho: number) => (
+    <g fill={fill} stroke={stroke} strokeWidth={ancho} strokeLinejoin="round">
+      <path d={BASE} />
+      {CUELLO[T] && <path d={CUELLO[T]} />}
+      <path d={CUERPO[T]} />
+      {T === 'Q' &&
+        [
+          [11.3, 15.3],
+          [17.8, 12.2],
+          [22.5, 10],
+          [27.2, 12.2],
+          [33.7, 15.3],
+        ].map(([x, y]) => <circle key={x} cx={x} cy={y - 1.3} r={2} />)}
+      {T === 'K' && <path d="M21.3 4.5h2.4v2.8h2.8v2.4h-2.8v6h-2.4v-6h-2.8V7.3h2.8z" />}
+      {T === 'B' && <circle cx={22.5} cy={6.6} r={1.9} />}
+    </g>
+  )
   return (
-    <svg width={tam} height={tam} viewBox="0 0 45 45" aria-label={p} style={{ display: 'block', filter: `drop-shadow(0 ${tam * 0.03}px ${tam * 0.04}px rgba(0,0,0,.45))` }}>
-      <g fill={relleno} stroke={trazo} strokeWidth={1.5} strokeLinejoin="round">
-        <path d={BASE} />
-        {CUELLO[T] && <path d={CUELLO[T]} />}
-        <path d={CUERPO[T]} />
-        {T === 'Q' &&
-          [
-            [11.3, 15.3],
-            [17.8, 12.2],
-            [22.5, 10],
-            [27.2, 12.2],
-            [33.7, 15.3],
-          ].map(([x, y]) => <circle key={x} cx={x} cy={y - 1.3} r={2} />)}
-        {T === 'K' && <path d="M21.3 4.5h2.4v2.8h2.8v2.4h-2.8v6h-2.4v-6h-2.8V7.3h2.8z" />}
-        {T === 'B' && <circle cx={22.5} cy={6.6} r={1.9} />}
+    <svg width={tam} height={tam} viewBox="0 0 45 45" aria-label={p} style={{ display: 'block', overflow: 'visible' }}>
+      <g transform="translate(0 1.4)" opacity={0.28}>
+        {silueta('#000', '#000', 2.8)}
       </g>
+      {silueta(relleno, trazo, 1.5)}
       {T === 'B' && <path d="M24.2 14.2l-3.6 4.4" stroke={detalle} strokeWidth={1.4} strokeLinecap="round" />}
       {T === 'B' && <path d="M17.3 27.6h10.4" stroke={detalle} strokeWidth={1.2} />}
       {T === 'N' && <circle cx={20.4} cy={15.6} r={1.15} fill={detalle} />}
