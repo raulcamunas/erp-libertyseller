@@ -49,6 +49,18 @@ function mejorPor<T>(xs: readonly T[], nota: (x: T) => number): T {
 /** Por dificultad */
 const segun = <T>(d: Dificultad, v: Record<Dificultad, T>): T => v[d]
 
+/**
+ * CUÁNTO «PIENSA» EN SU TURNO (Raúl, 12 dic 2026: «cuando juegas con la IA va muy rápido todo, en todos los juegos»). Antes contestaba entre
+ * medio segundo y segundo y medio, casi encima de la animación de tu jugada (en el ajedrez difícil, en 0,15 s más la búsqueda). Ahora tarda lo
+ * que una persona: 1,5-3 s, menos cuando solo tiene una salida (`solo`), y alguna vez (`rato`, la probabilidad) se lo piensa un poco más. Lo que
+ * es una carrera no cambia: cantar ¡Pumba!, pillar al otro sin cantar y el ¡Ocupado! dentro de su ventana, donde la rapidez es parte del juego.
+ */
+function pensar(azar: Azar, [a, b]: readonly [number, number], op: { solo?: boolean; rato?: number } = {}): number {
+  if (op.solo) return entre(azar, 900, 1400)
+  const t = entre(azar, a, b)
+  return op.rato && azar() < op.rato ? t + entre(azar, 900, 1800) : t
+}
+
 // ─── Brisca ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Lo que cuesta gastar una carta (aparte de sus puntos): un triunfo vale más guardado */
@@ -182,7 +194,7 @@ export function jugadaBrisca(p: B.Partida, yo: Jugador, d: Dificultad, azar: Aza
 
 const cerebroBrisca: Cerebro<B.Partida> = (p, yo, d, azar) => {
   if (p.terminada || p.mesa.length >= 2 || p.turno !== yo) return null
-  return { enMs: entre(azar, 750, 1500), jugada: () => jugadaBrisca(p, yo, d, azar) }
+  return { enMs: pensar(azar, [1500, 2700], { solo: p.manos[yo].length === 1, rato: 0.1 }), jugada: () => jugadaBrisca(p, yo, d, azar) }
 }
 
 // ─── Pumba ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -241,7 +253,8 @@ const cerebroPumba: Cerebro<PU.Pumba> = (p, yo, d, azar) => {
     return { enMs: entre(azar, a, b), jugada: () => ({ accion: 'pumba' }) }
   }
   if (v.turno !== yo) return null
-  return { enMs: entre(azar, 800, 1500), jugada: () => jugadaPumba(p, yo, d, azar) }
+  // La que acaba de robar sale antes (ya la está mirando); sin nada que echar, roba o pasa sin pensarlo mucho
+  return { enMs: v.robada ? entre(azar, 900, 1500) : pensar(azar, [1400, 2500], { solo: !v.jugables.length }), jugada: () => jugadaPumba(p, yo, d, azar) }
 }
 
 // ─── Dominó ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -282,7 +295,9 @@ export function jugadaDomino(p: D.Domino, yo: Jugador, d: Dificultad, azar: Azar
 
 const cerebroDomino: Cerebro<D.Domino> = (p, yo, d, azar) => {
   if (p.resultado || p.terminada || p.turno !== yo) return null
-  return { enMs: entre(azar, 700, 1300), jugada: () => jugadaDomino(p, yo, d, azar) }
+  // Con una ficha que poner (o ninguna: roba o pasa), sin pensarlo mucho
+  const opciones = Object.values(D.vistaDomino(p, yo).jugables).reduce((n, lados) => n + lados.length, 0)
+  return { enMs: pensar(azar, [1400, 2600], { solo: opciones <= 1 }), jugada: () => jugadaDomino(p, yo, d, azar) }
 }
 
 // ─── Damas ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -367,7 +382,9 @@ export function jugadaDamas(p: DA.Damas, yo: Jugador, d: Dificultad, azar: Azar)
 
 const cerebroDamas: Cerebro<DA.Damas> = (p, yo, d, azar) => {
   if (p.final || DA.jugadorConTurno(p) !== yo) return null
-  return { enMs: entre(azar, 500, 1000), jugada: () => jugadaDamas(p, yo, d, azar) }
+  // A esto se le suma lo que busca al jugar (hasta 0,2 / 0,4 / 0,85 s): en total, 1,6-2,8 s. Si está obligado (comer con la única que puede), menos
+  const [a, b] = segun(d, { facil: [1400, 2600], normal: [1200, 2400], dificil: [800, 2000] } as const)
+  return { enMs: pensar(azar, [a, b], { solo: DA.movimientos(p.tablero, p.turnoBlancas).length === 1, rato: 0.08 }), jugada: () => jugadaDamas(p, yo, d, azar) }
 }
 
 // ─── Ajedrez ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -493,7 +510,10 @@ export function jugadaAjedrez(p: AJ.Ajedrez, yo: Jugador, d: Dificultad, azar: A
 
 const cerebroAjedrez: Cerebro<AJ.Ajedrez> = (p, yo, d, azar) => {
   if (p.final || AJ.jugadorConTurno(p) !== yo) return null
-  return { enMs: entre(azar, d === 'dificil' ? 150 : 450, d === 'dificil' ? 400 : 900), jugada: () => jugadaAjedrez(p, yo, d, azar) }
+  // A esto se le suma lo que busca al jugar (0,15 / 0,45 / 1,2 s): en total, 1,4-2,6 / 1,8-3,2 / 2,2-3,6 s, y en el medio juego a veces más
+  const [a, b] = segun(d, { facil: [1250, 2450], normal: [1350, 2750], dificil: [1000, 2400] } as const)
+  const rato = p.historial.length > 8 ? segun(d, { facil: 0.05, normal: 0.12, dificil: 0.18 }) : 0
+  return { enMs: pensar(azar, [a, b], { solo: AJ.legales(p.pos).length === 1, rato }), jugada: () => jugadaAjedrez(p, yo, d, azar) }
 }
 
 // ─── Póker ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -573,13 +593,13 @@ const cerebroPoker: Cerebro<PK.Poker> = (p, yo, d, azar) => {
   // Se sienta en cuanto lo hace el otro, con lo mismo que él
   if (!p.sentado[yo] && p.sentado[o]) {
     const cantidad = Math.min(PK.compraMaxima(p), Math.max(PK.compraMinima(p), p.compras[o] || PK.compraMinima(p) * 5))
-    return { enMs: entre(azar, 900, 1600), jugada: () => ({ accion: 'sentarse', cantidad }) }
+    return { enMs: entre(azar, 1200, 2000), jugada: () => ({ accion: 'sentarse', cantidad }) }
   }
   const enMano = p.fase !== 'espera' && p.fase !== 'fin'
   // Sin fichas: se levanta y la sesión acaba (le has ganado)
-  if (p.sentado[yo] && p.fichas[yo] === 0 && !enMano && PK.turnoDelPoker(p) === yo) return { enMs: entre(azar, 1600, 2400), jugada: () => ({ accion: 'levantarse' }) }
+  if (p.sentado[yo] && p.fichas[yo] === 0 && !enMano && PK.turnoDelPoker(p) === yo) return { enMs: entre(azar, 1800, 2600), jugada: () => ({ accion: 'levantarse' }) }
   if (!PK.opcionesDe(p, yo)) return null
-  return { enMs: entre(azar, 1000, 2300), jugada: () => jugadaPoker(p, yo, d, azar) }
+  return { enMs: pensar(azar, [1500, 3000], { rato: 0.12 }), jugada: () => jugadaPoker(p, yo, d, azar) }
 }
 
 // ─── Poo Fighters ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -782,8 +802,12 @@ const cerebroPoo: Cerebro<PO.Poo> = (p, yo, d, azar) => {
   if (enVentana && f.j === yo) return null
   const jugada = jugadaPoo(p, yo, d, azar)
   if (!jugada) return null
-  const [a, b] = enVentana ? segun(d, { facil: [1300, 2100], normal: [800, 1700], dificil: [450, 1000] }) : f.t === 'aire' ? [700, 1500] : [800, 1700]
-  return { enMs: entre(azar, a, b), jugada: () => jugadaPoo(p, yo, d, azar) ?? jugada }
+  // En la ventana, a tiempo (es una carrera: no cambia); si le piden algo, contesta en un momento; en su turno, se lo piensa
+  if (enVentana) {
+    const [a, b] = segun(d, { facil: [1300, 2100], normal: [800, 1700], dificil: [450, 1000] })
+    return { enMs: entre(azar, a, b), jugada: () => jugadaPoo(p, yo, d, azar) ?? jugada }
+  }
+  return { enMs: f.t === 'aire' ? entre(azar, 1100, 2000) : pensar(azar, [1500, 2700], { rato: 0.1 }), jugada: () => jugadaPoo(p, yo, d, azar) ?? jugada }
 }
 
 // ─── Para la mesa ───────────────────────────────────────────────────────────────────────────────────────────────────
