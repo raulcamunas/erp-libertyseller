@@ -231,7 +231,9 @@ function Tablero({
                   <motion.div
                     onPointerDown={(ev) => arr.empezar(i, ev)}
                     className="touch-none"
-                    style={arr.agarrada === i ? { x: arr.x, y: arr.y, scale: 1.14, pointerEvents: 'none' } : { cursor: meToca && movibles.has(i) ? 'grab' : undefined }}
+                    animate={{ scale: arr.levantada === i ? 1.14 : 1 }}
+                    transition={{ type: 'spring', stiffness: 900, damping: 40 }}
+                    style={arr.agarrada === i ? { x: arr.x, y: arr.y, pointerEvents: 'none' } : { cursor: meToca && movibles.has(i) ? 'grab' : undefined }}
                   >
                     <div
                       style={{

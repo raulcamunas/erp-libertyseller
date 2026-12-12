@@ -391,6 +391,18 @@
   }
 }
 
+/* EN LA SALA DE JUEGOS NO HAY TRANSICIONES PARA TODO (12 dic 2026). Allí lo que se mueve lo mueve framer-motion fotograma a fotograma, y las
+   reglas de arriba («Smooth Transitions» en `*`, y `all 0.3s` en `button` y `a`) le metían 200-300 ms de retraso a cada fotograma: la pieza que
+   arrastras se quedaba detrás del dedo, crecía despacio, y las que mueve la máquina iban a saltos. La clase `zona-juegos` la pone
+   <ZonaDeJuegos /> en <html> mientras estás en /dashboard/juegos (la mesa del móvil va en un portal, fuera de la página). Fuera de las capas
+   para ir detrás de ellas; `:where` deja la especificidad igual que la de esas reglas, así que una clase `transition-*` puesta a propósito
+   sigue mandando. */
+:where(html.zona-juegos) *,
+:where(html.zona-juegos) button,
+:where(html.zona-juegos) a {
+  transition-property: none;
+}
+
 /* =====================================================================
    CAPA BASE DE LA ESTÉTICA NUEVA — legibilidad y superficies
    =====================================================================

@@ -50,6 +50,8 @@ function ReglasDelAjedrez() {
 }
 
 const ORDEN_COMIDAS = 'QRBNP'
+/** Lo que tarda la pieza en crecer al cogerla (y en encoger al soltarla): rápido, pero sin saltar */
+const LEVANTAR = { type: 'spring' as const, stiffness: 900, damping: 40 }
 const NOMBRE_PIEZA: Record<string, string> = { Q: 'Dama', R: 'Torre', B: 'Alfil', N: 'Caballo' }
 
 /** La jugada ya hecha, sin esperar al servidor (que contesta lo mismo, con la jugada escrita, un momento después). Con el enroque y al paso */
@@ -216,7 +218,9 @@ function Tablero({
                   <motion.div
                     onPointerDown={(ev) => arr.empezar(i, ev)}
                     className="touch-none"
-                    style={arr.agarrada === i ? { x: arr.x, y: arr.y, scale: 1.18, pointerEvents: 'none' } : { cursor: meToca && movibles.has(i) ? 'grab' : undefined }}
+                    animate={{ scale: arr.levantada === i ? 1.18 : 1 }}
+                    transition={LEVANTAR}
+                    style={arr.agarrada === i ? { x: arr.x, y: arr.y, pointerEvents: 'none' } : { cursor: meToca && movibles.has(i) ? 'grab' : undefined }}
                   >
                     <PiezaDeAjedrez p={pieza} tam={tam * 0.88} />
                   </motion.div>

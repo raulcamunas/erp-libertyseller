@@ -25,6 +25,8 @@ export function useArrastre({
   const y = useMotionValue(0)
   const [agarrada, setAgarrada] = useState<number | null>(null)
   const [sobre, setSobre] = useState<number | null>(null)
+  /** Volviendo a su sitio tras soltarla donde no vale (ya no está levantada, aunque siga siendo la agarrada hasta que llega) */
+  const [vuelve, setVuelve] = useState(false)
   const acabaDeArrastrar = useRef(false)
   const aMesa = useDeltaDeMesa()
   const cb = useRef({ puede, alEmpezar, alSoltar, aMesa })
@@ -48,6 +50,7 @@ export function useArrastre({
         moviendo = true
         x.stop()
         y.stop()
+        setVuelve(false)
         setAgarrada(i)
         cb.current.alEmpezar?.(i)
       }
@@ -79,10 +82,14 @@ export function useArrastre({
         y.set(0)
         return
       }
-      // A su sitio, con un muelle
+      // A su sitio, con un muelle (y encogiendo mientras vuelve)
+      setVuelve(true)
       const muelle = { type: 'spring' as const, stiffness: 520, damping: 34 }
       animate(x, 0, muelle)
-      void animate(y, 0, muelle).then(() => setAgarrada((a) => (a === i ? null : a)))
+      void animate(y, 0, muelle).then(() => {
+        setAgarrada((a) => (a === i ? null : a))
+        setVuelve(false)
+      })
     }
     window.addEventListener('pointermove', mover, { passive: false })
     window.addEventListener('pointerup', soltar)
@@ -96,5 +103,7 @@ export function useArrastre({
     return true
   }
 
-  return { x, y, agarrada, sobre, empezar, fueArrastre }
+  /** La pieza que está en el aire (agarrada y sin volver): para que crezca un poco al cogerla y encoja al soltarla */
+  const levantada = vuelve ? null : agarrada
+  return { x, y, agarrada, levantada, sobre, empezar, fueArrastre }
 }

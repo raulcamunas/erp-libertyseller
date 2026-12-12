@@ -35,6 +35,20 @@ export function ZonaApaisada({ ancho, alto, children }: { ancho: number; alto: n
   return <ApaisadoCtx.Provider value={{ si: true, ancho, alto }}>{children}</ApaisadoCtx.Provider>
 }
 
+/**
+ * Mientras estás en la sala de juegos, <html> lleva la clase `zona-juegos`, que quita las transiciones que el ERP pone a todo (ver globals.css):
+ * con ellas, lo que mueve framer-motion iba 200-300 ms por detrás (la pieza que arrastras, las cartas, lo que mueve la máquina). En <html> y no
+ * en un envoltorio porque la mesa del móvil se pinta en un portal.
+ */
+export function ZonaDeJuegos() {
+  usarLayout(() => {
+    const html = document.documentElement
+    html.classList.add('zona-juegos')
+    return () => html.classList.remove('zona-juegos')
+  }, [])
+  return null
+}
+
 /** Cómo está puesta la pantalla del juego: girada 90° o no y a qué escala (para pasar lo que se mueve el dedo a lo que se mueve en la mesa) */
 const PantallaCtx = createContext<{ girada: boolean; escala: number }>({ girada: false, escala: 1 })
 /** Pasa un desplazamiento del puntero (en píxeles de la ventana) a píxeles de la mesa, esté girada o escalada */

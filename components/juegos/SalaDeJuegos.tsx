@@ -259,7 +259,9 @@ export function SalaDeJuegos() {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: n * 0.04 }}
-              className={`group relative flex h-full flex-col gap-1.5 overflow-hidden rounded-2xl border bg-[var(--ls-sup2)] p-3 transition hover:-translate-y-0.5 hover:border-[var(--ls-acc)]/60 sm:p-3.5 ${mesa?.enCurso && mesa.turno === yo ? 'border-amber-300/60 shadow-[0_0_0_1px_rgba(252,211,77,.25)]' : 'border-[var(--ls-linea)]'}`}
+              // La subida al pasar por encima, con framer (el `transform` lo lleva framer en línea: una clase hover:-translate no podía con él)
+              whileHover={{ y: -3, transition: { type: 'spring', stiffness: 600, damping: 30 } }}
+              className={`group relative flex h-full flex-col gap-1.5 overflow-hidden rounded-2xl border bg-[var(--ls-sup2)] p-3 transition-[border-color,box-shadow] hover:border-[var(--ls-acc)]/60 sm:p-3.5 ${mesa?.enCurso && mesa.turno === yo ? 'border-amber-300/60 shadow-[0_0_0_1px_rgba(252,211,77,.25)]' : 'border-[var(--ls-linea)]'}`}
             >
               <div className="flex items-start justify-between gap-1">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--ls-acc)]/15 text-[var(--ls-acc)] transition-transform group-hover:rotate-[-8deg] group-hover:scale-110 sm:h-10 sm:w-10">
