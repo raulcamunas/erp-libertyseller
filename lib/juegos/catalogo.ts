@@ -12,6 +12,8 @@ export interface FichaDeJuego {
   a: string
   /** Desde cuándo está en la sala (los que llegaron después del principio): los logros de «todos los juegos» lo piden desde ese día */
   desde?: string
+  /** Cuántos se pueden sentar a la mesa (personas y máquinas). Sin esto, dos */
+  asientos?: { min: number; max: number }
 }
 
 export const JUEGOS: readonly FichaDeJuego[] = [
@@ -37,6 +39,8 @@ export const juegosQueHabia = (cuando: string): number => JUEGOS.filter((j) => !
 
 export const esJuego = (x: unknown): x is JuegoId => typeof x === 'string' && JUEGOS.some((j) => j.id === x)
 export const fichaDe = (id: JuegoId): FichaDeJuego => JUEGOS.find((j) => j.id === id) as FichaDeJuego
+/** Cuántos se pueden sentar a ese juego */
+export const asientosDe = (id: JuegoId): { min: number; max: number } => fichaDe(id).asientos ?? { min: 2, max: 2 }
 
 /** Las reacciones que se pueden mandar en la mesa: asoman en la pantalla del otro */
 export const REACCIONES: readonly { id: string; texto: string; frase?: boolean }[] = [

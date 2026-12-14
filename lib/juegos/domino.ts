@@ -1,4 +1,4 @@
-import { barajar, copiar, otro, type Final, type Hecho, type Jugador, type Reglas } from './comun'
+import { barajar, copiar, otro, type Final, type Hecho, type Jugador, type Reglas, comoJugador } from './comun'
 
 /**
  * DOMINÓ A DOS, A ROBAR (puro; las pruebas en domino.prueba.ts).
@@ -199,7 +199,7 @@ export function vistaDomino(p: Domino, yo: Jugador): VistaDomino {
 }
 
 export const REGLAS_DOMINO: Reglas<Domino, VistaDomino> = {
-  nueva: (empieza, azar) => nuevaPartidaDeDomino(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, empieza, azar),
+  nueva: (empieza, azar) => nuevaPartidaDeDomino(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, comoJugador(empieza), azar),
   empezo: (p) => p.empezo,
   actuar: actuarDomino,
   vista: vistaDomino,

@@ -71,7 +71,9 @@ export function urlDeAviso(a: Pick<AvisoParaPush, 'type' | 'datos' | 'related_cl
   }
   if (d?.app === 'tareas-clientes') return '/dashboard/tareas-clientes/mi-dia'
   if ((d as { app?: string } | null)?.app === 'juegos') {
-    const juego = (d as { juego?: unknown }).juego
+    // La mesa del aviso (con ?mesa=… si es una montada; la misma forma que lib/juegos/claves.ts · esRutaDeJuegos); los de antes del 14 dic 2026, la de siempre
+    const { juego, ruta } = d as { juego?: unknown; ruta?: unknown }
+    if (typeof ruta === 'string' && /^\/dashboard\/juegos(\/[a-z]{3,12}(\?(contra=maquina|mesa=mesa%3A[a-z]{3,12}%3A[a-z0-9]{4,24}))?)?$/.test(ruta)) return ruta
     return typeof juego === 'string' && /^[a-z]{3,12}$/.test(juego) ? `/dashboard/juegos/${juego}` : '/dashboard/juegos'
   }
   if (a.related_client_id) return `/dashboard/clients/${a.related_client_id}`

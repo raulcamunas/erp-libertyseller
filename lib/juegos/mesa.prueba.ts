@@ -2,11 +2,13 @@ import {
   acelerarElTiempo,
   actuar,
   almacenEnMemoria,
+  crearMesa,
   equipar,
   esperarCambio,
   estadoDeLaSala,
   guardadoTerminado,
   pedirRescate,
+  quitarMesa,
   reiniciarElServidor,
   usarAlmacen,
   type EstadoDeMesa,
@@ -26,9 +28,20 @@ const ok = (n: string, bien: boolean, d = '') => {
   console.log(`  ${bien ? 'OK   ' : 'FALLA'} ${n}${bien || !d ? '' : ` -> ${d}`}`)
 }
 const casilla = (n: string) => (8 - Number(n[1])) * 8 + 'abcdefgh'.indexOf(n[0])
+/** El estado de la mesa como lo pide la pantalla (o falla la prueba si no deja) */
+async function ver(juego: JuegoId, p: number, version: number, ms: number, op: Opciones = {}): Promise<EstadoDeMesa> {
+  const r = await esperarCambio(juego, p, version, ms, op)
+  if (!r.ok) throw new Error(`esperarCambio: ${r.error}`)
+  return r.estado
+}
 
 async function main() {
-  const almacen = almacenEnMemoria('pruebas')
+  // Además de Raúl (0) y Mario (1): Laura (2), Ana (3) y Bea (4, desactivada)
+  const almacen = almacenEnMemoria('pruebas', [
+    { n: 2, id: 'u-laura', nombre: 'Laura', fijo: false, activo: true },
+    { n: 3, id: 'u-ana', nombre: 'Ana', fijo: false, activo: true },
+    { n: 4, id: 'u-bea', nombre: 'Bea', fijo: false, activo: false },
+  ])
   usarAlmacen(almacen)
 
   console.log('\n=== una partida a medias sobrevive a un reinicio ===')
@@ -49,7 +62,7 @@ async function main() {
     await guardadoTerminado()
     ok('la mesa está guardada', almacen.mesas.has('ajedrez'))
     reiniciarElServidor()
-    const tras = (await esperarCambio('ajedrez', (1 - blancas) as 0 | 1, -1, 0)) as EstadoDeMesa<VistaAjedrez>
+    const tras = (await ver('ajedrez', 1 - blancas, -1, 0)) as EstadoDeMesa<VistaAjedrez>
     ok('tras el reinicio la partida sigue: e4 jugado y les toca a las negras', tras.partida?.historial.join(' ') === 'e4' && tras.turno === 1 - blancas, JSON.stringify(tras.partida?.historial))
     ok('y no se ha mandado otro aviso', almacen.avisos.length === antes)
     r = await actuar('ajedrez', (1 - blancas) as 0 | 1, { accion: 'mover', de: casilla('e7'), a: casilla('e5') })
@@ -69,11 +82,11 @@ async function main() {
     await guardadoTerminado()
     reiniciarElServidor()
     const sala = await estadoDeLaSala(0)
-    ok('tras reiniciar la banca sigue igual y las fichas en la mesa también', sala.banca.join() === '7000,9000' && sala.enMesa.join() === '3000,1000', `${sala.banca} / ${sala.enMesa}`)
+    ok('tras reiniciar la banca sigue igual y las fichas en la mesa también', sala.banca.slice(0, 2).join() === '7000,9000' && sala.enMesa.slice(0, 2).join() === '3000,1000', `${sala.banca} / ${sala.enMesa}`)
     r = await actuar('poker', 1, { accion: 'rendirse' })
     ok('rendirse en el póker es levantarse: acaba la sesión', r.ok && Boolean(r.estado.final))
     const s2 = await estadoDeLaSala(0)
-    ok('las fichas vuelven a la banca: nada se pierde', s2.banca[0] + s2.banca[1] === 20000 && s2.enMesa.join() === '0,0', `${s2.banca}`)
+    ok('las fichas vuelven a la banca: nada se pierde', s2.banca[0] + s2.banca[1] === 20000 && s2.enMesa.slice(0, 2).join() === '0,0', `${s2.banca}`)
     ok('la sesión cuenta para la clasificación y da puntos', s2.ultimas[0]?.juego === 'poker' && s2.puntos[0] + s2.puntos[1] > 0)
     ok('el rescate no se puede con fichas de sobra', !(await pedirRescate(0)).ok)
   }
@@ -91,10 +104,10 @@ async function main() {
     RITMO.busqueda = 0.1
     const MAQ: Opciones = { maquina: true }
     /** Espera (preguntando como la pantalla) a que la mesa cumpla algo */
-    const hasta = async (juego: JuegoId, yo: 0 | 1, cumple: (e: EstadoDeMesa) => boolean, op: Opciones = MAQ, ms = 20_000) => {
+    const hasta = async (juego: JuegoId, yo: number, cumple: (e: EstadoDeMesa) => boolean, op: Opciones = MAQ, ms = 20_000) => {
       const fin = Date.now() + ms
-      let e = await esperarCambio(juego, yo, -1, 0, op)
-      while (!cumple(e) && Date.now() < fin) e = await esperarCambio(juego, yo, e.version, 500, op)
+      let e = await ver(juego, yo, -1, 0, op)
+      while (!cumple(e) && Date.now() < fin) e = await ver(juego, yo, e.version, 500, op)
       return e
     }
     const avisosAntes = almacen.avisos.length
@@ -102,7 +115,7 @@ async function main() {
     let r = await actuar('brisca', 0, { accion: 'nueva', dificultad: 'dificil' }, MAQ)
     ok('Raúl empieza una brisca contra la máquina en Difícil', r.ok && r.estado.maquina?.dificultad === 'dificil' && r.estado.nombres[1] === 'La máquina', r.ok ? '' : r.error)
     ok('la máquina lleva su robot y siempre «está»', r.ok && r.estado.aspecto[1].avatar === 'robot' && r.estado.rival.aqui)
-    const deMario = await esperarCambio('brisca', 1, -1, 0)
+    const deMario = await ver('brisca', 1, -1, 0)
     ok('la mesa de brisca entre los dos no se toca', deMario.partida === null && deMario.maquina === null)
     // Raúl echa siempre su primera carta; la máquina contesta sola
     let e = await hasta('brisca', 0, (x) => Boolean(x.final) || x.turno === 0)
@@ -119,7 +132,7 @@ async function main() {
     ok(`Raúl se lleva ${xp[0]} de experiencia (1 si pierde, 3 si empata, 5 si gana)`, [1, 3, 5].includes(xp[0]) && xp[1] === 0, JSON.stringify(e.premio))
     ok('no ha salido ningún aviso en la campana', almacen.avisos.length === avisosAntes)
     const sala = await estadoDeLaSala(0)
-    ok('la sala la apunta contra la máquina, fuera del marcador entre los dos', sala.ultimas[0]?.maquina?.dificultad === 'dificil' && JSON.stringify(sala.total) === JSON.stringify(salaAntes.total))
+    ok('la sala la apunta contra la máquina, fuera del marcador entre los dos', sala.ultimas[0]?.sitios[1]?.maquina === 'dificil' && JSON.stringify(sala.total) === JSON.stringify(salaAntes.total))
     ok('y la experiencia sube', sala.xp[0] === salaAntes.xp[0] + xp[0] && sala.puntos[0] === salaAntes.puntos[0])
     ok('el marcador de la mesa es el de Raúl contra la máquina', e.marcador.ganadas[0] + e.marcador.ganadas[1] + e.marcador.empates === 1)
 
@@ -144,7 +157,7 @@ async function main() {
     await guardadoTerminado()
     ok('se guarda aparte («maquina:ajedrez:1»)', almacen.mesas.has('maquina:ajedrez:1'))
     reiniciarElServidor()
-    const tras2 = await esperarCambio('ajedrez', 1, -1, 0, MAQ)
+    const tras2 = await ver('ajedrez', 1, -1, 0, MAQ)
     ok('tras reiniciar sigue igual, en Normal', (tras2.partida as VistaAjedrez).historial.length === 2 && tras2.maquina?.dificultad === 'normal')
     ok('pedir tablas a la máquina, no', !(await actuar('ajedrez', 1, { accion: 'tablas' }, MAQ)).ok)
     const sm = await estadoDeLaSala(1)
@@ -158,11 +171,53 @@ async function main() {
     ok('ni algo que no existe', !(await equipar(0, 'avatar', 'unicornio')).ok && !(await equipar(0, 'sombrero', 'x')).ok)
     const r = await equipar(0, 'avatar', 'dado')
     ok('el dado sí (es de serie)', r.ok && r.sala.equipo[0].avatar === 'dado')
-    const e = await esperarCambio('damas', 1, -1, 0)
+    const e = await ver('damas', 1, -1, 0)
     ok('Mario ve a Raúl con el dado en la mesa', e.aspecto[0].avatar === 'dado')
     await guardadoTerminado()
     reiniciarElServidor()
     ok('se guarda', (await estadoDeLaSala(0)).equipo[0].avatar === 'dado')
+  }
+
+  console.log('\n=== más personas y mesas montadas ===')
+  {
+    const avisosAntes = almacen.avisos.length
+    const prohibido = await esperarCambio('brisca', 2, -1, 0)
+    ok('Laura no puede sentarse en la mesa de siempre de Raúl y Mario', !prohibido.ok && prohibido.codigo === 403)
+    ok('Bea, desactivada, no entra ni a practicar', !(await esperarCambio('brisca', 4, -1, 0, { maquina: true })).ok)
+    const practica = await actuar('pumba', 2, { accion: 'nueva', dificultad: 'facil' }, { maquina: true })
+    ok('Laura practica sola contra la máquina (la máquina en el sitio 1)', practica.ok && practica.estado.yo === 0 && practica.estado.nombres.join() === 'Laura,La máquina')
+    await actuar('pumba', 2, { accion: 'rendirse' }, { maquina: true })
+
+    ok('no se monta una mesa sin sentarse uno', !(await crearMesa(2, 'brisca', [{ persona: 3 }, { maquina: 'normal' }])).ok)
+    ok('ni con alguien repetido', !(await crearMesa(2, 'brisca', [{ persona: 2 }, { persona: 2 }])).ok)
+    ok('ni con alguien desactivado', !(await crearMesa(2, 'brisca', [{ persona: 2 }, { persona: 4 }])).ok)
+    ok('ni con más sitios de los que tiene el juego', !(await crearMesa(2, 'brisca', [{ persona: 2 }, { persona: 3 }, { persona: 0 }])).ok)
+    const c = await crearMesa(2, 'brisca', [{ persona: 2 }, { persona: 3 }])
+    ok('Laura monta una brisca con Ana', c.ok && c.clave.startsWith('mesa:brisca:'), c.ok ? '' : c.error)
+    if (!c.ok) return
+    const mesa: Opciones = { mesa: c.clave }
+    ok('a Ana no le llega nada a la campana (las que solo juegan no tienen)', almacen.avisos.length === avisosAntes)
+    const deAna = await estadoDeLaSala(3)
+    ok('Ana la ve en sus mesas', deAna.mesas.some((m) => m.clave === c.clave && m.yo === 1) && !deAna.gestiona)
+    ok('Raúl no la ve (no está sentado) y no puede entrar', !(await estadoDeLaSala(0)).mesas.some((m) => m.clave === c.clave) && !(await esperarCambio('brisca', 0, -1, 0, mesa)).ok)
+    let r = await actuar('brisca', 2, { accion: 'nueva' }, mesa)
+    ok('empiezan a jugar', r.ok && r.estado.nombres.join() === 'Laura,Ana' && r.estado.maquina === null, r.ok ? '' : r.error)
+    ok('con una partida a medias no se quita', !(await quitarMesa(3, c.clave)).ok)
+    r = await actuar('brisca', 3, { accion: 'rendirse' }, mesa)
+    ok('Ana se rinde: gana Laura', r.ok && r.estado.final?.ganador === 0)
+    const sala = await estadoDeLaSala(2)
+    ok('cuenta para la clasificación de las dos', sala.puntos[2] === 10 && sala.puntos[3] === 0 && sala.total.jugadas[2] === 1, `${sala.puntos}`)
+    ok('y sale en las últimas con sus nombres', sala.ultimas[0]?.sitios.map((x) => x.nombre).join() === 'Laura,Ana' && sala.ultimas[0]?.mesa === c.clave)
+    await guardadoTerminado()
+    reiniciarElServidor()
+    const otraVez = await ver('brisca', 3, -1, 0, mesa)
+    ok('la mesa montada sobrevive a un reinicio, con su marcador', otraVez.marcador.ganadas.join() === '1,0' && otraVez.nombres.join() === 'Laura,Ana')
+    ok('ya acabada, se puede quitar', (await quitarMesa(3, c.clave)).ok && !almacen.mesas.has(c.clave))
+    ok('y ya no existe', !(await esperarCambio('brisca', 2, -1, 0, mesa)).ok)
+
+    // Raúl con Laura: a Raúl sí le llega el aviso (tiene campana)
+    const c2 = await crearMesa(2, 'damas', [{ persona: 2 }, { persona: 0 }])
+    ok('Laura sienta a Raúl en unas damas y a él le llega el aviso', c2.ok && almacen.avisos.some((a) => a.para === 0 && a.mesa === (c2.ok ? c2.clave : '') && a.paraId === '7c20b5d5-6757-42bd-b609-4157eee7999d'))
   }
 
   console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS\n`)

@@ -1,4 +1,4 @@
-import { copiar, otro, type Final, type Hecho, type Jugador, type Reglas } from './comun'
+import { copiar, otro, type Final, type Hecho, type Jugador, type Reglas, comoJugador } from './comun'
 
 /**
  * DAMAS ESPAÑOLAS (puro; las pruebas en damas.prueba.ts).
@@ -191,10 +191,10 @@ export function vistaDamas(p: Damas, yo: Jugador): VistaDamas {
 }
 
 export const REGLAS_DAMAS: Reglas<Damas, VistaDamas> = {
-  nueva: (empieza, azar) => nuevaPartidaDeDamas(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, empieza),
+  nueva: (empieza, azar) => nuevaPartidaDeDamas(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, comoJugador(empieza)),
   empezo: (p) => p.blancas,
   actuar(p, yo, c) {
-    if (c.accion === 'mover') return mover(p, yo, c.camino)
+    if (c.accion === 'mover') return mover(p, comoJugador(yo), c.camino)
     return { ok: false, error: 'Jugada no válida.' }
   },
   vista: vistaDamas,

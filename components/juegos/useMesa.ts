@@ -5,7 +5,8 @@ import { toast } from 'sonner'
 import { avisarEnEscritorio } from '@/lib/avisos/sonido-tareas'
 import { fichaDe, type JuegoId } from '@/lib/juegos/catalogo'
 import type { EstadoDeMesa } from '@/lib/juegos/mesa-servidor'
-import { useContraLaMaquina } from './aspecto'
+import { rutaDeLaMesa } from '@/lib/juegos/claves'
+import { useCualMesa } from './aspecto'
 import { sonar } from './sonidos'
 
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -23,8 +24,9 @@ export function useMesa<V>(juego: JuegoId) {
   const delServidor = useRef<EstadoDeMesa<V> | null>(null)
   /** Con una jugada adelantada en el aire: la versión que había al mandarla (lo que llegue igual o más viejo no la pisa) */
   const enElAire = useRef<number | null>(null)
-  const maquina = useContraLaMaquina()
-  const api = maquina ? `/api/juegos/${juego}?maquina=1` : `/api/juegos/${juego}`
+  const cual = useCualMesa()
+  const maquina = Boolean(cual.maquina)
+  const api = cual.mesa ? `/api/juegos/${juego}?mesa=${encodeURIComponent(cual.mesa)}` : maquina ? `/api/juegos/${juego}?maquina=1` : `/api/juegos/${juego}`
 
   const aplicar = useCallback((d: EstadoDeMesa<V>) => {
     if (d.version < version.current) return
@@ -41,7 +43,7 @@ export function useMesa<V>(juego: JuegoId) {
       while (vivo) {
         try {
           const r = await fetch(`${api}${api.includes('?') ? '&' : '?'}v=${version.current}`, { cache: 'no-store', signal: ctrl.signal })
-          if (r.status === 403) {
+          if (r.status === 403 || r.status === 404) {
             setProhibido(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Esta mesa no es para ti.')
             return
           }
@@ -126,8 +128,11 @@ export function useMesa<V>(juego: JuegoId) {
     if (antes === null || antes || !meToca) return
     sonar('turno')
     const ficha = fichaDe(juego)
-    avisarEnEscritorio(`Te toca ${ficha.en}`, `${e.nombres[e.yo === 0 ? 1 : 0]} ya ha jugado.`, `/dashboard/juegos/${juego}${maquina ? '?contra=maquina' : ''}`)
-  }, [meToca, e, juego, maquina])
+    // Quien acaba de jugar: el de antes de mí en la mesa (en una de dos, el otro)
+    const n = e.nombres.length
+    const antesDeMi = n === 2 ? e.nombres[1 - e.yo] : null
+    avisarEnEscritorio(`Te toca ${ficha.en}`, antesDeMi ? `${antesDeMi} ya ha jugado.` : 'Es tu turno.', rutaDeLaMesa(e.clave))
+  }, [meToca, e, juego])
 
   useEffect(() => {
     const antes = document.title

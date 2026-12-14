@@ -39,7 +39,7 @@ export function MesaDeDomino() {
         </div>
       )}
     >
-      {(p) => <Tapete p={p} nombres={mesa.e?.nombres ?? ['', '']} enviando={mesa.enviando} hacer={mesa.hacer} />}
+      {(p) => <Tapete p={p} nombres={(mesa.e?.nombres ?? ['', '']) as [string, string]} enviando={mesa.enviando} hacer={mesa.hacer} />}
     </MarcoDeJuego>
   )
 }

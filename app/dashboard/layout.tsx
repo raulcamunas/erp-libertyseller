@@ -75,8 +75,11 @@ export default async function DashboardLayout({
     )
   }
 
+  // UN JUGADOR (sala de juegos, migración 393): gente de fuera que solo juega. Lo mismo que a un cliente: nada del equipo, solo su menú y la sala
+  const deFuera = esCliente || profile.role === 'jugador'
+
   // El chat a mano en cualquier pantalla (un dock pequeño y ampliable): solo para quien tiene el chat
-  const [puedeChat, apariencias] = esCliente
+  const [puedeChat, apariencias] = deFuera
     ? [false, { mapa: {}, disponible: false, nombres: {} }]
     : await Promise.all([exigirChat().then((p) => p.ok), leerApariencias()])
 
@@ -99,14 +102,14 @@ export default async function DashboardLayout({
           </div>
           {/* Las aplicaciones que se quedan abiertas (Cold Calling, Correo): se ocultan colocándolas en absoluto dentro de `main`, sin altura ni
               espacio, para conservar la posición del scroll. Ver components/layout/AppsPersistentes.tsx */}
-          {!esCliente && <AppsPersistentes perfil={profile} />}
+          {!deFuera && <AppsPersistentes perfil={profile} />}
         </main>
         <Toaster position="top-right" richColors />
         {/* Correo nuevo y noticias del equipo, abajo a la derecha, en cualquier pantalla. Fuera del recuadro animado de arriba a propósito:
             ahí dentro `fixed` sería relativo a ese recuadro y no a la ventana */}
-        {!esCliente && <AvisosEnVivo perfil={profile} />}
+        {!deFuera && <AvisosEnVivo perfil={profile} />}
         {/* El teléfono de México (Zadarma): fuera de las apps, para que una llamada no se corte al cambiar de pantalla */}
-        {!esCliente && <TelefonoZadarma />}
+        {!deFuera && <TelefonoZadarma />}
         {/* «Nueva actualización disponible»: la pestaña compara la versión con la que se pintó con la de ahora (components/layout/AvisoDeVersion.tsx) */}
         <AvisoDeVersion idInicial={idDeLaVersion()} />
         {puedeChat && <DockDelChat />}

@@ -10,7 +10,7 @@
  */
 
 export type Palo = 'oros' | 'copas' | 'espadas' | 'bastos'
-import { otro, type Jugador, type Reglas } from './comun'
+import { otro, type Jugador, type Reglas, comoJugador } from './comun'
 export { otro, type Jugador }
 export interface Carta {
   palo: Palo
@@ -210,11 +210,11 @@ export function vistaPara(p: Partida, yo: Jugador): VistaDePartida {
 export const PAUSA_DE_LA_BAZA_MS = 1500
 
 export const REGLAS_BRISCA: Reglas<Partida, VistaDePartida> = {
-  nueva: (empieza, azar) => nuevaPartida(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, empieza, azar),
+  nueva: (empieza, azar) => nuevaPartida(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, comoJugador(empieza), azar),
   empezo: (p) => p.empezo,
   actuar(p, yo, c) {
-    if (c.accion === 'jugar' && typeof c.carta === 'string') return echar(p, yo, c.carta)
-    if (c.accion === 'cambiar') return cambiarMuestra(p, yo)
+    if (c.accion === 'jugar' && typeof c.carta === 'string') return echar(p, comoJugador(yo), c.carta)
+    if (c.accion === 'cambiar') return cambiarMuestra(p, comoJugador(yo))
     return { ok: false, error: 'Jugada no válida.' }
   },
   vista: vistaPara,

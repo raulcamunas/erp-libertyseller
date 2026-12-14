@@ -49,7 +49,8 @@ export async function GET() {
     porUsuario.set(p.user_id as string, lista)
   }
 
-  const usuarios = (perfiles.data ?? []).map((p: Record<string, unknown>) => {
+  // Las personas que solo juegan (rol «jugador», migración 393) se llevan desde la sala de Juegos, no desde aquí
+  const usuarios = (perfiles.data ?? []).filter((p: Record<string, unknown>) => p.role !== 'jugador').map((p: Record<string, unknown>) => {
     const a = auth.get(p.id as string)
     return {
       id: p.id,

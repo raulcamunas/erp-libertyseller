@@ -240,6 +240,8 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
     // el menú no le enseñe puertas que no puede abrir.
     // Desde el portal (migración 384): su Inicio y los apartados que le ha dado un administrador. Remesas solo si tiene alguna (fba_accesos)
     if (userRole === 'cliente') return appDelPortalVisible(app.id, perfil?.apartados ?? []) || (app.id === 'remesas' && Boolean(perfil?.conRemesas))
+    // El rol 'jugador' (sala de juegos, migración 393): gente de fuera que solo juega. Los Juegos y nada más, ni el Inicio
+    if (userRole === 'jugador') return app.id === 'juegos'
     // Las pantallas del portal son de los clientes: la agencia las gestiona en Portal de clientes e Informes Clientes
     if (APPS_DEL_PORTAL.has(app.id)) return false
 
@@ -661,7 +663,7 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
         <CabeceraMovil
           titulo={appActual?.name ?? 'Liberty Hub'}
           // Un cliente tiene su propio Inicio, el del portal: allí no hay a dónde volver, así que se ve el logo
-          enInicio={enInicio || (userRole === 'cliente' && (pathname ?? '') === '/dashboard/portal')}
+          enInicio={enInicio || (userRole === 'cliente' && (pathname ?? '') === '/dashboard/portal') || (userRole === 'jugador' && (pathname ?? '') === '/dashboard/juegos')}
           avisos={avisosSinLeer}
           alVolver={volver}
           alAbrirAvisos={() => {
@@ -669,7 +671,7 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
             // La campana de verdad vive en la hoja: se abre su panel cuando la hoja ya ha subido
             window.setTimeout(() => window.dispatchEvent(new Event(EVENTO_ABRIR_AVISOS)), 380)
           }}
-          alAbrirMenu={userRole === 'cliente' ? toggleMobile : undefined}
+          alAbrirMenu={userRole === 'cliente' || userRole === 'jugador' ? toggleMobile : undefined}
         />
       )}
 
@@ -726,7 +728,7 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
             <p className="lat-rotulo" aria-hidden>
               Aplicaciones
             </p>
-            {!cargandoPermisos && userRole !== 'cliente' && menu.length > 0 && (
+            {!cargandoPermisos && userRole !== 'cliente' && userRole !== 'jugador' && menu.length > 0 && (
               <button type="button" className="lat-ordenar" onClick={() => setEditandoMenu(true)} title="Editar el menú: ordenar arrastrando, grupos y colores">
                 <Pencil aria-hidden />
                 Editar
@@ -881,7 +883,7 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
 
           <div className="lat-acciones">
             {/* Los avisos son del equipo: un cliente (portal) no tiene */}
-            {userRole !== 'cliente' && <NotificationsBell colapsado={isCollapsed} conTareas={puedeVerTareas} />}
+            {userRole !== 'cliente' && userRole !== 'jugador' && <NotificationsBell colapsado={isCollapsed} conTareas={puedeVerTareas} />}
             <ThemeToggle />
           </div>
         </div>
@@ -899,7 +901,7 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
       </aside>
 
       {/* La barra de pestañas de abajo (móvil). No para un cliente (solo ve Remesas y no tiene Inicio) ni a pantalla completa */}
-      {!inmersivo && userRole !== 'cliente' && (
+      {!inmersivo && userRole !== 'cliente' && userRole !== 'jugador' && (
         <BarraInferior
           // Hasta leer el uso y los permisos, tres huecos vacíos: así las pestañas no saltan de las de por defecto a las de esa persona al arrancar
           pestanas={movilMontado && pestanasListas ? pestanasMovil : []}

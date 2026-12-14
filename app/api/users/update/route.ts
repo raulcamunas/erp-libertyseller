@@ -48,6 +48,8 @@ export async function POST(request: NextRequest) {
 
     const objetivo = await leerPerfil(servicio, userId)
     if (!objetivo) return NextResponse.json({ error: 'Ese usuario no existe' }, { status: 404 })
+    // Las personas que solo juegan se llevan desde la sala de Juegos (cambiarles el rol aquí les abriría el ERP)
+    if (objetivo.role === 'jugador') return NextResponse.json({ error: 'Es una cuenta de la sala de Juegos: se gestiona desde allí.' }, { status: 409 })
 
     // El puesto y si la persona llama. Se valida ANTES de tocar nada, con el rol que tendrá al terminar (el de la petición, o el que ya tenía)
     const rolFinal: string = role || objetivo.role || 'employee'

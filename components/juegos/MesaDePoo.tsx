@@ -125,7 +125,7 @@ function SelectorDePaquetes({ valor, onCambiar, titulo = 'Expansiones', compacto
 export function MesaDePoo() {
   const mesa = useMesa<VistaPoo>('poo')
   const { elegidos, elegir, poner } = usePaquetesElegidos()
-  const nombres = mesa.e?.nombres ?? ['', '']
+  const nombres = (mesa.e?.nombres ?? ['', '']) as [string, string]
   // «Otra partida» repite las expansiones de la que se acaba de jugar (se pueden cambiar en el final)
   const partida = mesa.e?.partida
   const idPartida = partida?.id

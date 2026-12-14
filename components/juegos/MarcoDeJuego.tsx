@@ -36,7 +36,8 @@ import { DIFICULTADES, dificultadDe, esDificultad, fichaDe, type Dificultad, typ
 import { CATEGORIAS, EQUIPO_INICIAL, objetoDe, TAPETES, type Categoria } from '@/lib/juegos/coleccion'
 import type { Lugar } from '@/lib/juegos/mesa-servidor'
 import { LOGROS, rangoDelNivel } from '@/lib/juegos/puntos'
-import { AspectoDeMesa, Avatar, Celebracion, MuestraDeObjeto, useAspecto, useContraLaMaquina, type Aspecto } from './aspecto'
+import { juegoDeLaClave } from '@/lib/juegos/claves'
+import { AspectoDeMesa, Avatar, Celebracion, MuestraDeObjeto, useAspecto, type Aspecto } from './aspecto'
 import { BotonDeReacciones, haceCuanto, ReaccionesFlotantes } from './efectos'
 import { PantallaDeJuego, useEsMovil, ZonaApaisada } from './pantalla'
 import { activarSonido, sonar, sonidoActivo } from './sonidos'
@@ -50,7 +51,16 @@ export const TAPETE_VERDE = 'radial-gradient(120% 90% at 50% 30%, #1F6B4C 0%, #1
 export const TAPETE_MADERA = 'radial-gradient(120% 90% at 50% 25%, #4A3527 0%, #33241A 55%, #1E150F 100%)'
 export const TAPETE_ROJO = 'radial-gradient(120% 90% at 50% 30%, #7A2430 0%, #571820 50%, #2E0C11 100%)'
 
-export const lugarDe = (l: Lugar) => (l === 'sala' ? 'en la sala' : l === 'maquina' ? 'jugando contra la máquina' : fichaDe(l).en)
+/** Dónde está alguien, para decirlo: «en la sala», «jugando contra la máquina», «en otra mesa de pumba»… */
+export const lugarDe = (l: Lugar) => {
+  if (l === 'sala') return 'en la sala'
+  const juego = juegoDeLaClave(l)
+  if (!juego) return 'por ahí'
+  if (l.startsWith('maquina:')) return `practicando ${fichaDe(juego).a} contra la máquina`
+  return l.startsWith('mesa:') ? `en una mesa ${fichaDe(juego).en}` : fichaDe(juego).en
+}
+/** «Ana», «Ana y Laura», «Ana, Laura y Mario» */
+export const yLista = (xs: readonly string[]) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`)
 
 const botonCabecera =
   'flex h-9 items-center gap-1.5 rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-2.5 text-sm text-[var(--ls-t2)] hover:text-[var(--ls-t1)] disabled:opacity-60 sm:px-3'
@@ -90,7 +100,10 @@ export function MarcoDeJuego<V>({
   opcionesNueva?: Record<string, unknown>
   children: (partida: V) => ReactNode
 }) {
-  const { e, prohibido, enviando, hacer, reaccionar, maquina } = mesa
+  const { e, prohibido, enviando, hacer, reaccionar } = mesa
+  // La de practicar de cada uno (se elige la dificultad) y, en general, si se juega solo contra máquinas (no cuenta para la clasificación)
+  const maquina = mesa.maquina
+  const practicando = maquina || Boolean(e?.maquina)
   const [verReglas, setVerReglas] = useState(false)
   // Contra la máquina: la dificultad (la de la última partida de esta mesa o la última que elegiste)
   const [dificultad, setDificultad] = useState<Dificultad>('normal')
@@ -119,8 +132,13 @@ export function MarcoDeJuego<V>({
   const Icono = ICONO_DE_JUEGO[juego]
   const ficha = fichaDe(juego)
   const yo = e?.yo ?? 0
-  const el = yo === 0 ? 1 : 0
-  const suNombre = e?.nombres[el] ?? ''
+  const n = e?.nombres.length ?? 2
+  const aDos = n === 2
+  // En una mesa de dos, el otro; en una de más, -1 (nadie en concreto)
+  const el = aDos ? (yo === 0 ? 1 : 0) : -1
+  const otros = e ? e.sitios.map((x, i) => ({ ...x, i })).filter((x) => x.i !== yo) : []
+  const suNombre = aDos ? (e?.nombres[el] ?? '') : yLista(otros.map((x) => x.nombre))
+  const personasFuera = otros.filter((x) => x.persona !== null && !x.aqui)
   const enCurso = Boolean(e?.partida && !e.final)
   const partidaId = (e?.partida as { id?: string } | null)?.id
   const nueva = (opciones?: Record<string, unknown>) => void hacer({ ...opcionesNueva, ...opciones, accion: 'nueva', ...(maquina ? { dificultad } : {}) })
@@ -143,24 +161,35 @@ export function MarcoDeJuego<V>({
 
   if (prohibido) return <div className="mx-auto max-w-lg p-10 text-center text-[var(--ls-t3)]">{prohibido}</div>
 
+  const leTocaA = e && enCurso && e.turno !== null && e.turno !== yo ? e.sitios[e.turno] : null
   const rivalTexto = !e
     ? ''
-    : maquina
-      ? enCurso && e.turno === el
+    : practicando
+      ? leTocaA?.maquina
         ? 'Pensando…'
         : `${dificultadDe(e.maquina?.dificultad ?? dificultad).nombre}`
-      : e.rival.aqui
-        ? `${suNombre} está en la mesa`
-        : e.rival.en
-          ? `${suNombre} está ${lugarDe(e.rival.en)}`
-          : `${suNombre} no está ahora`
-  const esperandole = Boolean(e && enCurso && e.turno === el && !e.rival.aqui)
+      : !aDos
+        ? personasFuera.length === 0
+          ? 'Estáis todos en la mesa'
+          : `Falta${personasFuera.length > 1 ? 'n' : ''} ${yLista(personasFuera.map((x) => x.nombre))}`
+        : e.rival.aqui
+          ? `${suNombre} está en la mesa`
+          : e.rival.en
+            ? `${suNombre} está ${lugarDe(e.rival.en)}`
+            : `${suNombre} no está ahora`
+  const esperandole = Boolean(leTocaA && leTocaA.persona !== null && !leTocaA.aqui)
+  const nombreDelTurno = leTocaA?.nombre ?? suNombre
   const yoGano = e?.final?.ganador === yo
   const premio = e?.premio
-  const misLogros = premio ? premio.logros[yo] : []
-  const susLogros = premio && !maquina ? premio.logros[el] : []
+  const misLogros = premio ? (premio.logros[yo] ?? []) : []
+  // Los de los demás (con su nombre)
+  const susLogros = premio && !practicando ? otros.flatMap((x) => (premio.logros[x.i] ?? []).map((id) => ({ id, de: x.nombre }))) : []
   const subo = premio ? premio.nivel[yo][1] > premio.nivel[yo][0] : false
-  const aspecto: Aspecto = e ? { mio: e.aspecto[yo], suyo: e.aspecto[el], niveles: [e.niveles[yo], e.niveles[el]] } : { mio: EQUIPO_INICIAL, suyo: EQUIPO_INICIAL, niveles: [1, 1] }
+  // Lo de cada sitio; el «suyo» de las mesas de dos (en las de más, el del siguiente)
+  const otroSitio = aDos ? el : (yo + 1) % n
+  const aspecto: Aspecto = e
+    ? { mio: e.aspecto[yo], suyo: e.aspecto[otroSitio], niveles: [e.niveles[yo], e.niveles[otroSitio]], sitios: e.aspecto, yo, nivelesSitios: e.niveles, maquinas: e.sitios.map((x) => x.maquina !== null) }
+    : { mio: EQUIPO_INICIAL, suyo: EQUIPO_INICIAL, niveles: [1, 1] }
   const miTapete = TAPETES[aspecto.mio.tapete]
   const fondo = miTapete?.fondo ?? tapete
 
@@ -179,11 +208,15 @@ export function MarcoDeJuego<V>({
     setConfirmar(false)
     void hacer({ accion: 'rendirse' })
   }
-  const textoPortada = maquina
-    ? 'La máquina contesta al momento y la partida se queda guardada si te vas. Contra ella se gana menos experiencia que contra el otro: cuanto más difícil, más.'
-    : e?.rival.aqui
-      ? `${suNombre} ya está aquí: a jugar en directo.`
-      : `${suNombre} no está ahora: empieza y le llegará el aviso. Cada uno juega cuando puede y la partida se queda guardada.`
+  const textoPortada = practicando
+    ? 'La máquina contesta al momento y la partida se queda guardada si te vas. Contra ella se gana menos experiencia que contra otras personas: cuanto más difícil, más.'
+    : !aDos
+      ? personasFuera.length === 0
+        ? `Mesa de ${n}: estáis todos, a jugar en directo.`
+        : `Mesa de ${n} con ${suNombre}. Empieza cuando quieras: cada uno juega cuando puede y la partida se queda guardada.`
+      : e?.rival.aqui
+        ? `${suNombre} ya está aquí: a jugar en directo.`
+        : `${suNombre} no está ahora: empieza y le llegará el aviso. Cada uno juega cuando puede y la partida se queda guardada.`
   const botonEmpezar = empezar ? (
     empezar(nueva, enviando)
   ) : (
@@ -205,12 +238,12 @@ export function MarcoDeJuego<V>({
         ? 'Tablas'
         : 'Empate'
       : yoGano
-        ? maquina
+        ? practicando && n === 2
           ? '¡Le has ganado a la máquina!'
           : '¡Has ganado!'
-        : maquina
+        : practicando && n === 2
           ? 'Te gana la máquina'
-          : `Gana ${suNombre}`
+          : `Gana ${e.nombres[e.final.ganador] ?? suNombre}`
   const cabezaFinal = e?.partida && e.final && (
     <>
       <motion.div initial={{ rotate: -20, scale: 0.4 }} animate={{ rotate: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 10, delay: 0.1 }}>
@@ -229,13 +262,16 @@ export function MarcoDeJuego<V>({
         transition={{ delay: 0.35, type: 'spring' }}
         className="rounded-full bg-[var(--ls-acc)]/20 px-3 py-1 font-semibold text-[#FF8A3D]"
       >
-        +{premio.xp[yo]} de experiencia
+        +{premio.xp[yo] ?? 0} de experiencia
       </motion.span>
-      {maquina ? (
+      {practicando ? (
         <span className="text-white/50">en {dificultadDe(e?.maquina?.dificultad ?? dificultad).nombre}</span>
       ) : (
         <span className="text-white/50">
-          {suNombre} +{premio.xp[el]}
+          {otros
+            .filter((x) => x.persona !== null)
+            .map((x) => `${x.nombre} +${premio.xp[x.i] ?? 0}`)
+            .join(' · ')}
         </span>
       )}
     </div>
@@ -243,13 +279,13 @@ export function MarcoDeJuego<V>({
   const subida = premio && subo && <SubidaDeNivel antes={premio.nivel[yo][0]} despues={premio.nivel[yo][1]} />
   const novedades = premio
     ? [
-        ...[...misLogros.map((id) => ({ id, mio: true })), ...susLogros.map((id) => ({ id, mio: false }))].map(({ id, mio }, i) => {
+        ...[...misLogros.map((id) => ({ id, mio: true, de: '' })), ...susLogros.map((x) => ({ ...x, mio: false }))].map(({ id, mio, de }, i) => {
           const l = LOGROS.find((x) => x.id === id)
           if (!l) return null
           const I = ICONO_DE_LOGRO[l.icono] ?? Medal
           return (
             <motion.div
-              key={`logro-${id}-${mio}`}
+              key={`logro-${id}-${mio}-${de}`}
               initial={{ x: -20, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               transition={{ delay: 0.6 + i * 0.15 }}
@@ -258,14 +294,14 @@ export function MarcoDeJuego<V>({
               <I className={`h-5 w-5 shrink-0 ${mio ? 'text-amber-300' : 'text-white/50'}`} />
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-white">
-                  {mio ? 'Logro nuevo' : `Logro de ${suNombre}`}: {l.nombre}
+                  {mio ? 'Logro nuevo' : `Logro de ${de}`}: {l.nombre}
                 </div>
                 <div className="text-xs text-white/60">{l.texto}</div>
               </div>
             </motion.div>
           )
         }),
-        ...premio.desbloqueos[yo].map((clave, i) => {
+        ...(premio.desbloqueos[yo] ?? []).map((clave, i) => {
           const [cat, id] = clave.split(':') as [Categoria, string]
           const o = objetoDe(cat, id)
           if (!o || !e) return null
@@ -355,7 +391,7 @@ export function MarcoDeJuego<V>({
                   >
                     <Trophy className="mb-0.5 h-3 w-3 text-amber-400" />
                     <span>{e.marcador.ganadas[yo]}</span>
-                    <span className="text-white/40">{e.marcador.ganadas[el]}</span>
+                    {aDos ? <span className="text-white/40">{e.marcador.ganadas[el]}</span> : <span className="text-white/40">/{e.marcador.jugadas[yo] ?? 0}</span>}
                   </div>
                 )}
               </div>
@@ -376,7 +412,7 @@ export function MarcoDeJuego<V>({
                       <div data-desliza className="flex max-h-full w-[380px] max-w-[58%] flex-col items-center gap-2.5 overflow-y-auto overscroll-contain py-1 text-center">
                         <div className="flex items-center gap-2 text-lg font-semibold text-white">
                           <Icono className="h-5 w-5 text-[#FF8A3D]" /> {ficha.nombre}
-                          {maquina && <span className="text-sm font-normal text-emerald-300">· contra la máquina</span>}
+                          {practicando ? <span className="text-sm font-normal text-emerald-300">· contra la máquina</span> : !aDos && <span className="text-sm font-normal text-white/60">· mesa de {n}</span>}
                         </div>
                         <p className="text-xs leading-snug text-white/75">{textoPortada}</p>
                         {maquina && <SelectorDeDificultad valor={dificultad} onCambiar={elegirDificultad} compacto={Boolean(empezar)} />}
@@ -487,16 +523,16 @@ export function MarcoDeJuego<V>({
             </span>
             <div className="min-w-0">
               <h1 className="text-base font-semibold text-[var(--ls-t1)] sm:text-lg">{ficha.nombre}</h1>
-              {maquina ? (
+              {practicando ? (
                 <p className="flex items-center gap-1 truncate text-xs text-[var(--ls-t3)]">
                   <Bot className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                   <span>Contra la máquina ·</span>
-                  <span className={enCurso && e?.turno === el ? 'animate-pulse text-emerald-400' : 'text-[var(--ls-t2)]'}>{rivalTexto}</span>
+                  <span className={leTocaA?.maquina ? 'animate-pulse text-emerald-400' : 'text-[var(--ls-t2)]'}>{rivalTexto}</span>
                 </p>
               ) : (
                 <p className="truncate text-xs text-[var(--ls-t3)]">
                   <span className="hidden sm:inline">
-                    {e?.nombres[yo]} contra {suNombre} ·{' '}
+                    {aDos ? `${e?.nombres[yo] ?? ''} contra ${suNombre}` : `Con ${suNombre}`} ·{' '}
                   </span>
                   <span className={e?.rival.aqui ? 'text-emerald-400' : e?.rival.en ? 'text-amber-300/90' : 'text-[var(--ls-t4)]'}>
                     <span
@@ -511,14 +547,25 @@ export function MarcoDeJuego<V>({
           {e && (
             <div
               className="flex h-9 items-center gap-1.5 rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-2.5 text-sm sm:ml-auto sm:gap-2 sm:px-3"
-              title={`Partidas de ${ficha.nombre} ganadas${maquina ? ' contra la máquina' : ''}${e.marcador.empates ? ` (y ${e.marcador.empates} empatadas)` : ''}`}
+              title={`Partidas de ${ficha.nombre} ganadas en esta mesa${e.marcador.empates ? ` (y ${e.marcador.empates} sin ganador)` : ''}`}
             >
               <Trophy className="h-4 w-4 text-amber-400" />
-              <span className="hidden font-medium text-[var(--ls-t2)] sm:inline">{e.nombres[0]}</span>
-              <span className="font-semibold tabular-nums text-[var(--ls-t1)]">
-                {e.marcador.ganadas[0]} – {e.marcador.ganadas[1]}
-              </span>
-              <span className="hidden font-medium text-[var(--ls-t2)] sm:inline">{e.nombres[1]}</span>
+              {aDos ? (
+                <>
+                  <span className="hidden font-medium text-[var(--ls-t2)] sm:inline">{e.nombres[0]}</span>
+                  <span className="font-semibold tabular-nums text-[var(--ls-t1)]">
+                    {e.marcador.ganadas[0]} – {e.marcador.ganadas[1]}
+                  </span>
+                  <span className="hidden font-medium text-[var(--ls-t2)] sm:inline">{e.nombres[1]}</span>
+                </>
+              ) : (
+                e.nombres.map((x, i) => (
+                  <span key={i} className="whitespace-nowrap text-xs">
+                    <span className={i === yo ? 'font-semibold text-[var(--ls-t1)]' : 'text-[var(--ls-t3)]'}>{x}</span>{' '}
+                    <span className="font-semibold tabular-nums text-[var(--ls-t1)]">{e.marcador.ganadas[i] ?? 0}</span>
+                  </span>
+                ))
+              )}
             </div>
           )}
           <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end">
@@ -573,7 +620,7 @@ export function MarcoDeJuego<V>({
           <div className="flex items-center gap-2 rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-2 text-xs text-[var(--ls-t3)] sm:text-sm">
             <span className="h-2 w-2 shrink-0 rounded-full bg-amber-300" />
             <span>
-              Le toca a <b className="text-[var(--ls-t1)]">{suNombre}</b> {e.turnoDesde ? haceCuanto(e.turnoDesde) : ''}. Le ha llegado el aviso; la partida se queda guardada hasta que juegue.
+              Le toca a <b className="text-[var(--ls-t1)]">{nombreDelTurno}</b> {e.turnoDesde ? haceCuanto(e.turnoDesde) : ''}. La partida se queda guardada hasta que juegue.
             </span>
           </div>
         )}
@@ -662,14 +709,19 @@ export function MarcoDeJuego<V>({
   )
 }
 
-/** El letrero de cada jugador en la mesa: su avatar con el marco y el nivel, el nombre y si le toca (la máquina, «Pensando…») */
-export function EtiquetaJugador({ nombre, extra, leToca, soyYo }: { nombre: string; extra?: ReactNode; leToca: boolean; soyYo?: boolean }) {
+/**
+ * El letrero de cada jugador en la mesa: su avatar con el marco y el nivel, el nombre y si le toca (la máquina, «Pensando…»). En las mesas de dos
+ * basta `soyYo`; en las de más, `sitio` dice de quién es.
+ */
+export function EtiquetaJugador({ nombre, extra, leToca, soyYo, sitio, compacta }: { nombre: string; extra?: ReactNode; leToca: boolean; soyYo?: boolean; sitio?: number; compacta?: boolean }) {
   const a = useAspecto()
-  const maquina = useContraLaMaquina()
-  const esLaMaquina = maquina && !soyYo
+  const i = sitio ?? (soyYo ? a.yo : undefined)
+  const equipo = i !== undefined && a.sitios?.[i] ? a.sitios[i] : soyYo ? a.mio : a.suyo
+  const esLaMaquina = i !== undefined && a.maquinas ? Boolean(a.maquinas[i]) : !soyYo && Boolean(a.maquinas?.some((m, k) => m && k !== a.yo))
+  const nivel = esLaMaquina ? undefined : i !== undefined && a.nivelesSitios ? a.nivelesSitios[i] : soyYo ? a.niveles[0] : a.niveles[1]
   return (
-    <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-white/80">
-      <Avatar equipo={soyYo ? a.mio : a.suyo} nombre={nombre} tam={26} nivel={esLaMaquina ? undefined : soyYo ? a.niveles[0] : a.niveles[1]} />
+    <div className={`flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-white/80 ${compacta ? 'text-[11px]' : 'text-xs'}`}>
+      <Avatar equipo={equipo} nombre={nombre} tam={compacta ? 22 : 26} nivel={nivel} />
       <span className="font-semibold text-white">{nombre}</span>
       {extra && <span className="tabular-nums">· {extra}</span>}
       <AnimatePresence>

@@ -12,7 +12,7 @@ import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
 import { useApaisado } from './pantalla'
 import { useManoViva } from './mano'
 import { NaipeFrances } from './NaipeFrances'
-import { FichaDePoker, MontonDeFichas, PilaDeFichasDe, useAspecto, type DeQuien } from './aspecto'
+import { FichaDePoker, MontonDeFichas, PilaDeFichasDe, useAspecto, type DeQuien, equipoDe } from './aspecto'
 import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
 
@@ -41,9 +41,9 @@ export function MesaDePoker() {
           <ElegirCiegas onElegir={(estaca) => nueva({ estaca })} enviando={enviando} banca={mesa.e?.banca[mesa.e.yo] ?? 0} boton="Abrir la mesa" />
         )
       }
-      finalExtra={(v) => <FinalDeSesion p={v} nombres={mesa.e?.nombres ?? ['', '']} />}
+      finalExtra={(v) => <FinalDeSesion p={v} nombres={(mesa.e?.nombres ?? ['', '']) as [string, string]} />}
     >
-      {(v) => <Mesa p={v} nombres={mesa.e?.nombres ?? ['', '']} banca={mesa.e?.banca ?? [0, 0]} enviando={mesa.enviando} hacer={mesa.hacer} practica={mesa.maquina} />}
+      {(v) => <Mesa p={v} nombres={(mesa.e?.nombres ?? ['', '']) as [string, string]} banca={(mesa.e?.banca ?? [0, 0]) as [number, number]} enviando={mesa.enviando} hacer={mesa.hacer} practica={mesa.maquina} />}
     </MarcoDeJuego>
   )
 }
@@ -182,11 +182,11 @@ function ElegirCiegas({ onElegir, enviando, banca, boton }: { onElegir: (estaca:
 
 /** Una pila de fichas dibujada, con las fichas que lleve cada uno */
 function PilaDeFichas({ n, tam = 26, de = 'mio' }: { n: number; tam?: number; de?: DeQuien }) {
-  return <PilaDeFichasDe n={n} id={useAspecto()[de].fichas} tam={tam} />
+  return <PilaDeFichasDe n={n} id={equipoDe(useAspecto(), de).fichas} tam={tam} />
 }
 
 function Ficha({ tam = 16, de = 'mio' }: { tam?: number; de?: DeQuien }) {
-  return <FichaDePoker tam={tam} id={useAspecto()[de].fichas} />
+  return <FichaDePoker tam={tam} id={equipoDe(useAspecto(), de).fichas} />
 }
 
 function Fichas({ n, grande, hacia, de }: { n: number; grande?: boolean; hacia?: 'arriba' | 'abajo' | null; de?: DeQuien }) {

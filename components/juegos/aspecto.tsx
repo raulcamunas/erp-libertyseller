@@ -12,29 +12,45 @@ import { Confeti } from './efectos'
  * (Naipe, NaipeFrances, las fichas del póker y del dominó, los tableros) lo lee de aquí.
  */
 
-// ─── Contra la máquina ──────────────────────────────────────────────────────────────────────────────────────────────
+// ─── Qué mesa ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const ContextoMaquina = createContext(false)
-/** La página de la mesa lo pone si se entra con ?contra=maquina */
-export function ContraLaMaquina({ si, children }: { si: boolean; children: ReactNode }) {
-  return <ContextoMaquina.Provider value={si}>{children}</ContextoMaquina.Provider>
+/** La mesa que se está mirando: una montada (`mesa`, su clave), la de practicar contra la máquina (`maquina`) o, sin nada, la de siempre */
+export interface CualMesaValor {
+  maquina?: boolean
+  mesa?: string | null
 }
-export const useContraLaMaquina = () => useContext(ContextoMaquina)
+const ContextoMesa = createContext<CualMesaValor>({})
+/** La página de la mesa lo pone según la dirección (?mesa=… o ?contra=maquina) */
+export function CualMesa({ children, ...valor }: CualMesaValor & { children: ReactNode }) {
+  const v = useMemo(() => ({ maquina: Boolean(valor.maquina), mesa: valor.mesa ?? null }), [valor.maquina, valor.mesa])
+  return <ContextoMesa.Provider value={v}>{children}</ContextoMesa.Provider>
+}
+export const useCualMesa = () => useContext(ContextoMesa)
+/** Si es la de practicar contra la máquina */
+export const useContraLaMaquina = () => Boolean(useContext(ContextoMesa).maquina)
 
 // ─── Lo que lleva cada uno ──────────────────────────────────────────────────────────────────────────────────────────
 
 export interface Aspecto {
+  /** Lo mío y, en una mesa de dos, lo del otro (en una de más, lo del siguiente) */
   mio: Equipo
   suyo: Equipo
   /** [el mío, el suyo] */
   niveles: [number, number]
+  /** Lo de cada sitio de la mesa, su nivel, si es la máquina, y el mío */
+  sitios?: Equipo[]
+  nivelesSitios?: number[]
+  maquinas?: boolean[]
+  yo?: number
 }
 const ContextoAspecto = createContext<Aspecto>({ mio: EQUIPO_INICIAL, suyo: EQUIPO_INICIAL, niveles: [1, 1] })
 export function AspectoDeMesa({ valor, children }: { valor: Aspecto; children: ReactNode }) {
   return <ContextoAspecto.Provider value={valor}>{children}</ContextoAspecto.Provider>
 }
 export const useAspecto = () => useContext(ContextoAspecto)
-export type DeQuien = 'mio' | 'suyo'
+/** De quién son esas cartas o fichas: lo mío, lo del otro (mesas de dos) o lo de un sitio de la mesa */
+export type DeQuien = 'mio' | 'suyo' | number
+export const equipoDe = (a: Aspecto, de: DeQuien): Equipo => (typeof de === 'number' ? (a.sitios?.[de] ?? (de === a.yo ? a.mio : a.suyo)) : a[de])
 
 /** El tapete: el elegido o, con «El de cada juego», el del juego */
 export function useTapete(delJuego: string): { fondo: string; mueve: boolean } {
@@ -183,7 +199,7 @@ export function DorsoDeCarta({
 /** El dorso que toca: el de quien tiene esas cartas (`suyo` para las del otro; el mazo y lo tuyo, el tuyo) */
 export function useReverso(de: DeQuien = 'mio'): string {
   const a = useAspecto()
-  return a[de].reverso
+  return equipoDe(a, de).reverso
 }
 /** Los colores lisos del dorso (para las fichas de dominó boca abajo) */
 export const lisoDelReverso = (id: string) => {
@@ -195,7 +211,7 @@ export const lisoDelReverso = (id: string) => {
 
 export function useFichas(de: DeQuien = 'mio') {
   const a = useAspecto()
-  return FICHAS[a[de].fichas] ?? FICHAS.naranja
+  return FICHAS[equipoDe(a, de).fichas] ?? FICHAS.naranja
 }
 
 /** Una ficha de póker vista desde arriba */

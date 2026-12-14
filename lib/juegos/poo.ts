@@ -1,4 +1,4 @@
-import { barajar, copiar, otro, type Contexto, type Final, type Hecho, type Jugador, type Reglas } from './comun'
+import { barajar, copiar, otro, type Contexto, type Final, type Hecho, type Jugador, type Reglas, comoJugador } from './comun'
 
 /**
  * POO FIGHTERS, solo las reglas (puro; las pruebas en poo.prueba.ts). Un juego de cartas de esquivar la bomba, a dos, con dibujos de cacas.
@@ -928,7 +928,7 @@ export function textoDeJugada(j: Jugada): string {
 }
 
 export const REGLAS_POO: Reglas<Poo, VistaPoo> = {
-  nueva: (empieza, azar, opciones) => nuevaPartidaDePoo(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, empieza, azar, paquetesDe(opciones?.paquetes)),
+  nueva: (empieza, azar, opciones) => nuevaPartidaDePoo(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, comoJugador(empieza), azar, paquetesDe(opciones?.paquetes)),
   empezo: (p) => p.empezo,
   actuar: actuarPoo,
   vista: vistaPoo,

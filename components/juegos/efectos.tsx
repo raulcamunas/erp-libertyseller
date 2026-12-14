@@ -4,7 +4,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import { AnimatePresence, animate, motion } from 'framer-motion'
 import { SmilePlus } from 'lucide-react'
 import { REACCIONES } from '@/lib/juegos/catalogo'
-import type { Jugador } from '@/lib/juegos/comun'
 import { miles } from '@/lib/juegos/poker'
 import type { Reaccion } from '@/lib/juegos/mesa-servidor'
 import { sonar } from './sonidos'
@@ -78,7 +77,7 @@ export function Confeti({ piezas = 90 }: { piezas?: number }) {
 const textoDe = (id: string) => REACCIONES.find((r) => r.id === id)
 
 /** Las reacciones que llegan: suben como burbujas desde el lado de quien las manda (el otro arriba, tú abajo) */
-export function ReaccionesFlotantes({ reacciones, yo, nombres }: { reacciones: Reaccion[]; yo: Jugador; nombres: [string, string] }) {
+export function ReaccionesFlotantes({ reacciones, yo, nombres }: { reacciones: Reaccion[]; yo: number; nombres: readonly string[] }) {
   const vistas = useRef<Set<number> | null>(null)
   const [vivas, setVivas] = useState<(Reaccion & { x: number })[]>([])
   useEffect(() => {

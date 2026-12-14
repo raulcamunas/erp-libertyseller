@@ -1,4 +1,4 @@
-import { otro, type Final, type Hecho, type Jugador, type Reglas } from './comun'
+import { otro, type Final, type Hecho, type Jugador, type Reglas, comoJugador } from './comun'
 
 /**
  * AJEDREZ, con todas las reglas (puro; las pruebas en ajedrez.prueba.ts, con los recuentos de jugadas de referencia, «perft»).
@@ -365,10 +365,10 @@ export function vistaAjedrez(p: Ajedrez, yo: Jugador): VistaAjedrez {
 }
 
 export const REGLAS_AJEDREZ: Reglas<Ajedrez, VistaAjedrez> = {
-  nueva: (empieza, azar) => nuevaPartidaDeAjedrez(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, empieza),
+  nueva: (empieza, azar) => nuevaPartidaDeAjedrez(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, comoJugador(empieza)),
   empezo: (p) => p.blancas,
   actuar(p, yo, c) {
-    if (c.accion === 'mover') return moverPieza(p, yo, c.de, c.a, c.promocion)
+    if (c.accion === 'mover') return moverPieza(p, comoJugador(yo), c.de, c.a, c.promocion)
     return { ok: false, error: 'Jugada no válida.' }
   },
   vista: vistaAjedrez,

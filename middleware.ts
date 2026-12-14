@@ -204,6 +204,16 @@ export async function middleware(request: NextRequest) {
         return NextResponse.json({ error: 'No tienes acceso a esto.' }, { status: 403 })
       }
     }
+    /**
+     * EL JUGADOR (sala de juegos, migración 393): alguien de fuera que solo juega. La API de los juegos se protege sola (y ni pasa por aquí); del
+     * resto de la API, solo lo de la sesión y la versión.
+     */
+    if (userRole === 'jugador' && pathname.startsWith('/api/')) {
+      const suyas = ['/api/auth/', '/api/version']
+      if (!suyas.some((r) => pathname === r.replace(/\/$/, '') || pathname.startsWith(r))) {
+        return NextResponse.json({ error: 'No tienes acceso a esto.' }, { status: 403 })
+      }
+    }
     // Un CEO (administrador con puesto 'ceo', lib/usuarios/ceo.ts) entra solo a las pantallas con casilla que tenga marcada, como un empleado. Inline: el middleware no importa la configuración de apps
     const esCeoUsuario = profile?.role === 'admin' && profile?.puesto === 'ceo'
 
@@ -241,6 +251,15 @@ export async function middleware(request: NextRequest) {
           return NextResponse.redirect(url)
         }
         return supabaseResponse
+      }
+
+      // EL JUGADOR (migración 393): la sala de juegos y sus mesas, nada más. Cualquier otra dirección del ERP, a la sala
+      if (userRole === 'jugador') {
+        if (pathname === '/dashboard/juegos' || pathname.startsWith('/dashboard/juegos/')) return supabaseResponse
+        const url = request.nextUrl.clone()
+        url.pathname = '/dashboard/juegos'
+        url.search = ''
+        return NextResponse.redirect(url)
       }
 
       // El portal es de los clientes: si entra alguien del equipo, a su Inicio (los administradores lo gestionan en /dashboard/portal-clientes)

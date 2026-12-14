@@ -29,7 +29,7 @@ export function MesaDeDamas() {
         </div>
       }
     >
-      {(p) => <Tablero p={p} nombres={mesa.e?.nombres ?? ['', '']} enviando={mesa.enviando} hacer={mesa.hacer} />}
+      {(p) => <Tablero p={p} nombres={(mesa.e?.nombres ?? ['', '']) as [string, string]} enviando={mesa.enviando} hacer={mesa.hacer} />}
     </MarcoDeJuego>
   )
 }

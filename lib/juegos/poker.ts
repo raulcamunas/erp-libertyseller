@@ -1,4 +1,4 @@
-import { barajar, copiar, otro, type Contexto, type Final, type Hecho, type Jugador, type Reglas } from './comun'
+import { barajar, copiar, otro, type Contexto, type Final, type Hecho, type Jugador, type Reglas, comoJugador } from './comun'
 
 /**
  * PÓKER TEXAS HOLD'EM MANO A MANO CON DINERO QUE SE GUARDA, solo las reglas (puro; las pruebas en poker.prueba.ts).
@@ -553,7 +553,7 @@ export const REGLAS_POKER: Reglas<Poker, VistaPoker> = {
   nueva(empieza, azar, opciones) {
     const i = Number(opciones?.estaca)
     const ciegas = ESTACAS[Number.isInteger(i) && i >= 0 && i < ESTACAS.length ? i : ESTACA_POR_DEFECTO]
-    return nuevaSesion(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, empieza, [ciegas[0], ciegas[1]])
+    return nuevaSesion(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, comoJugador(empieza), [ciegas[0], ciegas[1]])
   },
   empezo: (p) => p.empezo,
   actuar: actuarPoker,

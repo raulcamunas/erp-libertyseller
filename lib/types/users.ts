@@ -7,7 +7,7 @@ import type { Puesto, PuestoGuardado } from '@/lib/usuarios/puestos'
  * —Remesas a FBA— y el middleware le cierra el resto del edificio. Qué datos ve
  * dentro lo decide fba_accesos, no el rol.
  */
-export type RolUsuario = 'admin' | 'employee' | 'partner' | 'cliente'
+export type RolUsuario = 'admin' | 'employee' | 'partner' | 'cliente' | 'jugador'
 
 /**
  * El puesto de un empleado: Comercial, Manager Comercial o Gestión Administrativa (lib/usuarios/puestos.ts). NO es un rol: el rol sigue siendo uno de los cuatro de

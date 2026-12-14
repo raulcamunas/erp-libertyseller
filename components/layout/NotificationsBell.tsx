@@ -25,6 +25,7 @@ import { AvisosPush } from '@/components/push/AvisosPush'
 import { urlDeAvisoFba } from '@/lib/push/aviso'
 import { formatDistanceToNow } from 'date-fns'
 import { es } from 'date-fns/locale'
+import { esRutaDeJuegos } from '@/lib/juegos/claves'
 
 interface Notification {
   id: string
@@ -212,10 +213,15 @@ export function NotificationsBell({ colapsado = false, conTareas = false }: { co
             })
           }
           // La sala de juegos: te toca (o te ofrecen tablas, o la partida ha acabado) y no estás en esa mesa. Suena, sale en el escritorio y asoma con «Jugar»
-          const dJuego = fila?.datos as { app?: string; juego?: unknown } | null | undefined
+          const dJuego = fila?.datos as { app?: string; juego?: unknown; ruta?: unknown } | null | undefined
           if (dJuego?.app === 'juegos') {
-            const rutaDelJuego = typeof dJuego.juego === 'string' && /^[a-z]{3,12}$/.test(dJuego.juego) ? `/dashboard/juegos/${dJuego.juego}` : '/dashboard/juegos'
-            if (window.location.pathname !== rutaDelJuego) {
+            // La mesa del aviso (desde el 14 dic 2026 hay mesas montadas: la ruta lleva ?mesa=…); los de antes, la de siempre de ese juego
+            const rutaDelJuego = esRutaDeJuegos(dJuego.ruta)
+              ? dJuego.ruta
+              : typeof dJuego.juego === 'string' && /^[a-z]{3,12}$/.test(dJuego.juego)
+                ? `/dashboard/juegos/${dJuego.juego}`
+                : '/dashboard/juegos'
+            if (decodeURIComponent(window.location.pathname + window.location.search) !== decodeURIComponent(rutaDelJuego)) {
               const claveDelJuego = typeof fila?.clave === 'string' ? fila.clave : String(Date.now())
               void sonarTarea(claveDelJuego)
               avisarEnEscritorio(String(fila?.title ?? 'Juegos'), String(fila?.message ?? ''), rutaDelJuego)

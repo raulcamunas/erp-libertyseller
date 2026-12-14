@@ -1,7 +1,7 @@
 import * as AJ from './ajedrez'
 import * as B from './brisca'
 import type { Dificultad, JuegoId } from './catalogo'
-import { otro, type Jugador } from './comun'
+import { otro, type Asiento, type Jugador } from './comun'
 import * as DA from './damas'
 import * as D from './domino'
 import * as PK from './poker'
@@ -822,7 +822,10 @@ const CEREBROS: Record<JuegoId, Cerebro<never>> = {
   ajedrez: cerebroAjedrez as Cerebro<never>,
 }
 
-/** Lo que quiere hacer la máquina (sentada en `yo`) con la partida como está, o null si nada */
-export function decidir(juego: JuegoId, partida: object, yo: Jugador, d: Dificultad, azar: Azar = Math.random): Decision | null {
-  return (CEREBROS[juego] as Cerebro<object>)(partida, yo, d, azar)
+/**
+ * Lo que quiere hacer la máquina (sentada en el sitio `yo`) con la partida como está, o null si nada. Los juegos de dos solo tienen los sitios 0 y 1;
+ * los de más (catalogo.ts · asientos), los que haya: su cerebro sabe cuántos son por la partida.
+ */
+export function decidir(juego: JuegoId, partida: object, yo: Asiento, d: Dificultad, azar: Azar = Math.random): Decision | null {
+  return (CEREBROS[juego] as Cerebro<object>)(partida, yo as Jugador, d, azar)
 }

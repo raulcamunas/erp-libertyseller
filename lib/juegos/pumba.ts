@@ -1,4 +1,4 @@
-import { barajar, copiar, otro, type Contexto, type Final, type Hecho, type Jugador, type Reglas } from './comun'
+import { barajar, copiar, otro, type Contexto, type Final, type Hecho, type Jugador, type Reglas, comoJugador } from './comun'
 
 /**
  * EL PUMBA A DOS, solo las reglas (puro; las pruebas en pumba.prueba.ts). El juego de quitarse cartas de COLORES (desde el 12 dic 2026; antes era con
@@ -354,7 +354,7 @@ export function vistaPumba(p: Pumba, yo: Jugador): VistaPumba {
 }
 
 export const REGLAS_PUMBA: Reglas<Pumba, VistaPumba> = {
-  nueva: (empieza, azar) => nuevaPartidaDePumba(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, empieza, azar),
+  nueva: (empieza, azar) => nuevaPartidaDePumba(`${Date.now().toString(36)}${Math.floor(azar() * 1e6).toString(36)}`, comoJugador(empieza), azar),
   empezo: (p) => p.empezo,
   actuar: actuarPumba,
   vista: vistaPumba,

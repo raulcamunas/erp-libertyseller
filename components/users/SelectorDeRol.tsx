@@ -1,6 +1,6 @@
 'use client'
 
-import { Briefcase, Building2, Crown, Handshake, Headset, PhoneCall, ShieldCheck, Store, UserRound, Users } from 'lucide-react'
+import { Briefcase, Building2, Crown, Gamepad2, Handshake, Headset, PhoneCall, ShieldCheck, Store, UserRound, Users } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { FOCO } from '@/components/ui-ls'
@@ -29,6 +29,8 @@ const ICONO_DE_OPCION: Record<OpcionDeRol, LucideIcon> = {
   ceo: Crown,
   partner: Handshake,
   cliente: Store,
+  // Las de la sala de Juegos (migración 393): no se ofrecen aquí, se dan de alta desde la sala
+  jugador: Gamepad2,
 }
 
 const GRUPOS: ReadonlyArray<{ id: 'empleado' | 'puesto' | 'direccion' | 'externo'; nombre: string }> = [

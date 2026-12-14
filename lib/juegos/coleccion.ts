@@ -1,5 +1,5 @@
 import type { Dificultad } from './catalogo'
-import type { Jugador } from './comun'
+import type { Persona } from './jugadores'
 import { LOGROS, nivelDe, NIVEL_MAXIMO, type Puntuacion } from './puntos'
 
 /**
@@ -113,8 +113,8 @@ export interface Progreso {
   nivel: number
   logros: ReadonlySet<string>
 }
-export function progresoDe(p: Pick<Puntuacion, 'xp' | 'logros'>, j: Jugador): Progreso {
-  return { nivel: nivelDe(p.xp[j]).n, logros: new Set(Object.entries(p.logros).flatMap(([id, quien]) => (quien[j] ? [id] : []))) }
+export function progresoDe(p: Pick<Puntuacion, 'xp' | 'logros'>, j: Persona): Progreso {
+  return { nivel: nivelDe(p.xp[j] ?? 0).n, logros: new Set(Object.entries(p.logros).flatMap(([id, quien]) => (quien[j] ? [id] : []))) }
 }
 
 export function desbloqueado(o: Objeto, pr: Progreso): boolean {

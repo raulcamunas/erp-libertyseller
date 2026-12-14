@@ -88,6 +88,8 @@ export const TONO_DE_OPCION: Record<OpcionDeRol, TonoEstado> = {
   gestion_administrativa: 'ambar',
   employee: 'gris',
   cliente: 'gris',
+  // Las de la sala de Juegos (migración 393): no se ofrecen aquí, se dan de alta desde la sala
+  jugador: 'gris',
 }
 
 export function InsigniaDeRol({ role, puesto, llama, tamano = 'sm' }: { role: string; puesto?: string | null; llama?: boolean; tamano?: 'sm' | 'md' }) {
