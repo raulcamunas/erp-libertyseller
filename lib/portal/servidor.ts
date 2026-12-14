@@ -84,6 +84,18 @@ export interface AuditoriaPortal {
   vistasConSesion: Array<{ vista: string; invoker: boolean }>
   funcionesConSesion: Array<{ funcion: string; sinSesion: boolean }>
 }
+/**
+ * La auditoría, cerrando antes lo que se pueda cerrar. Una tabla creada por una migración recién lanzada (la 392, el 14 dic 2026) dejaba la pantalla con
+ * «Faltan tablas por cerrar» y sin poder dar altas hasta que pasara la hora de cerrarTablasSiToca: ahora se cierra en el momento en que se ve.
+ */
+export async function auditoriaCerrando(): Promise<AuditoriaPortal | null> {
+  const a = await auditoriaPortal()
+  if (!a || (a.sinCerrar.length === 0 && a.ficherosCerrados)) return a
+  ultimoCierre = 0
+  await cerrarTablasSiToca()
+  return auditoriaPortal()
+}
+
 /** Por dónde podría leer un cliente con su sesión. Vacío = la base está cerrada */
 export function huecosDeLaBase(a: AuditoriaPortal): string[] {
   return [...a.sinCerrar, ...a.sinRlsConSesion, ...a.vistasConSesion.filter((v) => !v.invoker).map((v) => `vista ${v.vista}`), ...(a.ficherosCerrados ? [] : ['ficheros'])]
@@ -210,7 +222,7 @@ export async function pdfDelPortal(a: AccesoPortal, id: string): Promise<ArrayBu
 }
 
 /* ------------------------------------------------------------------ */
-/* Para el ERP: Gestión de cuentas › Portal de clientes (solo admin)    */
+/* Para el ERP: Contabilidad Amazon › Portal de clientes (solo admin)  */
 /* ------------------------------------------------------------------ */
 
 export class ErrorDelPortal extends Error {
@@ -420,15 +432,10 @@ export async function crearUsuarioPortal(o: DatosDelAcceso & { nombre?: unknown;
   if (clave.length < 10) throw new ErrorDelPortal('La contraseña tiene que tener al menos 10 caracteres.')
   const s = createServiceClient()
   // Que la 384 esté y la base esté CERRADA a los clientes: si no, ni se crea el usuario (con la base abierta, su sesión leería las tablas del equipo)
-  let auditoria = await auditoriaPortal()
+  const auditoria = await auditoriaCerrando()
   if (!auditoria) throw new ErrorDelPortal(FALTA_384, 409)
-  if (huecosDeLaBase(auditoria).length) {
-    ultimoCierre = 0
-    await cerrarTablasSiToca()
-    auditoria = await auditoriaPortal()
-    const huecos = auditoria ? huecosDeLaBase(auditoria) : ['la auditoría']
-    if (huecos.length) throw new ErrorDelPortal(`La base no está cerrada a los clientes (${huecos.slice(0, 6).join(', ')}). No se crea el usuario.`, 409)
-  }
+  const huecos = huecosDeLaBase(auditoria)
+  if (huecos.length) throw new ErrorDelPortal(`La base no está cerrada a los clientes (${huecos.slice(0, 6).join(', ')}). No se crea el usuario.`, 409)
   const { data, error } = await s.auth.admin.createUser({ email, password: clave, email_confirm: true, user_metadata: { full_name: nombre } })
   if (error || !data.user) {
     const msg = error?.message ?? ''

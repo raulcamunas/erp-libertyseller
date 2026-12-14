@@ -27,10 +27,10 @@ export function textoDelInforme(nombre: string, dia: string, t: Totales, c: Tota
     ['Margen', pct(t.margen), pct(c.margen)],
   ]
   const asunto = `${nombre} · ${euros(t.ventas)} en ventas y ${euros(t.neto)} de ganancia (${fecha})`
-  const texto = [`Ventas de ${nombre} del ${fecha}`, '', ...filas.map(([k, v, a]) => `${k}: ${v}   (hace una semana: ${a})`), '', 'Liberty Seller · Sellerboard'].join('\n')
+  const texto = [`Ventas de ${nombre} del ${fecha}`, '', ...filas.map(([k, v, a]) => `${k}: ${v}   (hace una semana: ${a})`), '', 'Liberty Seller · Contabilidad Amazon'].join('\n')
   const html = `<div style="font-family:Inter,Arial,sans-serif;color:#141414;max-width:560px"><h2 style="margin:0 0 4px;font-size:18px">${nombre}</h2><div style="color:#5E5852;margin-bottom:16px">Ventas del ${fecha}</div><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><th style="text-align:left;padding:6px 0;border-bottom:1px solid #E5E1DB"></th><th style="text-align:right;padding:6px 0;border-bottom:1px solid #E5E1DB">Ayer</th><th style="text-align:right;padding:6px 0;border-bottom:1px solid #E5E1DB;color:#5E5852">Hace una semana</th></tr>${filas
     .map(([k, v, a]) => `<tr><td style="padding:6px 0;border-bottom:1px solid #F7F5F2">${k}</td><td style="text-align:right;padding:6px 0;border-bottom:1px solid #F7F5F2;font-weight:600">${v}</td><td style="text-align:right;padding:6px 0;border-bottom:1px solid #F7F5F2;color:#5E5852">${a}</td></tr>`)
-    .join('')}</table><div style="margin-top:16px;color:#B8AE9F;font-size:12px">Liberty Seller · Sellerboard</div></div>`
+    .join('')}</table><div style="margin-top:16px;color:#B8AE9F;font-size:12px">Liberty Seller · Contabilidad Amazon</div></div>`
   return { asunto, texto, html }
 }
 

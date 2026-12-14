@@ -158,7 +158,7 @@ export function ResumenDeCuentas() {
 
   return (
     <Marco
-      titulo="Sellerboard"
+      titulo="Contabilidad Amazon"
       subtitulo="Todas las cuentas de un vistazo: lo que venden, lo que se devuelve, lo que se gasta en publicidad y lo que queda. Pulsa una para entrar."
       icono={Coins}
       debajo={

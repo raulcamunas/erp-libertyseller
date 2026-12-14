@@ -143,7 +143,7 @@ export function PortalClientesAdmin() {
       <CabeceraDeModulo
         icono={UserRoundCheck}
         titulo="Portal de clientes"
-        subtitulo="Un usuario del ERP para cada cliente: ve su Sellerboard, sus facturas, sus informes y sus remesas, y nada más"
+        subtitulo="Un usuario del ERP para cada cliente: ve sus ventas y beneficio, sus facturas, sus informes y sus remesas, y nada más"
         acento="cuentas"
         acciones={
           <Boton variante="primario" icono={Plus} onClick={() => setEditar('nuevo')} disabled={!lista?.disponible || !cerrada}>
@@ -167,7 +167,7 @@ export function PortalClientesAdmin() {
               <p>
                 <b className="text-[var(--ls-t1)]">Faltan tablas por cerrar a los clientes</b> ({a.sinCerrar.length}
                 {a.ficherosCerrados ? '' : ' y los ficheros'}): {a.sinCerrar.slice(0, 8).join(', ')}
-                {a.sinCerrar.length > 8 ? '…' : ''}. Se cierran solas en menos de una hora; hasta entonces no se crean usuarios nuevos.
+                {a.sinCerrar.length > 8 ? '…' : ''}. Se intentan cerrar cada vez que se abre esta pantalla y no han podido: hasta que se cierren no se crean usuarios nuevos.
               </p>
             )}
             {a && a.sinRlsConSesion.length > 0 && (
@@ -616,10 +616,10 @@ function EditorDeUsuario({ abierto, usuario, opciones, onCerrar, onGuardar }: { 
 
         <div className="space-y-2">
           <p className="text-[12px] font-semibold text-[var(--ls-t2)]">Qué ve</p>
-          <Casilla si={tiene('ventas')} onClick={() => alternar('ventas')} titulo="Ventas y beneficio" texto="Su Sellerboard, al día: las cuentas que marques" />
+          <Casilla si={tiene('ventas')} onClick={() => alternar('ventas')} titulo="Ventas y beneficio" texto="Su Contabilidad Amazon, al día: las cuentas que marques" />
           {tiene('ventas') && (
             <div className="ml-6 space-y-2">
-              <Elegir items={(opciones?.cuentas ?? []).map((c) => ({ id: c.id, nombre: c.nombre, sub: c.cliente }))} elegidos={d.ventasCuentas} onCambio={(ids) => poner({ ventasCuentas: ids })} vacio={opciones ? 'Ninguna cuenta del Sellerboard con ese nombre.' : 'Cargando…'} />
+              <Elegir items={(opciones?.cuentas ?? []).map((c) => ({ id: c.id, nombre: c.nombre, sub: c.cliente }))} elegidos={d.ventasCuentas} onCambio={(ids) => poner({ ventasCuentas: ids })} vacio={opciones ? 'Ninguna cuenta de Contabilidad Amazon con ese nombre.' : 'Cargando…'} />
               <Casilla si={d.ventasCostes} onClick={() => poner({ ventasCostes: !d.ventasCostes })} titulo="Puede poner el coste de sus productos" texto="Se guarda en el ERP con su nombre. Lo demás, solo mirar." />
             </div>
           )}

@@ -1,8 +1,8 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { NextRequest } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isMissingSchema } from '@/lib/plataforma/eventos'
-import { claveCorrecta, claveNueva, hashDeClave } from '@/lib/trafico/servidor'
+import { claveCorrecta } from '@/lib/trafico/servidor'
 
 /**
  * EL SELLERBOARD DE CADA CLIENTE (migración 366). SOLO SERVIDOR.
@@ -12,7 +12,10 @@ import { claveCorrecta, claveNueva, hashDeClave } from '@/lib/trafico/servidor'
  * (lib/trafico/servidor.ts), de donde salen la clave y su comprobación.
  *
  * Qué abre: el tablero de ventas del ERP (baldosas, gráfico, cuenta de resultados, productos y pedidos) de LAS CUENTAS DE ESE ENLACE y nada más. Lo único que puede
- * cambiar el cliente es el coste de sus productos (si el acceso lo permite). Lo crea y lo corta un administrador en Sellerboard → Accesos de clientes.
+ * cambiar el cliente es el coste de sus productos (si el acceso lo permite).
+ *
+ * La pantalla para crearlos («Accesos de clientes») se quitó el 14 dic 2026: el acceso de un cliente se da ahora en Contabilidad Amazon › Portal de clientes.
+ * Los enlaces que ya había siguen funcionando (el de Yo By Yolanda se usaba ese día); para cortar uno, `activo = false` en ventas_accesos.
  */
 
 export interface AccesoVentas {
@@ -35,7 +38,6 @@ const MAX_FALLOS = 10
 const BLOQUEO_MS = 15 * 60_000
 export const DURACION_SESION_VENTAS_S = 30 * 86_400
 const TOKEN = /^[A-Za-z0-9_-]{20,80}$/
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const nombreDeCookieVentas = (id: string) => `ventas_${id.replace(/-/g, '').slice(0, 12)}`
 
@@ -90,96 +92,4 @@ export async function accesoConSesion(request: NextRequest, token: string): Prom
     await createServiceClient().from('ventas_accesos').update({ ultimo_acceso: new Date().toISOString() }).eq('id', e.id)
   }
   return e
-}
-
-/* ------------------------------------------------------------------ */
-/* Para el ERP (Sellerboard → Accesos de clientes)                      */
-/* ------------------------------------------------------------------ */
-
-export interface AccesoParaAdmin {
-  id: string
-  titulo: string
-  token: string
-  cuentas: string[]
-  puedeCostes: boolean
-  activo: boolean
-  creadoEn: string
-  ultimoAcceso: string | null
-  accesos: number
-}
-
-export class ErrorDeAccesos extends Error {
-  constructor(mensaje: string, public status = 400) {
-    super(mensaje)
-  }
-}
-
-const sinMigracion = (e: { message?: string; code?: string } | null) => (e && isMissingSchema(e) ? new ErrorDeAccesos('Falta lanzar la migración 366 en Supabase.', 409) : e)
-
-export async function listarAccesos(): Promise<{ accesos: AccesoParaAdmin[]; disponible: boolean }> {
-  const { data, error } = await createServiceClient().from('ventas_accesos').select('id, titulo, token, cuentas, puede_costes, activo, creado_en, ultimo_acceso, accesos').order('creado_en', { ascending: false })
-  if (error) {
-    if (isMissingSchema(error)) return { accesos: [], disponible: false }
-    throw error
-  }
-  return {
-    disponible: true,
-    accesos: ((data ?? []) as Array<Record<string, unknown>>).map((a) => ({
-      id: String(a.id),
-      titulo: String(a.titulo),
-      token: String(a.token),
-      cuentas: (a.cuentas as string[]) ?? [],
-      puedeCostes: a.puede_costes !== false,
-      activo: a.activo === true,
-      creadoEn: String(a.creado_en),
-      ultimoAcceso: (a.ultimo_acceso as string | null) ?? null,
-      accesos: Number(a.accesos ?? 0),
-    })),
-  }
-}
-
-/** Solo cuentas que están en el panel de ventas */
-async function cuentasValidas(cuentas: unknown): Promise<string[]> {
-  const lista = Array.isArray(cuentas) ? [...new Set(cuentas.filter((c): c is string => typeof c === 'string' && UUID.test(c)))] : []
-  if (lista.length === 0) throw new ErrorDeAccesos('Elige al menos una cuenta.')
-  const { data, error } = await createServiceClient().from('ventas_cuentas').select('connection_id').in('connection_id', lista)
-  if (error) throw error
-  const hay = new Set(((data ?? []) as Array<{ connection_id: string }>).map((r) => r.connection_id))
-  const buenas = lista.filter((c) => hay.has(c))
-  if (buenas.length === 0) throw new ErrorDeAccesos('Esas cuentas no están en el panel de ventas.')
-  return buenas
-}
-
-export async function crearAcceso(o: { titulo: unknown; cuentas: unknown; puedeCostes?: unknown; userId: string }): Promise<{ id: string; token: string; clave: string }> {
-  const titulo = typeof o.titulo === 'string' ? o.titulo.trim().slice(0, 80) : ''
-  if (!titulo) throw new ErrorDeAccesos('Pon el nombre del cliente.')
-  const cuentas = await cuentasValidas(o.cuentas)
-  const clave = claveNueva()
-  const token = randomBytes(24).toString('base64url')
-  const { data, error } = await createServiceClient()
-    .from('ventas_accesos')
-    .insert({ titulo, token, clave_hash: hashDeClave(clave), cuentas, puede_costes: o.puedeCostes !== false, activo: true, creado_por: o.userId })
-    .select('id')
-    .single()
-  if (error) throw sinMigracion(error)
-  return { id: (data as { id: string }).id, token, clave }
-}
-
-/** Clave nueva: la de antes deja de valer y se cierran las sesiones abiertas (la cookie va firmada con el hash) */
-export async function cambiarClaveDeAcceso(id: string): Promise<string> {
-  const clave = claveNueva()
-  const { error } = await createServiceClient().from('ventas_accesos').update({ clave_hash: hashDeClave(clave), fallos: 0, bloqueado_hasta: null }).eq('id', id)
-  if (error) throw sinMigracion(error)
-  return clave
-}
-
-export async function cambiarAcceso(id: string, cambio: { titulo?: unknown; cuentas?: unknown; activo?: unknown; puedeCostes?: unknown }): Promise<void> {
-  const fila: Record<string, unknown> = {}
-  if (typeof cambio.titulo === 'string' && cambio.titulo.trim()) fila.titulo = cambio.titulo.trim().slice(0, 80)
-  if (cambio.cuentas !== undefined) fila.cuentas = await cuentasValidas(cambio.cuentas)
-  if (typeof cambio.activo === 'boolean') fila.activo = cambio.activo
-  if (typeof cambio.puedeCostes === 'boolean') fila.puede_costes = cambio.puedeCostes
-  if (Object.keys(fila).length === 0) return
-  const { error } = await createServiceClient().from('ventas_accesos').update(fila).eq('id', id)
-  if (error) throw sinMigracion(error)
 }

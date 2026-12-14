@@ -1,6 +1,5 @@
 import {
   MessagesSquare,
-  KeyRound,
   Crown,
   Boxes,
   Home,
@@ -412,11 +411,12 @@ export const apps: AppConfig[] = [
   },
   {
     // PORTAL DE CLIENTES (migración 384, 9 dic 2026): aquí un administrador da a un cliente su usuario del ERP (correo y contraseña) y marca qué ve:
-    // el Sellerboard de las cuentas que le vincule, sus facturas de Zoho y sus informes. Solo administradores (APPS_SOLO_ADMIN): da datos a gente de fuera
+    // las ventas y el beneficio de las cuentas que le vincule, sus facturas de Zoho y sus informes. Solo administradores (APPS_SOLO_ADMIN): da datos a gente de fuera.
+    // Vive en el desplegable «Contabilidad Amazon» desde el 14 dic 2026 (antes, en Gestión de cuentas)
     id: 'portal-clientes',
     name: 'Portal de clientes',
     nombreCorto: 'Portal',
-    description: 'Usuarios para que cada cliente entre al ERP y vea su Sellerboard, sus facturas y sus informes',
+    description: 'Usuarios para que cada cliente entre al ERP y vea sus ventas y beneficio, sus facturas y sus informes',
     icon: UserRoundCheck,
     route: '/dashboard/portal-clientes',
     status: 'new',
@@ -607,16 +607,6 @@ export const apps: AppConfig[] = [
     description: 'Las cuentas del panel y cómo se calcula cada una: IVA, FBM Pick & Pack, margen y flujo de caja (como los «Ajustes» de Sellerboard)',
     icon: Settings2,
     route: '/dashboard/ventas/configuracion',
-    status: 'new',
-    category: 'analytics'
-  },
-  {
-    id: 'ventas-accesos',
-    name: 'Accesos de clientes',
-    nombreCorto: 'Accesos',
-    description: 'Un enlace y una clave para que cada cliente vea su tablero de ventas al día y ponga el coste de sus productos',
-    icon: KeyRound,
-    route: '/dashboard/ventas/accesos',
     status: 'new',
     category: 'analytics'
   },
@@ -862,8 +852,6 @@ export const APPS_SOLO_ADMIN: ReadonlySet<string> = new Set([
   'ventas-flujo',
   'ventas-configuracion',
   'ventas-envio',
-  // Crea los enlaces con clave que dan a un cliente sus cifras de negocio
-  'ventas-accesos',
   // Da a un cliente su usuario del ERP y decide qué ve (migración 384)
   'portal-clientes',
   // 'marketing-test', 'seo-test' y 'cumplimiento' ESTUVIERON AQUÍ hasta el 14 nov 2026: desde ese día las cuentas
@@ -1140,9 +1128,9 @@ export const PERMISOS_SUELTOS: ReadonlyArray<{ id: string; name: string; descrip
  */
 export const APPS_SIN_EFECTO: ReadonlyMap<string, string> = new Map([
   ['mis-informes', 'Es la pantalla de los clientes (rol «Cliente»): qué informes ve cada uno se decide en Informes Clientes › Accesos de clientes.'],
-  ['portal', 'Es la pantalla de los clientes (rol «Cliente»): qué ve cada uno se decide en Gestión de cuentas › Portal de clientes.'],
-  ['mi-sellerboard', 'Es la pantalla de los clientes (rol «Cliente»): qué cuentas ve cada uno se decide en Gestión de cuentas › Portal de clientes.'],
-  ['mis-facturas', 'Es la pantalla de los clientes (rol «Cliente»): qué facturas ve cada uno se decide en Gestión de cuentas › Portal de clientes.'],
+  ['portal', 'Es la pantalla de los clientes (rol «Cliente»): qué ve cada uno se decide en Contabilidad Amazon › Portal de clientes.'],
+  ['mi-sellerboard', 'Es la pantalla de los clientes (rol «Cliente»): qué cuentas ve cada uno se decide en Contabilidad Amazon › Portal de clientes.'],
+  ['mis-facturas', 'Es la pantalla de los clientes (rol «Cliente»): qué facturas ve cada uno se decide en Contabilidad Amazon › Portal de clientes.'],
   [
     APP_GROWTH,
     'Growth Partner es solo para administradores. Para dar acceso al mapeo de stock, usa la casilla «Mapeo de stock».',
@@ -1204,16 +1192,17 @@ export const GRUPOS_DEL_MENU: readonly GrupoDelMenu[] = [
     // Remesas a FBA vive aquí desde el 24 nov 2026 (Raúl): es parte del día a día de quien lleva la cuenta
     description: 'Cuentas de clientes, Informes Clientes, Remesas a FBA, PPC, SEO de fichas, Cumplimiento y Buy Box',
     icon: BriefcaseBusiness,
-    apps: ['cuentas', 'informes-clientes', 'portal-clientes', 'remesas', 'marketing-test', 'seo-test', 'cumplimiento', 'buybox'],
+    apps: ['cuentas', 'informes-clientes', 'remesas', 'marketing-test', 'seo-test', 'cumplimiento', 'buybox'],
     despuesDe: 'correo',
   },
   {
-    // El «Sellerboard» propio (26 nov 2026): crecerá con más pantallas (como las de Sellerboard)
+    // El «Sellerboard» propio (26 nov 2026), «Contabilidad Amazon» desde el 14 dic 2026 (Raúl). El id sigue siendo 'sellerboard': lo guardan los menús personales
+    // (menu_personal) y las casillas de Gestión de usuarios. Con el Portal de clientes, que da a cada cliente su usuario para ver estas cifras
     id: 'sellerboard',
-    name: 'Sellerboard',
-    description: 'Tablero de ventas y beneficio, productos con su COGS y reseñas',
+    name: 'Contabilidad Amazon',
+    description: 'Tablero de ventas y beneficio, productos con su COGS, reseñas y el portal de clientes',
     icon: Coins,
-    apps: ['ventas', 'ventas-productos', 'ventas-envio', 'ventas-flujo', 'ventas-resenas', 'ventas-accesos', 'ventas-configuracion'],
+    apps: ['ventas', 'ventas-productos', 'ventas-envio', 'ventas-flujo', 'ventas-resenas', 'portal-clientes', 'ventas-configuracion'],
     despuesDe: 'correo',
   },
   {

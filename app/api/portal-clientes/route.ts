@@ -3,10 +3,9 @@ import { createClient } from '@/lib/supabase/server'
 import { getUserProfile } from '@/lib/supabase/get-user-profile'
 import {
   actualizarUsuarioPortal,
-  auditoriaPortal,
+  auditoriaCerrando,
   borrarUsuarioPortal,
   cambiarClaveDelPortal,
-  cerrarTablasSiToca,
   crearUsuarioPortal,
   type DatosDelAcceso,
   ErrorDelPortal,
@@ -16,7 +15,7 @@ import {
 } from '@/lib/portal/servidor'
 
 /**
- * GESTIÓN DE CUENTAS › PORTAL DE CLIENTES (migración 384). SOLO ADMINISTRADORES: da a gente de fuera un usuario del ERP y decide qué datos ve.
+ * CONTABILIDAD AMAZON › PORTAL DE CLIENTES (migración 384; hasta el 14 dic 2026, en Gestión de cuentas). SOLO ADMINISTRADORES: da a gente de fuera un usuario del ERP y decide qué datos ve.
  *   GET                 → los usuarios cliente con lo que ve cada uno y el estado de la cerradura de la base
  *   GET ?que=opciones   → lo que se puede elegir: cuentas del Sellerboard, contactos de Zoho y clientes de Informes
  *   POST { accion: 'crear' | 'actualizar' | 'clave' | 'borrar', … }
@@ -44,8 +43,7 @@ export async function GET(request: NextRequest) {
   if (typeof admin !== 'string') return admin
   try {
     if (request.nextUrl.searchParams.get('que') === 'opciones') return NextResponse.json(await opcionesDelPortal(), { headers: sinCache })
-    void cerrarTablasSiToca()
-    const [lista, auditoria] = await Promise.all([listarUsuariosPortal(), auditoriaPortal().catch(() => null)])
+    const [lista, auditoria] = await Promise.all([listarUsuariosPortal(), auditoriaCerrando().catch(() => null)])
     return NextResponse.json({ ...lista, auditoria, falta: lista.disponible ? null : FALTA_384 }, { headers: sinCache })
   } catch (e) {
     console.error('[portal-clientes] GET', e)

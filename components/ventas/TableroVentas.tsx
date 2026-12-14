@@ -697,7 +697,7 @@ export function TableroVentas({ cuentaInicial = null, cliente = null }: { cuenta
 
 /* ------------------------------------------------------------------ */
 
-export function Marco({ children, acciones, debajo, titulo = 'Sellerboard', subtitulo = 'Ventas, tarifas, publicidad y beneficio de cada cliente, con los datos de su cuenta de Amazon', icono = Coins }: { children: React.ReactNode; acciones?: React.ReactNode; debajo?: React.ReactNode; titulo?: string; subtitulo?: string; icono?: typeof Coins }) {
+export function Marco({ children, acciones, debajo, titulo = 'Contabilidad Amazon', subtitulo = 'Ventas, tarifas, publicidad y beneficio de cada cliente, con los datos de su cuenta de Amazon', icono = Coins }: { children: React.ReactNode; acciones?: React.ReactNode; debajo?: React.ReactNode; titulo?: string; subtitulo?: string; icono?: typeof Coins }) {
   return (
     <div className="relative isolate w-full min-w-0 pb-12 lg:px-1">
       {/* La luz de fondo: dos manchas muy difusas (naranja y violeta) que dan profundidad sin distraer */}
