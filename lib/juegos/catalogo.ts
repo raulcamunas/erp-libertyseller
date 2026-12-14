@@ -29,7 +29,7 @@ export const JUEGOS: readonly FichaDeJuego[] = [
     desde: '2026-12-12',
   },
   { id: 'poker', nombre: 'Póker', lema: "Texas Hold'em mano a mano, con banca de fichas que se guarda", duracion: 'Sin fin', en: 'en el Póker', a: 'al Póker' },
-  { id: 'domino', nombre: 'Dominó', lema: 'A robar, la partida a 50 puntos', duracion: '10 min', en: 'en el Dominó', a: 'al Dominó' },
+  { id: 'domino', nombre: 'Dominó', lema: 'A robar, la partida a 50 puntos', duracion: '10 min', en: 'en el Dominó', a: 'al Dominó', asientos: { min: 2, max: 4 } },
   { id: 'damas', nombre: 'Damas', lema: 'Damas españolas: tú decides si comes', duracion: '15 min', en: 'en las Damas', a: 'a las Damas' },
   { id: 'ajedrez', nombre: 'Ajedrez', lema: 'Sin reloj, con jaque mate y tablas', duracion: '30 min', en: 'en el Ajedrez', a: 'al Ajedrez' },
 ]

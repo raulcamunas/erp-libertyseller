@@ -266,7 +266,7 @@ const cerebroPumba: CerebroN<PU.Pumba> = (p, yo, d, azar) => {
 
 // ─── Dominó ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export function jugadaDomino(p: D.Domino, yo: Jugador, d: Dificultad, azar: Azar): Record<string, unknown> | null {
+export function jugadaDomino(p: D.Domino, yo: Asiento, d: Dificultad, azar: Azar): Record<string, unknown> | null {
   const v = D.vistaDomino(p, yo)
   const opciones = Object.entries(v.jugables).flatMap(([id, lados]) => {
     const f = v.miMano.find((x) => D.idFicha(x) === id) as D.Ficha
@@ -300,7 +300,7 @@ export function jugadaDomino(p: D.Domino, yo: Jugador, d: Dificultad, azar: Azar
   )
 }
 
-const cerebroDomino: Cerebro<D.Domino> = (p, yo, d, azar) => {
+const cerebroDomino: CerebroN<D.Domino> = (p, yo, d, azar) => {
   if (p.resultado || p.terminada || p.turno !== yo) return null
   // Con una ficha que poner (o ninguna: roba o pasa), sin pensarlo mucho
   const opciones = Object.values(D.vistaDomino(p, yo).jugables).reduce((n, lados) => n + lados.length, 0)

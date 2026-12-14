@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { siguienteDe } from '@/lib/juegos/comun'
 import { idFicha, type Ficha, type Lado, type VistaDomino } from '@/lib/juegos/domino'
 import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
 import { useApaisado } from './pantalla'
@@ -35,11 +36,17 @@ export function MesaDeDomino() {
       }
       finalExtra={(p) => (
         <div className="text-sm tabular-nums text-white/75">
-          {mesa.e?.nombres[p.yo]} {p.puntos[p.yo]} · {p.puntos[p.yo === 0 ? 1 : 0]} {mesa.e?.nombres[p.yo === 0 ? 1 : 0]} en {p.numero} {p.numero === 1 ? 'mano' : 'manos'}
+          {[p.yo, ...p.otros.map((o) => o.a)].map((a, k) => (
+            <span key={a}>
+              {k > 0 && ' · '}
+              {mesa.e?.nombres[a]} {p.puntos[a]}
+            </span>
+          ))}{' '}
+          en {p.numero} {p.numero === 1 ? 'mano' : 'manos'}
         </div>
       )}
     >
-      {(p) => <Tapete p={p} nombres={(mesa.e?.nombres ?? ['', '']) as [string, string]} enviando={mesa.enviando} hacer={mesa.hacer} />}
+      {(p) => <Tapete p={p} nombres={mesa.e?.nombres ?? []} enviando={mesa.enviando} hacer={mesa.hacer} />}
     </MarcoDeJuego>
   )
 }
@@ -48,13 +55,13 @@ function ReglasDelDomino() {
   return (
     <>
       <p>
-        <b>Dominó a dos, a robar.</b> 28 fichas, del blanco doble al seis doble. Siete para cada uno y catorce al pozo. Sale el que es mano (se alterna) con la que quiera; después hay que poner una
-        ficha que case con uno de los dos extremos. Si no tienes, <b>robas</b> del pozo hasta que puedas; sin pozo,
-        <b> pasas</b>.
+        <b>Dominó a robar, de 2 a 4 y cada uno para sí.</b> 28 fichas, del blanco doble al seis doble. Siete para cada uno y el resto al pozo (a dos, catorce; a tres, siete; a cuatro, no
+        queda pozo). Sale el que es mano (va rotando) con la que quiera; después hay que poner una ficha que case con uno de los dos extremos. Si no tienes, <b>robas</b> del pozo hasta que puedas;
+        sin pozo, <b>pasas</b>.
       </p>
       <p>
-        Gana la mano quien se queda sin fichas y se apunta los puntos que le quedan al otro. Si nadie puede poner (<b>cierre</b>), gana quien suma menos y se apunta los del otro. La partida, a 50
-        puntos.
+        Gana la mano quien se queda sin fichas y se apunta los puntos que les quedan a los demás. Si nadie puede poner (<b>cierre</b>), gana quien suma menos y se apunta los de los demás. La
+        partida, a 50 puntos. Si alguien lo deja a mitad, se queda fuera y los demás siguen.
       </p>
     </>
   )
@@ -183,7 +190,7 @@ function preverDomino(f: Ficha, lado?: Lado) {
     if (!linea.length) linea.push({ a: f[0], b: f[1] })
     else if (l === 'izq') linea.unshift(f[1] === linea[0].a ? { a: f[0], b: f[1] } : { a: f[1], b: f[0] })
     else linea.push(f[0] === linea[linea.length - 1].b ? { a: f[0], b: f[1] } : { a: f[1], b: f[0] })
-    return { ...v, miMano: resto, linea, jugables: {}, puedoRobar: false, puedoPasar: false, turno: resto.length ? (v.yo === 0 ? 1 : 0) : null, ultima: { j: v.yo, que: 'pone', ficha: f, lado: l } }
+    return { ...v, miMano: resto, linea, jugables: {}, puedoRobar: false, puedoPasar: false, turno: resto.length ? siguienteDe(v.yo, v.n, 1, v.fuera) : null, ultima: { j: v.yo, que: 'pone', ficha: f, lado: l } }
   }
 }
 
@@ -194,13 +201,16 @@ function Tapete({
   hacer,
 }: {
   p: VistaDomino
-  nombres: [string, string]
+  nombres: readonly string[]
   enviando: boolean
   hacer: (c: Record<string, unknown>, prever?: (v: VistaDomino) => VistaDomino) => Promise<boolean>
 }) {
   const yo = p.yo
-  const el = yo === 0 ? 1 : 0
-  const suNombre = nombres[el]
+  // A dos, el otro; a más, una fila con cada uno
+  const aDos = p.otros.length === 1
+  const el = p.otros[0]?.a ?? (yo === 0 ? 1 : 0)
+  const nombre = (j: number | null | undefined) => (j === null || j === undefined ? '' : (nombres[j] ?? ''))
+  const suNombre = nombre(el)
   const meToca = p.turno === yo
   const [elegida, setElegida] = useState<string | null>(null)
   useEffect(() => setElegida(null), [p.linea.length, p.turno, p.numero])
@@ -242,8 +252,18 @@ function Tapete({
 
   const estado = r
     ? r.ganador === null
-      ? `Cierre con empate a ${r.sumas[0]}: nadie se apunta nada`
-      : `${r.como === 'domino' ? (r.ganador === yo ? '¡Dominó!' : `Dominó de ${suNombre}.`) : `Cierre: gana ${r.ganador === yo ? 'tu mano' : suNombre} (${r.sumas[r.ganador]} contra ${r.sumas[r.ganador === 0 ? 1 : 0]}).`} ${r.ganador === yo ? 'Te apuntas' : 'Se apunta'} ${r.puntos}`
+      ? aDos
+        ? `Cierre con empate a ${r.sumas[0]}: nadie se apunta nada`
+        : 'Cierre con empate: nadie se apunta nada'
+      : `${
+          r.como === 'domino'
+            ? r.ganador === yo
+              ? '¡Dominó!'
+              : `Dominó de ${nombre(r.ganador)}.`
+            : aDos
+              ? `Cierre: gana ${r.ganador === yo ? 'tu mano' : suNombre} (${r.sumas[r.ganador]} contra ${r.sumas[el === r.ganador ? yo : el]}).`
+              : `Cierre: gana ${r.ganador === yo ? 'tu mano' : nombre(r.ganador)}, que suma ${r.sumas[r.ganador]}.`
+        } ${r.ganador === yo ? 'Te apuntas' : 'Se apunta'} ${r.puntos}`
     : meToca
       ? p.puedoRobar
         ? 'No tienes ficha que case: roba'
@@ -254,9 +274,35 @@ function Tapete({
             : p.linea.length
               ? 'Te toca poner'
               : 'Sales tú: pon la que quieras'
-      : p.ultima?.que === 'pasa' && p.ultima.j === yo
-        ? `Has pasado. Le toca a ${suNombre}`
-        : `Le toca a ${suNombre}${p.robadas[el] ? ` (ha robado ${p.robadas[el]})` : ''}`
+      : p.fuera[yo]
+        ? 'Lo has dejado: miras cómo acaban'
+        : p.ultima?.que === 'pasa' && p.ultima.j === yo
+          ? `Has pasado. Le toca a ${nombre(p.turno)}`
+          : `Le toca a ${nombre(p.turno)}${p.turno !== null && p.robadas[p.turno] ? ` (ha robado ${p.robadas[p.turno]})` : ''}`
+
+  /** A más de dos: cada uno con sus fichas boca abajo (o boca arriba al acabar la mano) */
+  const rivales = (u: number) => (
+    <div className="flex max-w-full flex-wrap items-start justify-center gap-1.5 sm:gap-2">
+      {p.otros.map((o) => {
+        const toca = p.turno === o.a
+        return (
+          <div
+            key={o.a}
+            className={`flex min-w-0 flex-col items-center gap-1 rounded-2xl border px-2 py-1.5 ${
+              toca ? 'border-amber-300/70 bg-amber-300/10' : o.fuera ? 'border-white/5 bg-black/20 opacity-50' : 'border-white/10 bg-black/20'
+            }`}
+          >
+            <div className="flex max-w-[180px] flex-wrap justify-center gap-0.5">
+              {r && r.manos[o.a]?.length
+                ? r.manos[o.a].map((f) => <FichaDeDomino key={idFicha(f)} a={f[0]} b={f[1]} unidad={u + 2} vertical />)
+                : Array.from({ length: o.fichas }, (_, i) => <FichaDeDomino key={i} a={0} b={0} unidad={u} vertical bocaAbajo de={o.a} />)}
+            </div>
+            <EtiquetaJugador compacta sitio={o.a} nombre={nombre(o.a)} extra={o.fuera ? 'fuera' : `${o.fichas}${o.robadas ? ` (+${o.robadas})` : ''}`} leToca={toca} />
+          </div>
+        )
+      })}
+    </div>
+  )
 
   const lineaDe = (unidad: number) => (
     <div className="flex flex-wrap items-center justify-center gap-[3px]">
@@ -345,14 +391,18 @@ function Tapete({
       <div className="flex h-full w-full flex-col justify-between gap-2">
         <div className="flex items-start justify-between gap-3">
           <Marcador p={p} nombres={nombres} />
-          <div className="flex flex-col items-center gap-1.5">
-            <EtiquetaJugador nombre={suNombre} extra={`${p.fichasDelOtro} ${p.fichasDelOtro === 1 ? 'ficha' : 'fichas'}`} leToca={p.turno === el} />
-            <div className="flex flex-wrap justify-center gap-1">
-              {r
-                ? r.manos[el].map((f) => <FichaDeDomino key={idFicha(f)} a={f[0]} b={f[1]} unidad={q(16)} vertical />)
-                : Array.from({ length: p.fichasDelOtro }, (_, i) => <FichaDeDomino key={i} a={0} b={0} unidad={q(14)} vertical bocaAbajo de="suyo" />)}
+          {aDos ? (
+            <div className="flex flex-col items-center gap-1.5">
+              <EtiquetaJugador sitio={el} nombre={suNombre} extra={`${p.fichasDelOtro} ${p.fichasDelOtro === 1 ? 'ficha' : 'fichas'}`} leToca={p.turno === el} />
+              <div className="flex flex-wrap justify-center gap-1">
+                {r
+                  ? r.manos[el].map((f) => <FichaDeDomino key={idFicha(f)} a={f[0]} b={f[1]} unidad={q(16)} vertical />)
+                  : Array.from({ length: p.fichasDelOtro }, (_, i) => <FichaDeDomino key={i} a={0} b={0} unidad={q(14)} vertical bocaAbajo de="suyo" />)}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="min-w-0 flex-1">{rivales(q(9))}</div>
+          )}
           <div className="flex min-w-[110px] flex-col items-end gap-1 text-xs text-white/75">
             <div className="relative mt-1.5 h-[40px] w-[36px]">
               {Array.from({ length: Math.min(4, Math.ceil(p.enPozo / 4)) }, (_, k) => (
@@ -376,7 +426,7 @@ function Tapete({
           </div>
           <div className="flex shrink-0 flex-col items-end gap-2 pb-1">
             <div className="flex gap-2">{botones}</div>
-            <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'ficha' : 'fichas'}`} leToca={meToca} soyYo />
+            <EtiquetaJugador nombre={`${nombre(yo)} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'ficha' : 'fichas'}`} leToca={meToca} soyYo />
           </div>
         </div>
       </div>
@@ -388,13 +438,19 @@ function Tapete({
       {/* El otro y el marcador */}
       <div className="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap sm:gap-4">
         <Marcador p={p} nombres={nombres} />
-        <div className="order-first flex w-full flex-col items-center gap-2 sm:order-none sm:w-auto">
-          <EtiquetaJugador nombre={suNombre} extra={`${p.fichasDelOtro} ${p.fichasDelOtro === 1 ? 'ficha' : 'fichas'}`} leToca={p.turno === el} />
-          <div className="flex flex-wrap justify-center gap-1.5">
-            {r
-              ? r.manos[el].map((f) => <FichaDeDomino key={idFicha(f)} a={f[0]} b={f[1]} unidad={24} vertical />)
-              : Array.from({ length: p.fichasDelOtro }, (_, i) => <FichaDeDomino key={i} a={0} b={0} unidad={20} vertical bocaAbajo de="suyo" />)}
-          </div>
+        <div className="order-first flex w-full flex-col items-center gap-2 sm:order-none sm:w-auto sm:min-w-0 sm:flex-1">
+          {aDos ? (
+            <>
+              <EtiquetaJugador sitio={el} nombre={suNombre} extra={`${p.fichasDelOtro} ${p.fichasDelOtro === 1 ? 'ficha' : 'fichas'}`} leToca={p.turno === el} />
+              <div className="flex flex-wrap justify-center gap-1.5">
+                {r
+                  ? r.manos[el].map((f) => <FichaDeDomino key={idFicha(f)} a={f[0]} b={f[1]} unidad={24} vertical />)
+                  : Array.from({ length: p.fichasDelOtro }, (_, i) => <FichaDeDomino key={i} a={0} b={0} unidad={20} vertical bocaAbajo de="suyo" />)}
+              </div>
+            </>
+          ) : (
+            rivales(12)
+          )}
         </div>
         <div className="flex min-w-[120px] flex-col items-end gap-1 text-xs text-white/75">
           <div className="relative h-[46px] w-[40px]">
@@ -420,7 +476,7 @@ function Tapete({
         </div>
         <div className="flex min-h-[92px] items-end justify-center">{manoDe(unidadMano)}</div>
         <div className="flex min-h-[34px] flex-wrap items-center justify-center gap-3">
-          <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'ficha' : 'fichas'}`} leToca={meToca} soyYo />
+          <EtiquetaJugador nombre={`${nombre(yo)} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'ficha' : 'fichas'}`} leToca={meToca} soyYo />
           {botones}
         </div>
       </div>
@@ -445,10 +501,9 @@ function Hueco({ unidad, onClick }: { unidad: number; onClick: () => void }) {
   )
 }
 
-function Marcador({ p, nombres }: { p: VistaDomino; nombres: [string, string] }) {
+function Marcador({ p, nombres }: { p: VistaDomino; nombres: readonly string[] }) {
   const yo = p.yo
-  const el = yo === 0 ? 1 : 0
-  const fila = (j: 0 | 1, nombre: string) => (
+  const fila = (j: number, nombre: string) => (
     <div className="flex items-center gap-2">
       <span className="w-14 truncate text-white/80">{nombre}</span>
       <div className="h-1.5 w-24 overflow-hidden rounded-full bg-white/10">
@@ -463,7 +518,11 @@ function Marcador({ p, nombres }: { p: VistaDomino; nombres: [string, string] })
         Mano {p.numero} · a {p.meta}
       </div>
       {fila(yo, 'Tú')}
-      <div className="mt-1">{fila(el, nombres[el])}</div>
+      {p.otros.map((o) => (
+        <div key={o.a} className={`mt-1 ${o.fuera ? 'opacity-40' : ''}`}>
+          {fila(o.a, nombres[o.a] ?? '')}
+        </div>
+      ))}
     </div>
   )
 }

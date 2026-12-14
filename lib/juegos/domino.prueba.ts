@@ -1,5 +1,5 @@
 import { azarFijo, type Jugador } from '@/lib/juegos/comun'
-import { actuarDomino, idFicha, juegoDeFichas, ladosPara, META, nuevaPartidaDeDomino, REGLAS_DOMINO, siguienteMano, sumaDe, vistaDomino, type Domino } from '@/lib/juegos/domino'
+import { actuarDomino, dejarElDomino, idFicha, juegoDeFichas, ladosPara, META, nuevaPartidaDeDomino, REGLAS_DOMINO, siguienteMano, sumaDe, vistaDomino, type Domino } from '@/lib/juegos/domino'
 
 let fallos = 0
 let comprobaciones = 0
@@ -8,7 +8,7 @@ const ok = (n: string, bien: boolean, d = '') => {
   if (!bien) fallos++
   console.log(`  ${bien ? 'OK   ' : 'FALLA'} ${n}${bien || !d ? '' : ` -> ${d}`}`)
 }
-const cuantas = (p: Domino) => p.manos[0].length + p.manos[1].length + p.pozo.length + p.linea.length
+const cuantas = (p: Domino) => p.manos.reduce((t, m) => t + m.length, 0) + p.pozo.length + p.linea.length
 
 function main() {
   console.log('\n=== las fichas ===')
@@ -157,6 +157,89 @@ function main() {
     }
     ok('todas acaban con alguien en 50 y nunca se pierde una ficha', bien, detalle)
     ok('ha habido cierres', cierres > 0, `${manos} manos, ${cierres} cierres`)
+  }
+
+  console.log('\n=== a tres y a cuatro ===')
+  {
+    const p3 = nuevaPartidaDeDomino('x', 2, azarFijo(4), 3)
+    ok('a tres: 7 cada uno y 7 al pozo; sale 2', p3.manos.length === 3 && p3.manos.every((m) => m.length === 7) && p3.pozo.length === 7 && p3.turno === 2)
+    const p4 = nuevaPartidaDeDomino('x', 0, azarFijo(4), 4)
+    ok('a cuatro: las 28 repartidas, sin pozo', p4.manos.every((m) => m.length === 7) && p4.pozo.length === 0 && cuantas(p4) === 28)
+    let r = actuarDomino(p3, 2, { accion: 'poner', ficha: idFicha(p3.manos[2][0]) })
+    ok('después de 2 juega 0', r.ok && r.partida.turno === 0)
+    const v = vistaDomino(p3, 1)
+    ok('cada uno ve a los demás en orden', v.otros.map((o) => o.a).join() === '2,0' && v.otros.every((o) => o.fichas === 7) && v.n === 3)
+    // Una mano que se gana: lo de los dos que quedan
+    const q: Domino = {
+      ...p3,
+      linea: [{ a: 3, b: 5 }],
+      manos: [[[5, 6]], [[1, 1], [2, 2]], [[0, 4]]],
+      pozo: [],
+      turno: 0,
+    }
+    r = actuarDomino(q, 0, { accion: 'poner', ficha: '5-6' })
+    ok('dominó a tres: se apunta lo de los otros dos (2 + 4 + 4 = 10)', r.ok && r.partida.resultado?.ganador === 0 && r.partida.resultado.puntos === 10 && r.partida.puntos[0] === 10, r.ok ? JSON.stringify(r.partida.resultado) : r.error)
+    // Cierre: gana el que menos suma
+    const c: Domino = { ...p3, linea: [{ a: 6, b: 6 }], manos: [[[1, 2]], [[0, 1], [0, 3]], [[4, 4]]], pozo: [], turno: 0, puntos: [0, 0, 0] }
+    const cierre = actuarDomino(c, 0, { accion: 'pasar' })
+    ok('cierre a tres: gana 0 (suma 3) y se apunta 4 + 8', cierre.ok && cierre.partida.resultado?.como === 'cierre' && cierre.partida.resultado.ganador === 0 && cierre.partida.puntos[0] === 12, cierre.ok ? JSON.stringify(cierre.partida.resultado) : cierre.error)
+    const sig = cierre.ok ? siguienteMano(cierre.partida, azarFijo(2)) : null
+    ok('la siguiente mano sale el siguiente al que salió (2 → 0)', sig?.salio === 0 && sig.turno === 0 && sig.numero === 2)
+    // Dejarlo
+    const d = dejarElDomino(p3, 2)
+    ok('a tres, el que lo deja (con el turno) se queda fuera, sus fichas al pozo y juega 0', d.ok && d.partida.fuera?.[2] === true && d.partida.turno === 0 && d.partida.manos[2].length === 0 && d.partida.pozo.length === 14 && cuantas(d.partida) === 28)
+    ok('a dos no se deja: es rendirse', d.ok && !dejarElDomino(d.partida, 0).ok)
+    if (d.ok) {
+      const sig2 = siguienteMano({ ...d.partida, resultado: { ganador: null, puntos: 0, como: 'cierre', sumas: [0, 0, 0], manos: [[], [], []] } }, azarFijo(3))
+      ok('en la siguiente mano no se le reparte (y va al pozo)', sig2.manos[2].length === 0 && sig2.manos[0].length === 7 && sig2.pozo.length === 14)
+      ok('la mesa sabe quién sigue', REGLAS_DOMINO.vivos?.(sig2).join() === '0,1')
+    }
+    const f = REGLAS_DOMINO.final({ ...p4, puntos: [12, 51, 30, 8], terminada: true })
+    ok('final a cuatro: gana el que pasa de 50, «51 a 12, 30 y 8»', f?.ganador === 1 && f.motivo === '51 a 12, 30 y 8', JSON.stringify(f))
+
+    // 300 partidas al azar a 3 y a 4: no se pierde ninguna ficha y todas acaban
+    let bien = true
+    let detalle = ''
+    for (let k = 0; k < 300 && bien; k++) {
+      const azar = azarFijo(900 + k)
+      const n = 3 + (k % 2)
+      let p = nuevaPartidaDeDomino('x', k % n, azar, n)
+      let paso = 0
+      for (; paso < 20000 && !p.terminada; paso++) {
+        if (cuantas(p) !== 28) {
+          bien = false
+          detalle = `partida ${k}: ${cuantas(p)} fichas`
+          break
+        }
+        if (p.resultado) {
+          p = siguienteMano(p, azar)
+          continue
+        }
+        // De vez en cuando alguno lo deja (si quedan más de dos)
+        if (k % 7 === 0 && paso === 3) {
+          const h = dejarElDomino(p, p.turno)
+          if (h.ok) {
+            p = h.partida
+            continue
+          }
+        }
+        const v = vistaDomino(p, p.turno)
+        const ids = Object.keys(v.jugables)
+        const cuerpo: Record<string, unknown> = ids.length ? { accion: 'poner', ficha: ids[Math.floor(azar() * ids.length)] } : v.puedoRobar ? { accion: 'robar' } : { accion: 'pasar' }
+        const r = actuarDomino(p, p.turno, cuerpo)
+        if (!r.ok) {
+          bien = false
+          detalle = `partida ${k}: ${r.error}`
+          break
+        }
+        p = r.partida
+      }
+      if (bien && !p.terminada) {
+        bien = false
+        detalle = `partida ${k} sin acabar`
+      }
+    }
+    ok('300 partidas a 3 y a 4 sin perder fichas, y todas acaban', bien, detalle)
   }
 
   console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS\n`)
