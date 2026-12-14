@@ -674,14 +674,21 @@ export function EtiquetaJugador({ nombre, extra, leToca, soyYo }: { nombre: stri
       {extra && <span className="tabular-nums">· {extra}</span>}
       <AnimatePresence>
         {leToca && (
+          // El latido va dentro (con `repeat: Infinity` en lo que sale, la salida no acaba y se queda invisible en la mesa)
           <motion.span
+            key="toca"
             initial={{ scale: 0.5, opacity: 0 }}
-            animate={{ scale: [1, 1.08, 1], opacity: 1 }}
-            exit={{ scale: 0.5, opacity: 0 }}
-            transition={{ scale: { repeat: Infinity, duration: 1.4 }, opacity: { duration: 0.2 } }}
-            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-black ${esLaMaquina ? 'bg-emerald-300/90 shadow-[0_0_12px_rgba(110,231,183,.5)]' : 'bg-amber-300/90 shadow-[0_0_12px_rgba(252,211,77,.5)]'}`}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0.5, opacity: 0, transition: { duration: 0.15 } }}
+            className="inline-block"
           >
-            {soyYo ? 'Te toca' : esLaMaquina ? 'Pensando…' : 'Le toca'}
+            <motion.span
+              animate={{ scale: [1, 1.08, 1] }}
+              transition={{ repeat: Infinity, duration: 1.4 }}
+              className={`block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-black ${esLaMaquina ? 'bg-emerald-300/90 shadow-[0_0_12px_rgba(110,231,183,.5)]' : 'bg-amber-300/90 shadow-[0_0_12px_rgba(252,211,77,.5)]'}`}
+            >
+              {soyYo ? 'Te toca' : esLaMaquina ? 'Pensando…' : 'Le toca'}
+            </motion.span>
           </motion.span>
         )}
       </AnimatePresence>

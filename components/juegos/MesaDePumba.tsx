@@ -186,6 +186,14 @@ function preverPumba(c: Carta, color?: Color) {
   }
 }
 
+/** Cantar ¡Pumba! ya: el botón se va y sale el grito sin esperar al servidor (que contesta lo mismo; si llega tarde porque ya te han pillado, se deshace) */
+function preverCanto(v: VistaPumba): VistaPumba {
+  if (!v.puedoCantar) return v
+  const cantado = [...v.cantado] as VistaPumba['cantado']
+  if (v.sinCantar !== v.yo) cantado[v.yo] = true
+  return { ...v, puedoCantar: false, cantado, sinCantar: v.sinCantar === v.yo ? null : v.sinCantar, ultima: { j: v.yo, que: 'canta' }, jugadas: v.jugadas + 1 }
+}
+
 function Tapete({
   p,
   nombres,
@@ -297,17 +305,20 @@ function Tapete({
   const cazar = (
     <AnimatePresence>
       {p.puedoCazar && (
+        // El latido va dentro: con `repeat: Infinity` en el mismo elemento que sale, la salida no acababa nunca y el botón se quedaba ahí
         <motion.button
+          key="cazar"
           initial={{ scale: 0.5, opacity: 0 }}
-          animate={{ scale: [1, 1.08, 1], opacity: 1 }}
-          exit={{ scale: 0.5, opacity: 0 }}
-          transition={{ scale: { repeat: Infinity, duration: 0.8 } }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={{ scale: 0.5, opacity: 0, transition: { duration: 0.15 } }}
           type="button"
           disabled={enviando}
           onClick={() => void hacer({ accion: 'cazar' })}
           className="rounded-full bg-red-500 px-5 py-2 text-sm font-black uppercase tracking-wide text-white shadow-[0_0_24px_rgba(239,68,68,.6)] disabled:opacity-60"
         >
-          ¡Pillado! No ha cantado
+          <motion.span className="block" animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 0.8 }}>
+            ¡Pillado! No ha cantado
+          </motion.span>
         </motion.button>
       )}
     </AnimatePresence>
@@ -448,16 +459,22 @@ function Tapete({
       )}
       <AnimatePresence>
         {p.puedoCantar && (
+          // Raúl, 14 dic 2026: «el botón de pumba sale muchas veces como bugueado». El latido infinito estaba en el mismo botón que sale, así que su
+          // salida no acababa nunca: se quedaba en pantalla encogiéndose sin parar, y al pulsarlo (ya cantado o pillado) daba error. Ahora late lo de
+          // dentro, sale en 0,15 s y desaparece al momento al pulsarlo (sin esperar al servidor)
           <motion.button
+            key="pumba"
             initial={{ scale: 0, rotate: -20 }}
-            animate={{ scale: [1, 1.1, 1], rotate: 0 }}
-            exit={{ scale: 0 }}
-            transition={{ scale: { repeat: Infinity, duration: 0.9 } }}
+            animate={{ scale: 1, rotate: 0 }}
+            exit={{ scale: 0, opacity: 0, transition: { duration: 0.15 } }}
             type="button"
-            onClick={() => void hacer({ accion: 'pumba' })}
-            className="grid h-14 w-14 place-items-center rounded-full bg-amber-300 text-[13px] font-black text-black shadow-[0_0_24px_rgba(252,211,77,.7)] ring-4 ring-amber-200/40"
+            disabled={enviando}
+            onClick={() => void hacer({ accion: 'pumba' }, preverCanto)}
+            className="grid h-14 w-14 place-items-center rounded-full bg-amber-300 text-[13px] font-black text-black shadow-[0_0_24px_rgba(252,211,77,.7)] ring-4 ring-amber-200/40 disabled:opacity-70"
           >
-            ¡PUMBA!
+            <motion.span animate={{ scale: [1, 1.1, 1] }} transition={{ repeat: Infinity, duration: 0.9 }}>
+              ¡PUMBA!
+            </motion.span>
           </motion.button>
         )}
       </AnimatePresence>

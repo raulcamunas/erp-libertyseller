@@ -158,6 +158,7 @@ export function actuarPumba(p: Pumba, j: Jugador, c: Record<string, unknown>, ct
     const q = copiar(p)
     if (q.sinCantar === j) q.sinCantar = null
     else if (q.turno === j && q.manos[j].length === 2 && !q.cantado[j]) q.cantado[j] = true
+    else if (q.manos[j].length === 1) return { ok: false, error: 'Tarde: ya no se puede cantar (te han pillado o ya ha jugado el siguiente).' }
     else return { ok: false, error: 'Se canta con dos cartas en tu turno, o al quedarte con una.' }
     q.ultima = { j, que: 'canta' }
     q.jugadas++
