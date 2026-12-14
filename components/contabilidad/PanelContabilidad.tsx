@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, ArrowRight, BadgeCheck, Banknote, CircleDollarSign, Clock3, HandCoins, Landmark, Receipt, Upload, Wallet } from 'lucide-react'
 import { COLOR_ESTADO, type TonoEstado } from '@/lib/estilo/denso'
 import type { CuentaDelPanel } from '@/lib/facturacion/extracto-servidor'
+import { mesDeExtractoQueFalta } from '@/lib/facturacion/logica'
 import { dinero, fechaCorta } from '@/components/facturacion/comun'
 import { BarraReparto, CabeceraTarjeta, Iniciales, Kpi, Pastilla, Tarjeta, velo } from './ui'
 
@@ -21,7 +22,6 @@ interface CosteEquipo {
   totals?: Array<{ period: string; eur: number; usd: number; headcount: number }>
 }
 
-const DIAS_AVISO = 8
 const importes = (t: Record<string, number>) => {
   const filas = Object.entries(t).filter(([, v]) => v !== 0)
   return filas.length ? filas.map(([m, v]) => dinero(v, m)).join(' + ') : dinero(0, 'EUR')
@@ -66,8 +66,9 @@ export function PanelContabilidad({ esAdmin }: { esAdmin: boolean }) {
 
   const sinCasar = r.cuentas.reduce((a, c) => a + c.sinCasar, 0)
   const dias = (iso: string | null) => (iso ? Math.round((Date.parse(r.hoy) - Date.parse(iso)) / 86_400_000) : null)
-  const extractoViejo = r.cuentas.filter((c) => c.esPayset).some((c) => (dias(c.ultimoExtracto) ?? 99) > DIAS_AVISO)
-  const alDia = sinCasar === 0 && !extractoViejo
+  // El extracto de Payset se sube una vez al mes, con el mes anterior entero (lib/facturacion/logica.ts)
+  const extractoQueFalta = r.cuentas.filter((c) => c.esPayset).map((c) => mesDeExtractoQueFalta(c.ultimoExtracto, r.hoy)).find(Boolean) ?? null
+  const alDia = sinCasar === 0 && !extractoQueFalta
   const coste = equipo?.totals?.[0]
   const maxGasto = r.gastadoMes.porCuenta[0]?.total || 1
 
@@ -83,7 +84,7 @@ export function PanelContabilidad({ esAdmin }: { esAdmin: boolean }) {
           <p className="text-[12px] text-[var(--ls-t3)]">
             {alDia
               ? `Todos los bancos casados en Zoho · último extracto de Payset hace ${dias(r.cuentas.find((c) => c.esPayset)?.ultimoExtracto ?? null) ?? '—'} días`
-              : [sinCasar > 0 ? `${sinCasar} movimientos de banco sin casar` : null, extractoViejo ? `más de ${DIAS_AVISO} días sin subir el extracto de Payset` : null].filter(Boolean).join(' · ')}
+              : [sinCasar > 0 ? `${sinCasar} movimientos de banco sin casar` : null, extractoQueFalta ? `falta el extracto de Payset de ${extractoQueFalta}` : null].filter(Boolean).join(' · ')}
           </p>
         </div>
         {!alDia && (
@@ -121,8 +122,7 @@ export function PanelContabilidad({ esAdmin }: { esAdmin: boolean }) {
           />
           <div className="grid gap-2 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
             {r.cuentas.map((c) => {
-              const d = dias(c.ultimoExtracto)
-              const viejo = c.esPayset && (d ?? 99) > DIAS_AVISO
+              const viejo = c.esPayset && mesDeExtractoQueFalta(c.ultimoExtracto, r.hoy) != null
               const t: TonoEstado = c.sinCasar || viejo ? 'ambar' : 'verde'
               return (
                 <div key={c.id} className="rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3.5 py-3">

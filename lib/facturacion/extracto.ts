@@ -217,7 +217,7 @@ export interface Contexto {
   cuentaComisiones: string
 }
 
-const COMISION = /^fee transfer|\(fee\)\s*$|foreign exchange transaction fee|international payment fee|subscription fee|^fee\b|bank charge|commission/i
+export const COMISION = /^fee transfer|\(fee\)\s*$|foreign exchange transaction fee|international payment fee|subscription fee|^fee\b|bank charge|commission/i
 const PISTA_DE_CAMBIO = /\b([A-Z]{3})\s+to\s+([A-Z]{3})\b|exchange|conversion|convert|\bfx\b|cambio de divisa/i
 /** «Conversion of 161.04 EUR to 175.00055759999998 USD at rate of 1.08669» (Payset): lo que sale y lo que entra, con sus monedas */
 const CONVERSION = /(\d+(?:\.\d+)?)\s*([A-Z]{3})\s+to\s+(\d+(?:\.\d+)?)\s*([A-Z]{3})\b/

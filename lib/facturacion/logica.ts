@@ -537,3 +537,16 @@ export function candidatasDeCobro<T extends { saldo: number; cliente: string; mo
     .sort((a, b) => b.p - a.p)
     .map(({ f }) => f)
 }
+
+/**
+ * EL EXTRACTO DE PAYSET, UNA VEZ AL MES (Raúl, 14 dic 2026): lo del día a día ya llega por los avisos de pagos@ (lib/payset); el extracto se
+ * sube a principios de mes con el mes anterior entero, para que a Zoho llegue lo que es seguro. Pasado el día 5, falta si el último no llega
+ * al 25 del mes pasado (el último movimiento de un mes no siempre cae el 30). Devuelve el mes que falta («noviembre de 2026») o null.
+ */
+export const DIA_LIMITE_DEL_EXTRACTO = 5
+export function mesDeExtractoQueFalta(ultimo: string | null | undefined, hoy: string): string | null {
+  const [a, m, d] = hoy.slice(0, 10).split('-').map(Number)
+  const mes = new Date(Date.UTC(a, m - 1 - (d > DIA_LIMITE_DEL_EXTRACTO ? 1 : 2), 25))
+  if (ultimo && ultimo.slice(0, 10) >= mes.toISOString().slice(0, 10)) return null
+  return mes.toLocaleDateString('es-ES', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+}

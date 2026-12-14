@@ -30,6 +30,7 @@ import {
   rotuloDeHueco,
   sumarDias,
   tramoDeVencimiento,
+  mesDeExtractoQueFalta,
 } from '@/lib/facturacion/logica'
 
 let fallos = 0
@@ -250,6 +251,15 @@ console.log('Recordar desde Facturar: 3 días laborables después de emitirla')
   igual('sin fecha, sí', sePuedeRecordar({ fecha: null, hoy: '2026-12-09' }), true)
   igual('las de diciembre de la captura (emitidas el 1): ya se puede el 9', sePuedeRecordar({ fecha: '2026-12-01', hoy: '2026-12-09', festivos: fiestas }), true)
 }
+
+console.log('El extracto de Payset, una vez al mes')
+igual('el 14 de diciembre, con el último del 30 de noviembre: al día', mesDeExtractoQueFalta('2026-11-30', '2026-12-14'), null)
+igual('…y si el último movimiento de noviembre fue el 27, también', mesDeExtractoQueFalta('2026-11-27', '2026-12-14'), null)
+igual('el 14 de diciembre, con el último de octubre: falta noviembre', mesDeExtractoQueFalta('2026-10-31', '2026-12-14'), 'noviembre de 2026')
+igual('el 3 de diciembre aún no se pide noviembre', mesDeExtractoQueFalta('2026-10-31', '2026-12-03'), null)
+igual('…pero sí octubre si tampoco está', mesDeExtractoQueFalta('2026-09-30', '2026-12-03'), 'octubre de 2026')
+igual('en enero se pide diciembre del año anterior', mesDeExtractoQueFalta('2026-11-30', '2027-01-08'), 'diciembre de 2026')
+igual('nunca subido: falta', mesDeExtractoQueFalta(null, '2026-12-14'), 'noviembre de 2026')
 
 console.log(`\n${comprobaciones - fallos}/${comprobaciones} bien`)
 if (fallos > 0) process.exit(1)

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 import { DURACION_DE_AVISO_DE_EQUIPO_MS, avisoDeEquipo, type FilaDeAvisoDeEquipo } from '@/lib/avisos/equipo'
 import { ponerCorreoSinLeer } from '@/lib/avisos/contadores'
+import { avisoDePago, type FilaDeMovimientoEnVivo } from '@/lib/avisos/pagos'
 import { equipoSilenciado } from '@/lib/avisos/preferencias'
 import { publicarAviso } from '@/lib/avisos/pila'
 import { prepararSonido, sonarCorreo } from '@/lib/avisos/sonido'
@@ -93,6 +94,25 @@ export function AvisosEnVivo({ perfil }: { perfil: UserProfile }) {
       void supabase.removeChannel(canal)
     }
   }, [perfil.id, perfil.role])
+
+  // «Cheeeequeee, pago recibido de…»: cada cobro que entra en Payset (lo apunta el lector de pagos@, lib/payset/servidor.ts). Solo los
+  // administradores: la RLS de `payset_movimientos` (migración 394) no deja leer la tabla a nadie más, ni por tiempo real
+  useEffect(() => {
+    if (perfil.role !== 'admin') return
+    const supabase = createClient()
+    const canal = supabase
+      .channel(`payset_movimientos_${perfil.id}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'payset_movimientos' }, (payload) => {
+        const aviso = avisoDePago(payload.new as FilaDeMovimientoEnVivo)
+        if (!aviso) return
+        void sonarCorreo(aviso.id)
+        publicarAviso({ ...aviso, accion: { etiqueta: 'Ver', alPulsar: () => router.push('/dashboard/facturacion?pestana=extractos') } })
+      })
+      .subscribe()
+    return () => {
+      void supabase.removeChannel(canal)
+    }
+  }, [perfil.id, perfil.role, router])
 
   return (
     <>

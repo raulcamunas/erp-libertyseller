@@ -198,15 +198,30 @@ async function facturasDeContacto(contacto: string): Promise<FacturaCruda[]> {
   return suyas
 }
 
+/** De estas facturas de Zoho, las que un aviso de Payset ya ha dado por cobradas (migración 394). Nunca falla: sin la tabla, ninguna */
+async function cobradasPorAviso(ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  const { data, error } = await createServiceClient().from('payset_movimientos').select('zoho_invoice_id').eq('tipo', 'cobro').eq('estado', 'aplicado').in('zoho_invoice_id', ids)
+  if (error) return new Set()
+  return new Set(((data ?? []) as Array<{ zoho_invoice_id: string | null }>).map((r) => r.zoho_invoice_id).filter((x): x is string => !!x))
+}
+
 /** Todas las facturas de un cliente (de la más nueva a la más vieja), sin borradores ni anuladas, y el resumen de lo pendiente */
 export async function facturasDelPortal(a: AccesoPortal): Promise<{ facturas: FacturaPortal[]; resumen: ReturnType<typeof resumirFacturas> }> {
   if (!a.zohoContactos.length || !zohoConfigurado()) return { facturas: [], resumen: resumirFacturas([]) }
   const listas = await Promise.all(a.zohoContactos.map((c) => facturasDeContacto(c)))
+  const cobradas = await cobradasPorAviso(listas.flat().map((f) => String(f.invoice_id)))
   const facturas: FacturaPortal[] = []
   for (const f of listas.flat()) {
     const estado = estadoDeFactura(f.status)
     if (!estado) continue
-    facturas.push({ id: String(f.invoice_id), numero: f.invoice_number, fecha: f.date, vence: f.due_date || null, total: Number(f.total ?? 0), pendiente: Number(f.balance ?? 0), moneda: f.currency_code || 'EUR', estado })
+    const id = String(f.invoice_id)
+    // Cobrada por un aviso de Payset (lib/payset/servidor.ts): pagada ya, aunque Zoho no lo sepa hasta que se suba el extracto del mes
+    if (estado !== 'pagada' && cobradas.has(id)) {
+      facturas.push({ id, numero: f.invoice_number, fecha: f.date, vence: f.due_date || null, total: Number(f.total ?? 0), pendiente: 0, moneda: f.currency_code || 'EUR', estado: 'pagada' })
+      continue
+    }
+    facturas.push({ id, numero: f.invoice_number, fecha: f.date, vence: f.due_date || null, total: Number(f.total ?? 0), pendiente: Number(f.balance ?? 0), moneda: f.currency_code || 'EUR', estado })
   }
   facturas.sort((x, y) => (x.fecha < y.fecha ? 1 : x.fecha > y.fecha ? -1 : x.numero < y.numero ? 1 : -1))
   return { facturas, resumen: resumirFacturas(facturas) }

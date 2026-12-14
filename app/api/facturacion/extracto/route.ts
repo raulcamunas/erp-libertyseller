@@ -3,6 +3,8 @@ import { exigirAdmin } from '@/lib/facturacion/acceso'
 import { leerExtractoPayset } from '@/lib/facturacion/extracto'
 import { bancos, crearCuentaPayset, cuentasQueFaltan, importarPayset, repasar, ultimoExtracto } from '@/lib/facturacion/extracto-servidor'
 import { registrar } from '@/lib/facturacion/registro'
+import { marcarEnExtracto } from '@/lib/payset/servidor'
+import { createServiceClient } from '@/lib/supabase/service'
 import { errorComoRespuesta } from '@/lib/zoho/books'
 
 /**
@@ -54,6 +56,8 @@ export async function POST(request: NextRequest) {
       if (faltan.length > 0) cuentas = (await bancos()).cuentas
 
       importadas = await importarPayset(leido.filas, cuentas)
+      // Los avisos de Payset que ya estaban apuntados quedan «en el extracto» (nunca falla)
+      await marcarEnExtracto(createServiceClient(), leido.filas.map((f) => f.ref))
     } else if (c.accion !== 'repasar') {
       return NextResponse.json({ error: 'Acción desconocida.' }, { status: 400 })
     }

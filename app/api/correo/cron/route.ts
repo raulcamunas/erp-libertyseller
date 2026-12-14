@@ -4,6 +4,7 @@ import { purgarAvisosDeCorreoViejos } from '@/lib/correo/campana-servidor'
 import { hayPasadaEnMarcha } from '@/lib/correo/cron-solape'
 import { vigilarLaSalud } from '@/lib/correo/secuencias/vigia'
 import { FALTA_MIGRACION_CORREO, esFaltaDeMigracion, esperaTrasFallos, sincronizarBuzonPorId } from '@/lib/correo/servidor'
+import { leerAvisosDePayset } from '@/lib/payset/servidor'
 import { conRegistro, lanzadoPorDe, tocaAhora } from '@/lib/sistema/cron'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -158,8 +159,24 @@ export async function POST(request: NextRequest) {
     new Promise<null>((resolve) => setTimeout(() => resolve(null), 20_000)),
   ])
 
+  // Los avisos de Payset que han llegado a pagos@ en esta pasada: cada cobro, sueldo o envío a Wio, al momento (lib/payset/servidor.ts). Como el
+  // vigía, nunca tumba ni alarga la pasada del correo: si tarda, se contesta igual y lo que quede se acaba por detrás (un correo o un TX ya
+  // apuntados no se apuntan dos veces, lo impide la base)
+  const payset = await Promise.race([
+    leerAvisosDePayset(createServiceClient()).catch((e: unknown) => {
+      console.error('Payset · avisos: no se han podido leer', { mensaje: e instanceof Error ? e.message : 'sin mensaje' })
+      return null
+    }),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 25_000)),
+  ])
+
   // Los avisos de correo de la campana duran 45 días: de paso, y como mucho cada seis horas, se borran los más viejos (nunca falla)
   await purgarAvisosDeCorreoViejos(createServiceClient())
 
-  return NextResponse.json({ ok: true, ...salida, ...(vigia && !vigia.omitido ? { vigia: { alarmas: vigia.alarmas, avisos: vigia.avisos } } : {}) })
+  return NextResponse.json({
+    ok: true,
+    ...salida,
+    ...(vigia && !vigia.omitido ? { vigia: { alarmas: vigia.alarmas, avisos: vigia.avisos } } : {}),
+    ...(payset && (payset.nuevos > 0 || payset.saltado) ? { payset } : {}),
+  })
 }

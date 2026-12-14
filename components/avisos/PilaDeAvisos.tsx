@@ -1,6 +1,6 @@
 'use client'
 
-import { CalendarCheck, Flame, Mail, MailWarning, MessageSquare, X, type LucideIcon } from 'lucide-react'
+import { Banknote, CalendarCheck, Flame, Mail, MailWarning, MessageSquare, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { cerrarAviso, leerAvisos, suscribirAvisos, type Aviso, type TipoDeAviso } from '@/lib/avisos/pila'
 import { COLOR_ESTADO, type TonoEstado } from '@/lib/estilo/denso'
@@ -27,6 +27,7 @@ const ICONO: Record<TipoDeAviso, { icono: LucideIcon; tono: TonoEstado }> = {
   hito: { icono: Flame, tono: 'ambar' },
   cita: { icono: CalendarCheck, tono: 'verde' },
   tarea: { icono: MessageSquare, tono: 'azul' },
+  cobro: { icono: Banknote, tono: 'verde' },
 }
 
 const vacia: readonly Aviso[] = []

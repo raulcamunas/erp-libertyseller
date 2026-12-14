@@ -7,6 +7,8 @@ import { BOTON, CAMPO, COLOR_ESTADO, TABLA, TARJETA, TEXTO, TIPO } from '@/lib/e
 import type { CuentaDelPanel, CuentaQueFalta, Hecho, ResultadoDeImportar } from '@/lib/facturacion/extracto-servidor'
 import { Aviso, dinero, fechaCorta, hoyISO, pedir } from './comun'
 import { CabeceraTarjeta, Pastilla, Tarjeta, velo } from '@/components/contabilidad/ui'
+import { mesDeExtractoQueFalta } from '@/lib/facturacion/logica'
+import { AvisosPayset } from './AvisosPayset'
 
 type Cuenta = CuentaDelPanel & { ultimoExtracto?: string | null }
 
@@ -28,14 +30,17 @@ const ETIQUETA: Record<Hecho['tipo'], string> = {
 }
 
 const diasDesde = (iso: string | null | undefined) => (iso ? Math.round((Date.parse(hoyISO()) - Date.parse(iso)) / 86_400_000) : null)
-const DIAS_AVISO = 8
+
+/** El extracto se sube una vez al mes (lib/facturacion/logica.ts) */
+const mesQueFalta = (ultimo: string | null | undefined) => mesDeExtractoQueFalta(ultimo, hoyISO())
 
 /**
  * BANCOS Y EXTRACTOS.
  *
- * Cada semana se sube aquí el extracto de Payset (el «Accounting statement» en CSV, con todas las cuentas). El ERP lo mete en Zoho sin repetir lo que ya
+ * Una vez al mes se sube aquí el extracto de Payset (el «Accounting statement» en CSV, con todas las cuentas). El ERP lo mete en Zoho sin repetir lo que ya
  * estaba y casa solo lo seguro: cobros con su factura, comisiones, cambios de moneda, envíos a Wio. Lo de Wio llega a Zoho por su conexión directa y se
- * repasa igual. Lo que no sabe, lo deja en «Cobros y banco» con el porqué.
+ * repasa igual. Lo que no sabe, lo deja en «Cobros y banco» con el porqué. Lo del día a día (cada cobro al momento) son los «Avisos de Payset»
+ * de abajo, que no tocan Zoho.
  */
 export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => void; onIrACobros: (cuentaId?: string) => void }) {
   /**
@@ -106,7 +111,7 @@ export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => vo
   // Todo lo que hay en los bancos, en euros. Solo si se pueden pasar todas las cuentas: un total al que le falta una cuenta engaña
   const enEurosTodas = (cuentas ?? []).map((c) => enEuros(c.saldo, c.moneda))
   const totalEuros = cuentas && cuentas.length > 0 && enEurosTodas.every((v) => v != null) ? enEurosTodas.reduce((s, v) => s + (v ?? 0), 0) : null
-  const atrasado = payset.map((c) => diasDesde(c.ultimoExtracto)).some((d) => d == null || d > DIAS_AVISO)
+  const falta = payset.map((c) => mesQueFalta(c.ultimoExtracto)).find(Boolean) ?? null
 
   return (
     <div className="flex max-w-[1200px] flex-col gap-2 pb-6">
@@ -120,9 +125,9 @@ export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => vo
           La cuenta puente «Divisas en tránsito» tiene {dinero(puente.saldo, puente.moneda)} y tendría que estar a cero: un cambio de euros a dólares se ha quedado a medias. Pulsa «Repasar sin casar»; si sigue, mira en «Cobros y banco» la entrada en dólares que falta.
         </Aviso>
       )}
-      {cuentas && atrasado && (
+      {cuentas && falta && (
         <Aviso tono="ambar" icono={AlertTriangle}>
-          Hace más de {DIAS_AVISO} días que no se sube el extracto de Payset. Descárgalo (Accounting statement · CSV · todas las cuentas) y súbelo aquí.
+          Falta el extracto de Payset de {falta}. Descárgalo (Accounting statement · CSV · todas las cuentas, el mes entero) y súbelo aquí para que Zoho cuadre.
         </Aviso>
       )}
 
@@ -131,7 +136,7 @@ export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => vo
           [0, 1, 2].map((i) => <div key={i} className="h-[118px] animate-pulse rounded-2xl bg-[var(--ls-sup)]" />)}
         {(cuentas ?? []).map((c) => {
           const d = diasDesde(c.ultimoExtracto)
-          const viejo = c.esPayset && (d == null || d > DIAS_AVISO)
+          const viejo = c.esPayset && mesQueFalta(c.ultimoExtracto) != null
           const t = c.sinCasar > 0 || viejo ? 'ambar' : 'verde'
           return (
             <Tarjeta key={c.id} acento={c.esPayset ? 'violeta' : 'cian'} className="px-4 py-3.5">
@@ -143,7 +148,7 @@ export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => vo
                   <div className="truncate text-[13px] font-semibold text-[var(--ls-t1)]">{c.esPayset ? c.nombre : `Wio ${c.moneda}`}</div>
                   <div className="text-[11px] text-[var(--ls-t3)]">
                     {c.moneda}
-                    {c.ultimas4 ? ` · …${c.ultimas4}` : ''} · {c.esPayset ? 'se sube cada semana' : 'llega sola'}
+                    {c.ultimas4 ? ` · …${c.ultimas4}` : ''} · {c.esPayset ? 'se sube cada mes' : 'llega sola'}
                   </div>
                 </div>
                 {/* «N sin casar» lleva a «Cobros y banco» con solo los movimientos de esta cuenta, que es donde se casan */}
@@ -267,6 +272,8 @@ export function PestanaExtractos({ onCambio, onIrACobros }: { onCambio: () => vo
       </Tarjeta>
 
       {resultado && <Resultado r={resultado} onIrACobros={onIrACobros} />}
+
+      <AvisosPayset />
     </div>
   )
 }
