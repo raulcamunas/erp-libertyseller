@@ -19,6 +19,7 @@ import type { JuegoId } from '@/lib/juegos/catalogo'
 import type { VistaDePartida } from '@/lib/juegos/brisca'
 import type { VistaAjedrez } from '@/lib/juegos/ajedrez'
 import type { VistaPoker } from '@/lib/juegos/poker'
+import type { VistaPumba } from '@/lib/juegos/pumba'
 
 let fallos = 0
 let comprobaciones = 0
@@ -218,6 +219,28 @@ async function main() {
     // Raúl con Laura: a Raúl sí le llega el aviso (tiene campana)
     const c2 = await crearMesa(2, 'damas', [{ persona: 2 }, { persona: 0 }])
     ok('Laura sienta a Raúl en unas damas y a él le llega el aviso', c2.ok && almacen.avisos.some((a) => a.para === 0 && a.mesa === (c2.ok ? c2.clave : '') && a.paraId === '7c20b5d5-6757-42bd-b609-4157eee7999d'))
+  }
+
+  console.log('\n=== Pumba a tres (dos personas y una máquina) ===')
+  {
+    const c = await crearMesa(2, 'pumba', [{ persona: 2 }, { persona: 3 }, { maquina: 'facil' }])
+    ok('Laura monta un Pumba con Ana y una máquina', c.ok, c.ok ? '' : c.error)
+    if (!c.ok) return
+    const mesa: Opciones = { mesa: c.clave }
+    let r = await actuar('pumba', 2, { accion: 'nueva' }, mesa)
+    const v = r.ok ? (r.estado.partida as VistaPumba) : null
+    ok('tres manos de siete', v?.n === 3 && v.otros.length === 2 && v.otros.every((o) => o.cartas === 7) && v.miMano.length === 7)
+    ok('se ven los nombres de los tres', r.ok && r.estado.nombres.join() === 'Laura,Ana,La máquina', r.ok ? r.estado.nombres.join() : '')
+    r = await actuar('pumba', 3, { accion: 'rendirse' }, mesa)
+    const tras = r.ok ? (r.estado.partida as VistaPumba) : null
+    ok('Ana lo deja: se queda fuera y la partida sigue', r.ok && !r.estado.final && tras?.fuera[1] === true, r.ok ? '' : r.error)
+    ok('y ya no puede volver a dejarlo', !(await actuar('pumba', 3, { accion: 'rendirse' }, mesa)).ok)
+    r = await actuar('pumba', 2, { accion: 'rendirse' }, mesa)
+    ok('Laura también: solo queda la máquina y gana', r.ok && r.estado.final?.ganador === 2, r.ok ? JSON.stringify(r.estado.final) : r.error)
+    const sala = await estadoDeLaSala(2)
+    const u = sala.ultimas[0]
+    ok('se apunta «Laura se rinde» con los tres sitios', u?.mesa === c.clave && u.motivo === 'Laura se rinde' && u.sitios.length === 3)
+    ok('las que lo dejan no suman por jugar', u?.xp.join() === '0,0,0', JSON.stringify(u?.xp))
   }
 
   console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS\n`)

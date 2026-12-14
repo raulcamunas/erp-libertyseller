@@ -68,8 +68,13 @@ export interface Reglas<P, V> {
   pasoSolo?(p: P): { enMs: number; paso(p: P, azar: () => number): P } | null
   /** Se pueden ofrecer tablas (ajedrez y damas) */
   tablas?: boolean
-  /** Si el juego tiene su manera de dejarlo (el póker: levantarse con lo que tienes; a más de dos, quedarse fuera); sin esto, rendirse es perder */
+  /**
+   * Si el juego tiene su manera de dejarlo (el póker: levantarse con lo que tienes); sin esto, rendirse es perder. Con `vivos`, solo se le llama si
+   * después siguen dos o más en juego (quedarse fuera); si solo queda uno, gana ese y lo apunta la mesa
+   */
   rendirse?(p: P, yo: Asiento): Hecho<P>
+  /** Los sitios que siguen en juego (los juegos de más de dos en los que uno puede quedarse fuera) */
+  vivos?(p: P): Asiento[]
   /** Lo que entra (+) o sale (−) de la banca de cada sitio con este cambio (el póker: sentarse, recomprar, levantarse) */
   banca?(antes: P, despues: P): number[]
   /** Lo último que ha hecho alguien, para el aviso de «te toca»: «ha jugado Cxe4». Sin el nombre */

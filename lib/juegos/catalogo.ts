@@ -18,7 +18,7 @@ export interface FichaDeJuego {
 
 export const JUEGOS: readonly FichaDeJuego[] = [
   { id: 'brisca', nombre: 'Brisca', lema: 'Baraja española, triunfo y a contar puntos', duracion: '5 min', en: 'en la Brisca', a: 'a la Brisca' },
-  { id: 'pumba', nombre: 'Pumba', lema: 'Colores y números: chúpate dos o cuatro, salta, cambia el color… y canta ¡Pumba! con la última', duracion: '5 min', en: 'en el Pumba', a: 'al Pumba' },
+  { id: 'pumba', nombre: 'Pumba', lema: 'Colores y números: chúpate dos o cuatro, salta, cambia el color… y canta ¡Pumba! con la última', duracion: '5 min', en: 'en el Pumba', a: 'al Pumba', asientos: { min: 2, max: 6 } },
   {
     id: 'poo',
     nombre: 'Poo Fighters',

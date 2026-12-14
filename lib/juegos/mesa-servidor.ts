@@ -983,13 +983,20 @@ function jugar(m: Mesa, yo: Asiento, cuerpo: Record<string, unknown>): Respuesta
   if (final) return { ok: false, error: 'La partida ha terminado.' }
 
   if (cuerpo.accion === 'rendirse') {
-    if (r.rendirse) {
+    const vivos = r.vivos?.(m.partida)
+    if (vivos && !vivos.includes(yo)) return { ok: false, error: 'Ya lo has dejado: esta partida la siguen los demás.' }
+    const quedan = vivos ? vivos.filter((a) => a !== yo) : m.sitios.map((_, i) => i).filter((a) => a !== yo)
+    // Con más de dos en juego, el que lo deja se queda fuera y los demás siguen
+    if (r.rendirse && (!vivos || quedan.length >= 2)) {
       const h = r.rendirse(m.partida, yo)
       return h.ok ? aplicar(h.partida) : h
     }
     const nombre = nombresDe(m)[yo]
+    const rendidos = m.sitios.map((_, i) => i).filter((a) => !quedan.includes(a))
     m.forzado =
-      n === 2 ? { ganador: 1 - yo, motivo: `${nombre} se rinde`, detalle: { rendicion: true, rendidos: [yo] } } : { ganador: null, motivo: `${nombre} lo deja`, detalle: { rendidos: [yo] } }
+      quedan.length === 1
+        ? { ganador: quedan[0], motivo: `${nombre} se rinde`, detalle: { rendicion: true, rendidos } }
+        : { ganador: null, motivo: `${nombre} lo deja`, detalle: { rendidos } }
     m.tablas = null
     tras(m, yo)
     return listo()

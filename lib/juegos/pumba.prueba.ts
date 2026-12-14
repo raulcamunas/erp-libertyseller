@@ -1,5 +1,5 @@
 import { azarFijo, type Jugador } from '@/lib/juegos/comun'
-import { actuarPumba, baraja, nuevaPartidaDePumba, pumbaAlDia, REGLAS_PUMBA, vale, vistaPumba, type Carta, type Color, type Pumba, type Valor } from '@/lib/juegos/pumba'
+import { actuarPumba, baraja, dejarElPumba, nuevaPartidaDePumba, pumbaAlDia, REGLAS_PUMBA, vale, vistaPumba, type Carta, type Color, type Pumba, type Valor } from '@/lib/juegos/pumba'
 
 let fallos = 0
 let comprobaciones = 0
@@ -11,7 +11,7 @@ const ok = (n: string, bien: boolean, d = '') => {
 const ctx = { azar: azarFijo(7) }
 const BARAJA = baraja()
 const TOTAL = BARAJA.length
-const total = (p: Pumba) => p.mazo.length + p.descarte.length + p.manos[0].length + p.manos[1].length
+const total = (p: Pumba) => p.mazo.length + p.descarte.length + p.manos.reduce((t, m) => t + m.length, 0)
 /** La primera carta de la baraja con ese valor y color que no se haya usado ya */
 const usadas = new Set<string>()
 const c = (valor: Valor, color: Color | null): Carta => {
@@ -38,7 +38,21 @@ function preparada(encima: Carta, m0: Carta[], m1: Carta[], turno: Jugador = 0):
     sinCantar: null,
   }
 }
-const hacer = (p: Pumba, j: Jugador, cuerpo: Record<string, unknown>) => {
+/** Igual, con tantas manos como se quiera (a más de dos) */
+function preparadaN(encima: Carta, manos: Carta[][], turno = 0): Pumba {
+  const ids = new Set([encima, ...manos.flat()].map((x) => x.id))
+  const mazo = BARAJA.filter((x) => !ids.has(x.id))
+  usadas.clear()
+  return {
+    ...nuevaPartidaDePumba('x', turno, azarFijo(1), manos.length),
+    mazo,
+    descarte: [encima],
+    manos,
+    turno,
+    color: (encima.color ?? 'rojo') as Color,
+  }
+}
+const hacer = (p: Pumba, j: number, cuerpo: Record<string, unknown>) => {
   const r = actuarPumba(p, j, cuerpo, ctx)
   if (!r.ok) throw new Error(r.error)
   return r.partida
@@ -260,6 +274,61 @@ function main() {
     ok('todas acaban con un ganador y las 108 cartas', bien, detalle)
     ok('se ha pillado a alguien sin cantar', cazas > 10, `${cazas} cazas, ${jugadas} jugadas`)
     ok('y alguien se ha chupado lo acumulado', chupadas > 100, `${chupadas}`)
+  }
+
+  console.log('\n=== a más de dos ===')
+  {
+    const p = nuevaPartidaDePumba('x', 2, azarFijo(5), 4)
+    ok('a cuatro: 7 cada uno, una arriba y nada se pierde', p.manos.length === 4 && p.manos.every((m) => m.length === 7) && total(p) === 108 && p.turno === 2)
+    ok('a seis también caben (y no más de seis)', nuevaPartidaDePumba('x', 0, azarFijo(5), 6).manos.length === 6 && nuevaPartidaDePumba('x', 0, azarFijo(5), 9).manos.length === 6)
+    // Laura (0), Raúl (1), Ana (2)
+    const r6 = c(6, 'rojo')
+    let q = preparadaN(c(5, 'rojo'), [[r6, c(9, 'azul')], [c(3, 'azul'), c(4, 'verde')], [c(2, 'verde'), c(8, 'verde')]])
+    q = hacer(q, 0, { accion: 'echar', carta: r6.id })
+    ok('a tres, después de 0 juega 1', q.turno === 1)
+    const v = vistaPumba(q, 0)
+    ok('cada uno ve a los demás en el orden en que juegan', v.otros.map((o) => o.a).join() === '1,2' && v.otros.every((o) => o.cartas === 2 && o.mano === null) && v.siguiente === 2)
+    ok('se queda con una sin cantar: le pueden pillar los dos', vistaPumba(q, 1).puedoCazar && vistaPumba(q, 2).puedoCazar)
+    const pillada = hacer(q, 2, { accion: 'cazar' })
+    ok('le pilla Ana (que no tiene el turno): Laura roba dos', pillada.manos[0].length === 3 && pillada.cazadas[2] === 1 && pillada.ultima?.a === 0)
+    const sigue = hacer(q, 1, { accion: 'robar' })
+    ok('en cuanto juega el siguiente, ya no se le puede pillar', sigue.sinCantar === null && !actuarPumba(sigue, 2, { accion: 'cazar' }, ctx).ok)
+
+    const sa = c('salta', 'rojo')
+    let s1 = preparadaN(c(5, 'rojo'), [[sa, c(9, 'azul')], [c(3, 'azul')], [c(2, 'verde')]])
+    s1 = hacer(s1, 0, { accion: 'echar', carta: sa.id })
+    ok('Salta a tres: se salta a 1 y juega 2', s1.turno === 2 && s1.ultima?.a === 1)
+    const vu = c('vuelta', 'rojo')
+    let s2 = preparadaN(c(5, 'rojo'), [[vu, c(9, 'azul')], [c(3, 'azul')], [c(2, 'verde')], [c(1, 'amarillo')]])
+    s2 = hacer(s2, 0, { accion: 'echar', carta: vu.id })
+    ok('Vuelta a cuatro: cambia el sentido y juega el de antes (3)', s2.turno === 3 && s2.sentido === -1)
+    ok('y la vista de 0 ve primero al 3', vistaPumba(s2, 0).otros.map((o) => o.a).join() === '3,2,1')
+    const m2 = c('mas2', 'rojo')
+    let s3 = preparadaN(c(5, 'rojo'), [[m2, c(9, 'azul')], [c(3, 'azul')], [c(2, 'verde')]])
+    s3 = hacer(s3, 0, { accion: 'echar', carta: m2.id })
+    s3 = hacer(s3, 1, { accion: 'robar' })
+    ok('Chúpate 2: roba el siguiente y pierde la vez', s3.manos[1].length === 3 && s3.turno === 2 && s3.acumulado === 0)
+
+    // Dejarlo
+    let d = preparadaN(c(5, 'rojo'), [[c(9, 'azul'), c(9, 'verde')], [c(3, 'azul'), c(3, 'verde')], [c(2, 'verde')]], 0)
+    const antes = total(d)
+    const h = dejarElPumba(d, 0)
+    ok('a tres, el que lo deja (con el turno) se queda fuera y juega el siguiente', h.ok && h.partida.fuera?.[0] === true && h.partida.turno === 1 && h.partida.manos[0].length === 0)
+    if (h.ok) d = h.partida
+    ok('sus cartas vuelven al mazo: no se pierde ninguna', total(d) === antes)
+    ok('ya no puede jugar ni cantar', !actuarPumba(d, 0, { accion: 'robar' }, ctx).ok && !actuarPumba(d, 0, { accion: 'pumba' }, ctx).ok)
+    ok('y la mesa sabe quién sigue', REGLAS_PUMBA.vivos?.(d).join() === '1,2')
+    ok('a dos ya no se deja: es rendirse (lo hace la mesa)', !dejarElPumba(d, 1).ok)
+    d = hacer(d, 1, { accion: 'robar' })
+    if (d.robada) d = hacer(d, 1, { accion: 'pasar' })
+    ok('se salta al que lo ha dejado', d.turno === 2)
+    const a2 = d.manos[2][0]
+    d = { ...d, color: a2.color as Color, descarte: [...d.descarte, c(4, a2.color)] }
+    d = hacer(d, 2, { accion: 'echar', carta: a2.id })
+    const f = REGLAS_PUMBA.final(d)
+    ok('gana Ana; el que lo dejó no cuenta para el motivo y sale en rendidos', d.ganador === 2 && f?.motivo === `Al otro le quedaban ${d.manos[1].length} cartas` && JSON.stringify(f?.detalle?.rendidos) === '[0]', JSON.stringify(f))
+    const f4 = REGLAS_PUMBA.final({ ...preparadaN(c(5, 'rojo'), [[], [c(3, 'azul')], [c(2, 'verde'), c(4, 'verde')], [c(1, 'amarillo')]]), ganador: 0 })
+    ok('a cuatro: «A los demás les quedaban 1, 2 y 1 cartas»', f4?.motivo === 'A los demás les quedaban 1, 2 y 1 cartas', f4?.motivo)
   }
 
   console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS\n`)

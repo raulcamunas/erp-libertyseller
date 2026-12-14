@@ -29,6 +29,8 @@ type Azar = () => number
 /** Para las pruebas: la parte del tiempo de buscar que se usa en las damas y el ajedrez (1 = todo) */
 export const RITMO = { busqueda: 1 }
 type Cerebro<P> = (p: P, yo: Jugador, d: Dificultad, azar: Azar) => Decision | null
+/** Los de los juegos de más de dos: el sitio puede ser cualquiera */
+type CerebroN<P> = (p: P, yo: Asiento, d: Dificultad, azar: Azar) => Decision | null
 
 const entre = (azar: Azar, a: number, b: number) => Math.round(a + azar() * (b - a))
 function alAzar<T>(xs: readonly T[], azar: Azar): T {
@@ -207,7 +209,7 @@ function colorParaComodin(mano: readonly PU.Carta[], sin: PU.Carta, azar: Azar):
   return [...cuenta.entries()].sort((a, b) => b[1] - a[1] || azar() - 0.5)[0][0]
 }
 
-export function jugadaPumba(p: PU.Pumba, yo: Jugador, d: Dificultad, azar: Azar): Record<string, unknown> | null {
+export function jugadaPumba(p: PU.Pumba, yo: Asiento, d: Dificultad, azar: Azar): Record<string, unknown> | null {
   const v = PU.vistaPumba(p, yo)
   if (v.turno !== yo) return null
   // Con dos en la mano, se canta antes de echar (el fácil se olvida a menudo y se le puede pillar)
@@ -221,7 +223,10 @@ export function jugadaPumba(p: PU.Pumba, yo: Jugador, d: Dificultad, azar: Azar)
   const jugables = v.jugables.map((i) => v.miMano[i])
   if (!jugables.length) return v.puedoRobar ? { accion: 'robar' } : v.puedoPasar ? { accion: 'pasar' } : null
   if (d === 'facil') return echar(alAzar(jugables, azar))
-  const rival = v.cartasDelOtro
+  // `siguiente`: las del que juega después (a quien le caen el Chúpate y el Salta); `rival`: las del que va mejor (a dos, el mismo)
+  const vivos = v.otros.filter((o) => !o.fuera)
+  const siguiente = v.cartasDelOtro
+  const rival = vivos.length ? Math.min(...vivos.map((o) => o.cartas)) : siguiente
   const otrasJugables = jugables.length - 1
   return echar(
     mejorPor(jugables, (c) => {
@@ -230,9 +235,11 @@ export function jugadaPumba(p: PU.Pumba, yo: Jugador, d: Dificultad, azar: Azar)
       let nota = delColor * 1.2 + azar() * 0.4
       if (c.valor === 'color') nota += rival <= 2 ? 1 : -6
       if (c.valor === 'mas4') nota += v.acumulado ? 0 : rival <= 2 ? 3 : -8
-      if (c.valor === 'mas2') nota += 2 + (rival <= 3 ? 4 : 0)
-      if (c.valor === 'salta' || c.valor === 'vuelta') nota += 1.5 + (otrasJugables > 0 ? 2 : 0)
-      if (d === 'dificil' && rival <= 1 && PU.esEspecial(c) && c.valor !== 'color') nota += 6
+      if (c.valor === 'mas2') nota += 2 + (siguiente <= 3 ? 4 : 0)
+      if (c.valor === 'salta') nota += 1.5 + (vivos.length <= 1 && otrasJugables > 0 ? 2 : 0) + (siguiente <= 2 ? 3 : 0)
+      // A más de dos, la Vuelta sirve para que no juegue el que va a ganar
+      if (c.valor === 'vuelta') nota += 1.5 + (vivos.length <= 1 && otrasJugables > 0 ? 2 : 0) + (vivos.length > 1 && siguiente <= 2 && siguiente < (vivos[vivos.length - 1]?.cartas ?? 99) ? 3 : 0)
+      if (d === 'dificil' && siguiente <= 1 && PU.esEspecial(c) && c.valor !== 'color') nota += 6
       // El difícil suelta antes los números altos (por si acaso) y cambia de color hacia el suyo
       if (d === 'dificil' && typeof c.valor === 'number') nota += c.valor * 0.05
       return nota
@@ -240,7 +247,7 @@ export function jugadaPumba(p: PU.Pumba, yo: Jugador, d: Dificultad, azar: Azar)
   )
 }
 
-const cerebroPumba: Cerebro<PU.Pumba> = (p, yo, d, azar) => {
+const cerebroPumba: CerebroN<PU.Pumba> = (p, yo, d, azar) => {
   if (p.ganador !== null) return null
   const v = PU.vistaPumba(p, yo)
   // Si no se da cuenta (o no le da tiempo), sigue con lo suyo: en su turno, juega
@@ -827,5 +834,5 @@ const CEREBROS: Record<JuegoId, Cerebro<never>> = {
  * los de más (catalogo.ts · asientos), los que haya: su cerebro sabe cuántos son por la partida.
  */
 export function decidir(juego: JuegoId, partida: object, yo: Asiento, d: Dificultad, azar: Azar = Math.random): Decision | null {
-  return (CEREBROS[juego] as Cerebro<object>)(partida, yo as Jugador, d, azar)
+  return (CEREBROS[juego] as CerebroN<object>)(partida, yo, d, azar)
 }

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { chupa, COLORES, esComodin, type Carta, type Color, type VistaPumba } from '@/lib/juegos/pumba'
+import { siguienteDe } from '@/lib/juegos/comun'
+import { chupa, COLORES, esComodin, type Carta, type Color, type OtroDelPumba, type VistaPumba } from '@/lib/juegos/pumba'
 import { CartaPumba, FormaDeColor, TONOS } from './CartaPumba'
 import { useAncho } from './efectos'
 import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
@@ -13,7 +14,7 @@ import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
 
 /**
- * LA MESA DEL PUMBA (cartas de colores, mano a mano; desde el 12 dic 2026). Las reglas en lib/juegos/pumba.ts: se echa carta del mismo color o
+ * LA MESA DEL PUMBA (cartas de colores, de 2 a 6; desde el 12 dic 2026, a más de dos desde el 14 dic). Las reglas en lib/juegos/pumba.ts: se echa carta del mismo color o
  * número; «Chúpate 2» y «Chúpate 4» hacen robar (y se acumulan si se contesta), «Salta» y «Vuelta» te dejan volver a tirar, los comodines cambian el
  * color y con la penúltima hay que cantar ¡Pumba! o te pillan y robas dos.
  *
@@ -70,20 +71,34 @@ export function MesaDePumba() {
           </motion.div>
         </div>
       }
-      finalExtra={(p) =>
-        (p.ganador === p.yo ? (p.manoDelOtro ?? []) : p.miMano).length > 0 ? (
-          <div className="flex flex-col items-center gap-2">
-            <div className="text-xs text-white/60">{p.ganador === p.yo ? 'Lo que le quedaba' : 'Lo que te quedaba'}</div>
-            <div className="flex flex-wrap justify-center -space-x-4">
-              {(p.ganador === p.yo ? (p.manoDelOtro ?? []) : p.miMano).map((c) => (
-                <CartaPumba key={c.id} carta={c} ancho={42} />
-              ))}
-            </div>
+      finalExtra={(p) => {
+        const nombres = mesa.e?.nombres ?? []
+        // A dos, lo del otro (si ganas) o lo tuyo; a más, lo que le quedaba a cada uno de los que siguen
+        const montones: Array<{ quien: string; cartas: Carta[] }> =
+          p.n === 2
+            ? [{ quien: p.ganador === p.yo ? 'Lo que le quedaba' : 'Lo que te quedaba', cartas: p.ganador === p.yo ? (p.manoDelOtro ?? []) : p.miMano }]
+            : [
+                ...(p.ganador === p.yo || p.fuera[p.yo] ? [] : [{ quien: 'Lo que te quedaba', cartas: p.miMano }]),
+                ...p.otros.filter((o) => !o.fuera && o.a !== p.ganador).map((o) => ({ quien: `Lo que le quedaba a ${nombres[o.a] ?? ''}`, cartas: o.mano ?? [] })),
+              ]
+        const conCartas = montones.filter((m) => m.cartas.length)
+        return conCartas.length ? (
+          <div className="flex flex-col items-center gap-3">
+            {conCartas.map((m) => (
+              <div key={m.quien} className="flex flex-col items-center gap-2">
+                <div className="text-xs text-white/60">{m.quien}</div>
+                <div className="flex flex-wrap justify-center -space-x-4">
+                  {m.cartas.map((c) => (
+                    <CartaPumba key={c.id} carta={c} ancho={p.n === 2 ? 42 : 34} />
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         ) : null
-      }
+      }}
     >
-      {(p) => <Tapete p={p} nombres={(mesa.e?.nombres ?? ['', '']) as [string, string]} enviando={mesa.enviando} hacer={mesa.hacer} />}
+      {(p) => <Tapete p={p} nombres={mesa.e?.nombres ?? []} enviando={mesa.enviando} hacer={mesa.hacer} />}
     </MarcoDeJuego>
   )
 }
@@ -100,23 +115,26 @@ function ReglasDelPumba() {
         Cada color tiene su forma para no confundirlos: <b>rojo</b> círculo, <b>azul</b> rombo, <b>verde</b> triángulo y <b>amarillo</b> estrella.
       </p>
       <p>
-        {mini({ id: 'r1', color: 'rojo', valor: 'mas2' })} <b>Chúpate 2</b>: el otro roba dos, salvo que conteste con otro Chúpate 2 o con un Chúpate 4 (y se acumulan).{' '}
+        {mini({ id: 'r1', color: 'rojo', valor: 'mas2' })} <b>Chúpate 2</b>: el siguiente roba dos, salvo que conteste con otro Chúpate 2 o con un Chúpate 4 (y se acumulan).{' '}
         {mini({ id: 'r2', color: null, valor: 'mas4' })} <b>Chúpate 4</b>: roba cuatro y eliges el color; solo se contesta con otro Chúpate 4.
       </p>
       <p>
-        {mini({ id: 'r3', color: 'azul', valor: 'salta' })} <b>Salta</b> y {mini({ id: 'r4', color: 'verde', valor: 'vuelta' })} <b>Vuelta</b>: a dos jugadores, el otro se queda sin turno y vuelves a
-        tirar. {mini({ id: 'r5', color: null, valor: 'color' })} <b>Cambio de color</b>: se echa sobre lo que sea y eliges el color que sigue.
+        {mini({ id: 'r3', color: 'azul', valor: 'salta' })} <b>Salta</b>: el siguiente se queda sin turno. {mini({ id: 'r4', color: 'verde', valor: 'vuelta' })} <b>Vuelta</b>: cambia el
+        sentido. A dos jugadores, las dos hacen lo mismo: vuelves a tirar. {mini({ id: 'r5', color: null, valor: 'color' })} <b>Cambio de color</b>: se echa sobre lo que sea y eliges el color que sigue.
       </p>
       <p>
-        Cuando te quedan dos cartas, antes de echar la penúltima pulsa <b>¡Pumba!</b>. Si te quedas con una sin cantarlo y el otro te pilla antes de jugar, robas dos. Si te acuerdas tarde, aún puedes
+        Cuando te quedan dos cartas, antes de echar la penúltima pulsa <b>¡Pumba!</b>. Si te quedas con una sin cantarlo y alguien te pilla antes de que juegue el siguiente, robas dos. Si te acuerdas tarde, aún puedes
         cantarlo mientras no te pille.
+      </p>
+      <p>
+        <b>De 2 a 6 jugadores.</b> Si alguien lo deja a mitad, se queda fuera y los demás siguen; si solo queda uno, gana ese.
       </p>
     </>
   )
 }
 
 /** El grito: ¡PUMBA!, ¡Pillado! o ¡+4! en grande, un momento */
-function Grito({ ultima, yo, nombres, acumulado }: { ultima: VistaPumba['ultima']; yo: number; nombres: [string, string]; acumulado: number }) {
+function Grito({ ultima, yo, nombres, acumulado, meToca }: { ultima: VistaPumba['ultima']; yo: number; nombres: readonly string[]; acumulado: number; meToca: boolean }) {
   const [grito, setGrito] = useState<{ k: number; texto: string; sub: string; color?: string } | null>(null)
   const previa = useRef<string | null>(null)
   useEffect(() => {
@@ -129,12 +147,18 @@ function Grito({ ultima, yo, nombres, acumulado }: { ultima: VistaPumba['ultima'
       setGrito({ k: Date.now(), texto: '¡PUMBA!', sub: ultima.j === yo ? 'Has cantado' : `Canta ${nombres[ultima.j]}` })
     } else if (ultima.que === 'caza') {
       sonar('comer')
-      setGrito({ k: Date.now(), texto: '¡PILLADO!', sub: ultima.j === yo ? `${nombres[ultima.j === 0 ? 1 : 0]} roba ${ultima.n ?? 2}` : `No has cantado: robas ${ultima.n ?? 2}` })
-    } else if (ultima.que === 'echa' && ultima.carta && chupa(ultima.carta) && ultima.j !== yo) {
+      const a = ultima.a ?? (ultima.j === 0 ? 1 : 0)
+      setGrito({
+        k: Date.now(),
+        texto: '¡PILLADO!',
+        sub: a === yo ? `No has cantado: robas ${ultima.n ?? 2}` : ultima.j === yo ? `${nombres[a]} roba ${ultima.n ?? 2}` : `${nombres[ultima.j]} pilla a ${nombres[a]}: roba ${ultima.n ?? 2}`,
+      })
+    } else if (ultima.que === 'echa' && ultima.carta && chupa(ultima.carta) && ultima.j !== yo && meToca) {
       sonar('comer')
       setGrito({ k: Date.now(), texto: `+${acumulado || chupa(ultima.carta)}`, sub: `Contesta o chúpate ${acumulado || chupa(ultima.carta)}`, color: '#FCA5A5' })
     } else sonar('carta')
-  }, [ultima, yo, nombres, acumulado])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ultima, yo, acumulado])
   useEffect(() => {
     if (!grito) return
     const t = setTimeout(() => setGrito(null), 1500)
@@ -166,7 +190,11 @@ function preverPumba(c: Carta, color?: Color) {
   return (v: VistaPumba): VistaPumba => {
     const resto = v.miMano.filter((x) => x.id !== c.id)
     if (resto.length === v.miMano.length) return v
-    const otraVez = c.valor === 'salta' || c.valor === 'vuelta'
+    // Quién sigue: a dos, el Salta y la Vuelta te dejan volver a tirar; a más, el Salta se salta al siguiente y la Vuelta cambia el sentido
+    const vivos = v.fuera.filter((f) => !f).length
+    const sentido: 1 | -1 = c.valor === 'vuelta' && vivos > 2 ? (v.sentido === 1 ? -1 : 1) : v.sentido
+    const sigue =
+      vivos <= 2 && (c.valor === 'salta' || c.valor === 'vuelta') ? v.yo : siguienteDe(v.yo, v.n, sentido, v.fuera, c.valor === 'salta' ? 2 : 1)
     return {
       ...v,
       miMano: resto,
@@ -179,7 +207,8 @@ function preverPumba(c: Carta, color?: Color) {
       puedoRobar: false,
       puedoPasar: false,
       puedoCantar: resto.length === 1 && !v.cantado[v.yo],
-      turno: resto.length === 0 ? null : otraVez ? v.yo : v.yo === 0 ? 1 : 0,
+      turno: resto.length === 0 ? null : sigue,
+      sentido,
       ultima: { j: v.yo, que: 'echa', carta: c, color },
       jugadas: v.jugadas + 1,
     }
@@ -201,7 +230,7 @@ function Tapete({
   hacer,
 }: {
   p: VistaPumba
-  nombres: [string, string]
+  nombres: readonly string[]
   enviando: boolean
   hacer: (c: Record<string, unknown>, prever?: (v: VistaPumba) => VistaPumba) => Promise<boolean>
 }) {
@@ -212,7 +241,10 @@ function Tapete({
   const q = (n: number) => Math.round(n * Math.min(1.2, ap.alto / 378))
   const ancho = ap.si ? ap.ancho - q(150) - 12 : anchoMedido
   const yo = p.yo
-  const el = yo === 0 ? 1 : 0
+  // A dos, el otro; a más, se pinta una fila con todos
+  const aDos = p.otros.length === 1
+  const el = p.otros[0]?.a ?? (yo === 0 ? 1 : 0)
+  const nombre = (j: number | null | undefined) => (j === null || j === undefined ? '' : (nombres[j] ?? ''))
   const meToca = p.turno === yo
   const [comodin, setComodin] = useState<Carta | null>(null)
   useEffect(() => setComodin(null), [p.turno, p.miMano.length])
@@ -240,7 +272,7 @@ function Tapete({
   }
 
   const u = p.ultima
-  const quien = (j: number) => (j === yo ? 'Has' : `${nombres[j]} ha`)
+  const quien = (j: number) => (j === yo ? 'Has' : `${nombre(j)} ha`)
   const textoCarta = (c: Carta, j: number, color?: Color) =>
     c.valor === 'color'
       ? `un cambio de color: pide ${color ?? p.color}`
@@ -248,9 +280,13 @@ function Tapete({
         ? `un Chúpate 4 y pide ${color ?? p.color}`
         : c.valor === 'mas2'
           ? `un Chúpate 2${p.acumulado > 2 ? `: +${p.acumulado} acumuladas` : ''}`
-          : c.valor === 'salta' || c.valor === 'vuelta'
-            ? `${c.valor === 'salta' ? 'un Salta' : 'una Vuelta'}: ${j === yo ? 'vuelves' : 'vuelve'} a tirar`
-            : `el ${c.valor} ${c.color}`
+          : c.valor === 'salta' && !aDos && u?.a !== undefined
+            ? `un Salta: ${u.a === yo ? 'te quedas' : `${nombre(u.a)} se queda`} sin turno`
+            : c.valor === 'vuelta' && !aDos && p.fuera.filter((f) => !f).length > 2
+              ? 'una Vuelta: cambia el sentido'
+              : c.valor === 'salta' || c.valor === 'vuelta'
+                ? `${c.valor === 'salta' ? 'un Salta' : 'una Vuelta'}: ${j === yo ? 'vuelves' : 'vuelve'} a tirar`
+                : `el ${c.valor} ${c.color}`
   const ultimaTexto = !u
     ? null
     : u.que === 'echa' && u.carta
@@ -260,14 +296,20 @@ function Tapete({
         : u.que === 'pasa'
           ? `${quien(u.j)} pasado`
           : u.que === 'canta'
-            ? `${u.j === yo ? 'Has cantado' : `${nombres[u.j]} canta`} ¡Pumba!`
-            : `${u.j === yo ? 'Has pillado' : `${nombres[u.j]} te ha pillado`}: +${u.n ?? 2}`
+            ? `${u.j === yo ? 'Has cantado' : `${nombre(u.j)} canta`} ¡Pumba!`
+            : u.que === 'deja'
+              ? `${u.j === yo ? 'Lo has dejado' : `${nombre(u.j)} lo ha dejado`}`
+              : u.a === yo || (aDos && u.j !== yo)
+                ? `${nombre(u.j)} te ha pillado: +${u.n ?? 2}`
+                : `${u.j === yo ? 'Has pillado' : `${nombre(u.j)} ha pillado`} a ${nombre(u.a ?? el)}: +${u.n ?? 2}`
 
   const queHacer =
     p.ganador !== null
       ? ''
       : !meToca
-        ? `Le toca a ${nombres[el]}`
+        ? p.fuera[yo]
+          ? 'Lo has dejado: miras cómo acaban'
+          : `Le toca a ${nombre(p.turno)}`
         : p.acumulado
           ? jugables.size
             ? `Contesta con un Chúpate ${p.arriba.valor === 'mas4' ? '4' : '2 o 4'}, o chúpate ${p.acumulado}`
@@ -302,6 +344,44 @@ function Tapete({
       </AnimatePresence>
     </div>
   )
+  const insignia = <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[10px] font-black text-black">¡PUMBA!</span>
+  const wMini = ap.si ? q(20) : Math.max(18, Math.min(28, Math.round(w * 0.34)))
+  /** A más de dos: cada uno con su nombre, sus cartas en un abanico pequeño y si le toca */
+  const rival = (o: OtroDelPumba) => {
+    const vistas = Math.min(o.cartas, 8)
+    const pasoMini = wMini * 0.38
+    const toca = p.turno === o.a
+    return (
+      <div
+        key={o.a}
+        className={`flex min-w-0 flex-col items-center gap-1 rounded-2xl border px-2 py-1.5 transition-colors ${
+          toca ? 'border-amber-300/70 bg-amber-300/10' : o.fuera ? 'border-white/5 bg-black/20 opacity-50' : 'border-white/10 bg-black/20'
+        }`}
+      >
+        <div className="relative" style={{ height: Math.round(wMini * 1.5) + 4, width: wMini + pasoMini * Math.max(0, vistas - 1) }}>
+          {Array.from({ length: vistas }, (_, i) => (
+            <div key={i} className="absolute top-0" style={{ left: i * pasoMini, transform: `rotate(${(i - (vistas - 1) / 2) * 4}deg)` }}>
+              <Naipe bocaAbajo ancho={wMini} de={o.a} />
+            </div>
+          ))}
+        </div>
+        <EtiquetaJugador compacta sitio={o.a} nombre={nombre(o.a)} extra={o.fuera ? 'fuera' : `${o.cartas}`} leToca={toca} />
+        {o.cantado && !o.fuera && insignia}
+      </div>
+    )
+  }
+  const flecha = p.sentido === 1 ? '↻' : '↺'
+  const filaDeRivales = (
+    <div className="flex w-full flex-col items-center gap-1">
+      <div className="flex max-w-full flex-wrap items-start justify-center gap-1.5 sm:gap-2">{p.otros.map(rival)}</div>
+      {p.ganador === null && p.siguiente !== null && (
+        <div className="text-[11px] text-white/55">
+          <span className="mr-1 text-white/80">{flecha}</span>
+          Después {p.siguiente === yo ? 'te toca a ti' : `juega ${nombre(p.siguiente)}`}
+        </div>
+      )}
+    </div>
+  )
   const cazar = (
     <AnimatePresence>
       {p.puedoCazar && (
@@ -317,7 +397,7 @@ function Tapete({
           className="rounded-full bg-red-500 px-5 py-2 text-sm font-black uppercase tracking-wide text-white shadow-[0_0_24px_rgba(239,68,68,.6)] disabled:opacity-60"
         >
           <motion.span className="block" animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 0.8 }}>
-            ¡Pillado! No ha cantado
+            {aDos ? '¡Pillado! No ha cantado' : `¡Pilla a ${nombre(p.sinCantar)}!`}
           </motion.span>
         </motion.button>
       )}
@@ -539,25 +619,27 @@ function Tapete({
   if (ap.si)
     return (
       <div className="relative flex h-full w-full gap-3">
-        <Grito ultima={p.ultima} yo={yo} nombres={nombres} acumulado={p.acumulado} />
+        <Grito ultima={p.ultima} yo={yo} nombres={nombres} acumulado={p.acumulado} meToca={meToca} />
         <div className="flex min-w-0 flex-1 flex-col items-center justify-between">
-          {susCartas}
+          {aDos ? susCartas : filaDeRivales}
           <div className="flex flex-col items-center gap-2">{centroJSX}</div>
           {abanico}
         </div>
         <div className="flex shrink-0 flex-col items-end justify-between gap-2 py-1 pr-1.5" style={{ width: q(150) }}>
           <div className="flex flex-col items-end gap-2">
-            <div className="flex items-center gap-1.5">
-              <EtiquetaJugador nombre={nombres[el]} extra={`${p.cartasDelOtro} ${p.cartasDelOtro === 1 ? 'carta' : 'cartas'}`} leToca={p.turno === el} />
-              {p.cantado[el] && <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[10px] font-black text-black">¡PUMBA!</span>}
-            </div>
+            {aDos && (
+              <div className="flex items-center gap-1.5">
+                <EtiquetaJugador sitio={el} nombre={nombre(el)} extra={`${p.cartasDelOtro} ${p.cartasDelOtro === 1 ? 'carta' : 'cartas'}`} leToca={p.turno === el} />
+                {p.cantado[el] && insignia}
+              </div>
+            )}
             {cazar}
           </div>
           <div className="flex flex-col items-end gap-2">
             <div className="flex flex-col items-end gap-2">{botones}</div>
             <div className="flex items-center gap-1.5">
-              {p.cantado[yo] && <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[10px] font-black text-black">¡PUMBA!</span>}
-              <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'carta' : 'cartas'}`} leToca={meToca} soyYo />
+              {p.cantado[yo] && insignia}
+              <EtiquetaJugador nombre={`${nombre(yo)} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'carta' : 'cartas'}`} leToca={meToca} soyYo />
             </div>
           </div>
         </div>
@@ -567,15 +649,21 @@ function Tapete({
 
   return (
     <div ref={caja} className="relative flex min-h-[540px] flex-col justify-between gap-3 sm:min-h-[560px]">
-      <Grito ultima={p.ultima} yo={yo} nombres={nombres} acumulado={p.acumulado} />
+      <Grito ultima={p.ultima} yo={yo} nombres={nombres} acumulado={p.acumulado} meToca={meToca} />
 
-      {/* El otro: sus cartas boca abajo */}
+      {/* Los demás: a dos, sus cartas boca abajo; a más, una fila con cada uno */}
       <div className="flex flex-col items-center gap-2">
-        <div className="flex items-center gap-2">
-          <EtiquetaJugador nombre={nombres[el]} extra={`${p.cartasDelOtro} ${p.cartasDelOtro === 1 ? 'carta' : 'cartas'}`} leToca={p.turno === el} />
-          {p.cantado[el] && <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[10px] font-black text-black">¡PUMBA!</span>}
-        </div>
-        {susCartas}
+        {aDos ? (
+          <>
+            <div className="flex items-center gap-2">
+              <EtiquetaJugador sitio={el} nombre={nombre(el)} extra={`${p.cartasDelOtro} ${p.cartasDelOtro === 1 ? 'carta' : 'cartas'}`} leToca={p.turno === el} />
+              {p.cantado[el] && insignia}
+            </div>
+            {susCartas}
+          </>
+        ) : (
+          filaDeRivales
+        )}
         {cazar}
       </div>
 
@@ -586,8 +674,8 @@ function Tapete({
       <div className="flex flex-col items-center gap-2">
         {abanico}
         <div className="flex flex-wrap items-center justify-center gap-2">
-          <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'carta' : 'cartas'}`} leToca={meToca} soyYo />
-          {p.cantado[yo] && <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[10px] font-black text-black">¡PUMBA!</span>}
+          <EtiquetaJugador nombre={`${nombre(yo)} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'carta' : 'cartas'}`} leToca={meToca} soyYo />
+          {p.cantado[yo] && insignia}
         </div>
         <div className="flex min-h-[48px] flex-wrap items-center justify-center gap-2">{botones}</div>
       </div>
