@@ -165,7 +165,7 @@ export default async function EmployeesPage() {
           initialRecords={data.records}
           initialNotes={notes}
           initialExtras={data.extras}
-          profiles={(profiles as LinkableProfile[]) ?? []}
+          profiles={((profiles ?? []) as Array<LinkableProfile & { role?: string | null }>).filter((p) => p.role !== 'jugador')}
           hoursDetail={data.hoursDetail}
           citasCost={data.dataset.citasCost}
           periods={periods}

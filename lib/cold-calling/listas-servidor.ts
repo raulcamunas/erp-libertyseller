@@ -165,7 +165,7 @@ export async function leerPersonas(service: Servicio): Promise<PersonasDelPanel>
     const delCorreo = (f.email ?? '').split('@')[0].replace(/[._-]+/g, ' ').trim()
     const nombre = f.full_name?.trim() || (delCorreo === '' ? 'Sin nombre' : delCorreo.charAt(0).toUpperCase() + delCorreo.slice(1))
     nombres[f.id] = nombre
-    if (f.role === 'cliente') continue
+    if (f.role === 'cliente' || f.role === 'jugador') continue
     const direccion = f.role === 'admin' || f.role === 'partner'
     const llama = f.is_comercial === true
     const puesto = f.puesto ?? null

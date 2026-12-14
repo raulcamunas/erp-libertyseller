@@ -69,7 +69,7 @@ export default async function ContenidoPage() {
     <CalendarioContenido
       encargos={(encargosRes.data ?? []) as unknown as EncargoResuelto[]}
       piezas={(piezasRes.data ?? []) as ContenidoPieza[]}
-      perfiles={perfilesRes.data ?? []}
+      perfiles={(perfilesRes.data ?? []).filter((p) => p.role !== 'jugador')}
       textos={(textosRes.data ?? []) as TextoRed[]}
       sinTablaTextos={sinTablaTextos}
       usuarioId={profile.id}

@@ -58,7 +58,7 @@ export default async function ClientDetailPage({
       `)
       .eq('client_id', params.id),
     // Todos los usuarios del ERP para poder añadirlos
-    supabase.from('profiles').select('id, email, full_name').order('full_name', { ascending: true }),
+    supabase.from('profiles').select('id, email, full_name, role').order('full_name', { ascending: true }),
   ])
 
   const { data: client, error: clientError } = clientRes
@@ -148,7 +148,7 @@ export default async function ClientDetailPage({
         client={client} 
         initialTasks={tasks || []}
         initialMembers={finalMembers}
-        allUsers={allUsers || []}
+        allUsers={(allUsers ?? []).filter((u) => u.role !== 'jugador')}
         currentUserId={user.id}
         currentUserRole={profile.role}
       />

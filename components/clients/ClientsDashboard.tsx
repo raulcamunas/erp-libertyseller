@@ -157,11 +157,12 @@ export function ClientsDashboard({ initialClients, currentUserRole = 'employee' 
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, email, full_name')
+        .select('id, email, full_name, role')
         .order('full_name', { ascending: true })
 
       if (error) throw error
-      setAllUsers(data || [])
+      // Las personas de la sala de juegos (rol jugador) no son del equipo
+      setAllUsers(((data ?? []) as Array<User & { role?: string | null }>).filter((u) => u.role !== 'jugador'))
     } catch (error: any) {
       console.error('Error loading users:', error)
     }
