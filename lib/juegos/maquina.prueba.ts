@@ -1,5 +1,5 @@
 import type { Dificultad, JuegoId } from '@/lib/juegos/catalogo'
-import type { Final, Jugador } from '@/lib/juegos/comun'
+import type { Asiento, Final, Jugador } from '@/lib/juegos/comun'
 import { decidir, jugadaAjedrez, jugadaBrisca, jugadaDomino, jugadaPoker, jugadaPoo, jugadaPumba, RITMO } from '@/lib/juegos/maquina'
 import { REGLAS } from '@/lib/juegos/reglas'
 import type { Partida as Brisca } from '@/lib/juegos/brisca'
@@ -121,6 +121,81 @@ console.log('\n=== la máquina acaba partidas enteras sin jugadas que no valgan 
       }
       ok(`${juego} ${d} contra fácil: ${acabadas}/${veces} acabadas, sin errores`, errores.length === 0 && acabadas === veces, errores.slice(0, 3).join(' | '))
     }
+  }
+}
+
+
+/** Una partida solo de máquinas a `n` sitios, como la jugaría la mesa (la decisión más rápida de todas tras cada cambio) */
+function jugarN(juego: JuegoId, n: number, semillaN: number, maxPasos = 12000): { final: Final | null; errores: string[]; pasos: number } {
+  const azar = semilla(semillaN * 104729 + 7)
+  const r = REGLAS[juego]
+  const ctx = { azar, banca: Array.from({ length: n }, () => 1_000_000) }
+  const difs: Dificultad[] = Array.from({ length: n }, (_, i) => (['facil', 'normal', 'dificil'] as Dificultad[])[(i + semillaN) % 3])
+  const errores: string[] = []
+  let p = r.nueva(semillaN % n, azar, { asientos: n, ...(juego === 'poker' ? { estaca: 1 } : {}) })
+  if (juego === 'poker') {
+    const h = r.actuar(p, 0, { accion: 'sentarse', cantidad: 1000 }, ctx)
+    if (h.ok) p = h.partida
+    else errores.push(h.error)
+  }
+  let pasos = 0
+  while (pasos++ < maxPasos) {
+    const f = r.final(p)
+    if (f) return { final: f, errores, pasos }
+    const paso = r.pasoSolo?.(p)
+    const ds = Array.from({ length: n }, (_, j) => j as Asiento).flatMap((j) => {
+      const d = decidir(juego, p, j, difs[j], azar)
+      return d ? [{ j, d }] : []
+    })
+    if (paso && (juego !== 'poo' || !ds.some((x) => x.d.enMs < paso.enMs))) {
+      p = paso.paso(p, azar)
+      continue
+    }
+    if (!ds.length) {
+      errores.push(`atascada en el paso ${pasos}`)
+      break
+    }
+    const { j, d } = ds.sort((a, b) => a.d.enMs - b.d.enMs)[0]
+    const cuerpo = d.jugada()
+    if (!cuerpo) {
+      errores.push(`sin jugada (${j}) en el paso ${pasos}`)
+      break
+    }
+    const h = r.actuar(p, j, cuerpo, ctx)
+    if (!h.ok) {
+      errores.push(`${j} ${JSON.stringify(cuerpo)}: ${h.error}`)
+      break
+    }
+    p = h.partida
+  }
+  // El póker puede alargarse: se levantan uno a uno
+  for (let j = 0; juego === 'poker' && !r.final(p) && j < n; j++) {
+    const h = r.actuar(p, j, { accion: 'levantarse' }, ctx)
+    if (h.ok) p = h.partida
+  }
+  return { final: r.final(p), errores, pasos }
+}
+
+console.log('\n=== a más de dos: partidas enteras solo de máquinas ===')
+for (const [juego, maximo, veces] of [
+  ['pumba', 6, 12],
+  ['domino', 4, 12],
+  ['poker', 6, 4],
+  ['poo', 5, 10],
+] as [JuegoId, number, number][]) {
+  for (let n = 3; n <= maximo; n++) {
+    const errores: string[] = []
+    let acabadas = 0
+    const ganan = new Set<number>()
+    for (let k = 0; k < veces; k++) {
+      const r = jugarN(juego, n, k + n * 100, juego === 'poker' ? 2500 : 12000)
+      errores.push(...r.errores)
+      if (r.final) {
+        acabadas++
+        if (r.final.ganador !== null) ganan.add(r.final.ganador)
+      }
+    }
+    ok(`${juego} a ${n}: ${acabadas}/${veces} acabadas sin jugadas que no valgan; ganan ${ganan.size} sitios distintos`, errores.length === 0 && acabadas === veces && ganan.size >= 2, errores.slice(0, 3).join(' | '))
   }
 }
 

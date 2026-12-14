@@ -525,32 +525,47 @@ const cerebroAjedrez: Cerebro<AJ.Ajedrez> = (p, yo, d, azar) => {
 
 // ─── Póker ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** La probabilidad de ganar con mis cartas contra una mano cualquiera, repartiendo al azar lo que falta `n` veces */
-export function equidad(mias: readonly PK.CartaF[], comunes: readonly PK.CartaF[], n: number, azar: Azar): number {
+/** La probabilidad de ganar con mis cartas contra `rivales` manos cualquiera, repartiendo al azar lo que falta `n` veces (un empate cuenta a partes) */
+export function equidad(mias: readonly PK.CartaF[], comunes: readonly PK.CartaF[], n: number, azar: Azar, rivales = 1): number {
   const usadas = new Set([...mias, ...comunes].map(PK.idCartaF))
   const resto = PK.baraja52().filter((c) => !usadas.has(PK.idCartaF(c)))
   const faltan = 5 - comunes.length
+  const r = Math.max(1, Math.min(5, rivales))
   let gana = 0
   for (let i = 0; i < n; i++) {
-    // Las primeras (2 + faltan) de una mezcla parcial
-    const k = 2 + faltan
+    // Las primeras (2·rivales + faltan) de una mezcla parcial
+    const k = 2 * r + faltan
     for (let j = 0; j < k; j++) {
-      const r = j + Math.floor(azar() * (resto.length - j))
-      ;[resto[j], resto[r]] = [resto[r], resto[j]]
+      const x = j + Math.floor(azar() * (resto.length - j))
+      ;[resto[j], resto[x]] = [resto[x], resto[j]]
     }
-    const mesa = [...comunes, ...resto.slice(2, k)]
-    const c = PK.comparar(PK.mejorJugada([...mias, ...mesa]).valor, PK.mejorJugada([resto[0], resto[1], ...mesa]).valor)
-    gana += c > 0 ? 1 : c === 0 ? 0.5 : 0
+    const mesa = [...comunes, ...resto.slice(2 * r, k)]
+    const mio = PK.mejorJugada([...mias, ...mesa]).valor
+    let empates = 0
+    let pierde = false
+    for (let o = 0; o < r && !pierde; o++) {
+      const c = PK.comparar(mio, PK.mejorJugada([resto[2 * o], resto[2 * o + 1], ...mesa]).valor)
+      if (c < 0) pierde = true
+      else if (c === 0) empates++
+    }
+    if (!pierde) gana += 1 / (empates + 1)
   }
   return gana / n
 }
 
-export function jugadaPoker(p: PK.Poker, yo: Jugador, d: Dificultad, azar: Azar): Record<string, unknown> | null {
+export function jugadaPoker(p: PK.Poker, yo: Asiento, d: Dificultad, azar: Azar): Record<string, unknown> | null {
   const op = PK.opcionesDe(p, yo)
   if (!op) return null
-  const eq = equidad(p.privadas[yo], p.comunes, segun(d, { facil: 60, normal: 220, dificil: 600 }), azar)
-  const o = otro(yo)
-  const bote = p.bote + p.apuestas[0] + p.apuestas[1]
+  const sitios = p.sentado.map((_, i) => i)
+  const enMano = (j: Asiento) => (p.enMano ? Boolean(p.enMano[j]) : (p.privadas[j]?.length ?? 0) > 0)
+  const rivales = sitios.filter((j) => j !== yo && enMano(j))
+  // Contra más gente, menos manos de prueba (cada una cuesta más), y no menos de 40
+  const pruebas = Math.max(40, Math.round(segun(d, { facil: 60, normal: 220, dificil: 600 }) / Math.sqrt(rivales.length)))
+  const eq = equidad(p.privadas[yo], p.comunes, pruebas, azar, rivales.length)
+  // Lo que «debería» ganar contra tantos: a dos, la mitad; a tres, un tercio… Se compara la equidad con eso
+  const justo = 1 / (rivales.length + 1)
+  const e1 = eq >= justo ? 0.5 + (0.5 * (eq - justo)) / (1 - justo) : (0.5 * eq) / justo
+  const bote = p.bote + p.apuestas.reduce((t, x) => t + x, 0)
   const aIgualar = op.igualar
   const odds = aIgualar > 0 ? aIgualar / (bote + aIgualar) : 0
   const tardio = p.fase === 'turn' || p.fase === 'river'
@@ -563,48 +578,52 @@ export function jugadaPoker(p: PK.Poker, yo: Jugador, d: Dificultad, azar: Azar)
   const seguir = () => (aIgualar > 0 ? { accion: 'igualar' } : { accion: 'pasar' })
   const dejar = () => (aIgualar > 0 ? { accion: 'retirarse' } : { accion: 'pasar' })
 
+  // Las cuentas de las apuestas usan la equidad de verdad (eq) contra el precio; las de fuerza, la equivalente a mano a mano (e1)
   if (d === 'facil') {
-    if (eq > 0.82 && azar() < 0.6) return subir(0.5)
+    if (e1 > 0.82 && azar() < 0.6) return subir(0.5)
     if (aIgualar === 0) return azar() < 0.15 ? subir(0.4) : { accion: 'pasar' }
-    return eq > 0.3 || azar() < 0.35 ? seguir() : dejar()
+    return e1 > 0.3 || azar() < 0.35 ? seguir() : dejar()
   }
   if (d === 'normal') {
     if (aIgualar === 0) {
-      if (eq > 0.68) return subir(0.6 + azar() * 0.2)
-      if (eq > 0.52 && azar() < 0.35) return subir(0.5)
+      if (e1 > 0.68) return subir(0.6 + azar() * 0.2)
+      if (e1 > 0.52 && azar() < 0.35) return subir(0.5)
       return { accion: 'pasar' }
     }
-    if (eq > 0.78) return subir(0.8)
+    if (e1 > 0.78) return subir(0.8)
     return eq > odds + 0.04 ? seguir() : dejar()
   }
-  // Difícil: si el otro aprieta fuerte, su mano suele ser mejor que una cualquiera
+  // Difícil: si alguien aprieta fuerte, su mano suele ser mejor que una cualquiera
   const presion = aIgualar > bote * 0.6 ? 0.08 : aIgualar > bote * 0.3 ? 0.04 : 0
-  const e = eq - presion
+  const e = e1 - presion
   const corto = p.fichas[yo] < bote * 1.2
   if (aIgualar === 0) {
     if (e > 0.9 && p.fase === 'flop' && azar() < 0.3) return { accion: 'pasar' }
     if (e > 0.62) return subir(0.5 + azar() * 0.5)
-    if (tardio && e < 0.3 && azar() < 0.18) return subir(0.6)
-    if (p.fase === 'flop' && e > 0.36 && e < 0.52 && azar() < 0.3) return subir(0.5)
+    // Faroles, solo con poca gente en la mano
+    if (rivales.length <= 2 && tardio && e < 0.3 && azar() < 0.18) return subir(0.6)
+    if (rivales.length <= 2 && p.fase === 'flop' && e > 0.36 && e < 0.52 && azar() < 0.3) return subir(0.5)
     return { accion: 'pasar' }
   }
-  if (e > 0.82) return corto ? { accion: 'todo' } : subir(0.9 + azar() * 0.4)
-  if (e > odds + 0.02 || aIgualar <= bote * 0.12) return seguir()
-  if (p.fase === 'river' && azar() < 0.05 && p.fichas[o] > 0) return subir(1)
+  // Con todo solo si se puede subir (si los demás ya van con todo, se iguala)
+  if (e > 0.82) return corto && op.puedeSubir ? { accion: 'todo' } : subir(0.9 + azar() * 0.4)
+  if (eq - presion / 2 > odds + 0.02 || aIgualar <= bote * 0.12) return seguir()
+  if (rivales.length === 1 && p.fase === 'river' && azar() < 0.05 && rivales.some((j) => p.fichas[j] > 0)) return subir(1)
   return dejar()
 }
 
-const cerebroPoker: Cerebro<PK.Poker> = (p, yo, d, azar) => {
-  if (p.terminada) return null
-  const o = otro(yo)
-  // Se sienta en cuanto lo hace el otro, con lo mismo que él
-  if (!p.sentado[yo] && p.sentado[o]) {
-    const cantidad = Math.min(PK.compraMaxima(p), Math.max(PK.compraMinima(p), p.compras[o] || PK.compraMinima(p) * 5))
-    return { enMs: entre(azar, 1200, 2000), jugada: () => ({ accion: 'sentarse', cantidad }) }
-  }
+const cerebroPoker: CerebroN<PK.Poker> = (p, yo, d, azar) => {
+  if (p.terminada || yo >= p.sentado.length) return null
   const enMano = p.fase !== 'espera' && p.fase !== 'fin'
-  // Sin fichas: se levanta y la sesión acaba (le has ganado)
-  if (p.sentado[yo] && p.fichas[yo] === 0 && !enMano && PK.turnoDelPoker(p) === yo) return { enMs: entre(azar, 1800, 2600), jugada: () => ({ accion: 'levantarse' }) }
+  // Se sienta en cuanto lo hace alguien, con lo mismo que el que más ha puesto (antes de la primera mano; luego, si se ha ido, no vuelve)
+  if (!p.sentado[yo]) {
+    if (p.mano > 0 || p.fuera?.[yo] || !p.sentado.some(Boolean)) return null
+    const puesto = Math.max(0, ...p.compras.filter((_, i) => i !== yo))
+    const cantidad = Math.min(PK.compraMaxima(p), Math.max(PK.compraMinima(p), puesto || PK.compraMinima(p) * 5))
+    return { enMs: entre(azar, 1200, 2000) + yo * 150, jugada: () => ({ accion: 'sentarse', cantidad }) }
+  }
+  // Sin fichas: se levanta (le has ganado). A dos se acaba la sesión; a más, sigue sin ella
+  if (p.fichas[yo] === 0 && !enMano && p.mano > 0) return { enMs: entre(azar, 1800, 2600), jugada: () => ({ accion: 'levantarse' }) }
   if (!PK.opcionesDe(p, yo)) return null
   return { enMs: pensar(azar, [1500, 3000], { rato: 0.12 }), jugada: () => jugadaPoker(p, yo, d, azar) }
 }
@@ -664,11 +683,13 @@ export function peligroPoo(v: PO.VistaPoo): { p: number; mortal: boolean; arriba
 
 const QUITAN_EL_ROBO: readonly PO.Tipo[] = ['laxante', 'estrenimiento', 'aguantarse', 'tierra', 'fetida', 'desatascador']
 
-export function jugadaPoo(p: PO.Poo, yo: Jugador, d: Dificultad, azar: Azar): Record<string, unknown> | null {
+export function jugadaPoo(p: PO.Poo, yo: Asiento, d: Dificultad, azar: Azar): Record<string, unknown> | null {
   const v = PO.vistaPoo(p, yo)
   const f = v.fase
-  const el = otro(yo)
   const mano = v.miMano
+  // A más de dos: contra quién. Para robarle, al que más cartas tiene (más fácil que tenga papel); el Apagón y Me lo pido, al siguiente
+  const rivales = v.otros.filter((o) => !o.fuera)
+  const masCartas = rivales.length ? mejorPor(rivales, (o) => o.mano.length + azar() * 0.5).a : v.siguiente
   const de = (t: PO.Tipo) => mano.filter((c) => c.t === t)
   const tengo = (t: PO.Tipo) => mano.some((c) => c.t === t)
   const peor = (cs: readonly PO.CartaVista[]) => mejorPor(cs, (c) => -(c.t ? VALOR_POO[c.t] : 0) + azar() * 0.5)
@@ -745,14 +766,14 @@ export function jugadaPoo(p: PO.Poo, yo: Jugador, d: Dificultad, azar: Azar): Re
   // ── Mi turno ──
   if (!v.puedoRobar) return null
   const robar = { accion: 'robar' }
-  const una = (t: PO.Tipo) => ({ accion: 'jugar', ids: [de(t)[0].id] })
+  const una = (t: PO.Tipo) => ({ accion: 'jugar', ids: [de(t)[0].id], a: t === 'apagon' || t === 'melopido' ? v.siguiente : masCartas })
   // A oscuras: si da miedo, prueba suerte con una carta; si no, roba
   if (v.aCiegas) return mano.length && (pel.p > 0.25 || azar() < 0.2) ? { accion: 'jugar', ids: [alAzar(mano, azar).id] } : robar
   const riesgo = pel.mortal ? pel.p : pel.p * 0.3
   const umbral = segun(d, { facil: 0.55, normal: 0.34, dificil: 0.15 })
   // La normal a veces roba sin pensar
   if (d === 'normal' && riesgo < 0.6 && azar() < 0.12) return robar
-  const suCartas = v.suMano.length
+  const suCartas = Math.max(0, ...rivales.map((o) => o.mano.length))
 
   // Lo de fastidiar, antes de pensar en robar
   if (suCartas > 0) {
@@ -765,8 +786,8 @@ export function jugadaPoo(p: PO.Poo, yo: Jugador, d: Dificultad, azar: Azar): Re
     const trio = grupos.find((g) => g.length >= 3)
     const pareja = grupos.find((g) => g.length >= 2)
     const animo = segun(d, { facil: 0.25, normal: 0.55, dificil: 0.85 })
-    if (trio && listo && azar() < animo) return { accion: 'jugar', ids: trio.slice(0, 3).map((c) => c.id), pide: tengo('papel') && d === 'dificil' ? 'ocupado' : 'papel' }
-    if (pareja && azar() < animo) return { accion: 'jugar', ids: pareja.slice(0, 2).map((c) => c.id) }
+    if (trio && listo && azar() < animo) return { accion: 'jugar', ids: trio.slice(0, 3).map((c) => c.id), pide: tengo('papel') && d === 'dificil' ? 'ocupado' : 'papel', a: masCartas }
+    if (pareja && azar() < animo) return { accion: 'jugar', ids: pareja.slice(0, 2).map((c) => c.id), a: masCartas }
     if (tengo('pasame') && azar() < animo * 0.8) return una('pasame')
     if (tengo('gemelos') && azar() < animo * 0.6) return una('gemelos')
     if (tengo('manchar') && azar() < animo * 0.3) return una('manchar')
@@ -801,8 +822,8 @@ export function jugadaPoo(p: PO.Poo, yo: Jugador, d: Dificultad, azar: Azar): Re
   return robar
 }
 
-const cerebroPoo: Cerebro<PO.Poo> = (p, yo, d, azar) => {
-  if (p.ganador !== null) return null
+const cerebroPoo: CerebroN<PO.Poo> = (p, yo, d, azar) => {
+  if (p.ganador !== null || yo >= p.manos.length || p.fuera?.[yo]) return null
   const f = p.fase
   // En la ventana del ¡Ocupado! del otro tiene que contestar antes de que se cierre
   const enVentana = f.t === 'aire' && f.espera === null

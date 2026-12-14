@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Coins, LifeBuoy } from 'lucide-react'
 import { toast } from 'sonner'
 import { COMPRA_MAX, COMPRA_MIN, ESTACA_POR_DEFECTO, ESTACAS, idCartaF, miles, MONTONES_PRACTICA, type CartaF, type VistaPoker } from '@/lib/juegos/poker'
+import type { Asiento } from '@/lib/juegos/comun'
 import { RESCATE, UMBRAL_DE_RESCATE } from '@/lib/juegos/catalogo'
 import { NumeroAnimado, useAncho } from './efectos'
 import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
@@ -17,7 +18,7 @@ import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
 
 /**
- * LA MESA DEL PÓKER (Texas Hold'em mano a mano, partida de dinero). Las reglas en lib/juegos/poker.ts; aquí se pinta y se apuesta.
+ * LA MESA DEL PÓKER (Texas Hold'em de 2 a 6, partida de dinero). Las reglas en lib/juegos/poker.ts; aquí se pinta y se apuesta.
  * Cada uno se sienta con fichas de su banca (que se guarda entre sesiones), recompra si se queda sin nada y se levanta cuando quiere: lo que tenga
  * delante vuelve a la banca.
  */
@@ -25,13 +26,16 @@ export function MesaDePoker() {
   const mesa = useMesa<VistaPoker>('poker')
   const p = mesa.e?.partida
   const sentado = Boolean(p && p.sentado[p.yo])
+  const quedan = p ? p.sentado.filter(Boolean).length : 0
+  const nombres: readonly string[] = mesa.e?.nombres ?? []
+  const banca: readonly number[] = mesa.e?.banca ?? []
   return (
     <MarcoDeJuego
       juego="poker"
       mesa={mesa}
       reglas={<ReglasDelPoker />}
       alto={600}
-      rendirse={sentado ? { etiqueta: 'Levantarse', confirmar: p && p.mano > 0 ? '¿Seguro? Se acaba la sesión' : '¿Seguro? Te vas de la mesa' } : null}
+      rendirse={sentado ? { etiqueta: 'Levantarse', confirmar: p && p.mano > 0 ? (quedan <= 2 ? '¿Seguro? Se acaba la sesión' : '¿Seguro? Te llevas lo tuyo y la mesa sigue sin ti') : '¿Seguro? Te vas de la mesa' } : null}
       otraEtiqueta="Otra sesión"
       portada={<Portada />}
       empezar={(nueva, enviando) =>
@@ -41,9 +45,9 @@ export function MesaDePoker() {
           <ElegirCiegas onElegir={(estaca) => nueva({ estaca })} enviando={enviando} banca={mesa.e?.banca[mesa.e.yo] ?? 0} boton="Abrir la mesa" />
         )
       }
-      finalExtra={(v) => <FinalDeSesion p={v} nombres={(mesa.e?.nombres ?? ['', '']) as [string, string]} />}
+      finalExtra={(v) => <FinalDeSesion p={v} nombres={nombres} />}
     >
-      {(v) => <Mesa p={v} nombres={(mesa.e?.nombres ?? ['', '']) as [string, string]} banca={(mesa.e?.banca ?? [0, 0]) as [number, number]} enviando={mesa.enviando} hacer={mesa.hacer} practica={mesa.maquina} />}
+      {(v) => <Mesa p={v} nombres={nombres} banca={banca} enviando={mesa.enviando} hacer={mesa.hacer} practica={mesa.maquina} />}
     </MarcoDeJuego>
   )
 }
@@ -77,14 +81,16 @@ function ReglasDelPoker() {
   return (
     <>
       <p>
-        <b>Texas Hold&apos;em mano a mano, con dinero de mentira.</b> Cada uno tiene una <b>banca</b> de fichas que se guarda de una sesión a otra (empezáis con 10.000). Al abrir la mesa se eligen las
-        ciegas; cada uno se sienta con lo que quiera de su banca (entre {COMPRA_MIN} y {COMPRA_MAX} ciegas grandes). Si te quedas sin fichas, recompras. Cuando uno se levanta se acaba la sesión: lo
-        que tenga cada uno delante vuelve a su banca, y gana la sesión quien más ha sacado.
+        <b>Texas Hold&apos;em de 2 a 6, con dinero de mentira.</b> Cada uno tiene una <b>banca</b> de fichas que se guarda de una sesión a otra (empezáis con 10.000). Al abrir la mesa se eligen
+        las ciegas; cada uno se sienta con lo que quiera de su banca (entre {COMPRA_MIN} y {COMPRA_MAX} ciegas grandes) y se reparte cuando estáis todos. Si te quedas sin fichas, recompras (y entras
+        en la mano siguiente) o te levantas. El que se levanta se lleva a la banca lo que tenga delante y ya no vuelve a esa sesión; cuando solo queda uno, se acaba y gana la sesión quien más ha
+        sacado.
       </p>
       <p>
-        El <b>botón</b> (la D) pone la ciega pequeña y el otro la grande. Dos cartas para cada uno y cinco comunes: el flop (3), el turn (1) y el river (1). En tu turno: <b>pasar</b>, <b>igualar</b>,{' '}
-        <b>subir</b> o <b>retirarte</b>. Gana el bote quien no se retira o quien tiene la mejor jugada de cinco cartas. De más a menos: escalera de color, póker, full, color, escalera, trío, doble
-        pareja, pareja y carta alta.
+        El <b>botón</b> (la D) va pasando de uno a otro. A dos, el botón pone la ciega pequeña y el otro la grande; a más, la pequeña la pone el de después del botón y la grande el siguiente. Dos
+        cartas para cada uno y cinco comunes: el flop (3), el turn (1) y el river (1). En tu turno: <b>pasar</b>, <b>igualar</b>, <b>subir</b> o <b>retirarte</b>. Gana el bote quien queda sin
+        retirarse o quien tiene la mejor jugada de cinco cartas. De más a menos: escalera de color, póker, full, color, escalera, trío, doble pareja, pareja y carta alta. Si alguien va con todo y
+        tiene menos que los demás, solo puede ganar de cada uno lo que ha puesto él: lo de más se juega aparte entre los otros.
       </p>
       <p>
         Si alguno se queda casi sin nada en la banca, en la sala hay un <b>rescate</b> de {miles(RESCATE)} fichas una vez al día (también desde la mesa). Contra la máquina se juega con fichas de
@@ -208,7 +214,7 @@ function Fichas({ n, grande, hacia, de }: { n: number; grande?: boolean; hacia?:
 /** Los sonidos de la mesa: repartir, salen cartas, fichas al bote */
 function useSonidosDePoker(p: VistaPoker) {
   const antes = useRef<{ mano: number; comunes: number; apuestas: number } | null>(null)
-  const apuestas = p.apuestas[0] + p.apuestas[1] + p.bote
+  const apuestas = p.apuestas.reduce((t, x) => t + x, 0) + p.bote
   useEffect(() => {
     const ahora = { mano: p.mano, comunes: p.comunes.length, apuestas }
     const a = antes.current
@@ -229,8 +235,8 @@ function Mesa({
   practica = false,
 }: {
   p: VistaPoker
-  nombres: [string, string]
-  banca: [number, number]
+  nombres: readonly string[]
+  banca: readonly number[]
   enviando: boolean
   hacer: (c: Record<string, unknown>) => Promise<boolean>
   /** Contra la máquina: fichas de práctica (sin rescate; se empieza otra sesión con otro montón) */
@@ -241,38 +247,55 @@ function Mesa({
   const ap = useApaisado()
   useSonidosDePoker(p)
   const yo = p.yo
-  const el = yo === 0 ? 1 : 0
   const hayMano = p.mano > 0 && p.fase !== 'espera'
-  // Sin fichas y sin mano en juego (o enseñando la que acabo de perder): recomprar
-  const sinFichas = p.sentado[yo] && p.fichas[yo] === 0 && !p.terminada && (p.fase === 'espera' || p.fase === 'fin')
+  const quieto = p.fase === 'espera' || p.fase === 'fin'
+  // Sin fichas y sin mano en juego (o enseñando la que acabo de perder): recomprar. A más de dos, también con la mano de los demás en marcha
+  const sinFichas = p.sentado[yo] && p.fichas[yo] === 0 && !p.terminada && (quieto || (p.n > 2 && !p.enMano[yo]))
+  const sitios = p.sentado.map((_, i) => i)
+  const faltan = p.mano === 0 ? sitios.filter((j) => !p.sentado[j] && !p.fuera[j]) : []
+  // Con la sesión empezada, quien se ha quedado sin nada y para la mesa (sin él no hay dos con fichas)
+  const conFichas = sitios.filter((j) => p.sentado[j] && p.fichas[j] > 0)
+  const atascados = p.mano > 0 && quieto && conFichas.length < 2 ? sitios.filter((j) => j !== yo && p.sentado[j] && p.fichas[j] === 0) : []
+  const quien = (js: number[]) => (js.length === 1 ? (nombres[js[0]] ?? '') : `${js.slice(0, -1).map((j) => nombres[j]).join(', ')} y ${nombres[js[js.length - 1]]}`)
 
   let contenido: ReactNode
-  if (!p.sentado[yo]) contenido = <Sentarse p={p} banca={banca[yo]} nombres={nombres} enviando={enviando} hacer={hacer} practica={practica} />
+  if (p.fuera[yo] && !p.terminada)
+    contenido = (
+      <div className={ap.si ? 'relative h-full' : 'flex flex-col gap-2'}>
+        <Tapete p={p} nombres={nombres} enviando={enviando} hacer={hacer} ancho={ancho} banca={ap.si ? banca : undefined} />
+        <p className={ap.si ? 'absolute left-1/2 top-0 z-30 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/70 px-3 py-1 text-xs text-white/85' : 'text-center text-sm text-white/75'}>
+          Te has levantado: la mesa sigue sin ti
+        </p>
+      </div>
+    )
+  else if (!p.sentado[yo]) contenido = <Sentarse p={p} banca={banca[yo] ?? 0} nombres={nombres} enviando={enviando} hacer={hacer} practica={practica} />
   else if (sinFichas)
     contenido = ap.si ? (
       <div className="grid h-full place-items-center">
-        <Recomprar p={p} banca={banca[yo]} enviando={enviando} hacer={hacer} practica={practica} />
+        <Recomprar p={p} banca={banca[yo] ?? 0} enviando={enviando} hacer={hacer} practica={practica} />
       </div>
     ) : (
       <div className="flex flex-col gap-4">
-        {hayMano && p.resultado && <Tapete p={p} nombres={nombres} enviando={enviando} hacer={hacer} ancho={ancho} />}
-        <Recomprar p={p} banca={banca[yo]} enviando={enviando} hacer={hacer} practica={practica} />
+        {hayMano && (p.resultado || p.n > 2) && <Tapete p={p} nombres={nombres} enviando={enviando} hacer={hacer} ancho={ancho} />}
+        <Recomprar p={p} banca={banca[yo] ?? 0} enviando={enviando} hacer={hacer} practica={practica} />
       </div>
     )
-  else if (!p.sentado[el]) contenido = <Esperando p={p} nombres={nombres} />
-  else if (p.fichas[el] === 0 && (p.fase === 'espera' || p.fase === 'fin'))
+  else if (faltan.length) contenido = <Esperando p={p} nombres={nombres} />
+  else if (atascados.length)
     contenido = p.resultado ? (
       ap.si ? (
         <div className="relative h-full">
           <Tapete p={p} nombres={nombres} enviando={enviando} hacer={hacer} ancho={ancho} banca={banca} />
           <p className="absolute left-1/2 top-0 z-30 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/70 px-3 py-1 text-xs text-white/85">
-            {nombres[el]} se ha quedado sin fichas: esperando a que recompre o se levante
+            {quien(atascados)} {atascados.length === 1 ? 'se ha quedado' : 'se han quedado'} sin fichas: esperando a que {atascados.length === 1 ? 'recompre o se levante' : 'recompren o se levanten'}
           </p>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
           <Tapete p={p} nombres={nombres} enviando={enviando} hacer={hacer} ancho={ancho} />
-          <p className="text-center text-sm text-white/75">{nombres[el]} se ha quedado sin fichas: esperando a que recompre o se levante.</p>
+          <p className="text-center text-sm text-white/75">
+            {quien(atascados)} {atascados.length === 1 ? 'se ha quedado' : 'se han quedado'} sin fichas: esperando a que {atascados.length === 1 ? 'recompre o se levante' : 'recompren o se levanten'}.
+          </p>
         </div>
       )
     ) : (
@@ -304,14 +327,27 @@ function Sentarse({
 }: {
   p: VistaPoker
   banca: number
-  nombres: [string, string]
+  nombres: readonly string[]
   enviando: boolean
   hacer: (c: Record<string, unknown>) => Promise<boolean>
   practica: boolean
 }) {
-  const el = p.yo === 0 ? 1 : 0
-  const nadie = !p.sentado[0] && !p.sentado[1]
+  const otros = p.otros
+  const nadie = !p.sentado.some(Boolean)
   const ap = useApaisado()
+  const sentados = otros.filter((j) => p.sentado[j])
+  const sinSentar = otros.filter((j) => !p.sentado[j])
+  const queHay =
+    otros.length === 1
+      ? p.sentado[otros[0]]
+        ? `${nombres[otros[0]]} ya está sentado con ${miles(p.fichas[otros[0]] + p.apuestas[otros[0]])} fichas.`
+        : `${nombres[otros[0]]} aún no se ha sentado.`
+      : [
+          sentados.length ? `Ya sentados: ${sentados.map((j) => `${nombres[j]} (${miles(p.fichas[j] + p.apuestas[j])})`).join(', ')}.` : 'Aún no se ha sentado nadie.',
+          sinSentar.length && sentados.length ? `Faltan ${sinSentar.map((j) => nombres[j]).join(', ')}.` : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
   const elegir = (
     <ElegirCantidad
       min={p.compraMin}
@@ -333,7 +369,7 @@ function Sentarse({
             <div className="text-lg font-semibold text-white">
               Mesa de {p.ciegas[0]}/{p.ciegas[1]}
             </div>
-            <div className="text-sm text-white/70">{p.sentado[el] ? `${nombres[el]} ya está sentado con ${miles(p.fichas[el] + p.apuestas[el])} fichas.` : `${nombres[el]} aún no se ha sentado.`}</div>
+            <div className="text-sm text-white/70">{queHay}</div>
           </div>
           {nadie && <CambiarCiegas ciegas={p.ciegas} banca={banca} enviando={enviando} hacer={hacer} />}
         </div>
@@ -347,7 +383,7 @@ function Sentarse({
         <div className="text-lg font-semibold text-white">
           Mesa de {p.ciegas[0]}/{p.ciegas[1]}
         </div>
-        <div className="text-sm text-white/70">{p.sentado[el] ? `${nombres[el]} ya está sentado con ${miles(p.fichas[el] + p.apuestas[el])} fichas.` : `${nombres[el]} aún no se ha sentado.`}</div>
+        <div className="text-sm text-white/70">{queHay}</div>
       </div>
       {elegir}
       {nadie && <CambiarCiegas ciegas={p.ciegas} banca={banca} enviando={enviando} hacer={hacer} />}
@@ -496,9 +532,10 @@ function Recomprar({ p, banca, enviando, hacer, practica }: { p: VistaPoker; ban
   )
 }
 
-function Esperando({ p, nombres }: { p: VistaPoker; nombres: [string, string] }) {
-  const el = p.yo === 0 ? 1 : 0
+function Esperando({ p, nombres }: { p: VistaPoker; nombres: readonly string[] }) {
   const ap = useApaisado()
+  const faltan = p.otros.filter((j) => !p.sentado[j] && !p.fuera[j])
+  const lista = faltan.length <= 1 ? (nombres[faltan[0]] ?? '') : `${faltan.slice(0, -1).map((j) => nombres[j]).join(', ')} y ${nombres[faltan[faltan.length - 1]]}`
   return (
     <div className={`flex ${ap.si ? 'h-full' : 'min-h-[380px]'} flex-col items-center justify-center gap-4 text-center`}>
       <div className="flex -space-x-3">
@@ -512,9 +549,9 @@ function Esperando({ p, nombres }: { p: VistaPoker; nombres: [string, string] })
         Estás sentado con <span className="tabular-nums">{miles(p.fichas[p.yo])}</span> fichas
       </div>
       <div className="max-w-sm text-sm text-white/70">
-        {p.sentado[el]
-          ? `${nombres[el]} se ha quedado sin fichas: esperando a que recompre o se levante.`
-          : `Esperando a que ${nombres[el]} se siente. Le ha llegado el aviso; en cuanto se siente se reparte.`}
+        {faltan.length === 1
+          ? `Esperando a que ${lista} se siente. Le ha llegado el aviso; en cuanto se siente se reparte.`
+          : `Esperando a que se sienten ${lista}. Les ha llegado el aviso; en cuanto estéis todos se reparte.`}
       </div>
     </div>
   )
@@ -529,19 +566,23 @@ function Tapete({
   banca,
 }: {
   p: VistaPoker
-  nombres: [string, string]
+  nombres: readonly string[]
   enviando: boolean
   hacer: (c: Record<string, unknown>) => Promise<boolean>
   ancho: number
   /** Solo en el móvil tumbado, que no tiene la columna de al lado */
-  banca?: [number, number]
+  banca?: readonly number[]
 }) {
   const ap = useApaisado()
   const manoViva = useManoViva()
   const q = (n: number) => Math.round(n * Math.min(1.2, ap.alto / 378))
   const yo = p.yo
-  const el = yo === 0 ? 1 : 0
-  const suNombre = nombres[el]
+  const aDos = p.n === 2
+  // A dos, «el otro» de siempre; a más, la fila de asientos
+  const el: Asiento = aDos ? p.otros[0] : -1
+  const suNombre = aDos ? (nombres[el] ?? '') : ''
+  const nombre = (j: Asiento) => (j === yo ? 'tú' : (nombres[j] ?? ''))
+  const enJuego = p.fase === 'preflop' || p.fase === 'flop' || p.fase === 'turn' || p.fase === 'river'
   const op = p.opciones
   const meToca = op !== null
   const [cuanto, setCuanto] = useState(op?.subirMin ?? 0)
@@ -553,20 +594,28 @@ function Tapete({
   const comun = ap.si ? q(54) : Math.max(44, Math.min(74, Math.floor((ancho - 4 * 8) / 5)))
   const mia = ap.si ? q(60) : Math.max(58, Math.min(88, Math.floor(ancho * 0.22)))
   const suya = ap.si ? q(42) : Math.max(44, Math.min(64, Math.floor(ancho * 0.15)))
+  // Las de los asientos a más de dos, pequeñas
+  const mini = ap.si ? q(p.n > 4 ? 24 : 28) : Math.max(28, Math.min(44, Math.floor(ancho / (p.n * 2.6))))
 
   const r = p.resultado
   const ganadoras = useMemo(() => {
     if (!r?.mejores || r.ganador === null) return new Set<string>()
-    return new Set(r.mejores[r.ganador].map(idCartaF))
+    return new Set((r.mejores[r.ganador] ?? []).map(idCartaF))
   }, [r])
   const luzDe = (c: CartaF) => (ganadoras.has(idCartaF(c)) ? 'rgba(250,204,21,.85)' : undefined)
-  const bote = p.bote + p.apuestas[0] + p.apuestas[1]
+  const bote = p.bote + p.apuestas.reduce((t, x) => t + x, 0)
+  const meRetire = Boolean(r?.retirada && r.ganador !== yo && p.misCartas.length)
 
+  const cobran = r?.ganadores && r.cobros ? r.ganadores.filter((g) => (r.cobros?.[g] ?? 0) > 0) : []
   const textoResultado = !r
     ? null
-    : r.ganador === null
-      ? `Bote repartido (${miles(r.bote)})`
-      : `${r.ganador === yo ? 'Te llevas' : `${suNombre} se lleva`} ${miles(r.bote)}${r.retirada ? ` · ${r.ganador === yo ? `${suNombre} se retira` : 'te has retirado'}` : ''}`
+    : aDos
+      ? r.ganador === null
+        ? `Bote repartido (${miles(r.bote)})`
+        : `${r.ganador === yo ? 'Te llevas' : `${suNombre} se lleva`} ${miles(r.bote)}${r.retirada ? ` · ${r.ganador === yo ? `${suNombre} se retira` : 'te has retirado'}` : ''}`
+      : r.ganador !== null
+        ? `${r.ganador === yo ? 'Te llevas' : `${nombres[r.ganador]} se lleva`} ${miles(r.bote)}${r.retirada ? (r.ganador === yo ? ' · los demás se retiran' : meRetire ? ' · te has retirado' : ' · los demás se retiran') : ''}`
+        : `Se reparte el bote: ${cobran.map((g) => `${g === yo ? 'tú' : nombres[g]} ${miles(r.cobros?.[g] ?? 0)}`).join(' · ')}`
 
   const estado = r
     ? textoResultado
@@ -576,7 +625,9 @@ function Tapete({
           ? 'Te toca: pasa o sube'
           : 'Te toca: pasa o apuesta'
         : `Te toca: ${miles(op.igualar)} para igualar`
-      : `Le toca a ${suNombre}`
+      : p.turno !== null && enJuego
+        ? `Le toca a ${nombre(p.turno)}`
+        : ''
 
   const medio = Math.floor(bote / 2)
   const atajos = op?.puedeSubir
@@ -633,14 +684,56 @@ function Tapete({
   )
   const jugadasJSX = r && !r.retirada && r.jugadas && (
     <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-white/75">
-      <span>
-        Tú: <b className="text-white">{r.jugadas[yo]}</b>
-      </span>
-      <span>
-        {suNombre}: <b className="text-white">{r.jugadas[el]}</b>
-      </span>
+      {[yo, ...p.otros]
+        .filter((j) => r.jugadas?.[j])
+        .map((j) => (
+          <span key={j} className={cobran.includes(j) || r.ganador === j ? 'text-amber-100' : ''}>
+            {j === yo ? 'Tú' : nombres[j]}: <b className="text-white">{r.jugadas?.[j]}</b>
+          </span>
+        ))}
     </div>
   )
+  // A más de dos: un asiento por cada uno de los demás, en el orden en que juegan después de ti
+  const asiento = (j: Asiento) => {
+    const toca = p.turno === j && enJuego
+    const dentro = p.enMano[j]
+    const vistas = p.cartas[j]
+    const se = p.fuera[j] ? 'se ha ido' : !p.sentado[j] ? 'sin sentar' : p.fichas[j] === 0 && !dentro ? 'sin fichas' : `${miles(p.fichas[j])}`
+    const retirado = (enJuego || p.fase === 'fin') && p.sentado[j] && !dentro && p.fichas[j] + p.apuestas[j] > 0
+    const gana = Boolean(r && (r.ganador === j || cobran.includes(j)))
+    return (
+      <div
+        key={j}
+        className={`flex min-w-0 flex-col items-center gap-1 rounded-2xl border px-2 py-1.5 transition-colors ${
+          toca ? 'border-amber-300/70 bg-amber-300/10' : gana ? 'border-amber-200/50 bg-amber-200/5' : !p.sentado[j] || retirado ? 'border-white/5 bg-black/20 opacity-55' : 'border-white/10 bg-black/20'
+        }`}
+      >
+        <div className="flex items-center gap-1.5">
+          {p.boton === j && <BotonD pequeno />}
+          <div className="flex gap-1" style={{ height: Math.round(mini * 1.4), perspective: 600 }}>
+            {vistas
+              ? vistas.map((c, i) => (
+                  <motion.div key={`${p.mano}-${idCartaF(c)}`} initial={{ rotateY: 180 }} animate={{ rotateY: 0 }} transition={{ duration: 0.5, delay: i * 0.12 }}>
+                    <NaipeFrances carta={c} ancho={mini} luz={luzDe(c)} de={j} />
+                  </motion.div>
+                ))
+              : dentro
+                ? [0, 1].map((i) => (
+                    <motion.div key={`${p.mano}-dorso-${i}`} initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 220, damping: 18, delay: 0.1 + i * 0.1 }}>
+                      <NaipeFrances bocaAbajo ancho={mini} de={j} />
+                    </motion.div>
+                  ))
+                : null}
+          </div>
+        </div>
+        <EtiquetaJugador compacta sitio={j} nombre={nombres[j] ?? ''} extra={se} leToca={toca} />
+        <div className="flex min-h-[22px] items-center gap-1">
+          {retirado && !r ? <span className="text-[10px] uppercase tracking-wide text-white/45">Se ha retirado</span> : <Fichas n={p.apuestas[j]} de={j} />}
+        </div>
+      </div>
+    )
+  }
+  const filaDeAsientos = <div className="flex max-w-full flex-wrap items-start justify-center gap-1.5 sm:gap-2">{p.otros.map(asiento)}</div>
   // Tus dos cartas: se levantan al pasar el ratón o el dedo (como las manos de los demás juegos)
   const misCartas = (
     <div {...manoViva.contenedor} className="flex gap-1.5 sm:gap-2" style={manoViva.contenedor.style}>
@@ -654,7 +747,7 @@ function Tapete({
           style={{ zIndex: manoViva.sobre === i ? 10 : undefined }}
         >
           <div style={manoViva.levantar(i, Math.round(mia * 1.4), true)}>
-            <NaipeFrances carta={c} ancho={mia} luz={luzDe(c)} apagada={Boolean(r?.retirada && r.ganador === el)} />
+            <NaipeFrances carta={c} ancho={mia} luz={luzDe(c)} apagada={meRetire || (enJuego && !p.enMano[yo])} />
           </div>
         </motion.div>
       ))}
@@ -667,13 +760,17 @@ function Tapete({
     return (
       <div className="flex h-full w-full gap-3">
         <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
-          <div className="flex items-center justify-center gap-3">
-            <EtiquetaJugador nombre={suNombre} extra={`${miles(p.fichas[el])} fichas`} leToca={p.turno === el} />
-            {p.boton === el && <BotonD />}
-            {susCartas}
-            <MontonDeFichas n={p.fichas[el]} tam={q(13)} max={3} />
-            <Fichas n={p.apuestas[el]} de="suyo" />
-          </div>
+          {aDos ? (
+            <div className="flex items-center justify-center gap-3">
+              <EtiquetaJugador nombre={suNombre} extra={`${miles(p.fichas[el])} fichas`} leToca={p.turno === el} />
+              {p.boton === el && <BotonD />}
+              {susCartas}
+              <MontonDeFichas n={p.fichas[el]} tam={q(13)} max={3} />
+              <Fichas n={p.apuestas[el]} de="suyo" />
+            </div>
+          ) : (
+            filaDeAsientos
+          )}
           <div className="flex flex-col items-center gap-1.5">
             {comunes}
             <div className="flex items-center gap-3 text-sm text-white/80">
@@ -684,7 +781,7 @@ function Tapete({
             {estadoJSX}
             {jugadasJSX}
           </div>
-          <div className="flex items-center justify-center gap-3">
+          <div className={`flex items-center justify-center gap-3 ${p.misCartas.length ? '' : 'opacity-60'}`}>
             <Fichas n={p.apuestas[yo]} />
             {p.boton === yo && <BotonD />}
             {misCartas}
@@ -769,16 +866,20 @@ function Tapete({
 
   return (
     <div className="flex min-h-[520px] flex-col justify-between gap-3 sm:min-h-[560px]">
-      {/* El otro */}
-      <div className="flex flex-col items-center gap-2">
-        <EtiquetaJugador nombre={suNombre} extra={`${miles(p.fichas[el])} fichas`} leToca={p.turno === el} />
-        <div className="flex items-center gap-3">
-          {p.boton === el && <BotonD />}
-          {susCartas}
-          <MontonDeFichas n={p.fichas[el]} tam={18} />
+      {/* El otro (a más de dos, los demás) */}
+      {aDos ? (
+        <div className="flex flex-col items-center gap-2">
+          <EtiquetaJugador nombre={suNombre} extra={`${miles(p.fichas[el])} fichas`} leToca={p.turno === el} />
+          <div className="flex items-center gap-3">
+            {p.boton === el && <BotonD />}
+            {susCartas}
+            <MontonDeFichas n={p.fichas[el]} tam={18} />
+          </div>
+          <Fichas n={p.apuestas[el]} de="suyo" />
         </div>
-        <Fichas n={p.apuestas[el]} de="suyo" />
-      </div>
+      ) : (
+        filaDeAsientos
+      )}
 
       {/* La mesa: las comunes y el bote */}
       <div className="flex flex-col items-center gap-2.5 sm:gap-3">
@@ -793,7 +894,7 @@ function Tapete({
       </div>
 
       {/* Tú */}
-      <div className="flex flex-col items-center gap-2">
+      <div className={`flex flex-col items-center gap-2 ${p.misCartas.length || !enJuego ? '' : 'opacity-60'}`}>
         <Fichas n={p.apuestas[yo]} />
         <div className="flex items-center gap-3">
           {p.boton === yo && <BotonD />}
@@ -856,9 +957,8 @@ function Tapete({
 }
 
 /** Al lado (debajo en el móvil): la banca, cómo vais, la gráfica y lo que ha pasado en la mano */
-function Lateral({ p, nombres, banca }: { p: VistaPoker; nombres: [string, string]; banca: [number, number] }) {
+function Lateral({ p, nombres, banca }: { p: VistaPoker; nombres: readonly string[]; banca: readonly number[] }) {
   const yo = p.yo
-  const el = yo === 0 ? 1 : 0
   return (
     <div className="grid grid-cols-2 gap-2 text-xs text-white/75 lg:flex lg:flex-col lg:gap-3">
       <div className="rounded-xl bg-black/20 p-3">
@@ -868,12 +968,14 @@ function Lateral({ p, nombres, banca }: { p: VistaPoker; nombres: [string, strin
         <div className="mt-1.5 space-y-0.5 tabular-nums">
           <div className="flex justify-between gap-2">
             <span>Tú</span>
-            <NumeroAnimado valor={banca[yo]} className="font-semibold text-white" />
+            <NumeroAnimado valor={banca[yo] ?? 0} className="font-semibold text-white" />
           </div>
-          <div className="flex justify-between gap-2">
-            <span>{nombres[el]}</span>
-            <NumeroAnimado valor={banca[el]} />
-          </div>
+          {p.otros.map((j) => (
+            <div key={j} className="flex justify-between gap-2">
+              <span className="truncate">{nombres[j]}</span>
+              <NumeroAnimado valor={banca[j] ?? 0} />
+            </div>
+          ))}
         </div>
       </div>
       <div className="rounded-xl bg-black/20 p-3">
@@ -881,9 +983,9 @@ function Lateral({ p, nombres, banca }: { p: VistaPoker; nombres: [string, strin
           Mano <b className="tabular-nums">{p.mano}</b> · {p.ciegas[0]}/{p.ciegas[1]}
         </div>
         <div className="mt-1.5 space-y-0.5 tabular-nums">
-          {([yo, el] as const).map((j) => (
+          {[yo, ...p.otros].map((j) => (
             <div key={j} className="flex justify-between gap-2">
-              <span>{j === yo ? 'Tú vas' : `${nombres[j]} va`}</span>
+              <span className="truncate">{j === yo ? 'Tú vas' : `${nombres[j]} va`}</span>
               <span className={p.neto[j] > 0 ? 'font-semibold text-emerald-300' : p.neto[j] < 0 ? 'text-red-300' : ''}>
                 {p.neto[j] > 0 ? '+' : ''}
                 {miles(p.neto[j])}
@@ -936,12 +1038,11 @@ function Grafica({ puntos }: { puntos: number[] }) {
   )
 }
 
-function FinalDeSesion({ p, nombres }: { p: VistaPoker; nombres: [string, string] }) {
+function FinalDeSesion({ p, nombres }: { p: VistaPoker; nombres: readonly string[] }) {
   const yo = p.yo
-  const el = yo === 0 ? 1 : 0
   return (
-    <div className="grid w-full grid-cols-2 gap-2 text-sm">
-      {([yo, el] as const).map((j) => (
+    <div className={`grid w-full gap-2 text-sm ${p.n > 2 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'}`}>
+      {[yo, ...p.otros].map((j) => (
         <div key={j} className="rounded-xl bg-white/5 px-3 py-2">
           <div className="text-xs text-white/60">{j === yo ? 'Tú' : nombres[j]}</div>
           <div className={`text-lg font-semibold tabular-nums ${p.neto[j] > 0 ? 'text-emerald-300' : p.neto[j] < 0 ? 'text-red-300' : 'text-white'}`}>
@@ -950,14 +1051,18 @@ function FinalDeSesion({ p, nombres }: { p: VistaPoker; nombres: [string, string
           </div>
         </div>
       ))}
-      <div className="col-span-2 text-xs text-white/55">{p.boteMayor > 0 ? `Bote más gordo: ${miles(p.boteMayor)} · ` : ''}Las fichas han vuelto a la banca</div>
+      <div className="col-span-full text-xs text-white/55">{p.boteMayor > 0 ? `Bote más gordo: ${miles(p.boteMayor)} · ` : ''}Las fichas han vuelto a la banca</div>
     </div>
   )
 }
 
-function BotonD() {
+function BotonD({ pequeno }: { pequeno?: boolean }) {
   return (
-    <motion.span layout className="grid h-6 w-6 place-items-center rounded-full border-2 border-black/30 bg-white text-[11px] font-black text-black shadow" title="Botón: pone la ciega pequeña">
+    <motion.span
+      layout
+      className={`grid shrink-0 place-items-center rounded-full border-2 border-black/30 bg-white font-black text-black shadow ${pequeno ? 'h-5 w-5 text-[10px]' : 'h-6 w-6 text-[11px]'}`}
+      title="El botón"
+    >
       D
     </motion.span>
   )

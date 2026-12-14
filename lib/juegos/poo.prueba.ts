@@ -1,7 +1,9 @@
-import { azarFijo, otro, type Jugador } from '@/lib/juegos/comun'
+import { azarFijo, otro, type Asiento, type Jugador } from '@/lib/juegos/comun'
 import {
   actuarPoo,
+  cartasPorMano,
   combinacion,
+  dejarElPoo,
   montonMaximo,
   nuevaPartidaDePoo,
   pasoSoloPoo,
@@ -235,7 +237,7 @@ function main() {
     ok('con pañal y sin papel, se la guarda', tipos(p.manos[0]).includes('diarrea') && p.turno === 1 && p.ganador === null)
     ok('se sabe que la tiene', vistaPoo(p, 1).diarreaGuardada[0])
     // Mario le roba al azar hasta llevarse el pañal
-    let q = { ...p, manos: [p.manos[0].filter((c) => c.t !== 'rockera'), p.manos[1]] as [Carta[], Carta[]] }
+    let q: Poo = { ...p, manos: [p.manos[0].filter((c) => c.t !== 'rockera'), p.manos[1]] }
     q = hacer(hacer(q, 1, { accion: 'jugar', ids: ids(q, 1, 'ninja', 'ninja') }), 0, { accion: 'vale' })
     const sinPanal = !q.manos[0].some((c) => c.t === 'panal')
     ok('si le quitan el pañal con la Diarrea dentro y sin papel, pierde', !sinPanal || q.ganador === 1, `${tipos(q.manos[0])} ${q.ganador}`)
@@ -327,7 +329,7 @@ function main() {
           }
           // A veces el otro corta en la ventana
           if (p.fase.t === 'aire' && azar() < 0.3) {
-            const r = actuarPoo(p, otro(p.fase.j), { accion: 'ocupado' }, { azar })
+            const r = actuarPoo(p, otro(p.fase.j as Jugador), { accion: 'ocupado' }, { azar })
             if (r.ok) {
               p = r.partida
               continue
@@ -371,6 +373,202 @@ function main() {
       if (p.ganador !== null) terminadas++
     }
     ok(`400 partidas al azar terminan (${terminadas}, ${pasos} pasos)`, terminadas === 400 && !errores && !atascos, `errores ${errores}, atascos ${atascos}`)
+  }
+
+
+  console.log('\n=== a más de dos ===')
+  {
+    const totalN = (p: Poo) =>
+      p.mazo.length +
+      p.descarte.length +
+      p.manos.reduce((t, m) => t + m.length, 0) +
+      (p.retiradas?.length ?? 0) +
+      (p.fase.t === 'colocar' || p.fase.t === 'explota' ? 1 : 0) +
+      (p.fase.t === 'eligen' && p.fase.que === 'vater' ? p.fase.puestas.length : 0)
+    for (const n of [3, 4, 5]) {
+      const p = nuevaPartidaDePoo('x', 0, azarFijo(n), [], n)
+      const diarreas = p.mazo.filter((c) => c.t === 'diarrea').length
+      ok(
+        `a ${n}: ${cartasPorMano(n)} cartas y un papel cada uno, ${n - 1} Diarreas y ${Math.max(2, n - 1)} papeles en el mazo`,
+        p.manos.length === n && p.manos.every((m) => m.length === cartasPorMano(n) + 1 && m.filter((c) => c.t === 'papel').length >= 1) && diarreas === n - 1 && p.mazo.filter((c) => c.t === 'papel').length === Math.max(2, n - 1),
+        `${p.manos.map((m) => m.length)} ${diarreas}`,
+      )
+    }
+    /** A tres, a medida */
+    const preparada3 = (ms: Tipo[][], mazo: Tipo[], turno: Asiento = 0): Poo => {
+      let k = 2000
+      const c = (t: Tipo): Carta => ({ id: ++k, t })
+      return { ...nuevaPartidaDePoo('y', turno, azarFijo(1), ['retortijones', 'panales', 'pedos'], ms.length), manos: ms.map((m) => m.map(c)), mazo: mazo.map(c), descarte: [], turno, turnos: 1 }
+    }
+    const idsDe = (p: Poo, j: Asiento, ...ts: Tipo[]) => ids(p, j as Jugador, ...ts)
+    const hacerN = (p: Poo, j: Asiento, c: Record<string, unknown>) => {
+      const r = actuarPoo(p, j, c, ctx)
+      if (!r.ok) throw new Error(`${j} ${JSON.stringify(c)}: ${r.error}`)
+      return r.partida
+    }
+
+    // Parejas contra quien elijas
+    let p = preparada3([['rockera', 'rockera'], ['gafas'], ['ninja', 'cadena']], ['olfatear', 'olfatear', 'olfatear'])
+    ok('a tres, la pareja pide contra quién', !actuarPoo(p, 0, { accion: 'jugar', ids: idsDe(p, 0, 'rockera', 'rockera') }, ctx).ok)
+    ok('y no vale contra uno mismo', !actuarPoo(p, 0, { accion: 'jugar', ids: idsDe(p, 0, 'rockera', 'rockera'), a: 0 }, ctx).ok)
+    p = hacerN(p, 0, { accion: 'jugar', ids: idsDe(p, 0, 'rockera', 'rockera'), a: 2 })
+    ok('se le pregunta a ella (a Ana, la tercera)', p.fase.t === 'aire' && p.fase.espera === 2 && turnoPoo(p) === 2)
+    ok('el segundo no puede contestar', !actuarPoo(p, 1, { accion: 'vale' }, ctx).ok)
+    p = hacerN(p, 2, { accion: 'vale' })
+    const robada = p.registro.find((x) => x.que === 'roba-de')
+    ok('le roba una a la tercera', p.manos[0].length === 1 && p.manos[2].length === 1 && robada?.de === 2)
+    ok('la ven los dos que la tocan y el otro no', vistaPoo(p, 0).registro.some((x) => x.que === 'roba-de' && x.carta) && !vistaPoo(p, 1).registro.some((x) => x.que === 'roba-de' && x.carta))
+
+    // El Laxante va al siguiente
+    p = preparada3([['laxante'], ['gafas'], ['ninja']], ['olfatear', 'olfatear', 'olfatear', 'olfatear'])
+    p = hacerN(p, 0, { accion: 'jugar', ids: idsDe(p, 0, 'laxante') })
+    ok('el Laxante va al siguiente sin elegir', p.fase.t === 'aire' && p.fase.espera === 1)
+    p = hacerN(p, 1, { accion: 'vale' })
+    ok('y juega dos turnos', p.turno === 1 && p.turnos === 2)
+    p = hacerN(hacerN(p, 1, { accion: 'robar' }), 1, { accion: 'robar' })
+    ok('después le toca al tercero', p.turno === 2)
+
+    // El ¡Ocupado! a tres
+    p = preparada3([['pasame', 'ocupado'], ['gafas'], ['ocupado', 'ninja']], ['olfatear', 'olfatear'])
+    p = hacerN(p, 0, { accion: 'jugar', ids: idsDe(p, 0, 'pasame'), a: 2 })
+    p = hacerN(p, 2, { accion: 'ocupado' })
+    ok('la tercera corta: contesta el que la echó', p.fase.t === 'aire' && p.fase.espera === 0)
+    p = hacerN(p, 0, { accion: 'ocupado' })
+    ok('él corta el ¡Ocupado!: le vuelve a tocar a ella', p.fase.t === 'aire' && p.fase.espera === 2)
+    p = hacerN(p, 2, { accion: 'vale' })
+    ok('y tiene que darle una carta', p.fase.t === 'dar' && p.fase.de === 2 && p.fase.a === 0)
+    // Todo al váter: lo corta cualquiera en la ventana
+    p = preparada3([['vater', 'gafas'], ['ocupado', 'rockera'], ['ninja']], ['olfatear', 'olfatear'])
+    p = hacerN(p, 0, { accion: 'jugar', ids: idsDe(p, 0, 'vater') })
+    ok('Todo al váter a tres: ventana para todos', p.fase.t === 'aire' && p.fase.espera === null && pasoSoloPoo(p) !== null)
+    const pv = hacerN(p, 1, { accion: 'ocupado' })
+    ok('el segundo lo corta y contesta el que lo echó', pv.fase.t === 'aire' && pv.fase.espera === 0)
+    p = pasar(p)
+    ok('si nadie lo corta, eligen los tres por orden', p.fase.t === 'eligen' && p.fase.faltan.join() === '0,1,2')
+
+    // Me lo pido contra uno: lo que robe otro no cuenta
+    p = preparada3([['melopido'], ['gafas'], ['ninja']], ['olfatear', 'cadena', 'aguantarse', 'rollo'])
+    p = hacerN(hacerN(p, 0, { accion: 'jugar', ids: idsDe(p, 0, 'melopido'), a: 2 }), 2, { accion: 'vale' })
+    p = hacerN(p, 0, { accion: 'robar' })
+    p = hacerN(p, 1, { accion: 'robar' })
+    ok('lo que roba el segundo es suyo', p.manos[1].some((c) => c.t === 'cadena') && p.meLoPido === 0)
+    p = hacerN(p, 2, { accion: 'robar' })
+    ok('lo que roba la tercera es para el primero', p.manos[0].some((c) => c.t === 'aguantarse') && p.meLoPido === null)
+
+    // Quedarse fuera
+    p = preparada3([['gafas'], ['ninja'], ['rockera']], ['diarrea', 'olfatear', 'diarrea', 'cadena'])
+    const n0 = totalN(p)
+    p = hacerN(p, 0, { accion: 'robar' })
+    ok('sin papel, el primero se queda fuera y la partida sigue', p.fuera?.[0] === true && p.ganador === null && p.turno === 1 && p.manos[0].length === 0)
+    ok('la Diarrea se va con él (no vuelve al mazo)', p.mazo[0].t === 'olfatear' && Boolean(p.retiradas?.some((c) => c.t === 'diarrea')) && totalN(p) === n0)
+    ok('ya no puede jugar', !actuarPoo(p, 0, { accion: 'robar' }, ctx).ok)
+    ok('se le salta: después del tercero le toca al segundo', (() => {
+      let x = hacerN(p, 1, { accion: 'robar' })
+      x = hacerN(x, 2, { accion: 'robar' })
+      return x.ganador === 1 && x.fuera?.[2] === true
+    })())
+    const f3 = REGLAS_POO.final(hacerN(hacerN(p, 1, { accion: 'robar' }), 2, { accion: 'robar' }))
+    ok('gana el último limpio', f3?.ganador === 1 && f3.motivo === 'La Diarrea le pilló sin papel')
+
+    // Irse a mitad
+    p = preparada3([['pasame'], ['gafas', 'ninja'], ['rockera']], ['olfatear', 'cadena'])
+    p = hacerN(hacerN(p, 0, { accion: 'jugar', ids: idsDe(p, 0, 'pasame'), a: 1 }), 1, { accion: 'vale' })
+    ok('le toca dar al segundo', p.fase.t === 'dar' && p.fase.de === 1)
+    let r = dejarElPoo(p, 1)
+    ok('se va mientras tenía que dar: se deshace y sigue el turno', r.ok && r.partida.fase.t === 'juega' && r.partida.turno === 0 && r.partida.fuera?.[1] === true && r.partida.ganador === null)
+    r = r.ok ? dejarElPoo(r.partida, 0) : r
+    ok('se va también el del turno: gana la que queda y consta que se rindieron', r.ok && r.partida.ganador === 2 && JSON.stringify(REGLAS_POO.final(r.partida)?.detalle?.rendidos) === '[1,0]')
+    ok('lo que ven los demás de los que siguen', vistaPoo(p, 0).otros.map((o) => o.a).join() === '1,2' && vistaPoo(p, 0).objetivos.join() === '1,2')
+
+    // A oscuras no se elige: va al siguiente; y lo que cae a oscuras lo ven todos
+    p = { ...preparada3([['pasame', 'rockera'], ['gafas'], ['ninja']], ['olfatear', 'olfatear']), aCiegas: 0 }
+    const pa = hacerN(p, 0, { accion: 'jugar', ids: idsDe(p, 0, 'pasame') })
+    ok('a oscuras, ¿Me pasas papel? va al siguiente sin preguntar', pa.fase.t === 'aire' && pa.fase.a === 1 && pa.fase.espera === 1)
+    const pl = hacerN(p, 0, { accion: 'jugar', ids: idsDe(p, 0, 'rockera') })
+    ok('la caca a oscuras cae al montón y la ve también la tercera', vistaPoo(pl, 2).registro.some((x) => x.que === 'plof' && x.carta === 'rockera'))
+
+    // Partidas al azar de 3 a 5
+    const combos: Paquete[][] = [[], ['retortijones'], ['panales'], ['pedos'], ['retortijones', 'panales', 'pedos']]
+    let terminadas = 0
+    let errores = 0
+    let detalle = ''
+    let eliminados = 0
+    const veces = 450
+    for (let k = 0; k < veces; k++) {
+      const azar = azarFijo(9000 + k)
+      const n = 3 + (k % 3)
+      let q = nuevaPartidaDePoo('z', k % n, azar, combos[k % combos.length], n)
+      const t0 = totalN(q)
+      for (let paso = 0; paso < 5000 && q.ganador === null; paso++) {
+        if (totalN(q) !== t0) {
+          errores++
+          detalle = `partida ${k} (${n}): ${totalN(q)} cartas y había ${t0} (${q.fase.t})`
+          break
+        }
+        // A veces alguien se va
+        if (azar() < 0.003) {
+          const vivos = q.manos.map((_, i) => i).filter((i) => !q.fuera?.[i])
+          const h = dejarElPoo(q, vivos[Math.floor(azar() * vivos.length)])
+          if (h.ok) {
+            q = h.partida
+            continue
+          }
+        }
+        const t = turnoPoo(q)
+        if (t === null) {
+          const s = pasoSoloPoo(q)
+          if (!s) {
+            errores++
+            detalle = `partida ${k}: atascada en ${q.fase.t}`
+            break
+          }
+          if (q.fase.t === 'aire' && azar() < 0.3) {
+            const quien = q.manos.map((_, i) => i).filter((i) => !q.fuera?.[i] && i !== (q.fase as { j: number }).j)
+            const h = actuarPoo(q, quien[Math.floor(azar() * quien.length)], { accion: 'ocupado' }, { azar })
+            if (h.ok) {
+              q = h.partida
+              continue
+            }
+          }
+          q = s.paso(q, azar)
+          continue
+        }
+        const v = vistaPoo(q, t)
+        const f = q.fase
+        const mano = q.manos[t]
+        const alAzar = <T,>(xs: T[]) => xs[Math.floor(azar() * xs.length)]
+        let cuerpo: Record<string, unknown>
+        if (f.t === 'aire') cuerpo = v.puedoOcupado && azar() < 0.5 ? { accion: 'ocupado' } : { accion: 'vale' }
+        else if (f.t === 'explota') cuerpo = { accion: azar() < 0.5 ? 'guardar' : 'papel' }
+        else if (f.t === 'colocar') cuerpo = { accion: 'colocar', pos: azar() < 0.2 ? 'azar' : Math.floor(azar() * (q.mazo.length + 1)) }
+        else if (f.t === 'ordenar') cuerpo = { accion: 'ordenar', ids: [...f.ids].reverse() }
+        else if (f.t === 'dar' || f.t === 'eligen') cuerpo = { accion: f.t === 'dar' ? 'dar' : 'elegir', id: alAzar(mano).id }
+        else if (f.t === 'rebuscar') cuerpo = { accion: 'rebuscar', id: alAzar(q.descarte.filter((c) => !f.sin.includes(c.id))).id }
+        else {
+          const x = azar()
+          const a = alAzar(v.objetivos)
+          if (x < 0.45 && mano.length) cuerpo = { accion: 'jugar', ids: [alAzar(mano).id], a, pide: 'papel' }
+          else if (x < 0.6 && mano.length >= 2) {
+            const u = alAzar(mano)
+            const b = mano.find((c) => c.t === u.t && c.id !== u.id)
+            cuerpo = b ? { accion: 'jugar', ids: [u.id, b.id], a } : { accion: 'robar' }
+          } else cuerpo = { accion: 'robar' }
+          if (q.turno !== t) cuerpo = { accion: 'vale' }
+        }
+        let h = actuarPoo(q, t, cuerpo, { azar })
+        if (!h.ok && f.t === 'juega' && q.turno === t) h = actuarPoo(q, t, { accion: 'robar' }, { azar })
+        if (!h.ok) {
+          errores++
+          detalle = `partida ${k} (${n}): ${f.t} ${JSON.stringify(cuerpo)} → ${h.error}`
+          break
+        }
+        q = h.partida
+      }
+      if (q.ganador !== null && !q.fuera?.[q.ganador] && REGLAS_POO.final(q)) terminadas++
+      else if (!detalle) detalle = `partida ${k} (${n}) sin acabar o con el ganador fuera`
+      eliminados += q.fuera?.filter(Boolean).length ?? 0
+    }
+    ok(`${veces} partidas al azar de 3 a 5 terminan sin perder cartas (${eliminados} se quedaron fuera)`, terminadas === veces && !errores, detalle)
   }
 
   console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS\n`)

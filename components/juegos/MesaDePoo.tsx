@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, Reorder, motion, useAnimationControls } from 'framer-motion'
 import { Check, ChevronLeft, ChevronRight, Lock, Moon, Wind, X } from 'lucide-react'
-import type { Jugador } from '@/lib/juegos/comun'
+import type { Asiento } from '@/lib/juegos/comun'
 import {
   CARTAS,
   combinacion,
   esBomba,
+  necesitaContra,
   nombreDe,
   PAQUETES,
   paquetesDe,
@@ -37,7 +38,6 @@ import { useMesa } from './useMesa'
  * mancha, el papel te salva con su grito, la cadena hace remolino, el Apagón deja la mesa a oscuras con una linterna…
  */
 
-const otro = (j: Jugador): Jugador => (j === 0 ? 1 : 0)
 const ordinal = (pos: number) => `${pos + 1}.ª`
 const entre = (min: number, x: number, max: number) => Math.max(min, Math.min(max, x))
 /** «Laxante» entre comillas; las combinaciones, tal cual («una pareja») */
@@ -125,7 +125,7 @@ function SelectorDePaquetes({ valor, onCambiar, titulo = 'Expansiones', compacto
 export function MesaDePoo() {
   const mesa = useMesa<VistaPoo>('poo')
   const { elegidos, elegir, poner } = usePaquetesElegidos()
-  const nombres = (mesa.e?.nombres ?? ['', '']) as [string, string]
+  const nombres = (mesa.e?.nombres ?? ['', '']) as readonly string[]
   // «Otra partida» repite las expansiones de la que se acaba de jugar (se pueden cambiar en el final)
   const partida = mesa.e?.partida
   const idPartida = partida?.id
@@ -142,6 +142,12 @@ export function MesaDePoo() {
       alto={600}
       reglas={<ReglasDelPoo />}
       portada={<Portada />}
+      // A más de dos, el que se rinde se levanta y los demás siguen; si ya estás fuera, no hay de qué rendirse
+      rendirse={
+        partida && partida.fuera[partida.yo] && partida.ganador === null
+          ? null
+          : { etiqueta: 'Rendirse', confirmar: partida && partida.vivos.length > 2 ? '¿Seguro? Pierdes y los demás siguen' : '¿Seguro? Cuenta como perdida' }
+      }
       opcionesNueva={{ paquetes: elegidos }}
       empezar={(nueva, enviando) => (
         <div className="flex w-full flex-col items-center gap-4">
@@ -160,20 +166,23 @@ export function MesaDePoo() {
       )}
       finalExtra={(p) => (
         <div className="flex w-full flex-col items-center gap-3">
-          {p.suMano.length > 0 && (
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="text-xs text-white/60">Lo que tenía {nombres[otro(p.yo)]}</div>
-              <div className="flex flex-wrap justify-center -space-x-3">
-                {p.suMano.map((c, i) => (
-                  <motion.div key={c.id} initial={{ y: 20, opacity: 0, rotate: 0 }} animate={{ y: 0, opacity: 1, rotate: (i - (p.suMano.length - 1) / 2) * 4 }} transition={{ delay: 0.3 + i * 0.05 }}>
-                    <CartaPoo t={c.t} ancho={38} />
-                  </motion.div>
-                ))}
+          {p.otros
+            .filter((o) => o.mano.length > 0)
+            .map((o) => (
+              <div key={o.a} className="flex flex-col items-center gap-1.5">
+                <div className="text-xs text-white/60">Lo que tenía {nombres[o.a]}</div>
+                <div className="flex flex-wrap justify-center -space-x-3">
+                  {o.mano.map((c, i) => (
+                    <motion.div key={c.id} initial={{ y: 20, opacity: 0, rotate: 0 }} animate={{ y: 0, opacity: 1, rotate: (i - (o.mano.length - 1) / 2) * 4 }} transition={{ delay: 0.3 + i * 0.05 }}>
+                      <CartaPoo t={c.t} ancho={p.otros.length > 1 ? 30 : 38} />
+                    </motion.div>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
-          <div className="text-[11px] text-white/50">
-            Papeles gastados: tú {p.salvadas[p.yo]} · {nombres[otro(p.yo)]} {p.salvadas[otro(p.yo)]} · {nombresDePaquetes(p.paquetes)}
+            ))}
+          <div className="text-center text-[11px] text-white/50">
+            Papeles gastados: tú {p.salvadas[p.yo]}
+            {p.otros.map((o) => ` · ${nombres[o.a]} ${o.salvadas}`).join('')} · {nombresDePaquetes(p.paquetes)}
           </div>
           <SelectorDePaquetes valor={elegidos} onCambiar={elegir} titulo="Para la siguiente" compacto />
         </div>
@@ -236,8 +245,8 @@ function ReglasDelPoo() {
         <b>Diarrea</b> y tienes papel, lo gastas y la escondes en el mazo donde quieras; si no, pierdes.
       </p>
       <p>
-        <b>Laxante</b>: acabas sin robar y el otro juega dos turnos. <b>Aguantarse</b>: acabas sin robar. <b>Olfatear</b>: ves las 3 de arriba. <b>Tirar de la cadena</b>: barajas.{' '}
-        <b>¿Me pasas papel?</b>: el otro te da la carta que él quiera. Las <b>cacas</b> van en pareja (le robas una al azar) o en trío (le pides la que quieras). <b>Cinco distintas</b>: coges la
+        <b>Laxante</b>: acabas sin robar y el siguiente juega dos turnos. <b>Aguantarse</b>: acabas sin robar. <b>Olfatear</b>: ves las 3 de arriba. <b>Tirar de la cadena</b>: barajas.{' '}
+        <b>¿Me pasas papel?</b>: un rival te da la carta que él quiera. Las <b>cacas</b> van en pareja (le robas una al azar) o en trío (le pides la que quieras). <b>Cinco distintas</b>: coges la
         que quieras del montón.
       </p>
       <p>
@@ -248,20 +257,31 @@ function ReglasDelPoo() {
         <b>Expansiones</b> (se eligen al empezar): <b>Retortijones</b> (el Retortijón vuelve al mazo boca arriba la primera vez; la segunda, pierdes), <b>Pañales</b> (el Pañal te deja guardarte una
         Diarrea, Apagón, Manchar, Bomba fétida… y una Diarrea más) y <b>Pedos</b> (Pedos gemelos, Echar tierra, Atracón, Cena de Navidad, Chivatazo, Me lo pido y la Cola ¡ya!).
       </p>
+      <p>
+        <b>De 2 a 5.</b> A más de dos, lo que va contra alguien (parejas, tríos, ¿Me pasas papel?, Manchar, Apagón…) se lo echas a quien elijas; el Laxante, al siguiente; Todo al váter y la
+        Cena, a todos. Hay una Diarrea menos que jugadores. Al que le sale sin papel se queda fuera (y la Diarrea con él) y la partida sigue: gana el último que queda limpio.
+      </p>
     </>
   )
 }
 
 // ─── Lo que pasa, contado y con su efecto ───────────────────────────────────────────────────────────────────────────
 
-function textoDeSuceso(s: Suceso, yo: Jugador, nombres: [string, string]): string {
+function textoDeSuceso(s: Suceso, yo: Asiento, nombres: readonly string[]): string {
   const soy = s.j === yo
   const n = nombres[s.j]
-  const no = nombres[otro(s.j)]
+  const varios = nombres.length > 2
+  // Contra quién iba (a dos, el otro; a más, si no va contra nadie, a todos)
+  const contra = s.a ?? (varios ? null : 1 - s.j)
+  const no = contra !== null ? nombres[contra] : 'los demás'
+  const aMi = contra === yo
   const x = s.carta ? nombreDe(s.carta) : null
   switch (s.que) {
     case 'juega':
-      return s.jugada ? (soy ? `Echas ${jugadaTexto(s.jugada)}` : `${n} echa ${jugadaTexto(s.jugada)}`) : ''
+      if (!s.jugada) return ''
+      if (soy) return `Echas ${jugadaTexto(s.jugada)}${varios && s.a !== undefined ? ` a ${no}` : ''}`
+      if (varios && s.a !== undefined) return s.a === yo ? `${n} te echa ${jugadaTexto(s.jugada)}` : `${n} le echa ${jugadaTexto(s.jugada)} a ${no}`
+      return `${n} echa ${jugadaTexto(s.jugada)}`
     case 'ocupado':
       return soy ? 'Dices ¡Ocupado!' : `${n} dice ¡Ocupado!`
     case 'anulada':
@@ -269,30 +289,31 @@ function textoDeSuceso(s: Suceso, yo: Jugador, nombres: [string, string]): strin
     case 'hecho': {
       if (!s.jugada || s.jugada.t !== 'carta') return ''
       const t = s.jugada.tipo
-      const textos: Partial<Record<Tipo, [string, string]>> = {
-        laxante: [`Laxante: ${no} juega doble`, `Laxante de ${n}: juegas doble`],
+      // Lo que lee el que la echa, aquel contra quien va y (a más de dos) los demás
+      const textos: Partial<Record<Tipo, [string, string, string?]>> = {
+        laxante: [`Laxante: ${no} juega doble`, `Laxante de ${n}: juegas doble`, `Laxante de ${n}: ${no} juega doble`],
         aguantarse: ['Te aguantas: pasas sin robar', `${n} se aguanta y pasa sin robar`],
         olfatear: ['Hueles las 3 de arriba', `${n} huele las 3 de arriba`],
         cadena: ['Tiras de la cadena: mazo barajado', `${n} tira de la cadena: mazo barajado`],
-        pasame: [`Le pides papel a ${no}`, `${n} te pide papel`],
+        pasame: [`Le pides papel a ${no}`, `${n} te pide papel`, `${n} le pide papel a ${no}`],
         desatascador: ['Desatascas: robas la de abajo', `${n} desatasca: roba la de abajo`],
         cola: ['Miras las 3 de arriba', `${n} mira las 3 de arriba`],
         colaya: ['¡Cola ya! Miras las 3 de arriba', `¡Cola ya! ${n} mira las 3 de arriba`],
-        chivatazo: [`Miras las 3 de arriba y se las enseñas a ${no}`, `${n} mira las 3 de arriba y te las enseña`],
+        chivatazo: [`Miras las 3 de arriba y se las enseñas a ${varios ? 'todos' : no}`, `${n} mira las 3 de arriba y ${varios ? 'os' : 'te'} las enseña`],
         estrenimiento: ['Estreñimiento: te saltas tus turnos', `${n} se salta sus turnos`],
         rollo: ['Das la vuelta al rollo: la de arriba pasa abajo', `${n} da la vuelta al rollo`],
         vater: ['Todo al váter: cada uno tira una', `${n}: ¡todo al váter! Cada uno tira una`],
         fetida: ['Bomba fétida: todas las bombas arriba', `${n}: bomba fétida, todas las bombas arriba`],
-        manchar: [`Manchas una carta de ${no}`, `${n} te mancha una carta`],
-        apagon: [`Apagón: ${no} jugará a oscuras`, `Apagón de ${n}: tu turno, a oscuras`],
-        gemelos: [`Pedos gemelos a ${no}…`, `${n} te echa Pedos gemelos…`],
+        manchar: [`Manchas una carta de ${no}`, `${n} te mancha una carta`, `${n} le mancha una carta a ${no}`],
+        apagon: [`Apagón: ${no} jugará a oscuras`, `Apagón de ${n}: tu turno, a oscuras`, `Apagón de ${n}: ${no} jugará a oscuras`],
+        gemelos: [`Pedos gemelos a ${no}…`, `${n} te echa Pedos gemelos…`, `${n} le echa Pedos gemelos a ${no}…`],
         tierra: ['Echas tierra a la de arriba', `${n} echa tierra a la de arriba`],
         atracon: ['Atracón: juegas 3 turnos', `${n} se da un atracón: 3 turnos`],
         cena: ['Cena de Navidad: cada uno pone una encima', `${n} monta la Cena de Navidad`],
-        melopido: [`Te pides la próxima carta de ${no}`, `${n} se pide tu próxima carta`],
+        melopido: [`Te pides la próxima carta de ${no}`, `${n} se pide tu próxima carta`, `${n} se pide la próxima carta de ${no}`],
       }
-      const par = textos[t]
-      return par ? par[soy ? 0 : 1] : soy ? `Sale tu «${nombreDe(t)}»` : `Sale «${nombreDe(t)}» de ${n}`
+      const tres = textos[t]
+      return tres ? (soy ? tres[0] : !aMi && tres[2] ? tres[2] : tres[1]) : soy ? `Sale tu «${nombreDe(t)}»` : `Sale «${nombreDe(t)}» de ${n}`
     }
     case 'roba':
       return soy ? `Robas${x ? ` ${x}` : ''}${s.abajo ? ' (de abajo)' : ''}` : `${n} roba${s.abajo ? ' la de abajo' : ''}`
@@ -312,10 +333,14 @@ function textoDeSuceso(s: Suceso, yo: Jugador, nombres: [string, string]): strin
       return soy ? '¡Te da un Retortijón!' : `¡A ${n} le da un Retortijón!`
     case 'roba-de': {
       const quien = s.a ?? s.j
-      return quien === yo ? `Te llevas ${x ?? 'una carta'} de ${nombres[otro(yo)]}` : `${nombres[quien]} se lleva ${x ? `tu ${x}` : 'una carta tuya'}`
+      const de = s.de ?? (varios ? null : 1 - quien)
+      if (quien === yo) return `Te llevas ${x ?? 'una carta'}${de !== null ? ` de ${nombres[de]}` : ''}`
+      if (de === yo) return `${nombres[quien]} se lleva ${x ? `tu ${x}` : 'una carta tuya'}`
+      return `${nombres[quien]} se lleva una carta${de !== null ? ` de ${nombres[de]}` : ''}`
     }
     case 'da':
-      return soy ? `Le das ${x ?? 'una carta'}` : `${n} te da ${x ?? 'una carta'}`
+      if (soy) return `Le das ${x ?? 'una carta'}${varios && s.a !== undefined ? ` a ${nombres[s.a]}` : ''}`
+      return s.a === yo || s.a === undefined ? `${n} te da ${x ?? 'una carta'}` : `${n} le da una carta a ${nombres[s.a]}`
     case 'pide-nada':
       return soy ? 'No había nada que llevarse' : `${n} se queda sin nada`
     case 'plof':
@@ -329,7 +354,9 @@ function textoDeSuceso(s: Suceso, yo: Jugador, nombres: [string, string]): strin
     case 'gemelo':
       return soy ? '¡Tenías el otro Pedo gemelo!' : `¡${n} tenía el otro Pedo gemelo!`
     case 'pierde':
-      return soy ? 'Te lo has hecho encima' : `${n} se lo ha hecho encima`
+      return soy ? (varios ? 'Te lo has hecho encima: estás fuera' : 'Te lo has hecho encima') : `${n} se lo ha hecho encima`
+    case 'se-va':
+      return soy ? 'Te levantas de la mesa' : `${n} se levanta de la mesa`
     default:
       return ''
   }
@@ -360,30 +387,33 @@ type Destello = 'rayo' | 'apagon' | 'fetida' | 'cadena'
 function efectoDe(
   s: Suceso,
   p: VistaPoo,
-  nombres: [string, string],
+  nombres: readonly string[],
   registro: Suceso[],
 ): { sonido?: Sonido; grito?: Omit<Grito, 'k'>; revela?: Omit<Revelada, 'k'>; sacude?: boolean; manchas?: number; destello?: Destello } {
   const yo = p.yo
   const soy = s.j === yo
   const n = nombres[s.j]
-  const no = nombres[otro(s.j)]
+  const varios = nombres.length > 2
+  const contra = s.a ?? (varios ? null : 1 - s.j)
+  const no = contra !== null ? nombres[contra] : 'los demás'
+  const aMi = contra === yo
   switch (s.que) {
     case 'juega':
       return { sonido: 'carta' }
     case 'ocupado':
-      return { sonido: 'puerta', grito: { texto: '¡OCUPADO!', sub: soy ? 'Le cierras la puerta' : `${n} te cierra la puerta`, color: '#EF4444', borde: '#FFFFFF' } }
+      return { sonido: 'puerta', grito: { texto: '¡OCUPADO!', sub: soy ? 'Le cierras la puerta' : varios ? `${n} cierra la puerta` : `${n} te cierra la puerta`, color: '#EF4444', borde: '#FFFFFF' } }
     case 'anulada':
       return { sonido: 'plof', grito: { texto: '¡CORTADA!', sub: soy ? 'Te quedas con las ganas' : `${n} se queda con las ganas`, color: '#E5E7EB', borde: '#1F2937' } }
     case 'hecho': {
       if (!s.jugada || s.jugada.t !== 'carta') return {}
       const t = s.jugada.tipo
-      if (t === 'laxante') return { sonido: 'pedo', grito: { texto: '¡LAXANTE!', sub: soy ? `${no} juega doble` : 'Te toca jugar doble', color: '#FB923C', borde: '#FFFFFF' } }
+      if (t === 'laxante') return { sonido: 'pedo', grito: { texto: '¡LAXANTE!', sub: aMi ? 'Te toca jugar doble' : `${no} juega doble`, color: '#FB923C', borde: '#FFFFFF' } }
       if (t === 'cadena') return { sonido: 'cadena', destello: 'cadena' }
       if (t === 'vater') return { sonido: 'cadena', destello: 'cadena' }
       if (t === 'fetida') return { sonido: 'pedo', destello: 'fetida', grito: { texto: '¡BOMBA FÉTIDA!', sub: 'Todas las bombas, arriba del mazo', color: '#A3E635', borde: '#1A2E05' } }
-      if (t === 'apagon') return { sonido: 'plof', destello: 'apagon', grito: { texto: '¡APAGÓN!', sub: soy ? `${no} jugará a oscuras` : 'Tu próximo turno, a oscuras', color: '#CBD5E1', borde: '#0F172A' } }
+      if (t === 'apagon') return { sonido: 'plof', destello: 'apagon', grito: { texto: '¡APAGÓN!', sub: aMi ? 'Tu próximo turno, a oscuras' : `${no} jugará a oscuras`, color: '#CBD5E1', borde: '#0F172A' } }
       if (t === 'atracon') return { sonido: 'comer', grito: { texto: '¡ATRACÓN!', sub: soy ? 'Juegas 3 turnos seguidos' : `${n} juega 3 turnos seguidos`, color: '#FDE047', borde: '#7C2D12' } }
-      if (t === 'melopido') return { sonido: 'ficha', grito: { texto: '¡ME LO PIDO!', sub: soy ? `La próxima de ${no} es para ti` : 'Tu próxima carta es para él', color: '#FDE047', borde: '#9A3412' } }
+      if (t === 'melopido') return { sonido: 'ficha', grito: { texto: '¡ME LO PIDO!', sub: soy ? `La próxima de ${no} es para ti` : aMi ? `Tu próxima carta es para ${n}` : `La próxima de ${no} es para ${n}`, color: '#FDE047', borde: '#9A3412' } }
       if (t === 'estrenimiento') return { sonido: 'pedo', grito: { texto: '¡ESTREÑIDO!', sub: soy ? 'Te saltas tus turnos' : `${n} se salta sus turnos`, color: '#D6D3D1', borde: '#292524' } }
       if (t === 'manchar') return { sonido: 'plof', manchas: 3 }
       if (t === 'aguantarse') return { sonido: 'pedo' }
@@ -420,7 +450,8 @@ function efectoDe(
     case 'roba-de': {
       const quien = s.a ?? s.j
       if (!s.carta) return { sonido: 'comer' }
-      return { sonido: 'comer', revela: { titulo: quien === yo ? `Te llevas de ${nombres[otro(yo)]}` : `${nombres[quien]} se lleva`, cartas: [s.carta] } }
+      const de = s.de ?? (varios ? null : 1 - quien)
+      return { sonido: 'comer', revela: { titulo: quien === yo ? `Te llevas${de !== null ? ` de ${nombres[de]}` : ''}` : `${nombres[quien]} se lleva`, cartas: [s.carta] } }
     }
     case 'da':
       return s.a === yo && s.carta ? { sonido: 'carta', revela: { titulo: `${n} te da`, cartas: [s.carta] } } : { sonido: 'carta' }
@@ -436,6 +467,8 @@ function efectoDe(
       return { sonido: 'pedo', destello: 'fetida', grito: { texto: '¡PEDO GEMELO!', sub: soy ? 'Tenías el otro…' : `${n} tenía el otro…`, color: '#A3E635', borde: '#1A2E05' } }
     case 'pierde':
       return { sonido: 'diarrea', sacude: true, manchas: 10 }
+    case 'se-va':
+      return { sonido: 'puerta' }
     default:
       return {}
   }
@@ -443,7 +476,7 @@ function efectoDe(
 
 // ─── El tapete ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string, string]; enviando: boolean; hacer: Hacer }) {
+function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: readonly string[]; enviando: boolean; hacer: Hacer }) {
   const caja = useRef<HTMLDivElement>(null)
   const anchoMedido = useAncho(caja)
   // En el móvil tumbado (pantalla.tsx): el escenario mide ~378 de alto y a la derecha va una columna con los botones
@@ -452,9 +485,11 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
   const columna = q(178)
   const ancho = ap.si ? ap.ancho - columna - 12 : anchoMedido
   const yo = p.yo
-  const el = otro(yo)
   const f = p.fase
   const acabada = p.ganador !== null
+  // A dos, «el otro»; a más, una fila con los demás
+  const varios = p.otros.length > 1
+  const el = p.otros[0]?.a ?? p.siguiente
 
   // Tamaños: la mano en abanico cabe en el ancho
   const w = ap.si ? q(64) : entre(56, Math.floor(ancho * 0.13), 100)
@@ -467,6 +502,9 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
   // ── Las cartas elegidas ──
   const [sel, setSel] = useState<number[]>([])
   const [pidiendo, setPidiendo] = useState(false)
+  // A más de dos: contra quién (se elige antes que la carta del trío)
+  const [eligiendo, setEligiendo] = useState(false)
+  const [contra, setContra] = useState<Asiento | null>(null)
   useEffect(() => {
     setSel((s) => {
       const quedan = p.puedoJugar ? s.filter((id) => p.miMano.some((c) => c.id === id)) : []
@@ -483,13 +521,32 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
   }
   const elegidas = sel.map((id) => p.miMano.find((c) => c.id === id)).filter((c): c is CartaVista => Boolean(c))
   const accion = useMemo(() => accionDe(elegidas, p.aCiegas), [elegidas, p.aCiegas])
-  const jugar = (pide?: Tipo) => {
+  const necesita = accion?.jugada ? necesitaContra(accion.jugada) : false
+  const jugar = (pide?: Tipo, a?: Asiento) => {
     if (!accion?.ok) return
-    if (accion.trio && !pide) return setPidiendo(true)
+    let quien: Asiento | undefined = a ?? contra ?? undefined
+    // A oscuras no se elige (no sabes qué echas): va al siguiente
+    if (necesita && quien === undefined && !p.aCiegas) {
+      if (p.objetivos.length > 1) return setEligiendo(true)
+      quien = p.objetivos[0]
+    }
+    setEligiendo(false)
+    if (accion.trio && !pide) {
+      setContra(quien ?? null)
+      return setPidiendo(true)
+    }
     setPidiendo(false)
+    setContra(null)
     const ids = sel
     // Las cartas salen de la mano al momento; lo demás llega del servidor
-    void hacer({ accion: 'jugar', ids, ...(pide ? { pide } : {}) }, (v) => ({ ...v, miMano: v.miMano.filter((c) => !ids.includes(c.id)) })).then((ok) => ok && setSel([]))
+    void hacer({ accion: 'jugar', ids, ...(pide ? { pide } : {}), ...(quien !== undefined ? { a: quien } : {}) }, (v) => ({ ...v, miMano: v.miMano.filter((c) => !ids.includes(c.id)) })).then(
+      (ok) => ok && setSel([]),
+    )
+  }
+  const cancelarJugada = () => {
+    setEligiendo(false)
+    setPidiendo(false)
+    setContra(null)
   }
   const robar = () => {
     if (!p.puedoRobar || enviando) return
@@ -581,27 +638,29 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
 
   const queHacer = acabada
     ? ''
-    : f.t === 'juega'
-      ? p.turno === yo
-        ? p.aCiegas
-          ? 'A oscuras: echa una carta (la que te toque) o roba'
-          : p.turnos > 1
-            ? `Te toca (${p.turnos} turnos): echa cartas o roba`
-            : 'Te toca: echa cartas o roba'
-        : `Le toca a ${nombres[el]}${p.turnos > 1 ? ` (${p.turnos} turnos)` : ''}`
-      : f.t === 'explota' && f.j === el
-        ? `${nombres[el]} decide qué hacer con la Diarrea…`
-        : f.t === 'colocar' && f.j === el
-          ? `${nombres[el]} esconde ${f.que === 'diarrea' ? 'la Diarrea' : f.que === 'retortijon' ? 'el Retortijón' : 'la carta enterrada'} en el mazo…`
-          : f.t === 'ordenar' && f.j === el
-            ? `${nombres[el]} ordena las de arriba…`
-            : f.t === 'dar' && f.de === el
-              ? `${nombres[el]} elige qué carta darte…`
-              : f.t === 'eligen' && f.faltan[0] === el
-                ? `${nombres[el]} elige qué carta ${f.que === 'vater' ? 'tirar al váter' : 'poner en la cena'}…`
-                : f.t === 'rebuscar' && f.j === el
-                  ? `${nombres[el]} rebusca en el montón…`
-                  : ''
+    : p.fuera[yo]
+      ? 'Estás fuera: la partida sigue sin ti'
+      : f.t === 'juega'
+        ? p.turno === yo
+          ? p.aCiegas
+            ? 'A oscuras: echa una carta (la que te toque) o roba'
+            : p.turnos > 1
+              ? `Te toca (${p.turnos} turnos): echa cartas o roba`
+              : 'Te toca: echa cartas o roba'
+          : `Le toca a ${nombres[p.turno]}${p.turnos > 1 ? ` (${p.turnos} turnos)` : ''}`
+        : f.t === 'explota' && f.j !== yo
+          ? `${nombres[f.j]} decide qué hacer con la Diarrea…`
+          : f.t === 'colocar' && f.j !== yo
+            ? `${nombres[f.j]} esconde ${f.que === 'diarrea' ? 'la Diarrea' : f.que === 'retortijon' ? 'el Retortijón' : 'la carta enterrada'} en el mazo…`
+            : f.t === 'ordenar' && f.j !== yo
+              ? `${nombres[f.j]} ordena las de arriba…`
+              : f.t === 'dar' && f.de !== yo
+                ? `${nombres[f.de]} elige qué carta ${f.a === yo ? 'darte' : `darle a ${nombres[f.a]}`}…`
+                : f.t === 'eligen' && f.faltan.length > 0 && f.faltan[0] !== yo
+                  ? `${nombres[f.faltan[0]]} elige qué carta ${f.que === 'vater' ? 'tirar al váter' : 'poner en la cena'}…`
+                  : f.t === 'rebuscar' && f.j !== yo
+                    ? `${nombres[f.j]} rebusca en el montón…`
+                    : ''
 
   const ultimaElegida = elegidas[elegidas.length - 1]?.t ?? null
   const ayuda = ultimaElegida
@@ -616,7 +675,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
 
   // ── Las piezas: en el ordenador van de arriba abajo; en el móvil tumbado, el juego a la izquierda y una columna a la derecha ──
   const alinear = ap.si ? 'justify-end' : 'justify-center'
-  const etiquetaSuya = (
+  const etiquetaSuya = varios ? null : (
     <div className={`flex flex-wrap items-center gap-2 ${alinear}`}>
       <EtiquetaJugador nombre={nombres[el]} extra={`${p.suMano.length} ${p.suMano.length === 1 ? 'carta' : 'cartas'}`} leToca={p.leToca === el} />
       {p.diarreaGuardada[el] && <Peste texto="Lleva una Diarrea en el pañal" />}
@@ -626,6 +685,36 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
     <div className={`flex flex-wrap items-center gap-2 ${alinear}`}>
       <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'carta' : 'cartas'}`} leToca={p.leToca === yo} soyYo />
       {p.diarreaGuardada[yo] && <Peste texto="Llevas una Diarrea en el pañal" />}
+    </div>
+  )
+
+  // A más de dos: cada rival en su caja, con sus cartas en pequeño (las manchadas, a la vista)
+  const wMini = ap.si ? q(18) : entre(20, Math.floor(ancho * 0.032), 28)
+  const maxMini = ap.si ? 6 : 9
+  const rivales = (
+    <div className={`flex w-full gap-1.5 sm:gap-2 ${ap.si ? 'flex-nowrap justify-center' : 'flex-wrap items-start justify-center'}`}>
+      {p.otros.map((o) => {
+        const suTurno = p.leToca === o.a
+        return (
+          <div
+            key={o.a}
+            className={`flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-1.5 ${o.fuera ? 'bg-black/15 opacity-50' : 'bg-black/25'} ${suTurno ? 'ring-2 ring-amber-300/80' : ''}`}
+          >
+            <EtiquetaJugador nombre={nombres[o.a]} extra={o.fuera ? 'Fuera' : `${o.mano.length} ${o.mano.length === 1 ? 'carta' : 'cartas'}`} leToca={suTurno} sitio={o.a} compacta />
+            {!o.fuera && o.mano.length > 0 && (
+              <div className="flex items-center" style={{ height: Math.round(wMini * 1.4) }}>
+                {o.mano.slice(0, maxMini).map((c, i) => (
+                  <div key={c.id} className={c.t ? 'cursor-help' : ''} style={{ marginLeft: i ? -Math.round(wMini * 0.55) : 0, zIndex: i }} onClick={c.t ? () => ver(c.t as Tipo) : undefined}>
+                    <CartaPoo t={c.t} bocaAbajo={!c.t} marcada={c.marcada} ancho={wMini} de="suyo" />
+                  </div>
+                ))}
+                {o.mano.length > maxMini && <span className="ml-1 text-[10px] font-semibold text-white/70">+{o.mano.length - maxMini}</span>}
+              </div>
+            )}
+            {o.guardada && !o.fuera && <Peste texto="Lleva una Diarrea en el pañal" />}
+          </div>
+        )
+      })}
     </div>
   )
 
@@ -657,13 +746,21 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
   const chips = (
     <div className={`flex flex-wrap items-center gap-1.5 ${ap.si ? 'justify-end text-[10px]' : 'justify-center text-[11px]'}`}>
       <Chip>{nombresDePaquetes(p.paquetes)}</Chip>
-      {p.turnos > 1 && !acabada && <Chip tono="naranja">{p.turno === yo ? `Te quedan ${p.turnos} turnos` : `A ${nombres[el]} le quedan ${p.turnos} turnos`}</Chip>}
+      {p.turnos > 1 && !acabada && <Chip tono="naranja">{p.turno === yo ? `Te quedan ${p.turnos} turnos` : `A ${nombres[p.turno]} le quedan ${p.turnos} turnos`}</Chip>}
       {p.apagon !== null && (
         <Chip tono="oscuro">
-          <Moon className="h-3 w-3" /> {p.apagon === yo ? 'Tu próximo turno, a oscuras' : `${nombres[el]} jugará a oscuras`}
+          <Moon className="h-3 w-3" /> {p.apagon === yo ? 'Tu próximo turno, a oscuras' : `${nombres[p.apagon]} jugará a oscuras`}
         </Chip>
       )}
-      {p.meLoPido !== null && <Chip tono="amarillo">{p.meLoPido === yo ? `La próxima que robe ${nombres[el]} es tuya` : `Tu próxima carta es para ${nombres[el]}`}</Chip>}
+      {p.meLoPido !== null && (
+        <Chip tono="amarillo">
+          {p.meLoPido === yo
+            ? `La próxima que robe ${varios && p.meLoPidoA !== null ? nombres[p.meLoPidoA] : nombres[el]} es tuya`
+            : !varios || p.meLoPidoA === yo
+              ? `Tu próxima carta es para ${nombres[p.meLoPido]}`
+              : `${nombres[p.meLoPido]} se pide la próxima de ${p.meLoPidoA !== null ? nombres[p.meLoPidoA] : 'otro'}`}
+        </Chip>
+      )}
     </div>
   )
 
@@ -917,8 +1014,34 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
       </AnimatePresence>
 
       <AnimatePresence>
+        {eligiendo && necesita && accion?.ok && (
+          <Dialogo key="contra" titulo="¿A quién se la echas?" sub={accion.texto} onCerrar={cancelarJugada}>
+            <div className="flex flex-wrap justify-center gap-2">
+              {p.objetivos.map((a) => {
+                const o = p.otros.find((x) => x.a === a)
+                return (
+                  <motion.button
+                    key={a}
+                    type="button"
+                    whileHover={{ y: -3 }}
+                    whileTap={{ scale: 0.95 }}
+                    disabled={enviando}
+                    onClick={() => jugar(undefined, a)}
+                    className="flex min-w-[96px] flex-col items-center gap-0.5 rounded-xl bg-white/10 px-3 py-2 text-white ring-1 ring-white/15 hover:bg-white/20 disabled:opacity-50"
+                  >
+                    <span className="text-sm font-bold">{nombres[a]}</span>
+                    <span className="text-[11px] text-white/65">
+                      {o ? `${o.mano.length} ${o.mano.length === 1 ? 'carta' : 'cartas'}` : ''}
+                      {o?.guardada ? ' · pañal' : ''}
+                    </span>
+                  </motion.button>
+                )
+              })}
+            </div>
+          </Dialogo>
+        )}
         {pidiendo && accion?.trio && (
-          <Dialogo key="trio" titulo="Trío: ¿qué carta le pides?" sub={`Si ${nombres[el]} la tiene, te la tiene que dar`} onCerrar={() => setPidiendo(false)}>
+          <Dialogo key="trio" titulo="Trío: ¿qué carta le pides?" sub={`Si ${nombres[contra ?? el]} la tiene, te la tiene que dar`} onCerrar={cancelarJugada}>
             <div className="flex flex-wrap justify-center gap-2">
               {TIPOS.filter((t) => !esBomba(t) && (!CARTAS[t].paquete || p.paquetes.includes(CARTAS[t].paquete as Paquete))).map((t) => (
                 <motion.button key={t} type="button" whileHover={{ y: -4, scale: 1.05 }} whileTap={{ scale: 0.95 }} disabled={enviando} onClick={() => jugar(t)} className="flex flex-col items-center">
@@ -951,7 +1074,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
             <ElegirSitio
               carta={f.que === 'tierra' ? null : f.que}
               enMazo={p.enMazo}
-              siguiente={p.turnos > 1 ? 'ti (te queda otro turno)' : nombres[el]}
+              siguiente={p.turnos > 1 ? 'ti (te queda otro turno)' : nombres[p.siguiente]}
               apaisado={ap.si}
               enviando={enviando}
               onElegir={(pos) => void hacer({ accion: 'colocar', pos })}
@@ -959,12 +1082,16 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
           </Dialogo>
         )}
         {f.t === 'ordenar' && f.j === yo && f.cartas && (
-          <Dialogo key="ordenar" titulo="Ordena las de arriba" sub={f.comparte ? `Arrastra para cambiar el orden. ${nombres[el]} también las verá` : 'Arrastra para cambiar el orden: la 1.ª es la siguiente que se roba'}>
+          <Dialogo key="ordenar" titulo="Ordena las de arriba" sub={
+              f.comparte
+                ? `Arrastra para cambiar el orden. ${varios ? 'Los demás también las verán' : `${nombres[el]} también las verá`}`
+                : 'Arrastra para cambiar el orden: la 1.ª es la siguiente que se roba'
+            }>
             <Ordenar cartas={f.cartas} ancho={ap.si ? q(80) : entre(64, Math.floor(ancho * 0.22), 118)} enviando={enviando} onListo={(ids) => void hacer({ accion: 'ordenar', ids })} />
           </Dialogo>
         )}
         {f.t === 'dar' && f.de === yo && (
-          <Dialogo key="dar" titulo={`${nombres[el]} te pide papel`} sub="Elige qué carta le das">
+          <Dialogo key="dar" titulo={`${nombres[f.a]} te pide papel`} sub="Elige qué carta le das">
             <ElegirCarta cartas={p.miMano} ancho={wElegir} boton="Dársela" enviando={enviando} onElegir={(id) => void hacer({ accion: 'dar', id })} />
           </Dialogo>
         )}
@@ -1027,7 +1154,7 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
       <div ref={caja} className="relative flex h-full w-full gap-3">
         {capas}
         <motion.div animate={sacudida} className="flex min-w-0 flex-1 flex-col items-center justify-between">
-          {susCartas}
+          {varios ? rivales : susCartas}
           {mazoYMonton}
           {abanico}
         </motion.div>
@@ -1052,8 +1179,8 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
       {capas}
       <motion.div animate={sacudida} className="flex flex-1 flex-col justify-between gap-2">
         <div className="flex flex-col items-center gap-1.5">
-          {etiquetaSuya}
-          {susCartas}
+          {varios ? rivales : etiquetaSuya}
+          {!varios && susCartas}
         </div>
         <div className="flex flex-col items-center gap-2">
           {chips}
@@ -1074,13 +1201,13 @@ function Tapete({ p, nombres, enviando, hacer }: { p: VistaPoo; nombres: [string
 }
 
 /** Qué se echaría con las cartas elegidas (y si vale) */
-function accionDe(elegidas: CartaVista[], aCiegas: boolean): { ok: boolean; texto: string; trio?: boolean } | null {
+function accionDe(elegidas: CartaVista[], aCiegas: boolean): { ok: boolean; texto: string; trio?: boolean; jugada?: Jugada } | null {
   if (!elegidas.length) return null
   if (aCiegas) return elegidas.length === 1 ? { ok: true, texto: 'Echarla a ciegas' } : { ok: false, texto: 'A oscuras, solo una' }
   const tipos = elegidas.map((c) => c.t).filter((t): t is Tipo => Boolean(t))
   if (tipos.length === 1) {
     const t = tipos[0]
-    if (seJuegaSola(t)) return { ok: true, texto: t === 'colaya' ? '¡Cola ya!' : `Echar ${nombreDe(t)}` }
+    if (seJuegaSola(t)) return { ok: true, texto: t === 'colaya' ? '¡Cola ya!' : `Echar ${nombreDe(t)}`, jugada: { t: 'carta', tipo: t } }
     const porque: Partial<Record<string, string>> = {
       papel: 'El papel se gasta solo',
       ocupado: 'El ¡Ocupado! es para cortar',
@@ -1091,9 +1218,9 @@ function accionDe(elegidas: CartaVista[], aCiegas: boolean): { ok: boolean; text
     return { ok: false, texto: porque[t] ?? porque[CARTAS[t].clase] ?? 'Esa no se echa' }
   }
   const comb = combinacion(tipos)
-  if (comb === 'pareja') return { ok: true, texto: 'Pareja: le robas una' }
-  if (comb === 'trio') return { ok: true, texto: 'Trío: le pides una', trio: true }
-  if (comb === 'cinco') return { ok: true, texto: 'Cinco distintas: al montón' }
+  if (comb === 'pareja') return { ok: true, texto: 'Pareja: le robas una', jugada: { t: 'pareja' } }
+  if (comb === 'trio') return { ok: true, texto: 'Trío: le pides una', trio: true, jugada: { t: 'trio', pide: 'papel' } }
+  if (comb === 'cinco') return { ok: true, texto: 'Cinco distintas: al montón', jugada: { t: 'cinco' } }
   return { ok: false, texto: 'Eso no va junto' }
 }
 
@@ -1158,7 +1285,7 @@ function EnElAire({
 }: {
   f: Extract<VistaPoo['fase'], { t: 'aire' }>
   p: VistaPoo
-  nombres: [string, string]
+  nombres: readonly string[]
   wAire: number
   /** Lo que ocupa la columna de la derecha en el móvil tumbado: se centra en lo que queda */
   derecha: number
@@ -1169,7 +1296,8 @@ function EnElAire({
   ver: (t: Tipo) => void
 }) {
   const yo = p.yo
-  const el = otro(yo)
+  const varios = p.otros.length > 1
+  const el = p.otros[0]?.a ?? p.siguiente
   const meToca = f.espera === yo
   const ventana = f.espera === null
   const puedoCortar = p.puedoOcupado
@@ -1178,8 +1306,12 @@ function EnElAire({
   const titulo =
     f.ocupados.length === 0
       ? f.j === yo
-        ? `Echas ${jugadaTexto(f.jugada)}`
-        : `${nombres[f.j]} ${CARTAS_CONTRA(f.jugada) ? 'te echa' : 'echa'} ${jugadaTexto(f.jugada)}`
+        ? `Echas ${jugadaTexto(f.jugada)}${varios && f.a !== null ? ` a ${nombres[f.a]}` : ''}`
+        : CARTAS_CONTRA(f.jugada) && f.a === yo
+          ? `${nombres[f.j]} te echa ${jugadaTexto(f.jugada)}`
+          : CARTAS_CONTRA(f.jugada) && f.a !== null
+            ? `${nombres[f.j]} le echa ${jugadaTexto(f.jugada)} a ${nombres[f.a]}`
+            : `${nombres[f.j]} echa ${jugadaTexto(f.jugada)}`
       : `¡Ocupado! de ${ultimo === yo ? 'ti' : nombres[ultimo]}${f.ocupados.length > 1 ? ` (van ${f.ocupados.length})` : ''}`
   const estado = f.ocupados.length === 0 ? null : impar ? 'Ahora mismo se anula…' : 'Vuelve a estar en pie…'
 
@@ -1240,7 +1372,7 @@ function EnElAire({
               <motion.div className="h-full origin-left rounded-full bg-amber-300" initial={{ scaleX: 1 }} animate={{ scaleX: 0 }} transition={{ duration: VENTANA_MS / 1000, ease: 'linear' }} />
             </div>
             {f.j === yo ? (
-              <div className="text-[11px] text-white/65">{nombres[el]} puede decir ¡Ocupado!…</div>
+              <div className="text-[11px] text-white/65">{varios ? 'Los demás pueden' : `${nombres[el]} puede`} decir ¡Ocupado!…</div>
             ) : puedoCortar ? (
               <BotonOcupado disabled={enviando} onClick={() => void hacer({ accion: 'ocupado' })} />
             ) : (
@@ -1248,9 +1380,9 @@ function EnElAire({
             )}
           </div>
         )}
-        {f.espera === el && (
+        {f.espera !== null && f.espera !== yo && (
           <div className="flex items-center gap-1 text-[11px] text-white/65">
-            {nombres[el]} decide si dice ¡Ocupado!
+            {nombres[f.espera]} decide si dice ¡Ocupado!
             <Puntos />
           </div>
         )}
