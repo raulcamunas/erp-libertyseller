@@ -88,6 +88,10 @@ export interface FilaPanel {
    *  entrada y devoluciones que no volvieron; en negativo las que aparecen después (clawback). Como Sellerboard («Missing from inbound» + «Cost of
    *  missing returns»). Lo que Amazon reembolsa por ellas ya va en «ajustes» */
   perdidasEntrada?: number
+  /** Migración 392 · el IVA de lo enviado a otro país de la UE, al tipo de ese país (ventanilla única). undefined = fila de antes de la 392 */
+  ivaFuera?: number
+  /** El coste por unidad de ese día según el historial de costes (como el de Sellerboard): manda sobre el COGS de la ficha */
+  costeUnidad?: number
 }
 
 export interface Totales {
@@ -108,6 +112,11 @@ export interface Totales {
   reembolsado: number
   ajustes: number
   iva: number
+  /** De ese IVA: lo de otros países de la UE (ventanilla única) y lo que Amazon retiene como facilitador. El resto es el de las ventas del país */
+  ivaOss: number
+  ivaRetenido: number
+  /** El IVA de las tarifas de Amazon que se recupera y por eso NO cuenta (en negativo, como las tarifas). Solo informativo */
+  ivaTarifas: number
   cogs: number
   /** Coste de envío de los pedidos FBM (en positivo) */
   envio: number
@@ -134,7 +143,7 @@ export interface Totales {
 const r2 = (n: number) => Math.round(n * 100) / 100
 
 export function vacios(): Totales {
-  return { ventas: 0, unidades: 0, pedidos: 0, reembolsos: 0, promo: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0, tarifas: 0, referral: 0, fba: 0, otras: 0, estimadas: 0, costeReembolso: 0, reembolsado: 0, ajustes: 0, iva: 0, cogs: 0, envio: 0, pickpack: 0, valorDevuelto: 0, unidadesSinCoste: 0, unidadesPerdidasEntrada: 0, perdidasEntrada: 0, bruto: 0, neto: 0, pago: 0, margen: null, roi: null, tacos: null, tasaReembolso: null, precioMedio: null }
+  return { ventas: 0, unidades: 0, pedidos: 0, reembolsos: 0, promo: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0, tarifas: 0, referral: 0, fba: 0, otras: 0, estimadas: 0, costeReembolso: 0, reembolsado: 0, ajustes: 0, iva: 0, ivaOss: 0, ivaRetenido: 0, ivaTarifas: 0, cogs: 0, envio: 0, pickpack: 0, valorDevuelto: 0, unidadesSinCoste: 0, unidadesPerdidasEntrada: 0, perdidasEntrada: 0, bruto: 0, neto: 0, pago: 0, margen: null, roi: null, tacos: null, tasaReembolso: null, precioMedio: null }
 }
 
 /** Suma unas filas y saca el beneficio. `costes` = coste por unidad de cada SKU (euros) */
@@ -170,6 +179,8 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
     t.estimadas += f.estimadas * sinIva
     t.reembolsado += f.reembolsado
     t.costeReembolso += f.comisionReembolso * sinIva - f.reembolsado
+    // Lo que se ha quitado de las tarifas por ser IVA que se recupera (para enseñarlo, no cuenta)
+    t.ivaTarifas += (f.referral + f.fba + otrasF + f.comisionReembolso) * (1 - sinIva)
     t.ajustes += f.ajustes
     t.envio += f.envio ?? 0
     t.pickpack += f.pickpack ?? 0
@@ -190,9 +201,18 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
       // Los pedidos en los que Amazon retiene el IVA (facilitador): su IVA es lo retenido, no el % (Sellerboard, «VAT_Facilitator»). Ese dinero no
       // llega al vendedor aunque la cuenta no declare IVA
       iva += (f.ventas - f.promo - fuera - (f.baseRetenida ?? 0) - f.reembolsado) * (r / (100 + r)) + (f.ivaRetenido ?? 0)
+      t.ivaRetenido += f.ivaRetenido ?? 0
+      // «Ventanilla única de la Unión» (OSS): lo enviado a otro país de la UE SÍ lleva IVA, el de ese país (el que calculó Amazon). En los días de antes
+      // de la migración 392 no se sabe el país de destino: al tipo del mercado (lo de fuera de la UE también; es poco)
+      if (!sinIvaVentas && aj.oss && fuera) {
+        const oss = f.ivaFuera ?? (fuera * r) / (100 + r)
+        iva += oss
+        t.ivaOss += oss
+      }
     }
     if (f.sku) {
-      const c = costes[f.sku]
+      // El coste de ESE día (historial de costes) o, sin historial, el de la ficha
+      const c = f.costeUnidad ?? costes[f.sku]
       if (f.cogs != null) t.cogs += f.cogs
       else if (f.unidades) {
         if (c != null && c > 0) t.cogs += c * f.unidades
@@ -222,7 +242,7 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
   t.bruto = t.ventas - t.promo + t.tarifas + t.costeReembolso - t.publicidad - t.iva - t.cogs - t.perdidasEntrada - t.envio - t.pickpack + t.ajustes
   t.neto = t.bruto
   if (escala !== 1) {
-    for (const k of ['ventas', 'unidades', 'pedidos', 'reembolsos', 'promo', 'publicidad', 'ventasPpc', 'unidadesPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'cogs', 'envio', 'pickpack', 'valorDevuelto', 'unidadesSinCoste', 'bruto', 'neto', 'pago'] as const) {
+    for (const k of ['ventas', 'unidades', 'pedidos', 'reembolsos', 'promo', 'publicidad', 'ventasPpc', 'unidadesPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'ivaOss', 'ivaRetenido', 'ivaTarifas', 'cogs', 'envio', 'pickpack', 'valorDevuelto', 'unidadesSinCoste', 'bruto', 'neto', 'pago'] as const) {
       t[k] = t[k] * escala
     }
     // Las tarifas de la cuenta (suscripción, almacenamiento) y los ajustes se cobran una vez: no se multiplican por el ritmo del mes
@@ -238,7 +258,7 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
     t.pedidos = Math.round(t.pedidos)
     t.reembolsos = Math.round(t.reembolsos)
   }
-  for (const k of ['ventas', 'promo', 'publicidad', 'ventasPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'cogs', 'perdidasEntrada', 'envio', 'pickpack', 'valorDevuelto', 'bruto', 'neto', 'pago'] as const) t[k] = r2(t[k])
+  for (const k of ['ventas', 'promo', 'publicidad', 'ventasPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'ivaOss', 'ivaRetenido', 'ivaTarifas', 'cogs', 'perdidasEntrada', 'envio', 'pickpack', 'valorDevuelto', 'bruto', 'neto', 'pago'] as const) t[k] = r2(t[k])
   // «Utilizar las ventas netas para calcular el margen»: sobre las ventas sin IVA
   const base = aj.margenSobreNeto ? t.ventas - t.iva : t.ventas
   t.margen = base > 0 ? t.neto / base : null
@@ -253,8 +273,8 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
 /** Suma los totales de varias cuentas (el «Todas las cuentas»): todas las cifras que se suman, y los cocientes recalculados sobre la suma */
 export function sumarTotales(lista: readonly Totales[]): Totales {
   const t = vacios()
-  const aditivos = ['ventas', 'unidades', 'pedidos', 'reembolsos', 'promo', 'publicidad', 'ventasPpc', 'unidadesPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'cogs', 'unidadesPerdidasEntrada', 'perdidasEntrada', 'envio', 'pickpack', 'valorDevuelto', 'unidadesSinCoste', 'bruto', 'neto', 'pago'] as const
-  for (const x of lista) for (const k of aditivos) t[k] += x[k]
+  const aditivos = ['ventas', 'unidades', 'pedidos', 'reembolsos', 'promo', 'publicidad', 'ventasPpc', 'unidadesPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'ivaOss', 'ivaRetenido', 'ivaTarifas', 'cogs', 'unidadesPerdidasEntrada', 'perdidasEntrada', 'envio', 'pickpack', 'valorDevuelto', 'unidadesSinCoste', 'bruto', 'neto', 'pago'] as const
+  for (const x of lista) for (const k of aditivos) t[k] += x[k] ?? 0
   for (const k of aditivos) t[k] = r2(t[k])
   t.margen = t.ventas > 0 ? t.neto / t.ventas : null
   t.roi = t.cogs > 0 && t.unidadesSinCoste === 0 ? t.neto / t.cogs : null
@@ -475,6 +495,20 @@ export function hoyEnMadrid(ahora = new Date()): { hoy: string; fraccion: number
 export function variacion(actual: number, anterior: number | null | undefined): number | null {
   if (anterior == null || !Number.isFinite(anterior) || anterior === 0) return null
   return (actual - anterior) / Math.abs(anterior)
+}
+
+/** El tipo general de IVA de cada país de la UE (diciembre de 2026), para lo enviado a otro país con la ventanilla única cuando Amazon aún no ha dicho
+ *  cuánto IVA lleva el pedido. Los que no están (Reino Unido, Suiza, Noruega…) son de fuera de la UE: sin IVA */
+export const IVA_UE: Readonly<Record<string, number>> = {
+  AT: 20, BE: 21, BG: 20, HR: 25, CY: 19, CZ: 21, DK: 25, EE: 24, FI: 25.5, FR: 20, DE: 19, GR: 24, HU: 27, IE: 23, IT: 22, LV: 21, LT: 21, LU: 17, MT: 18,
+  NL: 21, PL: 23, PT: 23, RO: 21, SK: 23, SI: 22, ES: 21, SE: 25,
+}
+
+/** El % de IVA de un pedido: el de su mercado; enviado a otro país con «IVA solo en el país de la cuenta», ninguno, salvo con la ventanilla única si el
+ *  destino es de la UE (el tipo general de allí) */
+export function ivaDeLinea(iva: Iva, l: { mkt: string; pais?: string | null }): number {
+  if (!ivaSinPais(iva, l)) return ivaDeVentas(iva, l.mkt)
+  return typeof iva !== 'number' && iva.oss && l.pais ? (IVA_UE[l.pais] ?? 0) : 0
 }
 
 /** ¿Este pedido va sin IVA por haberse enviado fuera del país de su mercado («IVA solo en el país de la cuenta», migración 361)? */

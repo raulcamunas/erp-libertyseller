@@ -43,6 +43,9 @@ export interface AjustesCuenta {
   cambioMoneda: boolean
   /** «IVA solo en los pedidos enviados al país de la cuenta» (como Sellerboard): lo que Amazon envía a otro país va sin IVA. Migración 361 */
   ivaSoloPais: boolean
+  /** «Ventanilla única de la Unión» (OSS, como Sellerboard): con «IVA solo en el país de la cuenta», lo enviado a OTRO país de la UE sí lleva IVA, el de
+   *  ese país (el que calcula Amazon en cada pedido); lo que sale de la UE sigue sin él. Migración 392 */
+  oss: boolean
 }
 
 export const AJUSTES_POR_DEFECTO: AjustesCuenta = {
@@ -68,6 +71,7 @@ export const AJUSTES_POR_DEFECTO: AjustesCuenta = {
   informeBuzon: null,
   cambioMoneda: false,
   ivaSoloPais: true,
+  oss: false,
 }
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
@@ -106,6 +110,7 @@ export function normalizarAjustes(x: unknown): AjustesCuenta {
     informeBuzon: typeof o.informeBuzon === 'string' && /^[0-9a-f-]{36}$/i.test(o.informeBuzon) ? o.informeBuzon : null,
     cambioMoneda: bool('cambioMoneda'),
     ivaSoloPais: bool('ivaSoloPais'),
+    oss: bool('oss'),
   }
 }
 

@@ -7,7 +7,7 @@ import { OrigenError } from '@/lib/stock-sync/origenes'
 import { datosForecast, guardarObjetivos, MIGRACION_OBJETIVOS } from '@/lib/ventas/forecast-servidor'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { errorResponse, fail, requireAmazonAdmin, UUID } from '@/lib/amazon/api'
-import { canalesDeVentas, borrarPerfilEnvio, costoDeEnvio, guardarPerfilEnvio, importarEnvioPedidos, anadirCuenta, cambiarIva, cambiarIvaPorPais, guardarAjustes, lotesDeCoste, guardarLotes, borrarLote, cuentasDelPanel, cuentasParaAnadir, filasDelPanel, guardarCoste, guardarCostes, lineasDelPanel, motivosDeReembolso, pedidoDelPanel, productosDelPanel, resumenDeCuentas, sesionesDelPanel } from '@/lib/ventas/panel-servidor'
+import { canalesDeVentas, borrarPerfilEnvio, costoDeEnvio, guardarPerfilEnvio, importarEnvioPedidos, anadirCuenta, cambiarIva, cambiarIvaPorPais, guardarAjustes, lotesDeCoste, guardarLotes, borrarLote, historialDeCostes, guardarHistorialDeCostes, borrarCambioDeCoste, cuentasDelPanel, cuentasParaAnadir, filasDelPanel, guardarCoste, guardarCostes, lineasDelPanel, motivosDeReembolso, pedidoDelPanel, productosDelPanel, resumenDeCuentas, sesionesDelPanel } from '@/lib/ventas/panel-servidor'
 
 /**
  * VENTAS (EL «SELLERBOARD» PROPIO) · LO QUE USA EL PANEL. Solo administradores (como Amazon API: son las cifras de negocio de los clientes).
@@ -77,6 +77,12 @@ export async function GET(request: NextRequest) {
       const c = q.get('cuenta') ?? ''
       if (!UUID.test(c)) return fail(400, 'Falta la cuenta.')
       return NextResponse.json({ lotes: await lotesDeCoste(c) })
+    }
+    // El historial de costes (por fechas) de una cuenta
+    if (q.get('que') === 'historial-costes') {
+      const c = q.get('cuenta') ?? ''
+      if (!UUID.test(c)) return fail(400, 'Falta la cuenta.')
+      return NextResponse.json({ historial: await historialDeCostes(c) })
     }
     // Solo el catálogo (títulos, costes, stock, BSR): Gráfico y P&L lo piden aparte y el navegador lo guarda (components/ventas/catalogo.ts)
     if (q.get('que') === 'productos') {
@@ -276,6 +282,28 @@ export async function POST(request: NextRequest) {
       const id = (b as { id?: unknown }).id
       if (typeof id !== 'string' || !UUID.test(id)) return fail(400, 'Falta el lote.')
       await borrarLote(b.cuenta, id)
+      return NextResponse.json({ ok: true })
+    }
+    // Historial de costes (por fechas, migración 392): añadir uno o importar muchos (sin fecha = desde siempre), y borrar
+    if (b.accion === 'historial-costes') {
+      const lista = Array.isArray((b as { cambios?: unknown }).cambios) ? ((b as { cambios: unknown[] }).cambios as Array<Record<string, unknown>>) : []
+      const limpios = lista
+        .map((x) => ({ sku: typeof x.sku === 'string' ? x.sku.trim() : '', desde: x.desde == null || x.desde === '' ? null : String(x.desde), coste: Number(x.coste), nota: typeof x.nota === 'string' ? x.nota.slice(0, 200) : null }))
+        .filter((x) => x.sku && x.sku.length <= 200 && (x.desde == null || FECHA.test(x.desde)) && Number.isFinite(x.coste) && x.coste >= 0 && x.coste <= 100_000)
+        .slice(0, 5000)
+        .map((x) => ({ ...x, coste: Math.round(x.coste * 100) / 100 }))
+      if (limpios.length === 0) return fail(400, 'No hay ningún coste válido (SKU, fecha o vacío, y coste).')
+      try {
+        return NextResponse.json({ ok: true, guardados: await guardarHistorialDeCostes(b.cuenta, limpios, sesion.userId) })
+      } catch (e) {
+        if (/ventas_costes_historial/.test(String((e as { message?: string })?.message ?? ''))) return fail(409, 'Falta lanzar la migración 392 en Supabase.')
+        throw e
+      }
+    }
+    if (b.accion === 'historial-costes-borrar') {
+      const id = (b as { id?: unknown }).id
+      if (typeof id !== 'string' || !UUID.test(id)) return fail(400, 'Falta el coste.')
+      await borrarCambioDeCoste(b.cuenta, id)
       return NextResponse.json({ ok: true })
     }
     // Los ajustes de la cuenta (página «Configuración», migración 353)

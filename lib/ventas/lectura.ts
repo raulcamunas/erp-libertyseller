@@ -15,6 +15,7 @@
 
 import { diaEnZona, zonaDeMercado } from '@/lib/fba/pedidos'
 import { AMAZON_MARKETPLACES } from '@/lib/types/amazon'
+import { IVA_UE } from './panel'
 
 export const INFORME_PEDIDOS_VENTAS = 'GET_FLAT_FILE_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL'
 
@@ -750,6 +751,9 @@ export interface FilaDia {
    *  no lleva el % de IVA de la cuenta, y su IVA es lo retenido */
   base_retenida: number
   iva_retenido: number
+  /** Migración 392 · el IVA de lo enviado a OTRO país de la UE (Amazon.es → Portugal), el de ese país: el que calculó Amazon en el pedido o, si aún no ha
+   *  llegado su dinero, el tipo general del país de destino. Lo usa la «Ventanilla única de la Unión» (OSS). Lo que sale de la UE no lleva */
+  iva_fuera: number
   /** Migración 369 · unidades que cuestan su coste sin venderse por los ajustes de Amazon (perdidas, dañadas, devoluciones que no volvieron; en negativo
    *  las que aparecen después). Ver unidadesPerdidasDeAjuste */
   perdidas: number
@@ -877,7 +881,7 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
     const k = `${dia}|${mercado}|${sku}`
     let f = filas.get(k)
     if (!f) {
-      f = { marketplace_id: mercado, sku, dia, asin, unidades: 0, pedidos: 0, ventas: 0, promo: 0, tarifa_referral: 0, tarifa_fba: 0, otras_tarifas: 0, tarifas_estimadas: 0, reembolsos: 0, reembolsado: 0, comision_reembolso: 0, ajustes: 0, publicidad: 0, ventas_ppc: 0, unidades_ppc: 0, unidades_fbm: 0, pedidos_fbm: 0, envio_cobrado: 0, lineas_fbm: 0, tarifa_entrante: 0, tarifa_almacenamiento: 0, tarifa_suscripcion: 0, devueltas_vendibles: 0, devueltas_inservibles: 0, iva_amazon: null, ventas_fuera: 0, promo_fuera: 0, base_retenida: 0, iva_retenido: 0, perdidas: 0, _pedidos: new Set(), _fbm: new Set() }
+      f = { marketplace_id: mercado, sku, dia, asin, unidades: 0, pedidos: 0, ventas: 0, promo: 0, tarifa_referral: 0, tarifa_fba: 0, otras_tarifas: 0, tarifas_estimadas: 0, reembolsos: 0, reembolsado: 0, comision_reembolso: 0, ajustes: 0, publicidad: 0, ventas_ppc: 0, unidades_ppc: 0, unidades_fbm: 0, pedidos_fbm: 0, envio_cobrado: 0, lineas_fbm: 0, tarifa_entrante: 0, tarifa_almacenamiento: 0, tarifa_suscripcion: 0, devueltas_vendibles: 0, devueltas_inservibles: 0, iva_amazon: null, ventas_fuera: 0, promo_fuera: 0, base_retenida: 0, iva_retenido: 0, iva_fuera: 0, perdidas: 0, _pedidos: new Set(), _fbm: new Set() }
       filas.set(k, f)
     }
     if (!f.asin && asin) f.asin = asin
@@ -918,6 +922,9 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
     } else if (l.pais_envio && paisMercado && l.pais_envio !== paisMercado) {
       f.ventas_fuera += ventas
       f.promo_fuera += l.promo
+      // Ventanilla única: si el destino es de la UE, su IVA (el de Amazon, que va al tipo del país de destino; si no ha llegado, el tipo general de allí)
+      const tipo = IVA_UE[l.pais_envio]
+      if (tipo != null) f.iva_fuera += l.iva_amazon != null ? l.iva_amazon : ((ventas - l.promo) * tipo) / (100 + tipo)
     }
     if (l.tarifas_reales) {
       f.tarifa_referral += l.tarifa_referral ?? 0
@@ -997,8 +1004,10 @@ export function resumirDias(lineas: readonly LineaGuardada[], movimientos: reado
     iva_amazon: f.iva_amazon == null ? null : r2(f.iva_amazon),
     base_retenida: r2(f.base_retenida),
     iva_retenido: r2(f.iva_retenido),
+    iva_fuera: r2(f.iva_fuera),
   }))
 }
+
 
 /* ------------------------------------------------------------------ */
 /* Devoluciones de FBA (los motivos de los reembolsos)                 */

@@ -102,6 +102,12 @@ export interface ResultadoPasadaVentas {
 const hoyEn = (zona = ZONA) => diaEnZona(new Date(), zona) as string
 const desplazar = (dia: string, dias: number) => new Date(Date.parse(`${dia}T00:00:00Z`) + dias * DIA_MS).toISOString().slice(0, 10)
 const iso = (d: Date) => `${d.toISOString().slice(0, 19)}Z`
+/**
+ * Desde cuándo lee la PRIMERA vez (pedidos y dinero): desde el principio del día en que acaba el historial (el historial cubre los días ANTERIORES a
+ * hoy − 62), con 14 horas de margen por la zona horaria de cada mercado (lo de días anteriores no entra en el resumen: lo cuenta el historial). Antes era
+ * «ahora − 62 días» y se perdían las horas de ese día anteriores a la conexión (Abril Store, 9 oct 2026: 15 unidades, 310,64 € y un reembolso)
+ */
+const inicioDeLaVentana = () => new Date(Date.parse(`${desplazar(hoyEn(), -DIAS_VENTANA)}T00:00:00Z`) - 14 * 3_600_000)
 
 /**
  * ¿Está lanzada la migración 349 (envío de los pedidos FBM)? Hasta que lo esté, ni se leen ni se escriben esas columnas: escribirlas sin que existan
@@ -146,15 +152,25 @@ async function con369(service: Servicio): Promise<boolean> {
   hay369 = { valor: !error, at: Date.now() }
   return hay369.valor
 }
+/** ¿Está lanzada la migración 392 (el IVA de lo enviado a otro país de la UE, para la ventanilla única)? */
+let hay392: { valor: boolean; at: number } | null = null
+async function con392(service: Servicio): Promise<boolean> {
+  if (hay392 && (hay392.valor || Date.now() - hay392.at < MIN)) return hay392.valor
+  const { error } = await service.from('ventas_dia').select('iva_fuera').limit(1)
+  hay392 = { valor: !error, at: Date.now() }
+  return hay392.valor
+}
+const SIN_392_DIA = ['iva_fuera'] as const
 const SIN_369_DIA = ['perdidas'] as const
 const SIN_361_DIA = ['ventas_fuera', 'promo_fuera'] as const
 const SIN_362_DIA = ['base_retenida', 'iva_retenido'] as const
 const SIN_ENVIO_DIA = ['unidades_fbm', 'pedidos_fbm', 'envio_cobrado'] as const
 const SIN_354_DIA = ['lineas_fbm', 'tarifa_entrante', 'tarifa_almacenamiento', 'tarifa_suscripcion', 'devueltas_vendibles', 'devueltas_inservibles', 'iva_amazon'] as const
 /** La fila del resumen sin las columnas de migraciones que aún no estén lanzadas (`m354` por defecto: se mira la base una vez) */
-const filaDia = <T extends Record<string, unknown>>(f: T, envio: boolean, m354 = hay354?.valor ?? false, m361 = hay361?.valor ?? false, m362 = hay362?.valor ?? false, m369 = hay369?.valor ?? false): Record<string, unknown> => {
-  if (envio && m354 && m361 && m362 && m369) return f
+const filaDia = <T extends Record<string, unknown>>(f: T, envio: boolean, m354 = hay354?.valor ?? false, m361 = hay361?.valor ?? false, m362 = hay362?.valor ?? false, m369 = hay369?.valor ?? false, m392 = hay392?.valor ?? false): Record<string, unknown> => {
+  if (envio && m354 && m361 && m362 && m369 && m392) return f
   const copia: Record<string, unknown> = { ...f }
+  if (!m392) for (const k of SIN_392_DIA) delete copia[k]
   if (!envio) for (const k of SIN_ENVIO_DIA) delete copia[k]
   if (!m354) for (const k of SIN_354_DIA) delete copia[k]
   if (!m361) for (const k of SIN_361_DIA) delete copia[k]
@@ -374,7 +390,7 @@ async function pasoPedidos(service: Servicio, c: Cuenta, creds: Parameters<typeo
   // ¿Toca pedir otro? Al día, cada 10 minutos; mientras se trae lo de los primeros 62 días, en cuanto se recoge el anterior
   const alDia = c.pedidos_leido_hasta && Date.parse(c.pedidos_leido_hasta) > ahora.getTime() - 60 * MIN
   if (alDia && c.pedidos_leido_at && ahora.getTime() - Date.parse(c.pedidos_leido_at) < 10 * MIN) return null
-  const desde = c.pedidos_leido_hasta ? new Date(Date.parse(c.pedidos_leido_hasta) - (alDia ? 2 * DIA_MS : 0)) : new Date(ahora.getTime() - DIAS_VENTANA * DIA_MS)
+  const desde = c.pedidos_leido_hasta ? new Date(Date.parse(c.pedidos_leido_hasta) - (alDia ? 2 * DIA_MS : 0)) : inicioDeLaVentana()
   const hasta = new Date(Math.min(ahora.getTime() - 3 * MIN, desde.getTime() + 31 * DIA_MS))
   const { data } = await spApiRequest<{ reportId?: string }>(creds, 'createReport', {
     method: 'POST',
@@ -396,7 +412,7 @@ async function pasoDinero(service: Servicio, c: Cuenta, creds: Parameters<typeof
   const ahora = Date.now()
   const alDia = c.finanzas_leido_hasta && Date.parse(c.finanzas_leido_hasta) > ahora - 2 * 60 * MIN
   if (alDia && c.finanzas_leido_at && ahora - Date.parse(c.finanzas_leido_at) < 60 * MIN) return null
-  const desde = c.finanzas_leido_hasta ? new Date(Date.parse(c.finanzas_leido_hasta) - (alDia ? 3 * DIA_MS : 0)) : new Date(ahora - DIAS_VENTANA * DIA_MS)
+  const desde = c.finanzas_leido_hasta ? new Date(Date.parse(c.finanzas_leido_hasta) - (alDia ? 3 * DIA_MS : 0)) : inicioDeLaVentana()
   // El dinero va DETRÁS de los pedidos: las comisiones reales se apuntan en su línea de pedido, y si la línea aún no está se contarían dos veces
   // (como tarifa suelta y como estimada al llegar el pedido)
   const pedidosHasta = c.pedidos_leido_hasta ? Date.parse(c.pedidos_leido_hasta) : 0
@@ -685,11 +701,11 @@ async function leerTodo<T>(consulta: (desde: number) => PromiseLike<{ data: unkn
 }
 
 /** Las devoluciones de FBA desde un día, por día (del mercado principal) y SKU: vendibles (vuelven al stock) o no */
-async function devolucionesDelResumen(service: Servicio, connectionId: string, desde: string): Promise<Array<{ dia: string; sku: string; unidades: number; vendible: boolean; mercado: string }>> {
+async function devolucionesDelResumen(service: Servicio, connectionId: string, desde: string, hasta?: string): Promise<Array<{ dia: string; sku: string; unidades: number; vendible: boolean; mercado: string }>> {
   const { data: con } = await service.from('amazon_connections').select('default_marketplace_id, marketplace_ids').eq('id', connectionId).maybeSingle()
   const mercado = (con as { default_marketplace_id?: string | null; marketplace_ids?: string[] | null } | null)?.default_marketplace_id ?? (con as { marketplace_ids?: string[] | null } | null)?.marketplace_ids?.[0] ?? 'A1RKKUPIHCS9HS'
   const filas = await leerTodo<{ fecha: string; sku: string; unidades: number; disposicion: string | null }>((d) =>
-    service.from('ventas_devoluciones').select('fecha, sku, unidades, disposicion').eq('connection_id', connectionId).gte('fecha', `${desde}T00:00:00Z`).order('fecha').order('pedido').order('sku').order('lpn').range(d, d + 999),
+    (hasta ? service.from('ventas_devoluciones').select('fecha, sku, unidades, disposicion').eq('connection_id', connectionId).gte('fecha', `${desde}T00:00:00Z`).lt('fecha', `${hasta}T00:00:00Z`) : service.from('ventas_devoluciones').select('fecha, sku, unidades, disposicion').eq('connection_id', connectionId).gte('fecha', `${desde}T00:00:00Z`)).order('fecha').order('pedido').order('sku').order('lpn').range(d, d + 999),
   ).catch(() => [])
   return filas.map((f) => ({ dia: diaEnZona(f.fecha, zonaDeMercado(mercado)) ?? f.fecha.slice(0, 10), sku: f.sku, unidades: Number(f.unidades) || 1, vendible: /^sellable$/i.test(String(f.disposicion ?? '').trim()), mercado }))
 }
@@ -761,7 +777,8 @@ export async function rehacerResumen(service: Servicio, connectionId: string): P
   const { error } = await service.from('ventas_dia').delete().eq('connection_id', connectionId).gte('dia', desde)
   if (error) throw error
   const m369 = await con369(service)
-  await enTrozos(filas.map((f) => filaDia({ connection_id: connectionId, ...f }, envio, m354, m361, m362, m369)), (t) => service.from('ventas_dia').insert(t))
+  const m392 = await con392(service)
+  await enTrozos(filas.map((f) => filaDia({ connection_id: connectionId, ...f }, envio, m354, m361, m362, m369, m392)), (t) => service.from('ventas_dia').insert(t))
   // La poda: lo de detalle que ya no entra en la ventana (el resumen de esos días se queda)
   const corte = desplazar(hoy, -(DIAS_VENTANA + 5))
   await service.from('ventas_lineas').delete().eq('connection_id', connectionId).lt('dia', corte)
@@ -855,6 +872,7 @@ async function pasoHistorial(service: Servicio, c: Cuenta, creds: Parameters<typ
     } while (siguiente)
   }
   const tarifas = juntarTarifas(tarifasSueltas)
+  const m354Antes = await con354(service)
 
   // Las líneas con su precio y sus comisiones reales
   const porPedido = new Map(tarifas.map((t) => [`${t.pedido}|${t.sku}`, t]))
@@ -876,7 +894,10 @@ async function pasoHistorial(service: Servicio, c: Cuenta, creds: Parameters<typ
   }
   // Las comisiones de pedidos que no son de este tramo NO cuentan aquí: son de un tramo vecino, que las casa con su pedido (lee el dinero hasta 15 días después)
   const unicos = [...new Map(movimientos.filter((m) => dentro(m.dia)).map((m) => [m.clave, m])).values()]
-  const filas = resumirDias(lineas, unicos).filter((f) => dentro(f.dia))
+  // Las devoluciones de FBA de esos días (vuelven vendibles o no): sin ellas el historial no recuperaba el coste de lo devuelto con «devoluciones
+  // pendientes» (Abril Store, 14 dic 2026: septiembre sin los 56 € que Sellerboard sí cuenta). Un día de margen por la zona horaria
+  const devoluciones = m354Antes ? (await devolucionesDelResumen(service, c.connection_id, desplazar(desde, -1), desplazar(hasta, 1))).filter((d) => dentro(d.dia)) : []
+  const filas = resumirDias(lineas, unicos, devoluciones).filter((f) => dentro(f.dia))
 
   const { error } = await service.from('ventas_dia').delete().eq('connection_id', c.connection_id).gte('dia', desde).lt('dia', hasta)
   if (error) throw error
@@ -885,7 +906,8 @@ async function pasoHistorial(service: Servicio, c: Cuenta, creds: Parameters<typ
   const m361 = await con361(service)
   const m362 = await con362(service)
   const m369 = await con369(service)
-  await enTrozos(filas.map((f) => filaDia({ connection_id: c.connection_id, ...f }, envio, m354, m361, m362, m369)), (t) => service.from('ventas_dia').insert(t))
+  const m392 = await con392(service)
+  await enTrozos(filas.map((f) => filaDia({ connection_id: c.connection_id, ...f }, envio, m354, m361, m362, m369, m392)), (t) => service.from('ventas_dia').insert(t))
   await guardar(service, c.connection_id, { historico_informe_id: null, historico_hasta: desde, historico_at: new Date().toISOString() })
   return `historial ${desde} → ${hasta}: ${lineas.length} líneas${porDinero ? ` sacadas del dinero (informe ${est.estado}, ${pedidos.length} pedidos)` : ''}, ${filas.length} filas`
 }

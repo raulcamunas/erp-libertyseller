@@ -1,5 +1,6 @@
 import { ajustarPeriodo, sumarTotales, periodosDe, rangoAComparar, rangoDePreajuste, totalizar, type FilaPanel } from './panel'
 import { costePickPack } from './ajustes'
+import { costeDelDia, historialPorSku } from './ajustes-filas'
 import { aLaLineaEntera, firmaSinFecha, leerDinero, parsearPedidosVentas, REFERRAL_POR_DEFECTO, resumirDias, tarifasConEstimacion } from './lectura'
 
 let fallos = 0
@@ -335,6 +336,31 @@ console.log('=== tarifas estimadas con lo que dice Amazon (Entrais, 2 dic 2026) 
   const doble = totalizar([venta, perdida], 0, { PUMP: 20 }, 2)
   ok('en el pronóstico no se multiplica', casi(doble.neto, sin.neto * 2 - 60), String(doble.neto))
   ok('sin coste puesto no resta (pero cuenta las unidades)', totalizar([perdida], 0, {}).perdidasEntrada === 0 && totalizar([perdida], 0, {}).unidadesPerdidasEntrada === 3)
+}
+
+// Ventanilla única (Abril Store, 14 dic 2026): lo enviado de Amazon.es a Portugal lleva el IVA de Portugal (el de Amazon); a Suiza, ninguno
+{
+  const linea = (pedido: string, pais: string, ventas: number, ivaAmazon: number | null) => ({ pedido, sku: 'CB', marketplace_id: 'A1RKKUPIHCS9HS', dia: '2026-11-10', asin: null, unidades: 1, ventas, promo: 0, tarifa_referral: -2, tarifa_fba: -3, otras_tarifas: 0, tarifas_reales: true, iva_amazon: ivaAmazon, pais_envio: pais })
+  const filas = resumirDias([linea('E', 'ES', 121, 21), linea('P', 'PT', 123, 23), linea('Q', 'PT', 123, null), linea('C', 'CH', 50, 0)], [])
+  ok('el IVA de lo enviado a la UE va aparte (el de Amazon o el tipo de allí)', casi(filas[0].iva_fuera, 46) && casi(filas[0].ventas_fuera, 296), JSON.stringify(filas[0]))
+  const fila: FilaPanel = { dia: '2026-11-10', mkt: 'A1RKKUPIHCS9HS', sku: 'CB', asin: null, unidades: 4, pedidos: 4, ventas: 417, promo: 0, referral: -8, fba: -12, otras: 0, estimadas: 0, reembolsos: 0, reembolsado: 0, comisionReembolso: 0, ajustes: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0, ventasFuera: 296, promoFuera: 0, ivaFuera: 46 }
+  const solo = totalizar([fila], { pct: 21, porPais: true }, {})
+  const oss = totalizar([fila], { pct: 21, porPais: true, oss: true }, {})
+  ok('sin ventanilla única, solo el IVA de España', casi(solo.iva, 21) && solo.ivaOss === 0, String(solo.iva))
+  ok('con ventanilla única, + el de Portugal (Suiza sin IVA)', casi(oss.iva, 67) && casi(oss.ivaOss, 46), JSON.stringify({ iva: oss.iva, oss: oss.ivaOss }))
+  const vieja = totalizar([{ ...fila, ivaFuera: undefined }], { pct: 21, porPais: true, oss: true }, {})
+  ok('fila de antes de la 392: lo de fuera al tipo del mercado', casi(vieja.iva, 21 + (296 * 21) / 121), String(vieja.iva))
+  ok('el IVA de las tarifas que se recupera se enseña aparte', casi(oss.ivaTarifas, -20 + 20 / 1.21), String(oss.ivaTarifas))
+}
+
+// Historial de costes (como Sellerboard): cada venta con el coste de su día; antes del primer cambio, el «desde siempre»
+{
+  const h = historialPorSku([{ sku: 'CB', desde: '2026-11-10', coste: 2.32 }, { sku: 'CB', desde: null, coste: 1.62 }, { sku: 'CB', desde: '2026-01-19', coste: 1.91 }, { sku: 'SB', desde: '2026-08-27', coste: 7.65 }])
+  ok('cada día su coste', costeDelDia(h, 'CB', '2025-12-31') === 1.62 && costeDelDia(h, 'CB', '2026-01-19') === 1.91 && costeDelDia(h, 'CB', '2026-11-09') === 1.91 && costeDelDia(h, 'CB', '2026-11-10') === 2.32)
+  ok('sin «desde siempre», antes del primer cambio manda la ficha', costeDelDia(h, 'SB', '2026-08-01') === null && costeDelDia(h, 'SB', '2026-09-01') === 7.65 && costeDelDia(h, 'X', '2026-09-01') === null)
+  const base = { mkt: 'A1RKKUPIHCS9HS', asin: null, pedidos: 0, promo: 0, referral: 0, fba: 0, otras: 0, estimadas: 0, reembolsado: 0, comisionReembolso: 0, ajustes: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0 }
+  const t = totalizar([{ ...base, dia: '2026-09-01', sku: 'CB', unidades: 10, reembolsos: 2, ventas: 200, cogs: 19.1, costeUnidad: 1.91 }], 0, { CB: 2.32 })
+  ok('lo devuelto vuelve al coste de su día, no al de la ficha', casi(t.cogs, 19.1) && casi(t.valorDevuelto, 3.82), JSON.stringify({ c: t.cogs, v: t.valorDevuelto }))
 }
 
 console.log(fallos ? `\n${fallos} FALLOS` : '\nTODO BIEN')

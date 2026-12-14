@@ -247,6 +247,11 @@ function AjustesDeCuenta({ cuenta, onCerrar, onGuardado }: { cuenta: CuentaDelPa
             <Fila etiqueta="IVA solo en los pedidos enviados al país de la cuenta" ayuda="Como Sellerboard: lo que Amazon envía a otro país (de Amazon.es a Portugal, por ejemplo) se cuenta sin IVA. Apágalo si declaras el IVA de esas ventas (con «Ventanilla única» o con el IVA de aquí).">
               <Casilla valor={a.ivaSoloPais} onCambio={(v) => cambiar('ivaSoloPais', v)} />
             </Fila>
+            {a.ivaSoloPais && (
+              <Fila etiqueta="Ventanilla única de la Unión (OSS)" ayuda="Como Sellerboard: lo enviado a otro país de la UE sí lleva IVA, el de ese país (el que calcula Amazon en cada pedido). Lo que sale de la UE (Suiza, Reino Unido…) sigue sin él. Enciéndelo si declaras esas ventas con la ventanilla única.">
+                <Casilla valor={a.oss} onCambio={(v) => cambiar('oss', v)} />
+              </Fila>
+            )}
           </Seccion>
           <Seccion titulo="IVA sobre las comisiones de Amazon">
             <Fila etiqueta="Las tarifas de Amazon incluyen el IVA y podré recuperarlo" ayuda="Las tarifas se cuentan sin su IVA desde la fecha de inicio. Apagado: se cuentan enteras.">
@@ -338,6 +343,7 @@ function AjustesDeCuenta({ cuenta, onCerrar, onGuardado }: { cuenta: CuentaDelPa
               </select>
             </Fila>
           </Seccion>
+          {cuenta && <HistorialDeCostes cuenta={cuenta.id} />}
           {cuenta && <LotesDeCoste cuenta={cuenta.id} />}
           {cuenta && <CostesPorReglas cuenta={cuenta.id} />}
           {cuenta && <CostesDelErp cuenta={cuenta.id} />}
@@ -559,6 +565,118 @@ function LotesDeCoste({ cuenta }: { cuenta: string }) {
           </div>
         )}
         {lotes && lotes.length === 0 && <p className="text-[12px] text-[var(--ls-t4)]">Sin lotes: el COGS sale del de cada ficha (Productos).</p>}
+      </div>
+    </Seccion>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Historial de costes (por fechas, como el de Sellerboard)            */
+/* ------------------------------------------------------------------ */
+
+interface CambioDeCoste {
+  id: string
+  sku: string
+  desde: string | null
+  coste: number
+  nota: string | null
+}
+
+/** Desde qué día vale cada coste de cada SKU. Manda sobre el COGS de la ficha (los lotes FIFO, sobre los dos). Migración 392 */
+function HistorialDeCostes({ cuenta }: { cuenta: string }) {
+  const [cambios, setCambios] = useState<CambioDeCoste[] | null>(null)
+  const [nuevo, setNuevo] = useState({ sku: '', desde: new Date().toISOString().slice(0, 10), coste: '' })
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [buscar, setBuscar] = useState('')
+  const fichero = useRef<HTMLInputElement>(null)
+  const cargar = useCallback(() => {
+    pedir<{ historial: CambioDeCoste[] }>(`/api/ventas?que=historial-costes&cuenta=${cuenta}`)
+      .then((r) => setCambios(r.historial))
+      .catch((e) => setAviso(e instanceof Error ? e.message : String(e)))
+  }, [cuenta])
+  useEffect(() => cargar(), [cargar])
+  const num = (t: string) => Number(t.replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'))
+  const guardar = async (lista: Array<{ sku: string; desde: string | null; coste: number }>) => {
+    try {
+      const r = await enviar<{ guardados: number }>({ accion: 'historial-costes', cuenta, cambios: lista })
+      setAviso(`${r.guardados} ${r.guardados === 1 ? 'coste guardado' : 'costes guardados'}.`)
+      cargar()
+      return true
+    } catch (e) {
+      setAviso(e instanceof Error ? e.message : String(e))
+      return false
+    }
+  }
+  const importar = async (f: File) => {
+    const lineas = (await f.text()).replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim())
+    const sep = (lineas[0] ?? '').includes(';') ? ';' : ','
+    const lista = lineas
+      .map((l) => l.split(sep).map((x) => x.trim().replace(/^"|"$/g, '')))
+      .filter((c) => !/^sku$/i.test(c[0] ?? ''))
+      .map((c) => {
+        const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(c[1] ?? '')
+        const desde = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : (c[1] ?? '').trim()
+        return { sku: c[0] ?? '', desde: desde && !/^(siempre|-|—)$/i.test(desde) ? desde : null, coste: num(c[2] ?? '') }
+      })
+    if (fichero.current) fichero.current.value = ''
+    await guardar(lista)
+  }
+  const visibles = (cambios ?? []).filter((l) => !buscar.trim() || l.sku.toLowerCase().includes(buscar.trim().toLowerCase()))
+  return (
+    <Seccion titulo="Historial de costes">
+      <div className="flex flex-col gap-3 p-4">
+        <p className="text-[12px] leading-snug text-[var(--ls-t4)]">
+          Desde qué día cuesta cada SKU lo que cuesta, como el historial de Sellerboard: cada venta toma el coste de su día. Sin fecha = desde siempre (lo de antes del primer cambio). Manda sobre el COGS de la ficha; si cambias el de la ficha, vale desde hoy. CSV: «sku;desde;coste».
+        </p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1.4fr_1fr_0.8fr_auto]">
+          <input value={nuevo.sku} onChange={(e) => setNuevo({ ...nuevo, sku: e.target.value })} placeholder="SKU" className={`${CAMPO} col-span-2 text-[16px] sm:col-span-1 sm:text-[13px]`} />
+          <input type="date" value={nuevo.desde} onChange={(e) => setNuevo({ ...nuevo, desde: e.target.value })} title="Vacío = desde siempre" className={`${CAMPO} text-[16px] sm:text-[13px]`} />
+          <input value={nuevo.coste} onChange={(e) => setNuevo({ ...nuevo, coste: e.target.value })} placeholder="€/ud." inputMode="decimal" className={`${CAMPO} text-right text-[16px] sm:text-[13px]`} />
+          <button
+            type="button"
+            onClick={async () => {
+              if (await guardar([{ sku: nuevo.sku.trim(), desde: nuevo.desde || null, coste: num(nuevo.coste) }])) setNuevo({ ...nuevo, sku: '', coste: '' })
+            }}
+            className="h-10 rounded-[10px] px-4 text-[12.5px] font-semibold text-[#141414]"
+            style={{ background: 'linear-gradient(135deg,#F26212,#FF8A3D)' }}
+          >
+            Añadir
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={() => fichero.current?.click()} className="inline-flex items-center gap-2 text-[12.5px] text-[var(--ls-t2)] hover:text-[var(--ls-t1)]">
+            <Upload className="h-[14px] w-[14px]" /> Importar CSV
+          </button>
+          <input ref={fichero} type="file" accept=".csv,.txt,text/csv" className="hidden" onChange={(e) => e.target.files?.[0] && importar(e.target.files[0])} />
+          {(cambios?.length ?? 0) > 8 && <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar SKU" className={`${CAMPO} ml-auto w-[160px] text-[16px] sm:text-[13px]`} />}
+        </div>
+        {aviso && <p className="text-[12px] text-[var(--ls-t3)]">{aviso}</p>}
+        {cambios && cambios.length > 0 && (
+          <div className="max-h-[260px] overflow-y-auto rounded-[10px] border border-[var(--ls-linea)]">
+            {visibles.slice(0, 300).map((l) => (
+              <div key={l.id} className="flex items-center gap-3 border-b border-[var(--ls-linea)] px-3 py-2 text-[12.5px] last:border-0">
+                <span className="min-w-0 flex-1 truncate text-[var(--ls-t1)]" title={l.nota ? `${l.sku} · ${l.nota}` : l.sku}>
+                  {l.sku}
+                </span>
+                <span className="tabular-nums text-[var(--ls-t3)]">{l.desde ? `desde ${fechaCorta(l.desde)}` : 'desde siempre'}</span>
+                <span className="w-[72px] text-right tabular-nums text-[var(--ls-t1)]">{euros(l.coste)}</span>
+                <button
+                  type="button"
+                  aria-label={`Borrar el coste de ${l.sku}`}
+                  onClick={async () => {
+                    if (!window.confirm(`¿Borrar el coste de ${l.sku} ${l.desde ? `desde el ${fechaCorta(l.desde)}` : 'de siempre'}?`)) return
+                    await enviar({ accion: 'historial-costes-borrar', cuenta, id: l.id }).catch((e) => setAviso(String(e)))
+                    cargar()
+                  }}
+                  className="rounded-[6px] p-1 text-[var(--ls-t4)] hover:text-[#F87171]"
+                >
+                  <Trash2 className="h-[13px] w-[13px]" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {cambios && cambios.length === 0 && <p className="text-[12px] text-[var(--ls-t4)]">Sin historial: cada venta usa el COGS de su ficha, sea del mes que sea.</p>}
       </div>
     </Seccion>
   )

@@ -8,7 +8,7 @@
 import { createServiceClient } from '@/lib/supabase/service'
 import { marketplaceById } from '@/lib/types/amazon'
 import { costePickPack, normalizarAjustes, type AjustesCuenta } from './ajustes'
-import { costesFifo, moverTarifasMensuales, rangoDeMensuales } from './ajustes-filas'
+import { costeDelDia, costesFifo, historialPorSku, moverTarifasMensuales, rangoDeMensuales } from './ajustes-filas'
 import { todasLasPaginas as paginar } from './paginas'
 import { aKg, costeDeFila, perfilDeLaFila, REGLAS_CON_TABLA, type PerfilEnvio, type ReglaEnvio, type TablaEnvio } from './envio'
 import { aprenderTarifas, estimarTarifas, paisDeMercado, sinDiferidosLiberados, type LineaGuardada } from './lectura'
@@ -17,7 +17,7 @@ export { perfilDeLaFila, type PerfilEnvio } from './envio'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import type { FilaPanel } from './panel'
 import { emojisDeClientes } from './emoji-servidor'
-import { totalizar, type Totales } from './panel'
+import { IVA_UE, totalizar, type Totales } from './panel'
 
 /**
  * CACHÉ EN MEMORIA (rendimiento, 26 nov 2026): las cuentas (30 s) y el catálogo de cada cuenta (títulos, costes, stock y BSR: 5 min) no cambian a cada
@@ -38,7 +38,7 @@ const olvidar = (prefijo: string) => {
 }
 /** Tira todo lo guardado de una cuenta (y el resumen de todas): al cambiar costes, IVA, ajustes, envío o al añadirla */
 export const olvidarCuenta = (connectionId: string) => {
-  for (const p of ['productos:', 'costes:', 'envio:', 'pesos:', 'filas:', 'ajustes:', 'lotes:', 'fifo:']) olvidar(`${p}${connectionId}`)
+  for (const p of ['productos:', 'costes:', 'envio:', 'pesos:', 'filas:', 'ajustes:', 'lotes:', 'fifo:', 'historial:']) olvidar(`${p}${connectionId}`)
   olvidar('resumen:')
   olvidar('cuentas')
 }
@@ -139,6 +139,8 @@ export interface LineaDelPanel {
   pais?: string | null
   /** El IVA que Amazon retuvo como facilitador en este pedido (migración 362): su IVA es este */
   ivaRetenido?: number | null
+  /** El coste por unidad el día del pedido según el historial de costes (si la cuenta lo tiene) */
+  costeUnidad?: number
   /** Sin las tarifas reales: la estimación del tablero (lo cobrado antes a ese SKU, lo que dice Amazon o un 15 %), en negativo y con IVA */
   tarifasEstimadas?: number | null
   /** FBM: lo que cuesta mandarlo según «Costo de envío» (en la línea que lleva el pedido; las demás, 0) */
@@ -232,6 +234,15 @@ async function con369(): Promise<boolean> {
   return hay369.valor
 }
 
+/** ¿Está la migración 392 (el IVA de lo enviado a otro país de la UE, para la ventanilla única)? */
+let hay392: { valor: boolean; at: number } | null = null
+async function con392(): Promise<boolean> {
+  if (hay392 && (hay392.valor || Date.now() - hay392.at < 60_000)) return hay392.valor
+  const { error } = await createServiceClient().from('ventas_dia').select('iva_fuera').limit(1)
+  hay392 = { valor: !error, at: Date.now() }
+  return hay392.valor
+}
+
 /** Los ajustes de una cuenta (Configuración) y su mercado principal. 30 s */
 const ajustesDeCuenta = (connectionId: string) =>
   enCache(`ajustes:${connectionId}`, 30_000, async () => {
@@ -246,10 +257,10 @@ const ajustesDeCuenta = (connectionId: string) =>
 
 export async function filasDelPanel(connectionId: string, desde: string, hasta: string): Promise<FilaPanel[]> {
   const s = createServiceClient()
-  const [envio, m354, m361, m362, m369, { ajustes, mercado }] = await Promise.all([conEnvio(), con354(), con361(), con362(), con369(), ajustesDeCuenta(connectionId)])
+  const [envio, m354, m361, m362, m369, m392, { ajustes, mercado }] = await Promise.all([conEnvio(), con354(), con361(), con362(), con369(), con392(), ajustesDeCuenta(connectionId)])
   let filas: FilaPanel[] = []
   const fbm: Array<{ unidades: number; pedidos: number; cobrado: number; lineas: number }> = []
-  const columnas = [COLUMNAS_DIA, envio ? 'unidades_fbm, pedidos_fbm, envio_cobrado' : '', m354 ? COLUMNAS_354 : '', m361 ? 'ventas_fuera, promo_fuera' : '', m362 ? 'base_retenida, iva_retenido' : '', m369 ? 'perdidas' : ''].filter(Boolean).join(', ')
+  const columnas = [COLUMNAS_DIA, envio ? 'unidades_fbm, pedidos_fbm, envio_cobrado' : '', m354 ? COLUMNAS_354 : '', m361 ? 'ventas_fuera, promo_fuera' : '', m362 ? 'base_retenida, iva_retenido' : '', m369 ? 'perdidas' : '', m392 ? 'iva_fuera' : ''].filter(Boolean).join(', ')
   const crudas = await todasLasPaginas<Record<string, unknown>>((d) => s.from('ventas_dia').select(columnas).eq('connection_id', connectionId).gte('dia', desde).lte('dia', hasta).order('dia').order('marketplace_id').order('sku').range(d, d + 999))
   for (const r of crudas) {
     const f: FilaPanel = {
@@ -282,6 +293,8 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
     if (m361 && (r.ventas_fuera || r.promo_fuera)) {
       f.ventasFuera = n(r.ventas_fuera)
       f.promoFuera = n(r.promo_fuera)
+      // null = fila de antes de la 392 (sin el país de destino): la ventanilla única la cuenta al tipo del mercado
+      if (m392 && r.iva_fuera != null) f.ivaFuera = n(r.iva_fuera)
     }
     if (m354) {
       if (r.tarifa_entrante) f.entrante = n(r.tarifa_entrante)
@@ -346,12 +359,16 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
     }
   }
 
-  // La publicidad por producto de los meses que Amazon Ads ya no da (migración 367, traída de Sellerboard): hasta el último día que tiene, manda ELLA (la de las
-  // facturas o de los informes de esos días no cuenta, para no sumarla dos veces)
+  // El coste de cada día según el historial de costes (migración 392), donde los lotes no lo hayan puesto
+  await conHistorialDeCostes(connectionId, filas)
+
+  // La publicidad por producto de los meses que Amazon Ads ya no da (migración 367, traída de Sellerboard): entre su primer y su último día manda ELLA
+  // (la de las facturas o de los informes de esos días no cuenta, para no sumarla dos veces). Antes de su primer día se quedan las facturas: Sellerboard
+  // no tenía la publicidad de los primeros meses de Abril Store y borrarla dejaba esos meses sin gasto
   const externa = await publicidadExterna(connectionId, desde, hasta)
   if (externa) {
     for (const f of filas) {
-      if (f.dia > externa.hastaDia) continue
+      if (f.dia > externa.hastaDia || f.dia < externa.desdeDia) continue
       f.publicidad = 0
       f.ventasPpc = 0
       f.unidadesPpc = 0
@@ -370,16 +387,20 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
 }
 
 /** La publicidad traída de Sellerboard (migración 367) en el periodo y hasta qué día la hay. null = esa cuenta no tiene (o falta la migración) */
-async function publicidadExterna(connectionId: string, desde: string, hasta: string): Promise<{ hastaDia: string; filas: Array<{ dia: string; mkt: string; sku: string; publicidad: number; ventasPpc: number; unidadesPpc: number }> } | null> {
+async function publicidadExterna(connectionId: string, desde: string, hasta: string): Promise<{ desdeDia: string; hastaDia: string; filas: Array<{ dia: string; mkt: string; sku: string; publicidad: number; ventasPpc: number; unidadesPpc: number }> } | null> {
   const s = createServiceClient()
-  const { data: ultima, error } = await s.from('ventas_publicidad_externa').select('dia').eq('connection_id', connectionId).order('dia', { ascending: false }).limit(1)
+  const [{ data: ultima, error }, { data: primera }] = await Promise.all([
+    s.from('ventas_publicidad_externa').select('dia').eq('connection_id', connectionId).order('dia', { ascending: false }).limit(1),
+    s.from('ventas_publicidad_externa').select('dia').eq('connection_id', connectionId).order('dia', { ascending: true }).limit(1),
+  ])
   if (error || !ultima?.length) return null
   const hastaDia = String((ultima[0] as { dia: string }).dia)
-  if (desde > hastaDia) return { hastaDia, filas: [] }
+  const desdeDia = primera?.length ? String((primera[0] as { dia: string }).dia) : hastaDia
+  if (desde > hastaDia || hasta < desdeDia) return { desdeDia, hastaDia, filas: [] }
   const filas = await todasLasPaginas<{ dia: string; marketplace_id: string; sku: string; publicidad: number; ventas_ppc: number; unidades_ppc: number }>((d) =>
     s.from('ventas_publicidad_externa').select('dia, marketplace_id, sku, publicidad, ventas_ppc, unidades_ppc').eq('connection_id', connectionId).gte('dia', desde).lte('dia', hasta).order('dia').order('sku').range(d, d + 999),
   ).catch(() => [])
-  return { hastaDia, filas: filas.map((r) => ({ dia: String(r.dia), mkt: r.marketplace_id, sku: r.sku, publicidad: n(r.publicidad), ventasPpc: n(r.ventas_ppc), unidadesPpc: n(r.unidades_ppc) })) }
+  return { desdeDia, hastaDia, filas: filas.map((r) => ({ dia: String(r.dia), mkt: r.marketplace_id, sku: r.sku, publicidad: n(r.publicidad), ventasPpc: n(r.ventas_ppc), unidadesPpc: n(r.unidades_ppc) })) }
 }
 
 /** Los lotes de COGS de una cuenta (migración 354) */
@@ -412,6 +433,57 @@ const cogsFifo = (connectionId: string, hasta: string, sobrevendidas: 'ultimo' |
     }
     return costesFifo(lotes, ventas, sobrevendidas, await costesDelPanel(connectionId))
   })
+
+/** El historial de costes de una cuenta (migración 392): desde qué día vale cada coste de cada SKU. Sin la tabla, ninguno. 5 min */
+export interface CambioDeCosteGuardado {
+  id: string
+  sku: string
+  desde: string | null
+  coste: number
+  nota: string | null
+}
+export const historialDeCostes = (connectionId: string) =>
+  enCache(`historial:${connectionId}`, 5 * 60_000, async (): Promise<CambioDeCosteGuardado[]> => {
+    const filas = await todasLasPaginas<Record<string, unknown>>((d) => createServiceClient().from('ventas_costes_historial').select('id, sku, desde, coste, nota').eq('connection_id', connectionId).order('sku').order('desde', { nullsFirst: true }).order('id').range(d, d + 999)).catch(() => [])
+    return filas.map((l) => ({ id: String(l.id), sku: String(l.sku), desde: l.desde == null ? null : String(l.desde), coste: n(l.coste), nota: (l.nota as string) ?? null }))
+  })
+
+/** Pone a cada fila con SKU el coste de su día según el historial: `costeUnidad` (para lo devuelto y lo perdido) y, si los lotes FIFO no lo han
+ *  puesto ya, su COGS. Los lotes mandan sobre el historial y el historial sobre la ficha */
+async function conHistorialDeCostes(connectionId: string, filas: FilaPanel[]): Promise<void> {
+  const cambios = await historialDeCostes(connectionId).catch(() => [])
+  if (!cambios.length) return
+  const historial = historialPorSku(cambios)
+  for (const f of filas) {
+    if (!f.sku) continue
+    const c = costeDelDia(historial, f.sku, f.dia)
+    if (c == null) continue
+    f.costeUnidad = c
+    if (f.cogs == null && f.unidades) f.cogs = Math.round(c * f.unidades * 100) / 100
+  }
+}
+
+/** Guarda cambios de coste (añadir uno o importar muchos): el que ya hubiera para el mismo SKU y día se sustituye. Tira las cachés de la cuenta */
+export async function guardarHistorialDeCostes(connectionId: string, cambios: Array<{ sku: string; desde: string | null; coste: number; nota?: string | null }>, userId: string): Promise<number> {
+  olvidarCuenta(connectionId)
+  const s = createServiceClient()
+  for (const c of cambios) {
+    const borrar = s.from('ventas_costes_historial').delete().eq('connection_id', connectionId).eq('sku', c.sku)
+    const { error } = await (c.desde == null ? borrar.is('desde', null) : borrar.eq('desde', c.desde))
+    if (error) throw error
+  }
+  const filas = cambios.map((c) => ({ connection_id: connectionId, sku: c.sku, desde: c.desde, coste: c.coste, nota: c.nota ?? null, created_by: userId }))
+  for (let i = 0; i < filas.length; i += 500) {
+    const { error } = await s.from('ventas_costes_historial').insert(filas.slice(i, i + 500))
+    if (error) throw error
+  }
+  return filas.length
+}
+export async function borrarCambioDeCoste(connectionId: string, id: string): Promise<void> {
+  olvidarCuenta(connectionId)
+  const { error } = await createServiceClient().from('ventas_costes_historial').delete().eq('connection_id', connectionId).eq('id', id)
+  if (error) throw error
+}
 
 /** Guarda lotes (importar o añadir uno) y borra; tira las cachés de la cuenta */
 export async function guardarLotes(connectionId: string, lotes: Array<{ sku: string; fecha: string; unidades: number; coste: number; nota?: string | null }>, userId: string): Promise<number> {
@@ -768,6 +840,9 @@ export async function pedidoDelPanel(connectionId: string, pedido: string): Prom
     } else if (l.pais_envio && paisMercado && l.pais_envio !== paisMercado) {
       f.ventasFuera = ventas
       f.promoFuera = l.promo
+      // Para la ventanilla única: el IVA del país de destino si es de la UE (el que calculó Amazon o, sin él, el tipo general de allí)
+      const tipo = IVA_UE[l.pais_envio]
+      f.ivaFuera = tipo == null ? 0 : l.iva_amazon != null ? l.iva_amazon : ((ventas - l.promo) * tipo) / (100 + tipo)
     }
     return f
   })
@@ -814,6 +889,8 @@ export async function pedidoDelPanel(connectionId: string, pedido: string): Prom
     const c = fifo.get(`${f.sku}|${f.dia}`)
     if (c != null) f.cogs = Math.round(c * f.unidades * 100) / 100
   }
+  // Y si no, el del historial de costes de ese día
+  await conHistorialDeCostes(connectionId, filas)
 
   return {
     pedido,
@@ -856,9 +933,12 @@ export async function lineasDelPanel(connectionId: string, desde: string, hasta:
     const d = dueno.get(String(l.pedido))
     if (!d || n(l.unidades) > n(d.unidades)) dueno.set(String(l.pedido), l)
   }
+  // El coste de cada línea el día de su pedido, si la cuenta tiene historial de costes (sin él, la lista usa el de la ficha)
+  const historial = historialPorSku(await historialDeCostes(connectionId).catch(() => []))
   return data.map((l, i) => {
     const g = guardadas[i]
     const ventas = g.ventas ?? 0
+    const costeDia = historial.size ? costeDelDia(historial, g.sku, String(l.dia)) : null
     const est = g.tarifas_reales ? null : estimarTarifas({ ...g, fbm: l.canal === 'fbm' }, ventas, aprendido.get(`${g.marketplace_id}|${g.sku}`), amazon.get(`${g.marketplace_id}|${g.sku}`))
     let envioCoste: number | null = null
     if (l.canal === 'fbm' && aj && (aj.ajustes.envioVarios === 'suma' || dueno.get(String(l.pedido)) === l)) {
@@ -884,6 +964,7 @@ export async function lineasDelPanel(connectionId: string, desde: string, hasta:
       ivaRetenido: l.iva_retenido == null ? null : n(l.iva_retenido),
       tarifasEstimadas: est ? Math.round((est.referral + est.fba + est.otras) * 100) / 100 : null,
       envioCoste,
+      ...(costeDia != null ? { costeUnidad: costeDia } : {}),
     }
   })
 }
@@ -909,6 +990,13 @@ export async function guardarCoste(connectionId: string, sku: string, coste: num
   }
   const { error } = await s.from('ventas_costes').upsert({ connection_id: connectionId, sku, coste, updated_by: userId, updated_at: new Date().toISOString() }, { onConflict: 'connection_id,sku' })
   if (error) throw error
+  // Un SKU con historial de costes: el coste nuevo vale DESDE HOY (como en Sellerboard). Sin esto el historial seguiría mandando y el cambio no se vería
+  const cambios = (await historialDeCostes(connectionId).catch(() => [])).filter((c) => c.sku === sku)
+  if (cambios.length) {
+    const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date())
+    const vigente = costeDelDia(historialPorSku(cambios), sku, hoy)
+    if (vigente !== coste) await guardarHistorialDeCostes(connectionId, [{ sku, desde: hoy, coste, nota: 'Cambio del coste de la ficha' }], userId)
+  }
 }
 
 /** Las conexiones activas que todavía no están en el panel (para «Añadir cuenta») */

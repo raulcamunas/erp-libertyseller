@@ -133,3 +133,35 @@ export function costesFifo(lotes: readonly LoteDeCoste[], ventas: ReadonlyArray<
   }
   return salida
 }
+
+
+/* ------------------------------------------------------------------ */
+/* Historial de costes (por fechas, como el de Sellerboard)            */
+/* ------------------------------------------------------------------ */
+
+/** Un cambio de coste de un SKU: desde ese día (null = desde siempre, el coste de antes del primer cambio) cuesta tanto por unidad */
+export interface CambioDeCoste {
+  sku: string
+  desde: string | null
+  coste: number
+}
+
+/** Los cambios de cada SKU, del más nuevo al más viejo (el «desde siempre» al final), para buscar el de un día */
+export function historialPorSku(cambios: readonly CambioDeCoste[]): Map<string, CambioDeCoste[]> {
+  const m = new Map<string, CambioDeCoste[]>()
+  for (const c of cambios) {
+    const x = m.get(c.sku) ?? []
+    x.push(c)
+    m.set(c.sku, x)
+  }
+  for (const x of m.values()) x.sort((a, b) => (b.desde ?? '').localeCompare(a.desde ?? ''))
+  return m
+}
+
+/** El coste por unidad de un SKU un día según su historial: el último cambio desde ese día o antes. null = sin historial que lo cubra (el de la ficha) */
+export function costeDelDia(historial: ReadonlyMap<string, readonly CambioDeCoste[]>, sku: string, dia: string): number | null {
+  const x = historial.get(sku)
+  if (!x) return null
+  for (const c of x) if (c.desde == null || c.desde <= dia) return c.coste
+  return null
+}

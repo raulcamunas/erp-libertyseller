@@ -8,7 +8,7 @@ import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { urlProducto } from '@/lib/cumplimiento/enlaces'
 import { marketplaceById } from '@/lib/types/amazon'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
-import { ivaDeLaCuenta, ivaDeVentas, ivaSinPais, totalizar, variacion, type FilaPanel, type Iva, type Periodo, type Totales } from '@/lib/ventas/panel'
+import { ivaDeLaCuenta, ivaDeLinea, totalizar, variacion, type FilaPanel, type Iva, type Periodo, type Totales } from '@/lib/ventas/panel'
 import type { BsrDelProducto, InventarioDelProducto, LineaDelPanel, PedidoDelPanel } from '@/lib/ventas/panel-servidor'
 import { PanelLateral } from '@/components/ui-ls'
 import { rutaVentas } from './api'
@@ -156,7 +156,7 @@ export function filasDeDesglose(t: Totales, sesiones?: number | null): FilaDesgl
         { texto: 'Logística de Amazon (FBA)', valor: euros(t.fba) },
         { texto: 'Otras (envío retenido, almacenamiento, suscripción…)', valor: euros(t.otras) },
       ],
-      nota: t.estimadas ? `${euros(t.estimadas)} son estimadas (pedidos que Amazon aún no ha cobrado)` : undefined,
+      nota: [t.estimadas ? `${euros(t.estimadas)} son estimadas (pedidos que Amazon aún no ha cobrado)` : '', t.ivaTarifas ? `Sin su IVA: ${euros(-(t.ivaTarifas ?? 0))} de IVA que se recupera y no cuenta como gasto` : ''].filter(Boolean).join(' · ') || undefined,
     },
     {
       texto: 'Coste de los productos',
@@ -166,7 +166,17 @@ export function filasDeDesglose(t: Totales, sesiones?: number | null): FilaDesgl
       hijos: t.unidadesPerdidasEntrada ? [{ texto: 'De lo vendido', valor: euros(-t.cogs) }, { texto: `Perdido o no devuelto en Amazon (${entero(t.unidadesPerdidasEntrada)} uds)`, valor: euros(-t.perdidasEntrada) }] : undefined,
       nota: t.unidadesSinCoste ? `${entero(t.unidadesSinCoste)} unidades sin coste puesto` : undefined,
     },
-    { texto: 'IVA', valor: euros(-t.iva), signo: 'menos' },
+    {
+      texto: 'IVA',
+      valor: euros(-t.iva),
+      signo: 'menos',
+      // De dónde sale: las ventas en el país de cada mercado, lo enviado a otros países de la UE (ventanilla única) y lo que retiene Amazon
+      hijos: t.ivaOss || t.ivaRetenido ? [
+        { texto: 'De las ventas en el país de cada mercado', valor: euros(-(t.iva - (t.ivaOss ?? 0) - (t.ivaRetenido ?? 0))) },
+        ...(t.ivaOss ? [{ texto: 'Otros países de la UE (ventanilla única)', valor: euros(-t.ivaOss) }] : []),
+        ...(t.ivaRetenido ? [{ texto: 'Retenido por Amazon (fuera de la UE)', valor: euros(-t.ivaRetenido) }] : []),
+      ] : undefined,
+    },
     ...(t.envio ? [{ texto: 'Costo de envío (FBM)', valor: euros(-t.envio), signo: 'menos' as const }] : []),
     ...(t.pickpack ? [{ texto: 'FBM Pick & Pack', valor: euros(-t.pickpack), signo: 'menos' as const }] : []),
     { texto: 'Ajustes y reembolsos de Amazon', valor: euros(t.ajustes), signo: 'mas' },
@@ -769,10 +779,11 @@ export function TablaPedidos({ lineas, titulos, ivaPct, costes, buscar, cuenta =
             // Las tarifas de Amazon vienen con su IVA dentro y se enseñan sin él (lib/ventas/panel.ts)
             // Sin las reales, la estimación del tablero (lib/ventas/panel-servidor.ts · lineasDelPanel); sin ella (respuesta vieja), un 15 %
             const tarifas = (l.tarifas ?? l.tarifasEstimadas ?? -0.15 * 1.21 * ventas) / (1 + ivaDeLaCuenta(ivaPct) / 100)
-            const rIva = ivaSinPais(ivaPct, l) ? 0 : ivaDeVentas(ivaPct, l.mkt)
+            // Enviado a otro país: sin IVA, salvo con la ventanilla única a un país de la UE (el de allí)
+            const rIva = ivaDeLinea(ivaPct, l)
             // Si Amazon retuvo el IVA (facilitador), el IVA del pedido es lo retenido
             const iva = l.ivaRetenido ? l.ivaRetenido : Math.max(0, ventas - l.promo) * (rIva / (100 + rIva))
-            const cogs = (costes[l.sku] ?? 0) * l.unidades
+            const cogs = (l.costeUnidad ?? costes[l.sku] ?? 0) * l.unidades
             const neto = ventas - l.promo + tarifas - iva - cogs - (l.envioCoste ?? 0)
             const est = ESTADO[(l.estado ?? '').toLowerCase()] ?? { texto: l.estado ?? '—', color: 'var(--ls-t3)' }
             const t = titulos[l.sku]
