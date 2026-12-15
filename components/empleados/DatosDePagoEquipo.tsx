@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Copy, Landmark, Link2, MessageCircle, X } from 'lucide-react'
 import { BOTON, COLOR_ESTADO, TABLA, TEXTO, TIPO } from '@/lib/estilo/denso'
-import { MONEDA_DE_PAGO, NOMBRE_DEL_TIPO, cuentaEnDolares, type TipoDeCuenta } from '@/lib/empleados/datos-de-pago'
+import { NOMBRE_DEL_TIPO, motivoParaPedirDeNuevo, type TipoDeCuenta } from '@/lib/empleados/datos-de-pago'
 
 interface Fila {
   employeeId: string
@@ -16,7 +16,7 @@ interface Fila {
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
 
 const mensaje = (nombre: string, url: string) =>
-  `Hola ${nombre.split(' ')[0]}. Para hacerte los pagos necesito tus datos bancarios de una cuenta en dólares (USD). Rellénalos aquí, tal y como aparecen en tu banco (te lleva 2 minutos):\n\n${url}\n\nEl enlace es solo para ti, sirve una vez y caduca en 7 días. Nunca te pediremos contraseñas ni códigos.`
+  `Hola ${nombre.split(' ')[0]}. Para hacerte los pagos necesito tus datos bancarios: de una cuenta de EE. UU. en dólares, con su routing number (si cobras en Wise, la tuya en USD), o de una cuenta europea en euros (IBAN). Rellénalos aquí, tal y como aparecen en tu banco (te lleva 2 minutos):\n\n${url}\n\nEl enlace es solo para ti, sirve una vez y caduca en 7 días. Nunca te pediremos contraseñas ni códigos.`
 
 /**
  * DATOS DE PAGO DEL EQUIPO (solo administradores). De cada persona: si ya ha enviado sus datos (banco y las 4 últimas cifras, nunca la cuenta entera)
@@ -73,8 +73,9 @@ export function DatosDePagoEquipo() {
   }
 
   const visibles = (filas ?? []).filter((f) => f.activo || f.datos)
-  // Solo vale una cuenta en dólares (pagamos en USD): las de otra moneda hay que volver a pedirlas
-  const conDatos = visibles.filter((f) => f.datos && cuentaEnDolares(f.datos)).length
+  // Solo vale una cuenta en dólares de EE. UU. (con routing) o con IBAN: las demás hay que volver a pedirlas
+  const vale = (f: Fila) => !!f.datos && motivoParaPedirDeNuevo(f.datos) === null
+  const conDatos = visibles.filter(vale).length
 
   return (
     <>
@@ -87,7 +88,7 @@ export function DatosDePagoEquipo() {
           <div className="max-h-[85vh] w-full max-w-[860px] overflow-auto rounded-[10px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] p-4" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center gap-2">
               <h2 className={`${TIPO.l} ${TEXTO.t1}`}>Datos de pago del equipo</h2>
-              {filas && <span className={`${TIPO.s} ${TEXTO.t3}`}>· {conDatos} de {visibles.length} con cuenta en dólares</span>}
+              {filas && <span className={`${TIPO.s} ${TEXTO.t3}`}>· {conDatos} de {visibles.length} con cuenta válida</span>}
               <button type="button" onClick={() => setAbierto(false)} className={`ml-auto ${BOTON.icono}`} aria-label="Cerrar">
                 <X className="h-4 w-4" />
               </button>
@@ -115,10 +116,10 @@ export function DatosDePagoEquipo() {
                         <span className={TEXTO.t1}>{f.nombre}</span>
                       </td>
                       <td className={`${TABLA.celda} whitespace-normal`}>
-                        {f.datos && !cuentaEnDolares(f.datos) ? (
-                          <span className="inline-flex items-center gap-1" style={{ color: COLOR_ESTADO.ambar }} title="Pagamos en dólares: pídele una cuenta en USD">
-                            <AlertTriangle className="h-3.5 w-3.5" />
-                            {f.datos.banco} {f.datos.cuenta} · en {f.datos.moneda}, no en {MONEDA_DE_PAGO}: pídesela de nuevo
+                        {f.datos && !vale(f) ? (
+                          <span className="inline-flex items-center gap-1" style={{ color: COLOR_ESTADO.ambar }} title="Solo vale una cuenta en dólares de EE. UU. (con routing number) o con IBAN">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            {f.datos.banco} {f.datos.cuenta} · {motivoParaPedirDeNuevo(f.datos)}: pídesela de nuevo
                           </span>
                         ) : f.datos ? (
                           <span className="inline-flex items-center gap-1">
@@ -153,7 +154,7 @@ export function DatosDePagoEquipo() {
                               </button>
                             </>
                           )}
-                          <button type="button" disabled={ocupado !== null} onClick={() => void generar(f)} className={`${BOTON.base} ${(f.datos && cuentaEnDolares(f.datos)) || f.enlace ? BOTON.secundario : BOTON.primario}`}>
+                          <button type="button" disabled={ocupado !== null} onClick={() => void generar(f)} className={`${BOTON.base} ${vale(f) || f.enlace ? BOTON.secundario : BOTON.primario}`}>
                             <Link2 className="h-3.5 w-3.5" />
                             {ocupado === f.employeeId ? 'Creando…' : f.enlace ? 'Nuevo enlace' : f.datos ? 'Pedir de nuevo' : 'Pedir datos'}
                           </button>

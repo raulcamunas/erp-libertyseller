@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Download, Send, X, XCircle } from 'lucide-react'
 import { BOTON, CAMPO, COLOR_ESTADO, TABLA, TEXTO, TIPO } from '@/lib/estilo/denso'
-import { MAX_CONCEPTO, PROPOSITO_POR_DEFECTO, PROPOSITOS, conceptoPorDefecto } from '@/lib/empleados/payset'
+import { MAX_CONCEPTO, MONEDAS, PROPOSITO_POR_DEFECTO, PROPOSITOS, conceptoPorDefecto } from '@/lib/empleados/payset'
+import type { MonedaDePago } from '@/lib/empleados/datos-de-pago'
 import { monthLongLabel } from '@/lib/types/employees'
 
 export interface PersonaAPagar {
@@ -17,6 +18,8 @@ interface FilaVista {
   employeeId: string
   nombre: string
   importe: number
+  /** En qué fichero va: USD (cuentas de EE. UU.) o EUR (cuentas europeas, con el importe pasado a euros) */
+  moneda: MonedaDePago
   payset: { nombre: string; cuenta: string; swift: string; banco: string; paisBanco: string; ciudad: string; pais: string } | null
   avisos: string[]
   problemas: string[]
@@ -24,20 +27,26 @@ interface FilaVista {
 
 const CLAVE_PROPOSITO = 'empleados:payset-proposito'
 const usd = (n: number) => `${n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} US$`
+const eur = (n: number) => `${n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
+const enSuMoneda = (n: number, m: MonedaDePago) => (m === 'EUR' ? eur(n) : usd(n))
+const redondo = (n: number) => Math.round(n * 100) / 100
 
 /**
  * PAGO MASIVO EN PAYSET (solo administradores). Con lo que toca pagar este mes a cada persona y sus datos de pago, el fichero de «Bulk payment» de Payset
  * listo para subir: se ve antes quién entra, cómo sale su nombre en Payset, lo que se ha deducido (el SWIFT de Bancolombia, el país del banco por su
  * SWIFT…) y lo que deja a alguien fuera (sin datos, sin SWIFT…). El ERP no paga nada: solo prepara el fichero.
  */
-export function PagoPayset({ period, personas }: { period: string; personas: PersonaAPagar[] }) {
+export function PagoPayset({ period, personas, cambio: cambioDelErp }: { period: string; personas: PersonaAPagar[]; /** Euros por cada dólar (el del ERP) */ cambio: number }) {
   const [abierto, setAbierto] = useState(false)
   const [filas, setFilas] = useState<FilaVista[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [concepto, setConcepto] = useState(() => conceptoPorDefecto(period))
   const [proposito, setProposito] = useState(PROPOSITO_POR_DEFECTO)
   const [fuera, setFuera] = useState<Set<string>>(new Set())
-  const [bajando, setBajando] = useState<'xlsx' | 'csv' | null>(null)
+  const [bajando, setBajando] = useState<string | null>(null)
+  /** Euros por cada dólar para las cuentas europeas: el del ERP, y se puede poner el de Payset del día */
+  const [cambioTexto, setCambioTexto] = useState(() => (cambioDelErp > 0 ? String(Number(cambioDelErp.toFixed(4))).replace('.', ',') : ''))
+  const cambio = Number(cambioTexto.replace(',', '.')) || 0
 
   useEffect(() => {
     try {
@@ -51,9 +60,9 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
   useEffect(() => setConcepto(conceptoPorDefecto(period)), [period])
 
   const cuerpo = useCallback(
-    (formato: 'vista' | 'xlsx' | 'csv', lista: PersonaAPagar[]) =>
-      JSON.stringify({ periodo: period, concepto, proposito, formato, personas: lista.map((p) => ({ employeeId: p.employeeId, importe: Math.round(p.importe * 100) / 100 })) }),
-    [period, concepto, proposito]
+    (formato: 'vista' | 'xlsx' | 'csv', lista: PersonaAPagar[], moneda: MonedaDePago = 'USD') =>
+      JSON.stringify({ periodo: period, concepto, proposito, cambio, moneda, formato, personas: lista.map((p) => ({ employeeId: p.employeeId, importe: Math.round(p.importe * 100) / 100 })) }),
+    [period, concepto, proposito, cambio]
   )
 
   const cargar = useCallback(async () => {
@@ -81,7 +90,15 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
 
   const listas = useMemo(() => (filas ?? []).filter((f) => f.problemas.length === 0), [filas])
   const elegidas = listas.filter((f) => !fuera.has(f.employeeId))
-  const total = elegidas.reduce((s, f) => s + f.importe, 0)
+  /** Lo que le llega a cada uno en su moneda: en euros, al cambio de la casilla */
+  const pagado = (f: FilaVista) => (f.moneda === 'EUR' ? redondo(f.importe * cambio) : redondo(f.importe))
+  const hayEuros = (filas ?? []).some((f) => f.moneda === 'EUR')
+  const cambioValido = cambio >= 0.5 && cambio <= 1.5
+  // Un fichero por cartera de Payset: el de dólares y, si alguien cobra en euros, el de euros
+  const lotes = MONEDAS.filter((m) => m === 'USD' || hayEuros).map((m) => {
+    const delLote = elegidas.filter((f) => f.moneda === m)
+    return { moneda: m, n: delLote.length, total: delLote.reduce((s, f) => s + pagado(f), 0) }
+  })
   const conceptoLimpio = concepto.trim()
 
   function cambiarProposito(p: string) {
@@ -102,12 +119,12 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
     })
   }
 
-  async function bajar(formato: 'xlsx' | 'csv') {
-    setBajando(formato)
+  async function bajar(formato: 'xlsx' | 'csv', moneda: MonedaDePago) {
+    setBajando(`${moneda}-${formato}`)
     setError(null)
     try {
-      const lista = personas.filter((p) => elegidas.some((f) => f.employeeId === p.employeeId))
-      const res = await fetch('/api/employees/pago-payset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: cuerpo(formato, lista) })
+      const lista = personas.filter((p) => elegidas.some((f) => f.employeeId === p.employeeId && f.moneda === moneda))
+      const res = await fetch('/api/employees/pago-payset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: cuerpo(formato, lista, moneda) })
       if (!res.ok) {
         const j = await res.json().catch(() => ({}))
         throw new Error(j.error ?? 'No se ha podido generar el fichero')
@@ -116,7 +133,7 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `payset-pagos-${period.slice(0, 7)}.${formato}`
+      a.download = `payset-pagos-${period.slice(0, 7)}-${moneda.toLowerCase()}.${formato}`
       document.body.appendChild(a)
       a.click()
       a.remove()
@@ -151,9 +168,9 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
                 </button>
               </div>
               <p className={`${TIPO.s} ${TEXTO.t3}`}>
-                El fichero de «Bulk payment» de Payset con lo que toca pagar a cada uno este mes y sus datos de pago. Lo descargas, lo subes en Payset desde la cartera en dólares y revisas allí el lote antes de confirmar. El ERP no paga nada.
+                Los ficheros de «Bulk payment» de Payset con lo que toca pagar a cada uno este mes y sus datos de pago: uno en dólares (cuentas de EE. UU.) y, si alguien cobra en euros, otro en euros (cuentas europeas). Cada uno se sube desde su cartera y revisas allí el lote antes de confirmar. El ERP no paga nada.
               </p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-[220px_1fr]">
+              <div className={`mt-3 grid gap-3 ${hayEuros ? 'sm:grid-cols-[200px_1fr_200px]' : 'sm:grid-cols-[220px_1fr]'}`}>
                 <label className={CAMPO.contenedor}>
                   <span className={CAMPO.etiqueta}>Concepto (sale en el extracto)</span>
                   <input value={concepto} maxLength={MAX_CONCEPTO} onChange={(e) => setConcepto(e.target.value)} className={CAMPO.input} />
@@ -171,6 +188,19 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
                     ))}
                   </select>
                 </label>
+                {hayEuros && (
+                  <label className={CAMPO.contenedor}>
+                    <span className={CAMPO.etiqueta}>Cambio: euros por cada dólar</span>
+                    <input
+                      value={cambioTexto}
+                      inputMode="decimal"
+                      onChange={(e) => setCambioTexto(e.target.value.replace(/[^0-9.,]/g, ''))}
+                      className={`${CAMPO.input} tabular-nums`}
+                      style={cambioValido ? undefined : { borderColor: COLOR_ESTADO.rojo }}
+                    />
+                    <span className={CAMPO.nota}>{cambioValido ? `100 US$ = ${eur(100 * cambio)}` : 'Escribe los euros por dólar (p. ej. 0,8889)'}</span>
+                  </label>
+                )}
               </div>
             </div>
 
@@ -215,7 +245,10 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
                             <span className={`block ${TEXTO.t1} font-medium`}>{f.nombre}</span>
                             {f.payset && <span className={`block ${TIPO.s} ${TEXTO.t3}`}>En Payset: {f.payset.nombre}</span>}
                           </td>
-                          <td className={`${TABLA.celda} align-top text-right tabular-nums ${dentro ? TEXTO.t1 : TEXTO.t4}`}>{usd(f.importe)}</td>
+                          <td className={`${TABLA.celda} align-top text-right tabular-nums ${dentro ? TEXTO.t1 : TEXTO.t4}`}>
+                            {enSuMoneda(pagado(f), f.moneda)}
+                            {f.moneda === 'EUR' && <span className={`block ${TIPO.s} ${TEXTO.t3}`}>{usd(f.importe)} al cambio</span>}
+                          </td>
                           <td className={`${TABLA.celda} align-top !whitespace-normal`}>
                             {f.payset ? (
                               <>
@@ -258,23 +291,29 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
               )}
             </div>
 
-            <div className="flex flex-shrink-0 flex-wrap items-center gap-2 border-t border-[var(--ls-linea)] p-4 pt-3">
-              <div className="min-w-0">
-                <p className={`${TIPO.l} ${TEXTO.t1} tabular-nums`}>
-                  {elegidas.length} {elegidas.length === 1 ? 'persona' : 'personas'} · {usd(total)}
-                </p>
-                <p className={`${TIPO.s} ${TEXTO.t3}`}>La cartera en dólares de Payset tiene que tener al menos esto (más sus comisiones).</p>
-              </div>
-              <span className="ml-auto inline-flex gap-1.5">
-                <button type="button" disabled={!elegidas.length || !conceptoLimpio || bajando !== null} onClick={() => void bajar('csv')} className={`${BOTON.base} ${BOTON.alto} ${BOTON.secundario}`}>
-                  <Download className="h-[14px] w-[14px]" />
-                  {bajando === 'csv' ? 'Generando…' : 'CSV'}
-                </button>
-                <button type="button" disabled={!elegidas.length || !conceptoLimpio || bajando !== null} onClick={() => void bajar('xlsx')} className={`${BOTON.base} ${BOTON.alto} ${BOTON.primario}`}>
-                  <Download className="h-[14px] w-[14px]" />
-                  {bajando === 'xlsx' ? 'Generando…' : 'Descargar Excel'}
-                </button>
-              </span>
+            <div className="flex-shrink-0 space-y-2 border-t border-[var(--ls-linea)] p-4 pt-3">
+              {lotes.map((l) => {
+                const sinCambio = l.moneda === 'EUR' && !cambioValido
+                const parado = !l.n || !conceptoLimpio || sinCambio || bajando !== null
+                return (
+                  <div key={l.moneda} className="flex flex-wrap items-center gap-2">
+                    <p className={`${TIPO.l} ${TEXTO.t1} tabular-nums`}>
+                      {l.moneda === 'EUR' ? 'En euros' : 'En dólares'} · {l.n} {l.n === 1 ? 'persona' : 'personas'} · {enSuMoneda(l.total, l.moneda)}
+                    </p>
+                    <span className="ml-auto inline-flex gap-1.5">
+                      <button type="button" disabled={parado} onClick={() => void bajar('csv', l.moneda)} className={`${BOTON.base} ${BOTON.alto} ${BOTON.secundario}`}>
+                        <Download className="h-[14px] w-[14px]" />
+                        {bajando === `${l.moneda}-csv` ? 'Generando…' : 'CSV'}
+                      </button>
+                      <button type="button" disabled={parado} onClick={() => void bajar('xlsx', l.moneda)} className={`${BOTON.base} ${BOTON.alto} ${BOTON.primario}`}>
+                        <Download className="h-[14px] w-[14px]" />
+                        {bajando === `${l.moneda}-xlsx` ? 'Generando…' : `Excel en ${l.moneda}`}
+                      </button>
+                    </span>
+                  </div>
+                )
+              })}
+              <p className={`${TIPO.s} ${TEXTO.t3}`}>Cada Excel se sube desde su cartera de Payset ({lotes.length > 1 ? 'la de dólares y la de euros' : 'la de dólares'}), que tiene que tener al menos esto (más sus comisiones).</p>
             </div>
           </div>
         </div>

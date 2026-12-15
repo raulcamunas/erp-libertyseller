@@ -4,15 +4,19 @@ import { getUserProfile } from '@/lib/supabase/get-user-profile'
 import { createServiceClient } from '@/lib/supabase/service'
 import type { DatosDePago } from '@/lib/empleados/datos-de-pago'
 import { cuentaResumida } from '@/lib/empleados/datos-de-pago'
-import { csvDePayset, filaDePayset, hojasDePayset, MAX_CONCEPTO, PROPOSITOS, type FilaPayset } from '@/lib/empleados/payset'
+import { csvDePayset, filaDePayset, hojasDePayset, MAX_CONCEPTO, MONEDAS, PROPOSITOS, type FilaPayset } from '@/lib/empleados/payset'
+import type { MonedaDePago } from '@/lib/empleados/datos-de-pago'
 
 /**
  * EL FICHERO DE PAGO MASIVO DE PAYSET. SOLO ADMINISTRADORES (lleva las cuentas enteras: como «Datos de pago», ni los socios).
  *
- *   POST { periodo, concepto, proposito, personas: [{ employeeId, importe }], formato: 'vista' }
- *        → de cada persona, cómo saldría en Payset (la cuenta solo con sus 4 últimas cifras), lo deducido (avisos) y lo que la deja fuera (problemas)
- *   POST { …, formato: 'xlsx' | 'csv' }
- *        → el fichero para subir en Payset, solo con las personas sin problemas
+ *   POST { periodo, concepto, proposito, cambio, personas: [{ employeeId, importe }], formato: 'vista' }
+ *        → de cada persona, cómo saldría en Payset (la cuenta solo con sus 4 últimas cifras), en qué moneda (USD si su cuenta es de EE. UU., EUR si es
+ *          europea), lo deducido (avisos) y lo que la deja fuera (problemas)
+ *   POST { …, formato: 'xlsx' | 'csv', moneda: 'USD' | 'EUR' }
+ *        → el fichero de esa cartera para subir en Payset, solo con las personas sin problemas que cobran en esa moneda
+ *
+ * «cambio»: euros por cada dólar (el del ERP, se puede tocar en la pantalla). Los importes llegan en dólares; a las cuentas en euros se les pasan.
  *
  * Los importes los manda la pantalla (son los mismos «A pagar» en dólares que se ven en Pagos a empleados). El ERP no paga nada: solo prepara el fichero.
  */
@@ -24,6 +28,8 @@ interface Peticion {
   periodo?: unknown
   concepto?: unknown
   proposito?: unknown
+  cambio?: unknown
+  moneda?: unknown
   personas?: unknown
   formato?: unknown
 }
@@ -38,6 +44,10 @@ export async function POST(request: NextRequest) {
   const formato = c.formato === 'xlsx' || c.formato === 'csv' ? c.formato : 'vista'
   const concepto = typeof c.concepto === 'string' ? c.concepto.slice(0, MAX_CONCEPTO * 2) : ''
   const proposito = typeof c.proposito === 'string' ? c.proposito : ''
+  const moneda: MonedaDePago = MONEDAS.includes(c.moneda as MonedaDePago) ? (c.moneda as MonedaDePago) : 'USD'
+  const cambio = Number(c.cambio)
+  // Un cambio de dólares a euros con sentido (hoy ronda 0,85–0,95): uno mal escrito no puede convertir 360 $ en 3.200 €
+  if (formato !== 'vista' && moneda === 'EUR' && !(cambio >= 0.5 && cambio <= 1.5)) return NextResponse.json({ error: 'El cambio a euros no cuadra: tiene que ser los euros por cada dólar (p. ej. 0,8889)' }, { status: 400 })
   if (!periodo) return NextResponse.json({ error: 'Falta el mes' }, { status: 400 })
   if (!PROPOSITOS.includes(proposito)) return NextResponse.json({ error: 'Ese propósito no está en la lista de Payset' }, { status: 400 })
   if (!Array.isArray(c.personas) || c.personas.length === 0 || c.personas.length > 100) return NextResponse.json({ error: 'No hay nadie a quien pagar' }, { status: 400 })
@@ -65,7 +75,7 @@ export async function POST(request: NextRequest) {
 
   const revisadas = personas.map((p) => {
     const d = datos.get(p.employeeId) ?? null
-    const r = filaDePayset({ nombre: nombre.get(p.employeeId) ?? '', importe: p.importe, datos: d }, { concepto, proposito })
+    const r = filaDePayset({ nombre: nombre.get(p.employeeId) ?? '', importe: p.importe, datos: d }, { concepto, proposito, cambio: cambio > 0 ? cambio : undefined })
     return { ...p, nombre: nombre.get(p.employeeId) ?? '—', datos: d, ...r }
   })
 
@@ -75,6 +85,7 @@ export async function POST(request: NextRequest) {
         employeeId: r.employeeId,
         nombre: r.nombre,
         importe: r.importe,
+        moneda: r.moneda,
         // Lo que se ve en la pantalla: nunca la cuenta entera
         payset: r.fila
           ? {
@@ -93,12 +104,12 @@ export async function POST(request: NextRequest) {
     })
   }
 
-  const filas = revisadas.map((r) => r.fila).filter((f): f is FilaPayset => f !== null)
-  if (filas.length === 0) return NextResponse.json({ error: 'Nadie está listo para Payset: revisa lo que falta en cada persona' }, { status: 422 })
+  const filas = revisadas.filter((r) => r.moneda === moneda).map((r) => r.fila).filter((f): f is FilaPayset => f !== null)
+  if (filas.length === 0) return NextResponse.json({ error: `Nadie está listo para el fichero en ${moneda}: revisa lo que falta en cada persona` }, { status: 422 })
   // Rastro sin datos bancarios: quién bajó el fichero, de qué mes y de cuántas personas
-  console.info('Empleados · fichero de Payset', { por: yo.id, periodo, formato, personas: filas.length })
+  console.info('Empleados · fichero de Payset', { por: yo.id, periodo, formato, moneda, personas: filas.length, cambio: moneda === 'EUR' ? cambio : null })
 
-  const nombreFichero = `payset-pagos-${periodo}`
+  const nombreFichero = `payset-pagos-${periodo}-${moneda.toLowerCase()}`
   if (formato === 'csv') {
     return new NextResponse(csvDePayset(filas), {
       headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${nombreFichero}.csv"`, 'Cache-Control': 'no-store' },

@@ -8,6 +8,14 @@
 export const TIPOS_DE_CUENTA = ['us', 'mx', 'co', 'iban', 'otro'] as const
 export type TipoDeCuenta = (typeof TIPOS_DE_CUENTA)[number]
 
+/**
+ * Lo que se puede elegir al dar los datos (Raúl, 15 dic 2026): una cuenta de EE. UU. —con su routing number, para que Payset pague por ACH y no por
+ * SWIFT, que en Wise cuesta 6,11 US$ por cobro— o una europea con IBAN. México, Colombia y «otro país» siguen en TIPOS_DE_CUENTA solo para leer lo
+ * que se guardó antes.
+ */
+export const TIPOS_QUE_SE_PIDEN = ['us', 'iban'] as const satisfies readonly TipoDeCuenta[]
+export const tipoQueSePide = (t: string): boolean => (TIPOS_QUE_SE_PIDEN as readonly string[]).includes(t)
+
 export const NOMBRE_DEL_TIPO: Record<TipoDeCuenta, string> = {
   us: 'Estados Unidos',
   mx: 'México',
@@ -25,6 +33,23 @@ export const MONEDA_DE_PAGO = 'USD'
 /** ¿Es una cuenta en la que podemos pagar? (las de antes del 15 dic pueden tener otra moneda: hay que volver a pedírselas) */
 export const cuentaEnDolares = (d: Pick<DatosDePago, 'moneda'>) => String(d.moneda ?? '').trim().toUpperCase() === MONEDA_DE_PAGO
 
+/**
+ * En qué moneda se le paga a cada cuenta (Raúl, 15 dic 2026): a las de EE. UU. en dólares, desde la cartera en USD de Payset; a las europeas (IBAN)
+ * en euros, desde la cartera en EUR, con el salario pasado a euros al cambio del día. Las de México, Colombia y «otro país» (de antes) en dólares.
+ */
+export type MonedaDePago = 'USD' | 'EUR'
+export const monedaDeLaCuenta = (tipo: TipoDeCuenta | string): MonedaDePago => (tipo === 'iban' ? 'EUR' : 'USD')
+export const NOMBRE_DE_LA_MONEDA: Record<MonedaDePago, string> = { USD: 'dólares (USD)', EUR: 'euros (EUR)' }
+/** ¿La cuenta está en la moneda en la que le pagamos? */
+export const cuentaEnSuMoneda = (d: Pick<DatosDePago, 'moneda' | 'tipo'>) => String(d.moneda ?? '').trim().toUpperCase() === monedaDeLaCuenta(d.tipo)
+
+/** Por qué hay que volver a pedirle los datos a alguien (null si su cuenta vale para pagar) */
+export function motivoParaPedirDeNuevo(d: Pick<DatosDePago, 'moneda' | 'tipo'>): string | null {
+  if (!cuentaEnSuMoneda(d)) return `en ${String(d.moneda || 'otra moneda').toUpperCase()}, no en ${monedaDeLaCuenta(d.tipo)}`
+  if (!tipoQueSePide(d.tipo)) return `dada como cuenta de ${NOMBRE_DEL_TIPO[d.tipo] ?? d.tipo}, sin routing number`
+  return null
+}
+
 export interface DatosDePago {
   tipo: TipoDeCuenta
   titular: string
@@ -40,6 +65,9 @@ export interface DatosDePago {
   /** Siempre USD desde el 15 dic 2026 (las anteriores pueden tener COP, MXN…) */
   moneda: string
   /** La persona marcó «Mi cuenta recibe dólares (USD)» al enviar */
+  /** La persona confirmó que la cuenta está en la moneda en la que le pagamos (USD o EUR) */
+  confirmaMoneda?: boolean
+  /** Lo mismo, de antes de que hubiera cuentas en euros */
   confirmaUsd?: boolean
   swift?: string
   // Según el tipo
@@ -89,7 +117,7 @@ export const swiftValido = (s: string) => /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.
 export function validarDatos(entrada: Record<string, unknown>): { ok: true; datos: DatosDePago } | { ok: false; errores: Record<string, string> } {
   const e: Record<string, string> = {}
   const tipo = String(entrada.tipo ?? '') as TipoDeCuenta
-  if (!TIPOS_DE_CUENTA.includes(tipo)) e.tipo = 'Elige el país de tu cuenta'
+  if (!tipoQueSePide(tipo)) e.tipo = 'Elige Estados Unidos o Europa (IBAN)'
 
   const d: DatosDePago = {
     tipo,
@@ -101,26 +129,29 @@ export function validarDatos(entrada: Record<string, unknown>): { ok: true; dato
     pais: texto(entrada.pais, 60),
     banco: texto(entrada.banco),
     paisBanco: texto(entrada.paisBanco, 60),
-    moneda: MONEDA_DE_PAGO,
+    moneda: monedaDeLaCuenta(tipo),
   }
   if (d.titular.length < 4 || !d.titular.includes(' ')) e.titular = 'Pon nombre y apellidos, como en el banco'
   if (d.calle.length < 4) e.calle = 'Falta la calle y el número'
   if (d.ciudad.length < 2) e.ciudad = 'Falta la ciudad'
   if (d.codigoPostal.length < 3) e.codigoPostal = 'Falta el código postal'
   if (d.pais.length < 2) e.pais = 'Falta el país'
-  if (tipo === 'us' && d.estado.length < 2) e.estado = 'En EE. UU. hace falta el estado'
+  // El estado solo si vive en EE. UU. (con una cuenta de Wise de EE. UU. se puede vivir en Colombia)
+  if (/^(estados unidos|ee\.? ?uu\.?|usa|us|united states)$/i.test(d.pais.trim()) && d.estado.length < 2) e.estado = 'En EE. UU. hace falta el estado'
   if (d.banco.length < 2) e.banco = 'Falta el nombre del banco'
   if (d.paisBanco.length < 2) e.paisBanco = 'Falta el país del banco'
   const moneda = texto(entrada.moneda, 10).toUpperCase()
-  if (moneda && moneda !== MONEDA_DE_PAGO) e.moneda = 'Te pagamos en dólares: la cuenta tiene que ser en USD'
-  if (entrada.confirmaUsd === true || entrada.confirmaUsd === 'si') d.confirmaUsd = true
-  else e.confirmaUsd = 'Confirma que tu cuenta recibe dólares (USD). Si es en pesos u otra moneda, no nos sirve.'
+  const suya = monedaDeLaCuenta(tipo)
+  if (moneda && moneda !== suya) e.moneda = `A esta cuenta te pagamos en ${NOMBRE_DE_LA_MONEDA[suya]}: la cuenta tiene que ser en ${suya}`
+  const si = (x: unknown) => x === true || x === 'si'
+  if (si(entrada.confirmaMoneda) || si(entrada.confirmaUsd)) d.confirmaMoneda = true
+  else e.confirmaMoneda = `Confirma que tu cuenta recibe ${NOMBRE_DE_LA_MONEDA[suya]}. Si es en otra moneda, no nos sirve.`
 
   const swift = soloDigitos(entrada.swift).toUpperCase()
   if (swift) {
     if (swiftValido(swift)) d.swift = swift
     else e.swift = 'El SWIFT/BIC tiene 8 u 11 letras y números (p. ej. BOFAUS3N)'
-  }
+  } else if (tipoQueSePide(tipo)) e.swift = 'Falta el SWIFT/BIC: tu banco te lo da junto a los datos de la cuenta'
 
   if (tipo === 'us') {
     d.numeroRuta = soloDigitos(entrada.numeroRuta)

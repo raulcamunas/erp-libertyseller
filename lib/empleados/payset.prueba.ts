@@ -72,8 +72,20 @@ ok('dirección partida y ciudad sin acento', r1.fila?.['Beneficiary street'] ===
 ok('dirección del banco conocida', r1.fila?.['Bank address'] === 'Carrera 48 26-85 Medellin')
 ok('sin código de banco fuera de EE. UU.', r1.fila?.['Bank code'] === '')
 
-const wise = filaDePayset({ nombre: 'Alejandro', importe: 735, datos: { ...co, banco: 'Wise', swift: 'TRWIUS35', moneda: 'USD' } }, o)
-ok('cuenta de Wise de EE. UU. aunque viva en Colombia: el banco es de United States', wise.fila?.['Bank country'] === 'United States' && wise.fila?.['Beneficiary state'] === 'Not USA' && wise.avisos.some((a) => a.includes('por su SWIFT')), JSON.stringify(wise))
+const wiseSinRuta = filaDePayset({ nombre: 'Alejandro', importe: 735, datos: { ...co, banco: 'Wise', swift: 'TRWIUS35', moneda: 'USD' } }, o)
+ok('Wise de EE. UU. sin routing number: fuera (si no, va por SWIFT y Wise cobra 6,11)', wiseSinRuta.fila === null && wiseSinRuta.problemas.some((p) => p.includes('routing')), JSON.stringify(wiseSinRuta))
+const wise = filaDePayset({ nombre: 'Alejandro', importe: 735, datos: { ...co, tipo: 'us', banco: 'Wise', swift: 'TRWIUS35', moneda: 'USD', numeroRuta: '026009593' } }, o)
+ok('cuenta de Wise de EE. UU. aunque viva en Colombia: el banco es de United States', wise.fila?.['Bank country'] === 'United States' && wise.fila?.['Bank code'] === '026009593' && wise.fila?.['Beneficiary state'] === 'Not USA', JSON.stringify(wise))
+
+console.log('\n=== cuentas en euros ===')
+const ibanEur: DatosDePago = { ...co, tipo: 'iban', iban: 'ES9121000418450200051332', numeroCuenta: undefined, swift: 'CAIXESBBXXX', banco: 'CaixaBank', paisBanco: 'España', pais: 'España', calle: 'Calle Mayor 1', ciudad: 'Madrid', codigoPostal: '28013', moneda: 'EUR' }
+const enEuros = filaDePayset({ nombre: 'X', importe: 360, datos: ibanEur }, { ...o, cambio: 0.8889 })
+ok('IBAN en euros: va en el fichero de EUR con el importe pasado al cambio', enEuros.moneda === 'EUR' && enEuros.fila?.Currency === 'EUR' && enEuros.fila?.Amount === '320.00' && enEuros.importePagado === 320, JSON.stringify(enEuros))
+const sinCambio = filaDePayset({ nombre: 'X', importe: 360, datos: ibanEur }, o)
+ok('en euros sin cambio: fuera', sinCambio.fila === null && sinCambio.problemas.some((p) => p.includes('cambio')))
+const ibanEnDolares = filaDePayset({ nombre: 'X', importe: 360, datos: { ...ibanEur, moneda: 'USD' } }, { ...o, cambio: 0.8889 })
+ok('IBAN guardado en dólares: fuera, hay que pedirla en euros', ibanEnDolares.fila === null && ibanEnDolares.problemas.some((p) => p.includes('euros')))
+ok('una cuenta de EE. UU. va en dólares aunque haya cambio', filaDePayset({ nombre: 'Patricia', importe: 450, datos: { ...co, tipo: 'us', banco: 'Wise', swift: 'TRWIUS35', moneda: 'USD', numeroRuta: '026009593' } }, { ...o, cambio: 0.9 }).fila?.Amount === '450.00')
 
 const us: DatosDePago = { ...co, tipo: 'us', titular: 'Patricia Ann Smith Jones', calle: '100 Main Street Apt 4', ciudad: 'Charlotte', estado: 'Carolina del Norte / NC', codigoPostal: '28202', pais: 'Estados Unidos', banco: 'Bank of America', paisBanco: 'Estados Unidos', moneda: 'USD', swift: 'BOFAUS3N', numeroRuta: '026009593', numeroCuenta: '12345678', documento: undefined, tipoCuentaBancaria: 'corriente' }
 const r2 = filaDePayset({ nombre: 'Patricia', importe: 450, datos: us }, o)
@@ -90,7 +102,7 @@ const cero = filaDePayset({ nombre: 'X', importe: 0, datos: co }, o)
 ok('nada que cobrar: no entra', cero.fila === null)
 const malProposito = filaDePayset({ nombre: 'X', importe: 10, datos: co }, { concepto: 'Pago', proposito: 'Lo que sea' })
 ok('propósito que no está en la lista: no entra', malProposito.fila === null)
-const iban = filaDePayset({ nombre: 'X', importe: 10, datos: { ...co, tipo: 'iban', iban: 'ES9121000418450200051332', numeroCuenta: undefined, swift: 'CAIXESBBXXX', banco: 'CaixaBank', paisBanco: 'España', pais: 'España', calle: 'Calle Mayor 1', ciudad: 'Madrid', codigoPostal: '28013' } }, o)
+const iban = filaDePayset({ nombre: 'X', importe: 10, datos: { ...co, tipo: 'iban', iban: 'ES9121000418450200051332', numeroCuenta: undefined, swift: 'CAIXESBBXXX', banco: 'CaixaBank', paisBanco: 'España', pais: 'España', calle: 'Calle Mayor 1', ciudad: 'Madrid', codigoPostal: '28013', moneda: 'EUR' } }, { ...o, cambio: 0.9 })
 ok('IBAN español', iban.fila?.['IBAN/Account number'] === 'ES9121000418450200051332' && iban.fila?.['Bank country'] === 'Spain' && iban.fila?.['Bank address'] === 'Spain', JSON.stringify(iban))
 
 console.log('\n=== los ficheros ===')

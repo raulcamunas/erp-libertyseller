@@ -441,7 +441,7 @@ export function EmployeesBoard({
 
         <div className="flex flex-wrap items-center gap-2">
           <DatosDePagoEquipo />
-          <PagoPayset period={period} personas={personasPayset} />
+          <PagoPayset period={period} personas={personasPayset} cambio={usdEur} />
           <button
             type="button"
             onClick={() => setVacationsOpen(true)}

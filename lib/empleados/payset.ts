@@ -9,7 +9,7 @@
  * PURO: lo usan la ruta (que es la única que ve las cuentas enteras) y las pruebas.
  */
 
-import { cuentaEnDolares, type DatosDePago } from './datos-de-pago'
+import { cuentaEnSuMoneda, monedaDeLaCuenta, rutaValida, type DatosDePago, type MonedaDePago } from './datos-de-pago'
 import { ESTADOS, PAISES_DEL_BANCO, PAISES_DEL_BENEFICIARIO, PROPOSITOS } from './payset-listas'
 
 export { PROPOSITOS } from './payset-listas'
@@ -41,8 +41,11 @@ export const COLUMNAS = [
 export type Columna = (typeof COLUMNAS)[number]
 export type FilaPayset = Record<Columna, string>
 
-/** Se paga desde la cartera en dólares: Payset exige que la moneda sea la de la cartera de la que sale el lote */
-export const MONEDA = 'USD'
+/**
+ * Un fichero por cartera: Payset exige que todo el lote vaya en la moneda de la cartera de la que sale. Las cuentas de EE. UU. van en el de dólares y
+ * las europeas (IBAN) en el de euros, con su salario pasado a euros (Raúl, 15 dic 2026: «cada 15, 2 Excel, uno en USD y otro en EUR»).
+ */
+export const MONEDAS: readonly MonedaDePago[] = ['USD', 'EUR']
 export const PROPOSITO_POR_DEFECTO = 'Salary'
 export const MAX_CONCEPTO = 18
 
@@ -236,7 +239,7 @@ const SEDE_DEL_BANCO: Record<string, string> = {
 export interface EntradaDePago {
   /** El nombre en el ERP (para los avisos) */
   nombre: string
-  /** Lo que toca pagar, en dólares */
+  /** Lo que toca pagar, en dólares (a las cuentas en euros se les pasa con «cambio») */
   importe: number
   datos: DatosDePago | null
 }
@@ -244,6 +247,8 @@ export interface EntradaDePago {
 export interface OpcionesDePago {
   concepto: string
   proposito: string
+  /** Euros por cada dólar, para pagar en euros a las cuentas europeas (el del ERP: 360 $ × 0,8889 = 320 €) */
+  cambio?: number
 }
 
 export interface FilaRevisada {
@@ -253,6 +258,10 @@ export interface FilaRevisada {
   problemas: string[]
   /** Lo que se ha deducido o adaptado y conviene mirar (el SWIFT sacado del banco, la dirección del banco que no tenemos…) */
   avisos: string[]
+  /** En qué fichero va: el de la cartera en dólares o el de la cartera en euros */
+  moneda: MonedaDePago
+  /** Lo que le llega, en su moneda (en euros, ya pasado al cambio) */
+  importePagado: number
 }
 
 const dinero = (n: number) => (Math.round(n * 100) / 100).toFixed(2)
@@ -261,11 +270,16 @@ export function filaDePayset(e: EntradaDePago, o: OpcionesDePago): FilaRevisada 
   const problemas: string[] = []
   const avisos: string[] = []
   const d = e.datos
+  const moneda = d ? monedaDeLaCuenta(d.tipo) : 'USD'
+  const cambio = Number(o.cambio)
+  const importePagado = Math.round((moneda === 'EUR' ? e.importe * (cambio > 0 ? cambio : 0) : e.importe) * 100) / 100
   if (!(e.importe > 0)) problemas.push('No tiene nada que cobrar este mes')
-  if (!d) return { fila: null, problemas: [...problemas, 'No ha enviado sus datos de pago (pídeselos desde «Datos de pago»)'], avisos }
+  if (!d) return { fila: null, problemas: [...problemas, 'No ha enviado sus datos de pago (pídeselos desde «Datos de pago»)'], avisos, moneda, importePagado }
+  if (moneda === 'EUR' && !(cambio > 0)) problemas.push('Falta el cambio de dólares a euros')
 
   // Pagamos en dólares: una cuenta en pesos (o cualquier otra moneda) no entra hasta que la persona dé una en USD
-  if (!cuentaEnDolares(d)) problemas.push(`Su cuenta es en ${String(d.moneda || 'otra moneda').toUpperCase()} y pagamos en USD: pídele una cuenta en dólares desde «Datos de pago»`)
+  if (!cuentaEnSuMoneda(d))
+    problemas.push(`Su cuenta es en ${String(d.moneda || 'otra moneda').toUpperCase()} y le pagamos en ${moneda}: pídele una cuenta en ${moneda === 'EUR' ? 'euros' : 'dólares'} desde «Datos de pago»`)
 
   // Titular
   const nombre = partirNombre(d.titular)
@@ -296,6 +310,8 @@ export function filaDePayset(e: EntradaDePago, o: OpcionesDePago): FilaRevisada 
   const direccionBanco = sede ?? limpiar(paisBanco ?? d.paisBanco, DIRECCION, 60)
   if (!sede && paisBanco) avisos.push('No tenemos la dirección del banco: va solo el país')
   const codigoBanco = paisBanco === 'United States' ? String(d.numeroRuta ?? '').replace(/\D/g, '') : ''
+  // Sin el routing number, Payset paga a un banco de EE. UU. por SWIFT, y Wise le quita 6,11 $ a la persona (15 dic 2026: les pasó a Alejandro y Daniela)
+  if (paisBanco === 'United States' && !rutaValida(codigoBanco)) problemas.push('Le falta el routing number (ACH): sin él Payset paga por SWIFT y Wise le quita 6,11 $. Pídele los datos de nuevo')
 
   // Dirección de la persona
   const pais = paisDePayset(d.pais, PAISES_DEL_BENEFICIARIO)
@@ -322,15 +338,15 @@ export function filaDePayset(e: EntradaDePago, o: OpcionesDePago): FilaRevisada 
   const proposito = PROPOSITOS.includes(o.proposito) ? o.proposito : null
   if (!proposito) problemas.push('Propósito del pago no válido')
 
-  if (problemas.length || !nombre) return { fila: null, problemas, avisos }
+  if (problemas.length || !nombre) return { fila: null, problemas, avisos, moneda, importePagado }
   return {
     fila: {
       'First name': nombre.nombre,
       'Last name': nombre.apellidos,
       'Company name': '',
       'Beneficiary type': 'Individual',
-      Amount: dinero(e.importe),
-      Currency: MONEDA,
+      Amount: dinero(importePagado),
+      Currency: moneda,
       'IBAN/Account number': cuenta,
       'BIC/SWIFT': swift,
       'Bank code': codigoBanco,
@@ -350,6 +366,8 @@ export function filaDePayset(e: EntradaDePago, o: OpcionesDePago): FilaRevisada 
     },
     problemas,
     avisos,
+    moneda,
+    importePagado,
   }
 }
 

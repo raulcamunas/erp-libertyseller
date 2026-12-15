@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { CheckCircle2, Lock, TriangleAlert } from 'lucide-react'
 import { Cabecera } from '@/components/encaje/Cabecera'
 import { FUENTE_CUERPO, FUENTE_TITULO } from '@/components/encaje/marca'
-import { MONEDA_DE_PAGO, NOMBRE_DEL_TIPO, TIPOS_DE_CUENTA, validarDatos, type TipoDeCuenta } from '@/lib/empleados/datos-de-pago'
+import { MONEDA_DE_PAGO, NOMBRE_DE_LA_MONEDA, NOMBRE_DEL_TIPO, TIPOS_QUE_SE_PIDEN, monedaDeLaCuenta, validarDatos, type TipoDeCuenta } from '@/lib/empleados/datos-de-pago'
 
 /**
  * EL FORMULARIO QUE RELLENA EL EMPLEADO. Se adapta al país de la cuenta y comprueba al enviar lo mismo que el servidor (los dígitos de control de la
@@ -26,8 +26,11 @@ export function FormularioDatosDePago({ token, nombre }: { token: string; nombre
     setV((x) => ({ ...x, [k]: valor }))
     if (errores[k]) setErrores((e) => ({ ...e, [k]: '' }))
   }
+  // La moneda va con el tipo (EE. UU. en dólares, IBAN en euros): al cambiar de tipo hay que volver a confirmarla. El país de la persona no se rellena
+  // solo: con una cuenta de Wise de EE. UU. se puede vivir en Colombia
   const elegirTipo = (t: TipoDeCuenta) =>
-    setV((x) => ({ ...x, tipo: t, paisBanco: x.paisBanco || PAIS_POR_TIPO[t], pais: x.pais || PAIS_POR_TIPO[t] }))
+    setV((x) => ({ ...x, tipo: t, moneda: monedaDeLaCuenta(t), confirmaMoneda: x.tipo === t ? x.confirmaMoneda : '', paisBanco: !x.paisBanco || x.paisBanco === PAIS_POR_TIPO[x.tipo as TipoDeCuenta] ? PAIS_POR_TIPO[t] : x.paisBanco }))
+  const moneda = monedaDeLaCuenta(tipo)
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault()
@@ -116,7 +119,8 @@ export function FormularioDatosDePago({ token, nombre }: { token: string; nombre
         </div>
 
         <Bloque titulo="¿De qué país es tu cuenta bancaria?">
-          {elegir('tipo', '', TIPOS_DE_CUENTA.map((t) => [t, NOMBRE_DEL_TIPO[t]]), (t) => elegirTipo(t as TipoDeCuenta))}
+          {elegir('tipo', '', TIPOS_QUE_SE_PIDEN.map((t) => [t, NOMBRE_DEL_TIPO[t]]), (t) => elegirTipo(t as TipoDeCuenta))}
+          <p className="mt-3 text-[13px] leading-snug text-[#5E5852]">¿Cobras en Wise? Elige Estados Unidos y pon los datos de tu cuenta en dólares (USD) de Wise, con su routing number.</p>
         </Bloque>
 
         {tipo && (
@@ -126,7 +130,11 @@ export function FormularioDatosDePago({ token, nombre }: { token: string; nombre
               {campo('banco', 'Nombre del banco')}
               {tipo === 'us' && (
                 <>
-                  {campo('numeroRuta', 'Número de ruta (routing / ABA)', { inputMode: 'numeric', placeholder: '9 dígitos' })}
+                  {campo('numeroRuta', 'Número de ruta (routing / ABA)', {
+                    inputMode: 'numeric',
+                    placeholder: '9 dígitos',
+                    ayuda: 'El de ACH. En Wise: tu cuenta en USD → «Datos de la cuenta» → «Routing number»',
+                  })}
                   {campo('numeroCuenta', 'Número de cuenta', { inputMode: 'numeric' })}
                   {elegir('tipoCuentaBancaria', 'Tipo de cuenta', [['corriente', 'Corriente (checking)'], ['ahorros', 'Ahorros (savings)']])}
                 </>
@@ -141,22 +149,31 @@ export function FormularioDatosDePago({ token, nombre }: { token: string; nombre
               )}
               {tipo === 'iban' && campo('iban', 'IBAN', { placeholder: 'ES00 0000 0000 0000 0000 0000' })}
               {tipo === 'otro' && campo('numeroCuenta', 'Número de cuenta')}
-              {campo('swift', tipo === 'otro' ? 'Código SWIFT / BIC del banco' : 'Código SWIFT / BIC (si lo sabes)', { placeholder: 'p. ej. BOFAUS3N' })}
+              {campo('swift', 'Código SWIFT / BIC', {
+                placeholder: tipo === 'iban' ? 'p. ej. CAIXESBBXXX' : 'p. ej. BOFAUS3N',
+                ayuda: tipo === 'iban' ? 'Viene junto al IBAN en los datos de tu cuenta' : 'En Wise: tu cuenta en USD → «Datos de la cuenta» → «SWIFT/BIC»',
+              })}
               {campo('paisBanco', 'País del banco')}
-              <div className={`rounded-2xl border px-4 py-3.5 ${errores.confirmaUsd ? 'border-[#C23B3B] bg-[#FBE3E0]' : 'border-[#F26212]/40 bg-[#FBEFE8]'}`}>
-                <p className="text-[14.5px] font-semibold text-[#141414]">Te pagamos en dólares (USD)</p>
-                <p className="mt-1 text-[13px] leading-snug text-[#5E5852]">La cuenta tiene que estar en dólares. Si tu cuenta es en pesos o en otra moneda, no nos sirve: necesitamos una cuenta en dólares.</p>
-                <label htmlFor="c-confirmaUsd" className="mt-3 flex cursor-pointer items-start gap-3">
+              <div className={`rounded-2xl border px-4 py-3.5 ${errores.confirmaMoneda || errores.moneda ? 'border-[#C23B3B] bg-[#FBE3E0]' : 'border-[#F26212]/40 bg-[#FBEFE8]'}`}>
+                <p className="text-[14.5px] font-semibold text-[#141414]">Te pagamos en {NOMBRE_DE_LA_MONEDA[moneda]}</p>
+                <p className="mt-1 text-[13px] leading-snug text-[#5E5852]">
+                  {moneda === 'EUR'
+                    ? 'La cuenta tiene que estar en euros. Si es en otra moneda, no nos sirve.'
+                    : 'La cuenta tiene que estar en dólares. Si tu cuenta es en pesos o en otra moneda, no nos sirve: necesitamos una cuenta en dólares.'}
+                </p>
+                <label htmlFor="c-confirmaMoneda" className="mt-3 flex cursor-pointer items-start gap-3">
                   <input
-                    id="c-confirmaUsd"
+                    id="c-confirmaMoneda"
                     type="checkbox"
-                    checked={v.confirmaUsd === 'si'}
-                    onChange={(e) => poner('confirmaUsd', e.target.checked ? 'si' : '')}
+                    checked={v.confirmaMoneda === 'si'}
+                    onChange={(e) => poner('confirmaMoneda', e.target.checked ? 'si' : '')}
                     className="mt-0.5 h-5 w-5 shrink-0 accent-[#F26212]"
                   />
-                  <span className="text-[14px] font-semibold leading-snug text-[#141414]">Confirmo que esta cuenta está en dólares (USD) y puede recibir transferencias en dólares</span>
+                  <span className="text-[14px] font-semibold leading-snug text-[#141414]">
+                    Confirmo que esta cuenta está en {NOMBRE_DE_LA_MONEDA[moneda]} y puede recibir transferencias en {moneda === 'EUR' ? 'euros' : 'dólares'}
+                  </span>
                 </label>
-                {(errores.confirmaUsd || errores.moneda) && <span className="mt-2 block text-[12.5px] text-[#C23B3B]">{errores.confirmaUsd || errores.moneda}</span>}
+                {(errores.confirmaMoneda || errores.moneda) && <span className="mt-2 block text-[12.5px] text-[#C23B3B]">{errores.confirmaMoneda || errores.moneda}</span>}
               </div>
             </Bloque>
 
@@ -164,7 +181,7 @@ export function FormularioDatosDePago({ token, nombre }: { token: string; nombre
               {campo('calle', 'Calle y número', { autoComplete: 'street-address' })}
               <div className="grid gap-4 sm:grid-cols-2">
                 {campo('ciudad', 'Ciudad', { autoComplete: 'address-level2' })}
-                {campo('estado', tipo === 'us' ? 'Estado' : 'Estado / provincia / departamento', { autoComplete: 'address-level1' })}
+                {campo('estado', 'Estado / provincia / departamento', { autoComplete: 'address-level1' })}
                 {campo('codigoPostal', 'Código postal', { autoComplete: 'postal-code' })}
                 {campo('pais', 'País', { autoComplete: 'country-name' })}
               </div>
