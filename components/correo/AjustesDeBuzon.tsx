@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertCircle, BellOff, BellRing, CheckCircle2, ExternalLink, Eye, KeyRound, PenLine, Plug, Settings2, ShieldCheck, Unplug, Users } from 'lucide-react'
+import { AlertCircle, BellOff, BellRing, CheckCircle2, ExternalLink, Eye, KeyRound, PenLine, Plug, Settings2, ShieldCheck, Trash2, Unplug, Users } from 'lucide-react'
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Avatar, Boton, Confirmacion, EstadoVacio, EsqueletoTexto, Insignia, PanelDePestana, PanelLateral, Pestanas, type Opcion } from '@/components/ui-ls'
@@ -176,6 +176,7 @@ export function AjustesDeBuzon({
   const [guardando, setGuardando] = useState<null | 'firma' | 'contrasena' | 'silencio'>(null)
   const [error, setError] = useState<string | null>(null)
   const [confirmaDesconectar, setConfirmaDesconectar] = useState(false)
+  const [confirmaEliminar, setConfirmaEliminar] = useState(false)
   const [accesos, setAccesos] = useState<AccesoRegistrado[] | null>(null)
   const [errorAccesos, setErrorAccesos] = useState<string | null>(null)
   // El silencio se pinta con lo último que contestó la ruta (por si el padre tarda en pasar el buzón nuevo)
@@ -236,6 +237,20 @@ export function AjustesDeBuzon({
     }
     toast.success('Buzón desconectado. Lo ya importado se queda.')
     onCambio(r.datos.buzones)
+  }
+
+  /** Eliminar del ERP (395, solo administradores): se va de las listas de todos y deja de leerse. Lo importado se guarda */
+  async function eliminar() {
+    setError(null)
+    const r = await enviarJson<{ buzones: BuzonVisible[] }>(`/api/correo/buzones/${buzon.id}`, 'POST', { accion: 'eliminar' })
+    if (!r.ok) {
+      setError(r.mensaje)
+      toast.error(r.mensaje)
+      throw new Error(r.mensaje)
+    }
+    toast.success(`${buzon.direccion} eliminado del ERP. Se puede recuperar en Equipo y permisos.`)
+    onCambio(r.datos.buzones)
+    onCerrar()
   }
 
   async function silenciar(eleccion: Duracion | 'quitar') {
@@ -395,6 +410,18 @@ export function AjustesDeBuzon({
               ) : (
                 !esMio && <EstadoVacio compacto icono={Unplug} titulo="Está desconectado" descripcion={`Solo ${dueno} puede volver a conectarlo con su contraseña.`} />
               )}
+
+              {esAdmin && (
+                <Seccion titulo="Eliminar del ERP" icono={Trash2}>
+                  <Nota>
+                    Para un buzón que ya no se usa. Desaparece del Correo para todo el equipo y deja de leerse. Lo ya importado se guarda (se puede
+                    recuperar en Equipo y permisos → Eliminados) y en Hostinger no se toca nada.
+                  </Nota>
+                  <Boton variante="peligro" icono={Trash2} onClick={() => setConfirmaEliminar(true)} className="w-full sm:w-auto">
+                    Eliminar este buzón del ERP
+                  </Boton>
+                </Seccion>
+              )}
             </>
           )}
 
@@ -515,6 +542,17 @@ export function AjustesDeBuzon({
         textoConfirmar="Sí, desconectar"
         tono="peligro"
         onConfirmar={desconectar}
+      />
+
+      <Confirmacion
+        abierto={confirmaEliminar}
+        onCambio={setConfirmaEliminar}
+        titulo="¿Eliminar este buzón del ERP?"
+        descripcion={`${buzon.direccion} desaparece del Correo para todo el equipo y deja de leerse. Sus correos ya importados se guardan por si hay que recuperarlo, y la cuenta de Hostinger no se toca.`}
+        palabra={null}
+        textoConfirmar="Sí, eliminar"
+        tono="peligro"
+        onConfirmar={eliminar}
       />
     </>
   )

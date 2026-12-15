@@ -5,14 +5,17 @@ import { createPortal } from 'react-dom'
 import { motion } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
-import { X, Settings2, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
+import { X, Settings2, ChevronLeft, ChevronRight, Loader2, Trash2, UserRound } from 'lucide-react'
 import {
   PayrollRate,
   PayrollPeriod,
   DEFAULT_HOURLY_RATE,
   DEFAULT_COMMISSION,
   DEFAULT_SEMI_COMMISSION,
+  formatDollars,
+  horasPropias,
 } from '@/lib/types/payroll'
+import type { CalendarPerson } from '@/lib/types/appointments'
 
 /**
  * LAS TARIFAS DEL AÑO, LOS DOCE MESES A LA VEZ
@@ -48,6 +51,8 @@ import {
 interface RateSettingsProps {
   period: PayrollPeriod
   rates: PayrollRate[]
+  /** El equipo de «Mis Horas», para elegir a quién se le pone un precio por hora propio */
+  team: CalendarPerson[]
   onClose: () => void
   onSaved: (rate: PayrollRate) => void
   onRemoved: (id: string) => void
@@ -249,6 +254,7 @@ function FilaMes({
 export function RateSettings({
   period,
   rates,
+  team,
   onClose,
   onSaved,
   onRemoved,
@@ -381,8 +387,156 @@ export function RateSettings({
           defecto. Una semi-cualificada no cobra hasta que su mes tenga precio. Para quitarle la tarifa a un
           mes, vacía sus tres casillas.
         </p>
+
+        <HorasPropias rates={rates} team={team} onSaved={onSaved} onRemoved={onRemoved} />
       </motion.div>
     </div>,
     document.body,
+  )
+}
+
+const FECHA_CORTA = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+const fechaCorta = (iso: string) => FECHA_CORTA.format(new Date(`${iso.slice(0, 10)}T12:00:00Z`))
+
+/** Hoy en España, 'yyyy-MM-dd' (la fecha por defecto de un precio nuevo) */
+function hoyEnEspana(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+}
+
+/**
+ * EL PRECIO POR HORA DE UNA PERSONA (migración 395). Para quien cobra la hora distinta al resto (Jhanna, desde el 15 dic 2026).
+ *
+ * Una fila de payroll_rates con su `user_id`: rige DESDE su fecha hasta que se le ponga otra (no es por mes, como las generales).
+ * Solo cambia la hora; las citas y las semi se pagan con la tarifa del mes, como a todo el equipo. Lo leen resolveRate() y, con
+ * él, «Mis Horas», Empleados y Tesorería. Cada persona ve solo la suya (RLS de la 395); los admins, todas.
+ */
+function HorasPropias({
+  rates,
+  team,
+  onSaved,
+  onRemoved,
+}: {
+  rates: PayrollRate[]
+  team: CalendarPerson[]
+  onSaved: (rate: PayrollRate) => void
+  onRemoved: (id: string) => void
+}) {
+  const supabase = createClient()
+  const filas = useMemo(() => horasPropias(rates), [rates])
+  const nombreDe = (id: string | null) => {
+    const p = team.find((t) => t.id === id)
+    return p?.full_name || p?.email || 'Persona sin nombre'
+  }
+  const [persona, setPersona] = useState('')
+  const [desde, setDesde] = useState(hoyEnEspana)
+  const [precio, setPrecio] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  const [quitando, setQuitando] = useState<string | null>(null)
+
+  async function guardar() {
+    const h = Number(precio.replace(',', '.'))
+    if (!persona) return toast.error('Elige a la persona')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(desde)) return toast.error('Pon desde qué día')
+    if (!precio.trim() || !Number.isFinite(h) || h < 0 || h > 1000) return toast.error('El precio por hora tiene que ser un número')
+    setGuardando(true)
+    try {
+      // Una persona y un día = una fila (índice único de la 083): si ya hay, se cambia esa
+      const existente = filas.find((f) => f.user_id === persona && f.period_start.slice(0, 10) === desde)
+      const { data, error } = existente
+        ? await supabase.from('payroll_rates').update({ hourly_rate: h }).eq('id', existente.id).select('*').single()
+        : await supabase
+            .from('payroll_rates')
+            // La cita y la semi de esta fila NO se usan nunca (salen de la general del mes): se dejan a 0 y vacía para que no engañen
+            .insert({ period_start: desde, user_id: persona, hourly_rate: h, commission_per_appointment: 0, commission_per_semi_qualified: null })
+            .select('*')
+            .single()
+      if (error) throw error
+      onSaved(data as PayrollRate)
+      toast.success(`${nombreDe(persona)} cobra ${formatDollars(h)}/h desde el ${fechaCorta(desde)}`)
+      setPrecio('')
+    } catch (err) {
+      console.error('Error guardando el precio por hora propio:', err)
+      toast.error('No se ha podido guardar')
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  async function quitar(fila: PayrollRate) {
+    setQuitando(fila.id)
+    const { error } = await supabase.from('payroll_rates').delete().eq('id', fila.id)
+    setQuitando(null)
+    if (error) return toast.error('No se ha podido quitar')
+    onRemoved(fila.id)
+    toast.success(`Quitado: ${nombreDe(fila.user_id)} vuelve a la hora de todos desde el ${fechaCorta(fila.period_start)}`)
+  }
+
+  return (
+    <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.02] p-3">
+      <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
+        <UserRound className="h-3.5 w-3.5 text-[#FF6600]" /> Precio por hora de una persona
+      </h3>
+      <p className="mb-2.5 mt-1 text-[11px] leading-relaxed text-white/40">
+        Para quien cobra la hora distinta al resto. Rige desde el día que pongas hasta que le pongas otro. Sus citas se pagan
+        igual que a todo el equipo.
+      </p>
+
+      {filas.length > 0 && (
+        <ul className="mb-2.5 space-y-1">
+          {filas.map((f) => (
+            <li key={f.id} className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[12.5px]">
+              <span className="min-w-0 flex-1 truncate text-white">{nombreDe(f.user_id)}</span>
+              <span className="shrink-0 text-white/45">desde el {fechaCorta(f.period_start)}</span>
+              <span className="w-[64px] shrink-0 text-right font-semibold tabular-nums text-white">{formatDollars(Number(f.hourly_rate))}/h</span>
+              <button
+                type="button"
+                onClick={() => void quitar(f)}
+                disabled={quitando === f.id}
+                aria-label={`Quitar el precio por hora de ${nombreDe(f.user_id)} desde el ${fechaCorta(f.period_start)}`}
+                className="flex shrink-0 items-center justify-center rounded p-1 text-white/35 transition-colors hover:text-red-300 disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              >
+                {quitando === f.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_140px_80px_auto]">
+        <select
+          value={persona}
+          onChange={(e) => setPersona(e.target.value)}
+          aria-label="Persona"
+          className={`${campo} col-span-2 cursor-pointer text-left sm:col-span-1`}
+        >
+          <option value="">Elige a la persona…</option>
+          {team.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.full_name || p.email}
+            </option>
+          ))}
+        </select>
+        <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} aria-label="Desde qué día" className={`${campo} text-left`} />
+        <input
+          value={precio}
+          onChange={(e) => setPrecio(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void guardar()
+          }}
+          inputMode="decimal"
+          placeholder="$/hora"
+          aria-label="Precio por hora"
+          className={campo}
+        />
+        <button
+          type="button"
+          onClick={() => void guardar()}
+          disabled={guardando}
+          className="col-span-2 flex items-center justify-center gap-1.5 rounded-lg bg-[#FF6600] px-3 py-1.5 text-[12.5px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60 sm:col-span-1 [@media(pointer:coarse)]:min-h-[44px]"
+        >
+          {guardando && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Guardar
+        </button>
+      </div>
+    </div>
   )
 }

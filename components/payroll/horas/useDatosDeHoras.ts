@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { fetchAll } from '@/lib/supabase/paginacion'
 import { ESTADOS_QUE_COBRAN, type ManualAppointment, type PayrollRate, type WorkHourEntry } from '@/lib/types/payroll'
 import { horasValidas } from '@/lib/payroll/horas'
-import type { QualifiedAppointment } from './tipos'
+import type { CitaParaContarConId, QualifiedAppointment } from './tipos'
 
 /** Mete o sustituye una fila por id */
 function ponerFila<T extends { id: string }>(prev: T[], fila: T): T[] {
@@ -25,25 +25,32 @@ export function useDatosDeHoras({
   initialRates,
   qualifiedAppointments,
   initialManual,
+  citasParaContar,
   currentUserId,
   isAdmin,
+  puedeVerEquipo,
 }: {
   initialHours: WorkHourEntry[]
   initialRates: PayrollRate[]
   qualifiedAppointments: QualifiedAppointment[]
   initialManual: ManualAppointment[]
+  /** Todas las citas (cualquier resultado) para el desglose: las propias, o las de todos si supervisa */
+  citasParaContar: CitaParaContarConId[]
   currentUserId: string
   isAdmin: boolean
+  /** Supervisa al equipo (admin o «equipo-comercial»): el desglose es de todos y se escuchan las citas de todos */
+  puedeVerEquipo: boolean
 }) {
   const supabase = useMemo(() => createClient(), [])
   const [hours, setHours] = useState<WorkHourEntry[]>(initialHours)
   const [rates, setRates] = useState<PayrollRate[]>(initialRates)
   const [appointments, setAppointments] = useState(qualifiedAppointments)
   const [manual, setManual] = useState<ManualAppointment[]>(initialManual)
+  const [citasTodas, setCitasTodas] = useState<CitaParaContarConId[]>(citasParaContar)
   const [saving, setSaving] = useState(false)
   // Los ids de las citas que hay en pantalla, para el aviso de borrado de abajo (sin volver a suscribirse en cada cambio)
   const idsDeCitas = useRef(new Set<string>())
-  idsDeCitas.current = new Set(appointments.map((a) => a.id))
+  idsDeCitas.current = new Set([...appointments.map((a) => a.id), ...citasTodas.map((c) => c.id)])
 
   useEffect(() => {
     /**
@@ -79,6 +86,16 @@ export function useDatosDeHoras({
           // Si falla, la lista se queda como estaba (igual que antes).
           console.error('No se pudieron releer las citas cualificadas:', error)
         }
+        // Y las de contar (el desglose), con el mismo alcance que en el servidor
+        try {
+          const todas = await fetchAll<CitaParaContarConId>((desde, hasta) => {
+            const q = supabase.from('appointments').select('id, comercial_id, status, start_time').eq('is_external', false)
+            return (puedeVerEquipo ? q : q.eq('comercial_id', currentUserId)).order('id', { ascending: true }).range(desde, hasta)
+          })
+          setCitasTodas(todas)
+        } catch (error) {
+          console.error('No se pudieron releer las citas para el desglose:', error)
+        }
       }, 2000)
     }
 
@@ -102,7 +119,8 @@ export function useDatosDeHoras({
       })
       .on(
         'postgres_changes',
-        isAdmin
+        // Quien supervisa cuenta las citas de todos: escucha las de todos (para el desglose del equipo)
+        isAdmin || puedeVerEquipo
           ? { event: '*', schema: 'public', table: 'appointments' }
           : { event: '*', schema: 'public', table: 'appointments', filter: `comercial_id=eq.${currentUserId}` },
         releerCitas,
@@ -113,7 +131,7 @@ export function useDatosDeHoras({
      * que con `comercial_id=eq.…` una cita borrada de la Agenda se quedaba sumando comisión hasta recargar. Se escuchan
      * todos los borrados, pero solo se relee si la borrada es una de las que hay en pantalla: el resto no cuesta nada.
      */
-    if (!isAdmin) {
+    if (!isAdmin && !puedeVerEquipo) {
       channel.on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'appointments' }, (payload) => {
         const id = (payload.old as { id?: string } | null)?.id
         if (id && idsDeCitas.current.has(id)) releerCitas()
@@ -125,7 +143,7 @@ export function useDatosDeHoras({
       if (espera) clearTimeout(espera)
       supabase.removeChannel(channel)
     }
-  }, [supabase, currentUserId, isAdmin])
+  }, [supabase, currentUserId, isAdmin, puedeVerEquipo])
 
   /**
    * Guarda (o borra) las horas de un día de una persona. Devuelve true si ha ido bien.
@@ -237,5 +255,5 @@ export function useDatosDeHoras({
   const tarifaGuardada = useCallback((r: PayrollRate) => setRates((prev) => ponerFila(prev, r)), [])
   const tarifaQuitada = useCallback((id: string) => setRates((prev) => prev.filter((r) => r.id !== id)), [])
 
-  return { hours, rates, appointments, manual, saving, saveDay, addManual, soltarImporteFijo, removeManual, tarifaGuardada, tarifaQuitada }
+  return { hours, rates, appointments, manual, citasTodas, saving, saveDay, addManual, soltarImporteFijo, removeManual, tarifaGuardada, tarifaQuitada }
 }

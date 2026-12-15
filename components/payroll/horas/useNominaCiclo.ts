@@ -92,9 +92,9 @@ export function useNominaCiclo({
       days.reduce((suma, d) => {
         const h = Number(hoursByDay.get(d)?.hours ?? 0)
         if (h === 0) return suma
-        return suma + h * resolveRate(rates, d).hourly
+        return suma + h * resolveRate(rates, d, selectedUserId).hourly
       }, 0),
-    [days, hoursByDay, rates]
+    [days, hoursByDay, rates, selectedUserId]
   )
 
   /**
@@ -151,7 +151,8 @@ export function useNominaCiclo({
   const tarifasDelCiclo = useMemo(() => {
     const meses = [...new Set(days.map((d) => d.slice(0, 7)))].sort()
     const vistas = meses.map((mes) => {
-      const r = resolveRate(rates, `${mes}-01`)
+      // El primer día del ciclo dentro de ese mes (no el día 1): un precio por hora propio que empieza el 15 tiene que salir en diciembre
+      const r = resolveRate(rates, days.find((d) => d.startsWith(mes)) ?? `${mes}-01`, selectedUserId)
       const semi = r.commissionSemi > 0 ? ` · ${formatDollars(r.commissionSemi)}/semi` : ''
       return { mes, texto: `${formatDollars(r.hourly)}/h · ${formatDollars(r.commission)}/cita${semi}` }
     })
@@ -160,7 +161,7 @@ export function useNominaCiclo({
       return vistas[0].texto
     }
     return vistas.map((v) => `${nombreCortoDeMes(v.mes)} ${v.texto}`).join('  ·  ')
-  }, [days, rates])
+  }, [days, rates, selectedUserId])
 
   /** «20 h × 15 $ · 20 h × 25 $» en vez de «40 h × 25 $». */
   const desgloseHoras = useMemo(() => {
@@ -168,14 +169,14 @@ export function useNominaCiclo({
     for (const d of days) {
       const h = Number(hoursByDay.get(d)?.hours ?? 0)
       if (h === 0) continue
-      const t = resolveRate(rates, d).hourly
+      const t = resolveRate(rates, d, selectedUserId).hourly
       porTarifa.set(t, (porTarifa.get(t) ?? 0) + h)
     }
     return [...porTarifa]
       .sort((a, b) => a[0] - b[0])
       .map(([tarifa, horas]) => `${horas.toLocaleString('es-ES')} h × ${formatDollars(tarifa)}`)
       .join(' · ')
-  }, [days, hoursByDay, rates])
+  }, [days, hoursByDay, rates, selectedUserId])
 
   /** LOS MESES DEL CICLO QUE NO TIENEN TARIFA PUESTA (y se están pagando a la de por defecto). */
   const mesesSinTarifa = useMemo(
@@ -215,10 +216,10 @@ export function useNominaCiclo({
     const visibles = days.filter((d) => d <= today)
     const base = visibles.length >= 2 ? visibles : days
     const horas = base.map((d) => Number(hoursByDay.get(d)?.hours ?? 0))
-    const sueldoDia = base.map((d) => Number(hoursByDay.get(d)?.hours ?? 0) * resolveRate(rates, d).hourly)
+    const sueldoDia = base.map((d) => Number(hoursByDay.get(d)?.hours ?? 0) * resolveRate(rates, d, selectedUserId).hourly)
     const comisionDia = base.map((d) => periodQualified.filter((a) => a.dia === d).reduce((s, a) => s + a.commission, 0))
     return { horas, sueldo: acumulado(sueldoDia), comisiones: acumulado(comisionDia) }
-  }, [days, today, hoursByDay, rates, periodQualified])
+  }, [days, today, hoursByDay, rates, periodQualified, selectedUserId])
 
   /** Lo que se llevaba en el ciclo anterior A ESTAS ALTURAS, con cycleCostForUser (el motor que paga). */
   const anterior = useMemo(() => {

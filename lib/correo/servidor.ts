@@ -18,6 +18,7 @@ import { leerPreferencias, sinLeerMios } from './preferencias-servidor'
 import { CAMPOS_DE_BUZON, cargarBuzon, leerDuenos, quienPide, registrarAcceso, type DuenoLeido } from './quien-servidor'
 import { esRebote } from './avisos'
 import { leerBuzon } from './sincronizar'
+import { FALTA_LA_395, sinEliminados } from './vivos'
 import type { AccesoRegistrado, AdjuntoDeMensaje, BuzonVisible, HiloAbierto, HiloDeLista, MensajeDeHilo, ResumenDeBuzon, VistaDeCorreo } from './tipos'
 
 /** Con «Ocultar silenciados» se quita lo silenciado, salvo los rebotes: un rebote no se silencia nunca (la misma regla que esRebote y que la lista del cliente) */
@@ -111,8 +112,12 @@ async function buzonesLegibles(service: Servicio, sesion: { userId: string; role
   const supervisa =
     quien.role === 'admin' || quien.tienePermisoEquipo || quien.tienePermisoCorreo || (quien.buzonesConcedidos?.size ?? 0) > 0 || (quien.buzonesAsignados?.size ?? 0) > 0
 
-  const consulta = service.from('correo_buzones').select(CAMPOS_DE_BUZON).order('direccion', { ascending: true })
-  const { data, error } = await (supervisa ? consulta : consulta.eq('user_id', sesion.userId))
+  // Sin los eliminados del ERP (395): no se leen, no se listan, no entran en «Mis correos»
+  const { data, error } = await sinEliminados<FilaDeBuzon>((filtrar) => {
+    let consulta = service.from('correo_buzones').select(CAMPOS_DE_BUZON).order('direccion', { ascending: true })
+    if (filtrar) consulta = consulta.is('eliminado_en', null)
+    return supervisa ? consulta : consulta.eq('user_id', sesion.userId)
+  })
   if (error) throw new Error('No se han podido leer los buzones.', { cause: error })
   const todos = (data ?? []) as FilaDeBuzon[]
   if (todos.length === 0) return { quien, legibles: [] }
@@ -983,6 +988,81 @@ export async function desconectarBuzon(service: Servicio, buzonId: string): Prom
   if (!borrada) return false
   await almacenSupabase(service).anotarBuzon(buzonId, { ultimo_error: null, fallos_seguidos: 0, credenciales_invalidas: false })
   return true
+}
+
+/* ------------------------------------------------------------------ */
+/* Eliminar un buzón del ERP y recuperarlo (395, ver vivos.ts)          */
+/* ------------------------------------------------------------------ */
+
+export type ResultadoDeEliminar = { ok: true } | { ok: false; estado: number; mensaje: string }
+
+/**
+ * Lo quita del ERP: primero la contraseña (deja de leerse, igual que «Desconectar») y luego la marca. Si la contraseña no se puede
+ * borrar, no se marca: un buzón escondido que siguiera leyéndose cada minuto sería peor. Lo importado se queda.
+ */
+export async function eliminarBuzon(service: Servicio, buzonId: string, porQuien: string): Promise<ResultadoDeEliminar> {
+  if (!(await desconectarBuzon(service, buzonId))) return { ok: false, estado: 500, mensaje: 'No se ha podido quitar la contraseña del buzón. Vuelve a intentarlo en un momento.' }
+  const { error } = await service.from('correo_buzones').update({ eliminado_en: new Date().toISOString(), eliminado_por: porQuien }).eq('id', buzonId)
+  if (error) {
+    if (isMissingSchema(error)) return { ok: false, estado: 503, mensaje: FALTA_LA_395 }
+    throw new Error('No se ha podido eliminar el buzón.', { cause: error })
+  }
+  return { ok: true }
+}
+
+/** Lo devuelve a las listas. Vuelve DESCONECTADO: para que se lea otra vez, su dueño tiene que poner la contraseña en sus ajustes */
+export async function recuperarBuzon(service: Servicio, buzonId: string): Promise<ResultadoDeEliminar> {
+  const { error } = await service.from('correo_buzones').update({ eliminado_en: null, eliminado_por: null }).eq('id', buzonId)
+  if (error) {
+    if (isMissingSchema(error)) return { ok: false, estado: 503, mensaje: FALTA_LA_395 }
+    throw new Error('No se ha podido recuperar el buzón.', { cause: error })
+  }
+  return { ok: true }
+}
+
+export interface BuzonEliminado {
+  id: string
+  direccion: string
+  /** El dueño del buzón */
+  dueno: string
+  eliminadoEn: string
+  /** Quién lo eliminó. null si ya no está */
+  eliminadoPor: string | null
+  /** Conversaciones que guarda (lo que se recupera) */
+  hilos: number
+}
+
+/** Los eliminados, del más reciente al más viejo (para «Equipo y permisos → Eliminados»). Sin la 395, `falta395` */
+export async function buzonesEliminados(service: Servicio): Promise<{ falta395: true } | { falta395: false; buzones: BuzonEliminado[] }> {
+  const { data, error } = await service
+    .from('correo_buzones')
+    .select('id, user_id, direccion, eliminado_en, eliminado_por')
+    .not('eliminado_en', 'is', null)
+    .order('eliminado_en', { ascending: false })
+  if (error) {
+    if (isMissingSchema(error)) return { falta395: true }
+    throw new Error('No se han podido leer los buzones eliminados.', { cause: error })
+  }
+  const filas = (data ?? []) as Array<{ id: string; user_id: string; direccion: string; eliminado_en: string; eliminado_por: string | null }>
+  if (filas.length === 0) return { falta395: false, buzones: [] }
+  const nombres = await nombresDePersonas(service, [...new Set(filas.flatMap((f) => [f.user_id, f.eliminado_por].filter((x): x is string => !!x)))])
+  const cuentas = await Promise.all(
+    filas.map(async (f) => {
+      const { count } = await service.from('correo_hilos').select('id', { count: 'exact', head: true }).eq('buzon_id', f.id).gt('mensajes', 0)
+      return count ?? 0
+    }),
+  )
+  return {
+    falta395: false,
+    buzones: filas.map((f, i) => ({
+      id: f.id,
+      direccion: f.direccion,
+      dueno: nombres.get(f.user_id) ?? 'Persona sin nombre',
+      eliminadoEn: f.eliminado_en,
+      eliminadoPor: f.eliminado_por ? nombres.get(f.eliminado_por) ?? null : null,
+      hilos: cuentas[i],
+    })),
+  }
 }
 
 export { MENSAJE_DE_ERROR_DE_CORREO }

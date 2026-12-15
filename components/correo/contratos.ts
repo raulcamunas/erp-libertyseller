@@ -254,7 +254,7 @@ export interface PropsDeElegirMisCorreos {
   onGuardar: (cambios: CambioDePreferencia[]) => Promise<void>
 }
 
-export type PestanaDeEquipo = 'asignaciones' | 'quien-ve-que' | 'cambios'
+export type PestanaDeEquipo = 'asignaciones' | 'quien-ve-que' | 'cambios' | 'eliminados'
 
 /** «Equipo y permisos» (solo admin; sustituye a «Quién ve qué»). PanelLateral ancho={760}; en el móvil, hoja inferior */
 export interface PropsDeEquipoYPermisos {

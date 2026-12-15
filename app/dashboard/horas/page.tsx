@@ -6,6 +6,7 @@ import { HoursTracker, QualifiedAppointment } from '@/components/payroll/HoursTr
 import { ESTADOS_QUE_COBRAN, WorkHourEntry, PayrollRate, ManualAppointment } from '@/lib/types/payroll'
 import { CalendarPerson } from '@/lib/types/appointments'
 import { puedeVerEquipoComercial } from '@/lib/equipo-comercial/acceso'
+import type { CitaParaContarConId } from '@/components/payroll/horas/tipos'
 
 export default async function HoursPage() {
   const supabase = await createClient()
@@ -50,7 +51,7 @@ export default async function HoursPage() {
   // No cambia el orden de ninguna lista ni lo que se pinta: cada `{ data }` se
   // asigna a lo mismo que antes, y como supabase-js no lanza sino que devuelve
   // `{ error }`, Promise.all tampoco altera el manejo de errores.
-  const [hours, rates, team, qualified, manual] = await Promise.all([
+  const [hours, rates, team, qualified, manual, citasParaContar] = await Promise.all([
     // PAGINADO: PostgREST corta a 1000 filas SIN dar error. work_hours tiene
     // hoy 179 filas y crece a ~1,2 al día, así que cruza el millar en unos dos
     // años; el día que lo cruce, el `.order('work_date')` ascendente se queda
@@ -102,6 +103,14 @@ export default async function HoursPage() {
     // manuales de la misma fecha (HoursTracker las ordena por hora y el sort
     // de JS es estable, así que el orden de entrada se nota en los empates).
     supabase.from('payroll_manual_appointments').select('*'),
+    /**
+     * TODAS LAS CITAS, SALGAN COMO SALGAN, PARA EL DESGLOSE («de 10 agendadas, 7 cualificadas…»). Solo lo que hace falta para
+     * contar. Cada uno las suyas; quien supervisa (admin o «equipo-comercial»), las de todos: son números, no dinero.
+     */
+    fetchAllTolerante<CitaParaContarConId>('appointments para contar', (desde, hasta) => {
+      const q = supabase.from('appointments').select('id, comercial_id, status, start_time').eq('is_external', false)
+      return (puedeVerHorasDelEquipo ? q : q.eq('comercial_id', user.id)).order('id', { ascending: true }).range(desde, hasta)
+    }),
   ])
 
   /**
@@ -129,6 +138,7 @@ export default async function HoursPage() {
         initialRates={(rates.data as PayrollRate[]) || []}
         qualifiedAppointments={qualified}
         initialManual={(manual.data as ManualAppointment[]) || []}
+        citasParaContar={citasParaContar}
         team={equipo}
         currentUser={profile}
         isAdmin={isAdmin}

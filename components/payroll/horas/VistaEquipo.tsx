@@ -1,12 +1,14 @@
 'use client'
 
 import { useMemo } from 'react'
-import { AlertTriangle, Clock, Users, Wallet } from 'lucide-react'
+import { AlertTriangle, CalendarCheck, Clock, Users, Wallet } from 'lucide-react'
 import { Avatar, FilaDeKpis, Insignia, Kpi, TablaAdaptable, VIZ, type Columna } from '@/components/ui-ls'
 import { formatDollars, type ManualAppointment, type PayrollRate, type WorkHourEntry } from '@/lib/types/payroll'
 import { formatoHoras, resumenDelEquipo, type FilaDeEquipo } from '@/lib/payroll/horas'
 import type { CalendarPerson } from '@/lib/types/appointments'
-import type { QualifiedAppointment } from './tipos'
+import { DESGLOSE_VACIO, desglosePorPersona, sumarDesgloses, tasaDeCualificacion } from '@/lib/payroll/citas'
+import type { CitaParaContarConId, QualifiedAppointment } from './tipos'
+import { DesgloseCompacto } from './DesgloseDeCitas'
 
 const dolares = (n: number) => formatDollars(Math.round(n * 100) / 100)
 
@@ -34,6 +36,7 @@ export function VistaEquipo({
   rates,
   appointments,
   manual,
+  citasParaContar,
   claveCiclo,
   dias,
   hoy,
@@ -45,6 +48,8 @@ export function VistaEquipo({
   rates: PayrollRate[]
   appointments: QualifiedAppointment[]
   manual: ManualAppointment[]
+  /** Todas las citas del equipo (cualquier resultado), para el desglose de cada uno */
+  citasParaContar: CitaParaContarConId[]
   claveCiclo: string
   dias: string[]
   hoy: string
@@ -62,6 +67,12 @@ export function VistaEquipo({
       ),
     [equipo, hours, rates, appointments, manual, claveCiclo, dias, hoy, esAdmin],
   )
+
+  // El desglose de citas de cada uno en el ciclo, y el del equipo (solo de las personas de la tabla)
+  const desgloses = useMemo(() => desglosePorPersona(citasParaContar, claveCiclo), [citasParaContar, claveCiclo])
+  const desgloseDe = (id: string) => desgloses.get(id) ?? DESGLOSE_VACIO
+  const delEquipo = useMemo(() => sumarDesgloses(filas.map((f) => desgloses.get(f.userId) ?? DESGLOSE_VACIO)), [filas, desgloses])
+  const tasaEquipo = tasaDeCualificacion(delEquipo)
 
   const cicloEnCurso = dias.includes(hoy)
   const maxHoras = Math.max(0, ...filas.map((f) => f.horas))
@@ -114,9 +125,26 @@ export function VistaEquipo({
       ),
     },
     { id: 'dias', cabecera: 'Días', alinear: 'derecha', ordenar: (f) => f.dias, celda: (f) => <span className="tabular-nums">{f.dias}</span> },
+    {
+      id: 'agendadas',
+      cabecera: 'Citas del ciclo',
+      rotuloMovil: 'Citas',
+      ordenar: (f) => desgloseDe(f.userId).agendadas,
+      celda: (f) => <DesgloseCompacto desglose={desgloseDe(f.userId)} />,
+    },
     ...(esAdmin
       ? [
-          { id: 'citas', cabecera: 'Citas', alinear: 'derecha' as const, ordenar: (f: FilaDeEquipo) => f.citas, celda: (f: FilaDeEquipo) => <span className="tabular-nums">{f.citas}</span> },
+          {
+            id: 'citas',
+            cabecera: 'Cobran',
+            alinear: 'derecha' as const,
+            ordenar: (f: FilaDeEquipo) => f.citas,
+            celda: (f: FilaDeEquipo) => (
+              <span className="tabular-nums" title="Citas que cobran en el ciclo: cualificadas, semi y las sumadas a mano">
+                {f.citas}
+              </span>
+            ),
+          },
           {
             id: 'total',
             cabecera: 'Total del ciclo',
@@ -136,7 +164,20 @@ export function VistaEquipo({
   return (
     <div>
       <FilaDeKpis className="mb-4">
-        <Kpi indice={0} etiqueta="Personas" icono={Users} acento="neutro" valor={filas.length} nota="del equipo comercial" />
+        <Kpi
+          indice={0}
+          etiqueta="Citas agendadas"
+          icono={CalendarCheck}
+          acento="neutro"
+          valor={delEquipo.agendadas}
+          nota={
+            delEquipo.agendadas === 0
+              ? `Ninguna en este ciclo · ${filas.length} ${filas.length === 1 ? 'persona' : 'personas'}`
+              : `${delEquipo.cualificadas} cualif. · ${delEquipo.semi} semi · ${delEquipo.noCualificadas} no cualif. · ${delEquipo.noPresentadas} no present.${
+                  tasaEquipo !== null ? ` · ${Math.round(tasaEquipo * 100)} % cualifican` : ''
+                }`
+          }
+        />
         <Kpi indice={1} etiqueta="Horas del equipo" icono={Clock} acento="marca" valor={horasEquipo} formato={(n) => `${formatoHoras(Math.round(n * 10) / 10)} h`} nota="en este ciclo" />
         {esAdmin && <Kpi indice={2} etiqueta="Coste del ciclo" icono={Wallet} acento={VIZ[0]} valor={costeEquipo} formato={dolares} nota="salario + comisiones, como la nómina" />}
         {cicloEnCurso && (

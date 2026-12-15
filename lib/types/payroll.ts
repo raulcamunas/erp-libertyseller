@@ -22,9 +22,9 @@ export interface WorkHourEntry {
 
 export interface PayrollRate {
   id: string
-  /** 'yyyy-MM-dd', siempre un día 15 */
+  /** 'yyyy-MM-dd'. La general, el día 1 de su mes; la propia de una persona, el día desde el que rige */
   period_start: string
-  /** null = tarifa general del periodo para todo el equipo */
+  /** null = tarifa general del mes para todo el equipo. Con persona = su precio por hora propio (395): solo cuenta `hourly_rate` */
   user_id: string | null
   hourly_rate: number
   commission_per_appointment: number
@@ -146,29 +146,56 @@ export function periodDays(period: PayrollPeriod): string[] {
  * número que se puede ver y explicar, en vez de heredar en silencio.
  *
  *
- * ============ TODOS COBRAN LO MISMO ============
+ * ============ LAS CITAS, TODOS LO MISMO; LA HORA, PUEDE SER PROPIA ============
  *
- * Ya no hay excepciones por persona. Existían, y produjeron dinero distinto
- * entre junio y julio de 2026, pero el trato es que todos los comerciales van a
- * la misma tarifa. La migración 184 borra las filas personales que quedaban.
+ * Las comisiones por cita no tienen excepciones: todo el equipo cobra la del mes.
+ * La 184 borró las filas personales que quedaban (junio y julio de 2026).
+ *
+ * Lo que SÍ puede tener una persona es SU PRECIO POR HORA (migración 395, Jhanna
+ * desde el 15 dic 2026): una fila de payroll_rates con `user_id` que rige DESDE su
+ * `period_start` hasta que otra suya la sustituya. Solo cambia la hora; la cita y
+ * la semi siguen saliendo de la fila general del mes. Para que cuente hay que
+ * pasar `userId`: sin él (o sin fila propia) se cobra la hora general.
  */
 export function resolveRate(
   rates: PayrollRate[],
   /** Un día 'yyyy-MM-dd', o una clave de mes, que también lo es */
-  day: string
-): { hourly: number; commission: number; commissionSemi: number; source: 'mes' | 'defecto' } {
+  day: string,
+  /** De quién es la hora. Con él, su precio por hora propio (si tiene) manda sobre el del mes */
+  userId?: string | null
+): { hourly: number; commission: number; commissionSemi: number; source: 'mes' | 'defecto'; horaPropia: boolean } {
   const mes = monthKeyForDate(day)
-  const propia = rates.find((r) => r.user_id === null && monthKeyForDate(r.period_start) === mes)
+  const general = rates.find((r) => r.user_id === null && monthKeyForDate(r.period_start) === mes)
+  const suya = userId ? horaPropiaEn(rates, userId, day) : null
 
-  if (propia) {
-    return {
-      hourly: Number(propia.hourly_rate),
-      commission: Number(propia.commission_per_appointment),
-      commissionSemi: Number(propia.commission_per_semi_qualified ?? DEFAULT_SEMI_COMMISSION),
-      source: 'mes',
-    }
+  const base = general
+    ? {
+        hourly: Number(general.hourly_rate),
+        commission: Number(general.commission_per_appointment),
+        commissionSemi: Number(general.commission_per_semi_qualified ?? DEFAULT_SEMI_COMMISSION),
+        source: 'mes' as const,
+      }
+    : { hourly: DEFAULT_HOURLY_RATE, commission: DEFAULT_COMMISSION, commissionSemi: DEFAULT_SEMI_COMMISSION, source: 'defecto' as const }
+  return suya === null ? { ...base, horaPropia: false } : { ...base, hourly: suya, horaPropia: true }
+}
+
+/**
+ * El precio por hora PROPIO de una persona en un día: el de su fila personal más reciente que ya había empezado ese día. null = no
+ * tiene, cobra la hora general del mes. Las filas personales se comparan con el día tal cual (no por mes): una que empieza el 15 rige
+ * del 15 en adelante, que es cuando arranca un ciclo.
+ */
+export function horaPropiaEn(rates: PayrollRate[], userId: string, day: string): number | null {
+  let mejor: PayrollRate | null = null
+  for (const r of rates) {
+    if (r.user_id !== userId || r.period_start.slice(0, 10) > day.slice(0, 10)) continue
+    if (!mejor || r.period_start > mejor.period_start) mejor = r
   }
-  return { hourly: DEFAULT_HOURLY_RATE, commission: DEFAULT_COMMISSION, commissionSemi: DEFAULT_SEMI_COMMISSION, source: 'defecto' }
+  return mejor ? Number(mejor.hourly_rate) : null
+}
+
+/** Las filas de precio por hora propio, de la más nueva a la más vieja (para la pantalla de tarifas) */
+export function horasPropias(rates: PayrollRate[]): PayrollRate[] {
+  return rates.filter((r) => r.user_id !== null).sort((a, b) => (a.period_start < b.period_start ? 1 : a.period_start > b.period_start ? -1 : 0))
 }
 
 /** Lo que cobra una cita de la Agenda según cómo salió, a la tarifa del mes de ese día */

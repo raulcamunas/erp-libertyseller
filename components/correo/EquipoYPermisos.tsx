@@ -1,12 +1,15 @@
 'use client'
 
-import { Ban, Bell, Eye, EyeOff, History, LockOpen, PenLine, ShieldCheck, UserCheck, UserMinus, Users, type LucideIcon } from 'lucide-react'
+import { ArchiveRestore, Ban, Bell, Eye, EyeOff, History, LockOpen, PenLine, ShieldCheck, Trash2, UserCheck, UserMinus, Users, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { EstadoVacio, EsqueletoTexto, LineaDeTiempo, PanelDePestana, PanelLateral, Pestanas, type Hito } from '@/components/ui-ls'
+import { toast } from 'sonner'
+import { Boton, EstadoVacio, EsqueletoTexto, LineaDeTiempo, PanelDePestana, PanelLateral, Pestanas, type Hito } from '@/components/ui-ls'
+import { fechaCompleta, hace } from '@/lib/correo/fechas'
+import type { BuzonEliminado } from '@/lib/correo/servidor'
 import type { TonoEstado } from '@/lib/estilo/denso'
 import type { DatosDeLaMatriz } from '@/lib/correo/lectores'
 import { direccionCorta } from '@/lib/correo/marcas'
-import { pedir } from './api'
+import { enviarJson, pedir } from './api'
 import type { PestanaDeEquipo, PropsDeEquipoYPermisos } from './contratos'
 import { PermisosDeBuzones } from './PermisosDeBuzones'
 import { BandaDeAviso, PestanaAsignaciones } from './PestanaAsignaciones'
@@ -90,6 +93,7 @@ const PESTANAS: Array<{ id: PestanaDeEquipo; texto: string; icono: LucideIcon }>
   { id: 'asignaciones', texto: 'Asignaciones', icono: UserCheck },
   { id: 'quien-ve-que', texto: 'Quién ve qué', icono: Eye },
   { id: 'cambios', texto: 'Últimos cambios', icono: History },
+  { id: 'eliminados', texto: 'Eliminados', icono: Trash2 },
 ]
 
 export function EquipoYPermisos({ abierto, onCambio, pestanaInicial = 'asignaciones', yoId }: PropsDeEquipoYPermisos) {
@@ -109,6 +113,7 @@ export function EquipoYPermisos({ abierto, onCambio, pestanaInicial = 'asignacio
         {pestana === 'asignaciones' && <PestanaAsignaciones yoId={yoId} />}
         {pestana === 'quien-ve-que' && <PermisosDeBuzones />}
         {pestana === 'cambios' && <UltimosCambios />}
+        {pestana === 'eliminados' && <BuzonesEliminados />}
       </PanelDePestana>
     </PanelLateral>
   )
@@ -156,5 +161,80 @@ function UltimosCambios() {
         <LineaDeTiempo eventos={hitosDeCambios(estado.cambios)} maximo={30} />
       )}
     </div>
+  )
+}
+
+type EstadoDeEliminados = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'falta395' } | { tipo: 'listo'; buzones: BuzonEliminado[] }
+
+/**
+ * LOS BUZONES ELIMINADOS DEL ERP (395) y el botón para recuperarlos. Vuelven desconectados: para que se lean otra vez, su dueño pone
+ * la contraseña en sus ajustes. Al cerrar este panel la barra de buzones se vuelve a leer (PanelCorreo), así que el recuperado aparece.
+ */
+function BuzonesEliminados() {
+  const [estado, setEstado] = useState<EstadoDeEliminados>({ tipo: 'cargando' })
+  const [recuperando, setRecuperando] = useState<string | null>(null)
+
+  const cargar = useCallback(async () => {
+    setEstado({ tipo: 'cargando' })
+    const r = await pedir<{ falta395: true } | { falta395: false; buzones: BuzonEliminado[] }>('/api/correo/buzones/eliminados')
+    if (!r.ok) return setEstado({ tipo: 'error', mensaje: r.mensaje })
+    setEstado(r.datos.falta395 ? { tipo: 'falta395' } : { tipo: 'listo', buzones: r.datos.buzones })
+  }, [])
+
+  useEffect(() => {
+    void cargar()
+  }, [cargar])
+
+  async function recuperar(b: BuzonEliminado) {
+    setRecuperando(b.id)
+    const r = await enviarJson<unknown>(`/api/correo/buzones/${b.id}`, 'POST', { accion: 'recuperar' })
+    setRecuperando(null)
+    if (!r.ok) return toast.error(r.mensaje)
+    toast.success(`${b.direccion} vuelve al Correo (desconectado: ${b.dueno.split(' ')[0]} tiene que poner su contraseña para que se lea).`)
+    setEstado((e) => (e.tipo === 'listo' ? { tipo: 'listo', buzones: e.buzones.filter((x) => x.id !== b.id) } : e))
+  }
+
+  if (estado.tipo === 'cargando') return <EsqueletoTexto lineas={4} />
+  if (estado.tipo === 'falta395') return <BandaDeAviso tono="ambar">Falta lanzar la migración 395 para poder eliminar buzones del Correo.</BandaDeAviso>
+  if (estado.tipo === 'error') {
+    return (
+      <BandaDeAviso tono="rojo">
+        {estado.mensaje}
+        <button type="button" onClick={() => void cargar()} className="ml-2 font-medium text-[var(--ls-acc)] underline underline-offset-2">
+          Reintentar
+        </button>
+      </BandaDeAviso>
+    )
+  }
+  if (estado.buzones.length === 0) {
+    return (
+      <EstadoVacio
+        compacto
+        icono={Trash2}
+        titulo="No hay buzones eliminados"
+        descripcion="Un buzón que ya no se usa se elimina desde sus ajustes (pestaña Conexión). Aquí se puede recuperar con todo lo que tenía."
+      />
+    )
+  }
+  return (
+    <ul className="space-y-2">
+      {estado.buzones.map((b) => (
+        <li key={b.id} className="flex flex-wrap items-center gap-3 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3.5 py-3">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[14px] font-medium text-[var(--ls-t1)]">{b.direccion}</p>
+            <p className="text-[12.5px] text-[var(--ls-t3)]">
+              De {b.dueno} · {b.hilos} {b.hilos === 1 ? 'conversación guardada' : 'conversaciones guardadas'}
+            </p>
+            <p className="text-[12px] text-[var(--ls-t4)]" title={fechaCompleta(b.eliminadoEn)}>
+              Eliminado {hace(b.eliminadoEn)}
+              {b.eliminadoPor ? ` por ${b.eliminadoPor}` : ''}
+            </p>
+          </div>
+          <Boton icono={ArchiveRestore} onClick={() => void recuperar(b)} cargando={recuperando === b.id} disabled={recuperando !== null}>
+            Recuperar
+          </Boton>
+        </li>
+      ))}
+    </ul>
   )
 }

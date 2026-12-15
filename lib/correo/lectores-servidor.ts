@@ -17,6 +17,7 @@ import {
   type PeticionDeCambio,
   type PersonaDeLaMatriz,
 } from './lectores'
+import { sinEliminados } from './vivos'
 
 /**
  * LOS BUZONES ABIERTOS A MANO: LEERLOS Y CAMBIARLOS — SOLO SERVIDOR.
@@ -94,7 +95,11 @@ interface PerfilLeido {
 /** Lo que enseña «Quién ve qué»: la matriz de personas por buzón, los bloqueos y los últimos cambios. Lanza FaltaMigracionDeLectores si falta la migración 255; sin la 260 sale sin bloqueos y lo dice */
 export async function leerDatosDeLaMatriz(service: Servicio): Promise<DatosDeLaMatriz> {
   const lecturas = await Promise.all([
-    service.from('correo_buzones').select('id, user_id, direccion, nombre').order('direccion', { ascending: true }),
+    // Sin los eliminados del ERP (395)
+    sinEliminados<{ id: string; user_id: string; direccion: string; nombre: string | null }>((filtrar) => {
+      const q = service.from('correo_buzones').select('id, user_id, direccion, nombre').order('direccion', { ascending: true })
+      return filtrar ? q.is('eliminado_en', null) : q
+    }),
     service.from('correo_buzon_lectores').select('buzon_id, lector_id, concedido_por, concedido_at'),
     leerHistorial(service),
     service.from('profiles').select('id, full_name, email, role, is_comercial, puesto').eq('role', 'employee'),

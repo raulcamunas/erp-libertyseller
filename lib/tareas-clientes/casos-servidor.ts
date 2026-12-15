@@ -13,6 +13,7 @@ import { publicarEnCanal } from '@/lib/chat/sistema-servidor'
 import { avisoDeCorreo, buzonVigilado, casosDelCorreo, esEstadoDeCaso, estadoTrasCorreoDeAmazon, nombraElCaso, normalizarIdDeCaso, ordenarCasos, type CasoTC, type CorreoDeCaso, type EstadoDeCaso } from './casos'
 import { asuntoLimpio, correoEsencial, nombreDelRemitente } from './correo-esencial'
 import { ErrorDeTareas } from './servidor'
+import { sinEliminados } from '@/lib/correo/vivos'
 
 type Servicio = ReturnType<typeof createServiceClient>
 interface Actor {
@@ -239,7 +240,15 @@ async function canalDeAvisos(service: Servicio): Promise<string | null> {
 /** Para la pantalla del administrador: qué buzones hay, cuáles se vigilan y si existe el canal */
 export async function ajustesDeCasos(): Promise<{ buzones: Array<{ id: string; direccion: string; nombre: string | null; vigilado: boolean }>; elegidos: string[]; hayCanal: boolean }> {
   const service = createServiceClient()
-  const [lista, ids, canal] = await Promise.all([service.from('correo_buzones').select('id, direccion, nombre').order('direccion'), elegidos(service), canalDeAvisos(service)])
+  const [lista, ids, canal] = await Promise.all([
+    // Sin los eliminados del ERP (395)
+    sinEliminados<{ id: string; direccion: string; nombre: string | null }>((filtrar) => {
+      const q = service.from('correo_buzones').select('id, direccion, nombre').order('direccion')
+      return filtrar ? q.is('eliminado_en', null) : q
+    }),
+    elegidos(service),
+    canalDeAvisos(service),
+  ])
   const buzones = ((lista.data ?? []) as Array<{ id: string; direccion: string; nombre: string | null }>).map((b) => ({ ...b, vigilado: buzonVigilado(b, ids) }))
   return { buzones, elegidos: ids, hayCanal: canal !== null }
 }

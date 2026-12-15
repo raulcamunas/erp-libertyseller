@@ -6,7 +6,7 @@ import { ErrorDeCorreo, probarBuzon } from '@/lib/correo/conexion'
 import { MAX_CONTRASENA, guardarContrasena } from '@/lib/correo/credenciales'
 import { limpiarNombre } from '@/lib/correo/direcciones'
 import { SIN_CACHE, requerirCorreo, respuestaDeFallo } from '@/lib/correo/rutas'
-import { autorizarBuzon, buzonesVisibles, desconectarBuzon, estadoHttpDe } from '@/lib/correo/servidor'
+import { autorizarBuzon, buzonesVisibles, desconectarBuzon, eliminarBuzon, estadoHttpDe, recuperarBuzon } from '@/lib/correo/servidor'
 import { leerCuerpoConTope } from '@/lib/subidas-limite'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -96,5 +96,42 @@ export async function DELETE(_request: NextRequest, { params }: { params: { id: 
     return NextResponse.json({ ok: true, buzones: await buzonesVisibles(service, sesion) }, { headers: SIN_CACHE })
   } catch (error) {
     return respuestaDeFallo('Correo · desconectar buzón: fallo', error)
+  }
+}
+
+/**
+ * ELIMINAR UN BUZÓN DEL ERP, O RECUPERARLO (395; ver lib/correo/vivos.ts). `{ accion: 'eliminar' | 'recuperar' }`.
+ *
+ * Solo un administrador, y ni siquiera el dueño: un buzón del equipo comercial que desaparece se lleva de la vista de los supervisores
+ * todo lo que se ha hablado con los leads. Eliminar = quitarle la contraseña + esconderlo para todos; lo importado se queda en la base y
+ * en Hostinger no se toca nada. Recuperar lo devuelve a las listas, desconectado: para leerse otra vez, su dueño pone la contraseña.
+ */
+export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+  const sesion = await requerirCorreo()
+  if (sesion instanceof NextResponse) return sesion
+  if (sesion.role !== 'admin') return fail(403, 'Solo un administrador puede eliminar o recuperar un buzón.')
+
+  const cuerpo = await leerCuerpoConTope(request, MAX_BYTES_CUERPO)
+  if (cuerpo instanceof NextResponse) return cuerpo
+  let accion: unknown
+  try {
+    accion = (JSON.parse(cuerpo.texto) as { accion?: unknown }).accion
+  } catch {
+    return fail(400, 'No se ha entendido lo que se ha mandado')
+  }
+  if (accion !== 'eliminar' && accion !== 'recuperar') return fail(400, 'Falta decir si se elimina o se recupera.')
+
+  try {
+    const service = createServiceClient()
+    const auth = await autorizarBuzon(service, sesion, params.id, 'administrar')
+    if (!auth.ok) return fail(auth.estado, auth.mensaje)
+
+    const r = accion === 'eliminar' ? await eliminarBuzon(service, auth.buzon.id, sesion.userId) : await recuperarBuzon(service, auth.buzon.id)
+    if (!r.ok) return fail(r.estado, r.mensaje)
+    // Solo ids: quién y qué buzón
+    console.info(`Correo · un administrador ${accion === 'eliminar' ? 'elimina del ERP' : 'recupera'} un buzón`, { administrador: sesion.userId, buzon: auth.buzon.id })
+    return NextResponse.json({ ok: true, buzones: await buzonesVisibles(service, sesion) }, { headers: SIN_CACHE })
+  } catch (error) {
+    return respuestaDeFallo(`Correo · ${accion === 'eliminar' ? 'eliminar' : 'recuperar'} buzón: fallo`, error)
   }
 }

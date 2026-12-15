@@ -11,7 +11,9 @@ import { diaDeLaSemana, formatoHoras } from '@/lib/payroll/horas'
 import type { CalendarPerson } from '@/lib/types/appointments'
 import type { UserProfile } from '@/lib/supabase/get-user-profile'
 import { RateSettings } from './RateSettings'
-import type { QualifiedAppointment } from './horas/tipos'
+import type { CitaParaContarConId, QualifiedAppointment } from './horas/tipos'
+import { desgloseDe } from '@/lib/payroll/citas'
+import { TarjetaDeCitas } from './horas/DesgloseDeCitas'
 import { useDatosDeHoras } from './horas/useDatosDeHoras'
 import { useNominaCiclo } from './horas/useNominaCiclo'
 import { HeroCiclo } from './horas/HeroCiclo'
@@ -33,6 +35,8 @@ interface HoursTrackerProps {
   initialRates: PayrollRate[]
   qualifiedAppointments: QualifiedAppointment[]
   initialManual: ManualAppointment[]
+  /** Todas las citas (cualquier resultado) para el desglose: las propias, o las de todos si supervisa */
+  citasParaContar: CitaParaContarConId[]
   team: CalendarPerson[]
   currentUser: UserProfile
   /**
@@ -67,9 +71,18 @@ const CLAVE_VISTA = 'mis-horas:vista'
  *   HeroCiclo · KpisCiclo · CalendarioCiclo / ListaSemana · EditorDia (popover en PC, hoja en móvil)
  *   ApuntarHoy (franja en PC, pegajoso abajo en móvil) · ResumenCiclo · CitasDelCiclo · VistaEquipo
  */
-export function HoursTracker({ initialHours, initialRates, qualifiedAppointments, initialManual, team, currentUser, isAdmin, puedeVerHorasDelEquipo }: HoursTrackerProps) {
-  const datos = useDatosDeHoras({ initialHours, initialRates, qualifiedAppointments, initialManual, currentUserId: currentUser.id, isAdmin })
-  const { hours, rates, appointments, manual, saving, saveDay } = datos
+export function HoursTracker({ initialHours, initialRates, qualifiedAppointments, initialManual, citasParaContar, team, currentUser, isAdmin, puedeVerHorasDelEquipo }: HoursTrackerProps) {
+  const datos = useDatosDeHoras({
+    initialHours,
+    initialRates,
+    qualifiedAppointments,
+    initialManual,
+    citasParaContar,
+    currentUserId: currentUser.id,
+    isAdmin,
+    puedeVerEquipo: puedeVerHorasDelEquipo,
+  })
+  const { hours, rates, appointments, manual, citasTodas, saving, saveDay } = datos
 
   const [offset, setOffset] = useState(0)
   const [selectedUserId, setSelectedUserId] = useState(currentUser.id)
@@ -120,6 +133,8 @@ export function HoursTracker({ initialHours, initialRates, qualifiedAppointments
   const soloMirando = !viewingSelf && !isAdmin
   const viewedPerson = team.find((p) => p.id === selectedUserId) ?? ({ id: currentUser.id, full_name: currentUser.full_name, email: currentUser.email } as CalendarPerson)
   const nombreVisto = viewedPerson.full_name || viewedPerson.email || 'esta persona'
+
+  const desgloseDelCiclo = useMemo(() => desgloseDe(citasTodas, selectedUserId, period.key), [citasTodas, selectedUserId, period.key])
 
   const todayHours = Number(hoursByDay.get(today)?.hours ?? 0)
   const todayInPeriod = days.includes(today)
@@ -274,6 +289,7 @@ export function HoursTracker({ initialHours, initialRates, qualifiedAppointments
               rates={rates}
               appointments={appointments}
               manual={manual}
+              citasParaContar={citasTodas}
               claveCiclo={period.key}
               dias={days}
               hoy={today}
@@ -332,6 +348,8 @@ export function HoursTracker({ initialHours, initialRates, qualifiedAppointments
 
                 <div className="space-y-4">
                   <ResumenCiclo nomina={nomina} soloMirando={soloMirando} />
+                  {/* El desglose de sus citas: lo ve la persona y quien la supervisa (son números, no dinero) */}
+                  <TarjetaDeCitas desglose={desgloseDelCiclo} deQuien={viewingSelf ? null : nombreVisto.split(' ')[0]} />
                   {/* Comisiones. Fuera cuando solo se supervisa: es dinero, y además las citas que llegan del servidor
                       son solo las propias, así que aquí saldría un cero que no es cero. */}
                   {!soloMirando && (
@@ -385,7 +403,7 @@ export function HoursTracker({ initialHours, initialRates, qualifiedAppointments
         />
 
         <AnimatePresence>
-          {showRates && <RateSettings period={period} rates={rates} onClose={() => setShowRates(false)} onSaved={datos.tarifaGuardada} onRemoved={datos.tarifaQuitada} />}
+          {showRates && <RateSettings period={period} rates={rates} team={team} onClose={() => setShowRates(false)} onSaved={datos.tarifaGuardada} onRemoved={datos.tarifaQuitada} />}
         </AnimatePresence>
       </div>
     </MotionConfig>

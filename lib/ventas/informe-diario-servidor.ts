@@ -5,6 +5,7 @@ import type { FilaDeBuzon } from '@/lib/correo/almacen'
 import { normalizarAjustes } from './ajustes'
 import { hoyEnMadrid, sumarDias, totalizar, type Totales } from './panel'
 import { costesDelPanel, cuentasDelPanel, filasDelPanel } from './panel-servidor'
+import { sinEliminados } from '@/lib/correo/vivos'
 
 /**
  * VENTAS · EL INFORME DIARIO POR CORREO («Enviar informes de ventas todos los días» de la Configuración). Cada mañana, desde las 8 (Madrid), a la
@@ -79,6 +80,10 @@ export async function enviarInformesDiarios(): Promise<string[]> {
 
 /** Los buzones del ERP desde los que se puede enviar el informe */
 export async function buzonesParaInforme(): Promise<Array<{ id: string; direccion: string }>> {
-  const { data } = await createServiceClient().from('correo_buzones').select('id, direccion, credenciales_invalidas').order('direccion')
+  // Sin los eliminados del ERP (395)
+  const { data } = await sinEliminados<{ id: string; direccion: string; credenciales_invalidas: boolean }>((filtrar) => {
+    const q = createServiceClient().from('correo_buzones').select('id, direccion, credenciales_invalidas').order('direccion')
+    return filtrar ? q.is('eliminado_en', null) : q
+  })
   return ((data ?? []) as Array<{ id: string; direccion: string; credenciales_invalidas: boolean }>).filter((b) => !b.credenciales_invalidas).map((b) => ({ id: b.id, direccion: b.direccion }))
 }

@@ -10,6 +10,7 @@ import { SIN_CACHE, registrar, requerirCorreo, respuestaDeFallo } from '@/lib/co
 import { esperaTrasFallos, nombreDeLaSesion, sincronizarBuzonPorId } from '@/lib/correo/servidor'
 import { leerCuerpoConTope } from '@/lib/subidas-limite'
 import { createServiceClient } from '@/lib/supabase/service'
+import { sinEliminados } from '@/lib/correo/vivos'
 
 /**
  * LOS CORREOS NUEVOS DE «MIS CORREOS» DESDE LA ÚLTIMA VEZ — el aviso de «correo nuevo» de abajo a la derecha y el número del menú.
@@ -92,7 +93,11 @@ export async function POST(request: NextRequest) {
 
     // 0. Los propios, mis asignaciones y mis preferencias, a la vez. Sin la 318, las dos últimas llegan vacías
     const [propiosR, asignaciones, preferencias] = await Promise.all([
-      service.from('correo_buzones').select(CAMPOS).eq('user_id', sesion.userId),
+      // Sin los eliminados del ERP (395): no avisan
+      sinEliminados<FilaDeBuzon>((filtrar) => {
+        const q = service.from('correo_buzones').select(CAMPOS).eq('user_id', sesion.userId)
+        return filtrar ? q.is('eliminado_en', null) : q
+      }),
       buzonesAsignadosA(service, sesion.userId),
       leerPreferencias(service, sesion.userId),
     ])
@@ -108,7 +113,10 @@ export async function POST(request: NextRequest) {
     let buzones: FilaDeBuzon[] = propios
     const ajenos = [...asignados, ...seguidos]
     if (ajenos.length > 0) {
-      const { data, error } = await service.from('correo_buzones').select(CAMPOS).in('id', ajenos)
+      const { data, error } = await sinEliminados<FilaDeBuzon>((filtrar) => {
+        const q = service.from('correo_buzones').select(CAMPOS).in('id', ajenos)
+        return filtrar ? q.is('eliminado_en', null) : q
+      })
       if (error) throw new Error('No se han podido leer los buzones.', { cause: error })
       let filas = (data ?? []) as FilaDeBuzon[]
 

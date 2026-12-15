@@ -70,8 +70,10 @@ export interface CostTotals {
 export interface CostRate {
   hourly: number
   commission: number
-  /** De dónde sale: excepción personal, tarifa general del ciclo o la de por defecto */
+  /** De dónde sale: tarifa general del mes o la de por defecto */
   source: 'mes' | 'defecto'
+  /** La hora es la propia de esa persona (395), no la del mes */
+  horaPropia?: boolean
 }
 
 /** Coste de una persona en un periodo. SIEMPRE en dólares: payroll va en dólares */
@@ -133,7 +135,7 @@ export function monthCostForUser(userId: string, input: MonthCostInput): PersonC
     if (h.user_id !== userId) continue
     // work_date es un DATE: fecha civil pura, sin huso que convertir
     if (!h.work_date.startsWith(prefix)) continue
-    const rate = resolveRate(rates, h.work_date)
+    const rate = resolveRate(rates, h.work_date, userId)
     acc.hours += Number(h.hours)
     acc.salary += Number(h.hours) * rate.hourly
   }
@@ -169,7 +171,7 @@ export function monthCostForUser(userId: string, input: MonthCostInput): PersonC
   return {
     userId,
     ...acc,
-    rate: resolveRate(rates, `${prefix}-${String(ultimoDia).padStart(2, '0')}`),
+    rate: resolveRate(rates, `${prefix}-${String(ultimoDia).padStart(2, '0')}`, userId),
   }
 }
 
@@ -236,7 +238,7 @@ export function monthCostTotal(input: MonthCostInput): CostTotals {
 
   for (const h of hours) {
     if (!h.work_date.startsWith(prefix)) continue
-    const rate = resolveRate(rates, h.work_date)
+    const rate = resolveRate(rates, h.work_date, h.user_id)
     acc.hours += Number(h.hours)
     acc.salary += Number(h.hours) * rate.hourly
   }
@@ -279,7 +281,7 @@ export function cycleCostForUser(
     if (cycleKeyForDate(h.work_date) !== periodKey) continue
     // POR DÍA, no por ciclo: desde que las tarifas son mensuales, una puede
     // arrancar el día 1 y partir este ciclo por la mitad. Ver resolveRate().
-    const rate = resolveRate(rates, h.work_date)
+    const rate = resolveRate(rates, h.work_date, userId)
     acc.hours += Number(h.hours)
     acc.salary += Number(h.hours) * rate.hourly
   }
@@ -312,7 +314,7 @@ export function cycleCostForUser(
   const [py, pm] = periodKey.split('-').map(Number)
   const finCiclo = new Date(Date.UTC(py, pm - 1, 14))
   finCiclo.setUTCMonth(finCiclo.getUTCMonth() + 1)
-  return { userId, ...acc, rate: resolveRate(rates, finCiclo.toISOString().slice(0, 10)) }
+  return { userId, ...acc, rate: resolveRate(rates, finCiclo.toISOString().slice(0, 10), userId) }
 }
 
 /**

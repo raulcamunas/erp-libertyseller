@@ -20,6 +20,7 @@ import type {
   PasoDelMotor,
   TipoDeEvento,
 } from './tipos'
+import { sinEliminados } from '../vivos'
 
 /**
  * LO QUE EL MOTOR DE SECUENCIAS LEE Y ESCRIBE EN LA BASE — SOLO SERVIDOR.
@@ -427,7 +428,11 @@ export function almacenDeSecuencias(service: Servicio) {
 
   async function buzones(): Promise<BuzonDelMotor[]> {
     const [base, credenciales, propios] = await Promise.all([
-      service.from('correo_buzones').select('id, user_id, direccion, nombre, firma, credenciales_invalidas, ultimo_sync_at').order('direccion', { ascending: true }),
+      // Sin los eliminados del ERP (395): no envían ni salen para elegir
+      sinEliminados<{ id: string; user_id: string; direccion: string; nombre: string | null; firma: string | null; credenciales_invalidas: boolean; ultimo_sync_at: string | null }>((filtrar) => {
+        const q = service.from('correo_buzones').select('id, user_id, direccion, nombre, firma, credenciales_invalidas, ultimo_sync_at').order('direccion', { ascending: true })
+        return filtrar ? q.is('eliminado_en', null) : q
+      }),
       service.from('correo_credenciales').select('buzon_id'),
       service.from('correo_secuencia_buzones').select('buzon_id, participa, pausado_hasta, motivo_pausa, rampa_inicio, tope_diario, llamadas_desde_min, llamadas_hasta_min'),
     ])

@@ -22,6 +22,7 @@ import {
   trocear,
 } from './comun'
 import { elegirBuzon, type BuzonElegible } from './secuencias'
+import { sinEliminados } from '@/lib/correo/vivos'
 
 /**
  * EL CORREO DEL EQUIPO, PARA CLAUDE: LOS ENVIADOS, LAS CONVERSACIONES Y UN HILO ENTERO.
@@ -53,7 +54,12 @@ interface BuzonLeido {
 
 /** Todos los buzones conectados, con el nombre de su dueño */
 export async function buzonesDelEquipo(s: Servicio): Promise<BuzonDelEquipo[]> {
-  const { data } = comprobar(await s.from('correo_buzones').select('id, user_id, direccion, nombre').order('direccion', { ascending: true }), 'correo_buzones (migración 236)')
+  // Sin los eliminados del ERP (395)
+  const leidos = await sinEliminados<BuzonLeido>((filtrar) => {
+    const q = s.from('correo_buzones').select('id, user_id, direccion, nombre').order('direccion', { ascending: true })
+    return filtrar ? q.is('eliminado_en', null) : q
+  })
+  const { data } = comprobar(leidos, 'correo_buzones (migración 236)')
   const filas = (data ?? []) as BuzonLeido[]
   const dueños = await personasPorId(s, filas.map((b) => b.user_id))
   return filas.map((b) => ({ id: b.id, user_id: b.user_id, direccion: b.direccion, nombre: b.nombre, propietario: { id: b.user_id, nombre: dueños.get(b.user_id)?.nombre ?? 'Sin nombre' } }))

@@ -15,6 +15,7 @@ import type { MotivoDeAsignacion } from './campana-tipos'
 import { cargarReglaEnBloque, type ReglaEnBloque } from './lectores-servidor'
 import { MAX_LARGO_DE_NOTA } from './peticion-hilo'
 import { leerDuenos } from './quien-servidor'
+import { sinEliminados } from './vivos'
 
 /**
  * ASIGNAR BUZONES Y CONVERSACIONES — SOLO SERVIDOR, SIN IMAP.
@@ -133,7 +134,11 @@ interface PerfilLeido {
  */
 export async function leerAsignaciones(service: Servicio, yoId: string): Promise<{ disponible: false } | { disponible: true; vista: VistaDeAsignaciones<CambioDeAsignacion> }> {
   const [buzonesR, asignacionesR, personasR, permisosR, bloqueosR] = await Promise.all([
-    service.from('correo_buzones').select('id, user_id, direccion, nombre').order('direccion', { ascending: true }),
+    // Sin los eliminados del ERP (395)
+    sinEliminados<{ id: string; user_id: string; direccion: string; nombre: string | null }>((filtrar) => {
+      const q = service.from('correo_buzones').select('id, user_id, direccion, nombre').order('direccion', { ascending: true })
+      return filtrar ? q.is('eliminado_en', null) : q
+    }),
     service.from('correo_buzon_asignaciones').select('buzon_id, persona_id, puede_responder, asignado_por, asignado_at'),
     service.from('profiles').select('id, full_name, email, role, puesto').in('role', ['employee', 'admin']),
     service.from('user_app_permissions').select('user_id').eq('app_id', 'correo').eq('can_access', true),
