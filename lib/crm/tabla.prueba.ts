@@ -45,11 +45,11 @@ const ids = (cs: CrmClientWithDetails[]) => cs.map((c) => c.id).join(',')
 
 console.log('\n=== grupos ===')
 {
-  ok('abiertos = cita + seguimiento', enElGrupo('nuevo', 'abiertos') && enElGrupo('negociacion', 'abiertos') && !enElGrupo('ganado', 'abiertos') && !enElGrupo('perdido', 'abiertos'))
+  ok('abiertos = todo lo que no está cerrado', enElGrupo('nuevo', 'abiertos') && enElGrupo('negociacion', 'abiertos') && !enElGrupo('ganado', 'abiertos') && !enElGrupo('perdido', 'abiertos'))
   ok('cerrados = ganado + perdido', enElGrupo('ganado', 'cerrado') && enElGrupo('perdido', 'cerrado') && !enElGrupo('nuevo', 'cerrado'))
   ok('todos = todo', enElGrupo('perdido', 'todos') && enElGrupo('nuevo', 'todos'))
   const c = contarPorGrupo([{ stage: 'nuevo' }, { stage: 'propuesta_enviada' }, { stage: 'ganado' }, { stage: 'perdido' }])
-  ok('cuentas', c.abiertos === 2 && c.cita === 1 && c.seguimiento === 1 && c.cerrado === 2 && c.todos === 4, JSON.stringify(c))
+  ok('cuentas', c.abiertos === 2 && c.cerrado === 2 && c.todos === 4 && Object.keys(c).length === 3, JSON.stringify(c))
 }
 
 console.log('\n=== nombre de la fila ===')
@@ -97,9 +97,8 @@ console.log('\n=== calendario ===')
     cliente('c', { empresa: 'Cita SL', nombre: 'Pepa', inicio: '2026-12-16T09:30:00Z' }),
     cliente('x', { empresa: 'Cancelada', inicio: '2026-12-16T09:30:00Z', status: 'cancelled' }),
   ])
-  ok('dos eventos (sin el ganado ni la cancelada)', ev.length === 2, JSON.stringify(ev))
-  ok('la cita, en su día de Madrid con su hora', ev[0].tipo === 'cita' && ev[0].dia === '2026-12-16' && ev[0].hora === '10:30', JSON.stringify(ev[0]))
-  ok('el próximo paso con su texto', ev[1].tipo === 'accion' && ev[1].dia === '2026-12-17' && ev[1].detalle === 'Llamar')
+  ok('solo el próximo paso del abierto (ni el ganado, ni las citas)', ev.length === 1, JSON.stringify(ev))
+  ok('el próximo paso con su texto', ev[0].clientId === 'a' && ev[0].dia === '2026-12-17' && ev[0].detalle === 'Llamar')
   const dic = semanasDelMes(2026, 11)
   ok('diciembre 2026 empieza el lunes 30 nov', dic[0][0] === '2026-11-30' && dic[0][1] === '2026-12-01', dic[0].join(' '))
   ok('y tiene 5 semanas', dic.length === 5 && dic[4][6] === '2027-01-03', String(dic.length))

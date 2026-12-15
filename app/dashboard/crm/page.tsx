@@ -75,10 +75,11 @@ export default async function CrmClientsPage({ searchParams }: { searchParams?: 
   // estas seis puede rechazar la promesa.
   const [clientsRes, teamRes, workHoursRes, payrollRatesRes, qualified, fxRes, historialRes, notasRes, contactos, descartes, documentos] =
     await Promise.all([
-      (() => {
-        const consulta = supabase
-          .from('crm_clients')
-          .select(`
+      (async () => {
+        const consulta = (soloDelCrm: boolean) => {
+          let q = supabase
+            .from('crm_clients')
+            .select(`
           *,
           appointment:appointments!crm_clients_appointment_id_fkey(
             *,
@@ -86,9 +87,16 @@ export default async function CrmClientsPage({ searchParams }: { searchParams?: 
             assigned_closer:profiles!appointments_assigned_closer_id_fkey(id, full_name, email, role, calendar_color)
           )
         `)
-          .order('created_at', { ascending: false })
-        // Quien solo ve los suyos los pide ya filtrados (la RLS lo garantiza aunque esto no estuviera)
-        return alcance.veTodos ? consulta : consulta.eq('owner_id', user.id)
+            .order('created_at', { ascending: false })
+          // SOLO LAS FICHAS DEL CRM (migración 396): las que crea sola cada cita agendada nacen ocultas hasta que alguien las pasa con «Mover a CRM clientes» desde la Agenda
+          if (soloDelCrm) q = q.eq('en_crm', true)
+          // Quien solo ve los suyos los pide ya filtrados (la RLS lo garantiza aunque esto no estuviera)
+          return alcance.veTodos ? q : q.eq('owner_id', user.id)
+        }
+        const res = await consulta(true)
+        // Sin la 396 lanzada la columna no existe (42703): se enseña todo, como antes, en vez de dejar la pantalla vacía
+        if (res.error && (res.error as { code?: string }).code === '42703') return consulta(false)
+        return res
       })(),
       // El equipo, para el responsable de cada ficha. Un comercial autónomo solo se ve a sí mismo: no tiene por qué conocer al resto del equipo
       alcance.veTodos

@@ -37,7 +37,8 @@ export function TableroCrm({
   onGuardar: (c: CrmClientWithDetails, campos: Partial<CrmClient>) => Promise<boolean>
 }) {
   const [sobre, setSobre] = useState<CrmStage | null>(null)
-  const columnas = useMemo(() => FASES_EN_ORDEN.filter((f) => enElGrupo(f, grupo)), [grupo])
+  // «Nuevo» solo sale si hay alguno: los clientes entran normalmente ya en seguimiento
+  const columnas = useMemo(() => FASES_EN_ORDEN.filter((f) => enElGrupo(f, grupo) && (f !== 'nuevo' || clientes.some((c) => c.stage === 'nuevo'))), [grupo, clientes])
   const porFase = useMemo(() => {
     const m = new Map<CrmStage, CrmClientWithDetails[]>()
     for (const c of clientes) m.set(c.stage, [...(m.get(c.stage) ?? []), c])

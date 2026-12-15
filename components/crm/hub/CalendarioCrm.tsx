@@ -3,14 +3,14 @@
 import { useMemo, useState } from 'react'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
-import { CalendarCheck, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { BOTON } from '@/lib/estilo/denso'
 import { toMadrid } from '@/lib/timezone'
 import { CRM_STAGE_DOTS, type CrmClient, type CrmClientWithDetails } from '@/lib/types/crm'
 import { eventosDelCalendario, semanasDelMes, type EventoDelCalendario } from '@/lib/crm/tabla'
 
 /**
- * EL CALENDARIO DEL CRM: cada próximo paso en su día (con su color de estado) y, en los que están en «Cita agendada», la cita con su hora. Un clic abre la ficha. Quien puede mover
+ * EL CALENDARIO DEL CRM: cada próximo paso en su día (con su color de estado). Un clic abre la ficha. Quien puede mover
  * un cliente arrastra su próximo paso a otro día y se guarda la fecha nueva (como en Notion).
  */
 
@@ -116,9 +116,9 @@ export function CalendarioCrm({
                   <div className="flex flex-col gap-[3px]">
                     {visibles.map((e) => (
                       <button
-                        key={`${e.tipo}-${e.clientId}`}
+                        key={e.clientId}
                         type="button"
-                        draggable={puedeMover && e.tipo === 'accion'}
+                        draggable={puedeMover}
                         onDragStart={(ev) => {
                           ev.dataTransfer.setData('text/crm-cliente', e.clientId)
                           ev.dataTransfer.effectAllowed = 'move'
@@ -127,8 +127,7 @@ export function CalendarioCrm({
                         title={`${e.titulo}${e.detalle ? ` · ${e.detalle}` : ''}`}
                         className="flex w-full min-w-0 items-center gap-1 rounded-[4px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-1 py-[2px] text-left text-[11px] text-[var(--ls-t2)] hover:border-[var(--ls-linea2)] hover:text-[var(--ls-t1)]"
                       >
-                        {e.tipo === 'cita' ? <CalendarCheck className="h-2.5 w-2.5 shrink-0 text-[var(--ls-t4)]" /> : <span className="h-[6px] w-[6px] shrink-0 rounded-full" style={{ backgroundColor: CRM_STAGE_DOTS[e.stage] }} />}
-                        {e.hora && <span className="shrink-0 tabular-nums text-[var(--ls-t4)]">{e.hora}</span>}
+                        <span className="h-[6px] w-[6px] shrink-0 rounded-full" style={{ backgroundColor: CRM_STAGE_DOTS[e.stage] }} />
                         <span className="truncate font-medium">{e.titulo}</span>
                       </button>
                     ))}

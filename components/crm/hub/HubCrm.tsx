@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { BarChart3, CalendarCheck, CalendarRange, Check, Columns3, Handshake, MailSearch, Pencil, Plus, Search, Table2, Trophy } from 'lucide-react'
+import { BarChart3, CalendarRange, Check, Columns3, Handshake, MailSearch, Pencil, Plus, Search, Table2, Trophy } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { fetchAll } from '@/lib/supabase/paginacion'
 import { BOTON, CIFRAS, COLOR_ESTADO, INSIGNIA, TITULO } from '@/lib/estilo/denso'
@@ -17,23 +17,15 @@ import type { EntradaDeFase } from '@/lib/crm/fases'
 import type { AlcanceDelCrm } from '@/lib/crm/acceso'
 import { agruparPorCliente, cifrasDelPipeline, ETIQUETA_CORTA, FILTRO_INICIAL, filtrarClientes, resumenDeFila, type NotaLigera } from '@/lib/crm/lista'
 import {
-  FASES_DEL_SEGUIMIENTO,
-  FILTROS_DE_CITA,
-  coincideConElFiltroDeCita,
   cuentaDeCerrados,
-  cuentaDeCitas,
   ordenarCerrados,
-  ordenarCitas,
   notaDeDescarte,
   PREFIJO_DE_DESCARTE,
-  ordenarSeguimiento,
   pestanaDe,
-  resumenDeContactos,
   type ContactoLigero,
   type FiltroDeCerrado,
-  type FiltroDeCita,
 } from '@/lib/crm/pestanas'
-import { contarPorGrupo, enElGrupo, GRUPOS_DE_LA_TABLA, nombreDeLaFila, ordenarTabla, siguienteOrden, type ColumnaOrdenable, type DatosDeLaFila, type GrupoDeLaTabla, type OrdenDeLaTabla } from '@/lib/crm/tabla'
+import { contarPorGrupo, enElGrupo, FASES_ABIERTAS, GRUPOS_DE_LA_TABLA, nombreDeLaFila, ordenarTabla, siguienteOrden, type ColumnaOrdenable, type DatosDeLaFila, type GrupoDeLaTabla, type OrdenDeLaTabla } from '@/lib/crm/tabla'
 import { esTablaInexistente } from '@/lib/crm/migracion'
 import { NewLeadDialog } from '../NewLeadDialog'
 import { MonthBreakdown } from '../MonthBreakdown'
@@ -155,7 +147,6 @@ export function HubCrm({
   const [motivos, setMotivos] = useState(motivosDeDescarte)
   const [texto, setTexto] = useState('')
   const [responsable, setResponsable] = useState('todos')
-  const [filtroCita, setFiltroCita] = useState<FiltroDeCita | 'otras'>('todas')
   const [filtroFase, setFiltroFase] = useState<CrmStage | 'todas'>('todas')
   const [soloVencidas, setSoloVencidas] = useState(false)
   const [filtroCerrado, setFiltroCerrado] = useState<FiltroDeCerrado>('ganados')
@@ -215,6 +206,11 @@ export function HubCrm({
         const { data } = await supabase.from('crm_clients').select(CLIENT_SELECT).eq('id', row.id).single()
         if (!data) return
         const fresca = data as CrmClientWithDetails
+        // Una ficha que no está en el CRM (la que crea sola cada cita, o una que se ha quitado) no se pinta; la que se acaba de mover desde la Agenda entra
+        if (fresca.en_crm === false) {
+          setClients((prev) => prev.filter((c) => c.id !== fresca.id))
+          return
+        }
         setClients((prev) => {
           const anterior = prev.find((c) => c.id === fresca.id)
           // Si la fase cambió (aquí o en otro navegador) el disparador de la base anota una fila de historial: se refleja igual en la lista
@@ -302,16 +298,17 @@ export function HubCrm({
 
   // ---------- lo que se ve de cada cliente ----------
   const notasPorCliente = useMemo(() => agruparPorCliente(notas), [notas])
+  // Solo las fichas que están en el CRM (migración 396): las que crea una cita nacen ocultas hasta que alguien las pasa con «Mover a CRM clientes».
+  // Sin la 396 lanzada (en_crm no viene) se aproxima: fuera las fichas de cita que nadie ha tocado (siguen en «nuevo»)
+  const enElCrm = useMemo(() => clients.filter((c) => c.en_crm ?? !(c.appointment_id && c.stage === 'nuevo')), [clients])
   const resumenes = useMemo(() => new Map(clients.map((c) => [c.id, resumenDeFila(c, historiales[c.id], notasPorCliente[c.id], ahora)])), [clients, historiales, notasPorCliente, ahora])
-  const cifras = useMemo(() => cifrasDelPipeline(clients, historiales, resumenes), [clients, historiales, resumenes])
-  const contactosPorCliente = useMemo(() => resumenDeContactos(contactos), [contactos])
+  const cifras = useMemo(() => cifrasDelPipeline(enElCrm, historiales, resumenes), [enElCrm, historiales, resumenes])
 
   // La búsqueda y el responsable valen para todos los grupos: los números de los grupos son los de lo que se está buscando
-  const base = useMemo(() => filtrarClientes(clients, { ...FILTRO_INICIAL, texto, responsable }, resumenes), [clients, texto, responsable, resumenes])
+  const base = useMemo(() => filtrarClientes(enElCrm, { ...FILTRO_INICIAL, texto, responsable }, resumenes), [enElCrm, texto, responsable, resumenes])
   const porGrupo = useMemo(() => contarPorGrupo(base), [base])
   const delGrupo = useMemo(() => base.filter((c) => enElGrupo(c.stage, grupo)), [base, grupo])
 
-  const cuentaCitas = useMemo(() => cuentaDeCitas(delGrupo, ahora), [delGrupo, ahora])
   const cuentaCerrados = useMemo(() => cuentaDeCerrados(delGrupo), [delGrupo])
   const vencidas = useMemo(() => delGrupo.filter((c) => resumenes.get(c.id)?.accion?.estado === 'vencida').length, [delGrupo, resumenes])
 
@@ -332,26 +329,23 @@ export function HubCrm({
 
   const filasVisibles = useMemo(() => {
     const filtradas = delGrupo.filter((c) => {
-      if (grupo === 'cita' && !coincideConElFiltroDeCita(c, filtroCita, ahora)) return false
-      if (grupo === 'seguimiento' && filtroFase !== 'todas' && c.stage !== filtroFase) return false
+      if (grupo === 'abiertos' && filtroFase !== 'todas' && c.stage !== filtroFase) return false
       if (grupo === 'cerrado' && c.stage !== (filtroCerrado === 'ganados' ? 'ganado' : 'perdido')) return false
       if (soloVencidas && resumenes.get(c.id)?.accion?.estado !== 'vencida') return false
       return true
     })
     if (orden) return ordenarTabla(filtradas, orden, datosDeFila)
-    // El orden de siempre de cada grupo: la cita más próxima, la acción más urgente, el último cierre; y en Abiertos y Todos, por fecha del próximo paso
-    if (grupo === 'cita') return ordenarCitas(filtradas, ahora)
-    if (grupo === 'seguimiento') return ordenarSeguimiento(filtradas, 'accion', contactosPorCliente, ahora)
+    // El orden de siempre: en Cerrados, el último cierre; en Abiertos y Todos, por fecha del próximo paso (lo más urgente arriba, lo que no tiene fecha al final)
     if (grupo === 'cerrado') return ordenarCerrados(filtradas, filtroCerrado)
     return ordenarTabla(filtradas, { columna: 'fecha', sentido: 'asc' }, datosDeFila)
-  }, [delGrupo, grupo, filtroCita, filtroFase, filtroCerrado, soloVencidas, resumenes, orden, datosDeFila, contactosPorCliente, ahora])
+  }, [delGrupo, grupo, filtroFase, filtroCerrado, soloVencidas, resumenes, orden, datosDeFila])
 
   const selected = clients.find((c) => c.id === selectedId) ?? null
   const clientesLigeros = useMemo(() => clients.map((c) => ({ id: c.id, nombre: crmContact(c).name?.trim() || 'Sin nombre', empresa: crmContact(c).company?.trim() || null })), [clients])
   const sinCliente = notas.filter((n) => n.estado === 'sin_cita').length
 
   const stats = useMemo(() => {
-    const won = clients.filter((c) => c.stage === 'ganado')
+    const won = enElCrm.filter((c) => c.stage === 'ganado')
     // Facturación del mes: el set up se cobra una sola vez, el mes que se cierra el cliente; el mantenimiento se cobra todos los meses mientras siga siendo cliente
     const now = toMadrid(new Date())
     const setupsThisMonth = won.reduce((sum, c) => {
@@ -361,7 +355,7 @@ export function HubCrm({
     }, 0)
     const mrr = won.reduce((sum, c) => sum + (Number(c.maintenance_budget) || 0), 0)
     return { setupsThisMonth, mrr }
-  }, [clients])
+  }, [enElCrm])
 
   // Lo que cuesta el equipo comercial este mes: horas × precio/hora más citas cualificadas × comisión (el mismo motor que el desglose y que el módulo de empleados)
   const teamCost = useMemo(() => {
@@ -379,6 +373,8 @@ export function HubCrm({
    */
   const handlePatched = useCallback(
     (id: string, patch: Partial<CrmClientWithDetails>) => {
+      // Quitada del CRM desde su ficha: se cierra (la cita sigue en la Agenda)
+      if (patch.en_crm === false) setSelectedId((sel) => (sel === id ? null : sel))
       setClients((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
       if (patch.stage && !migracionFalta) {
         setHistoriales((h) => ({ ...h, [id]: [...(h[id] ?? []), { etapa: patch.stage as CrmStage, desde: new Date().toISOString(), origen: 'manual' }] }))
@@ -440,22 +436,18 @@ export function HubCrm({
   const contador = (n: number) => <span className="tabular-nums text-[var(--ls-t4)]">{n}</span>
 
   const sinNada = (
-    <SinFilas icono={grupo === 'cita' ? <CalendarCheck /> : grupo === 'cerrado' ? <Trophy /> : <Handshake />}>
-      {clients.length === 0
+    <SinFilas icono={grupo === 'cerrado' ? <Trophy /> : <Handshake />}>
+      {enElCrm.length === 0
         ? alcance.veTodos
-          ? 'Todavía no hay leads. En cuanto se agende una cita aparecerá aquí automáticamente.'
+          ? 'Todavía no hay clientes. Añade uno con «Nuevo cliente» o pásalo desde la ficha de su cita en la Agenda con «Mover a CRM clientes».'
           : 'Todavía no llevas ningún cliente. Cuando des de alta uno, o se te asigne uno, aparecerá aquí.'
         : base.length === 0
           ? 'Ningún cliente coincide con la búsqueda.'
-          : grupo === 'cita'
-            ? 'No hay leads con la cita agendada. Los que se agenden aparecen aquí solos.'
-            : grupo === 'seguimiento'
-              ? 'No hay leads en seguimiento.'
-              : grupo === 'cerrado'
-                ? filtroCerrado === 'ganados'
-                  ? 'Todavía no hay clientes cerrados.'
-                  : 'No hay leads perdidos ni descartados.'
-                : 'Nada en este grupo.'}
+          : grupo === 'cerrado'
+            ? filtroCerrado === 'ganados'
+              ? 'Todavía no hay clientes cerrados.'
+              : 'No hay leads perdidos ni descartados.'
+            : 'Nada en este grupo.'}
     </SinFilas>
   )
 
@@ -466,7 +458,7 @@ export function HubCrm({
         <div className="min-w-0 flex-1">
           <h1 className={TITULO.pantalla}>CRM de clientes</h1>
           <p className={`${TITULO.entradilla} hidden sm:block`}>
-            {alcance.veTodos ? 'Cada lead en su momento: la cita agendada, el seguimiento y el cierre, con su ficha, lo hablado en la reunión, la propuesta y los documentos.' : 'Tus clientes: lo que has agendado, lo que sigues trabajando y lo que ya has cerrado. Solo ves los tuyos.'}
+            {alcance.veTodos ? 'Vuestros clientes y leads en seguimiento: los que añadís a mano o pasáis desde una cita de la Agenda con «Mover a CRM clientes». Las citas agendadas no entran solas.' : 'Tus clientes: los que das de alta o pasas desde una cita, lo que sigues trabajando y lo que ya has cerrado. Solo ves los tuyos.'}
           </p>
         </div>
         {alcance.puedeVerLoDeDireccion && !migracionFalta && (
@@ -630,20 +622,14 @@ export function HubCrm({
       </div>
 
       {/* ---------------- Los filtros del grupo ---------------- */}
-      {(grupo === 'cita' || grupo === 'seguimiento' || grupo === 'cerrado' || vencidas > 0 || orden) && (
+      {(grupo === 'abiertos' || grupo === 'cerrado' || vencidas > 0 || orden) && (
         <div className="flex shrink-0 items-center gap-[6px] overflow-x-auto pb-px lg:flex-wrap lg:overflow-visible">
-          {grupo === 'cita' &&
-            FILTROS_DE_CITA.filter((f) => f.id === 'todas' || f.id === filtroCita || cuentaCitas[f.id] > 0).map((f) => (
-              <button key={f.id} type="button" onClick={() => setFiltroCita(f.id)} className={chip(filtroCita === f.id)}>
-                {f.nombre} {contador(cuentaCitas[f.id])}
-              </button>
-            ))}
-          {grupo === 'seguimiento' && (
+          {grupo === 'abiertos' && (
             <>
               <button type="button" onClick={() => setFiltroFase('todas')} className={chip(filtroFase === 'todas')}>
                 Todos {contador(delGrupo.length)}
               </button>
-              {FASES_DEL_SEGUIMIENTO.map((f) => (
+              {FASES_ABIERTAS.filter((f) => f !== 'nuevo' || filtroFase === 'nuevo' || delGrupo.some((c) => c.stage === 'nuevo')).map((f) => (
                 <button key={f} type="button" onClick={() => setFiltroFase(filtroFase === f ? 'todas' : f)} className={chip(filtroFase === f)}>
                   {ETIQUETA_CORTA[f]} {contador(delGrupo.filter((c) => c.stage === f).length)}
                 </button>
@@ -662,7 +648,7 @@ export function HubCrm({
           )}
           {vencidas > 0 && grupo !== 'cerrado' && (
             <>
-              {(grupo === 'cita' || grupo === 'seguimiento') && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-[var(--ls-linea2)]" />}
+              {grupo === 'abiertos' && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-[var(--ls-linea2)]" />}
               <button type="button" onClick={() => setSoloVencidas((v) => !v)} className={chip(soloVencidas)}>
                 Próximo paso vencido <span className="tabular-nums text-[var(--ls-acc)]">{vencidas}</span>
               </button>
@@ -761,7 +747,7 @@ export function HubCrm({
         )}
       </AnimatePresence>
 
-      <AnimatePresence>{showBreakdown && <MonthBreakdown clients={clients} team={team} hours={hours} rates={rates} qualified={qualified} usdEur={usdEur} onClose={() => setShowBreakdown(false)} />}</AnimatePresence>
+      <AnimatePresence>{showBreakdown && <MonthBreakdown clients={enElCrm} team={team} hours={hours} rates={rates} qualified={qualified} usdEur={usdEur} onClose={() => setShowBreakdown(false)} />}</AnimatePresence>
 
       <AnimatePresence>
         {showNewLead && (
@@ -776,7 +762,6 @@ export function HubCrm({
               setGrupo(pestanaDe(created.stage) === 'cerrado' ? 'cerrado' : 'abiertos')
               setTexto('')
               setResponsable('todos')
-              setFiltroCita('todas')
               setFiltroFase('todas')
             }}
           />

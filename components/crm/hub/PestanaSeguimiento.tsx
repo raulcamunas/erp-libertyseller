@@ -5,9 +5,7 @@ import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
 import { toast } from 'sonner'
 import {
-  ArrowRight,
   Building2,
-  CalendarCheck,
   CalendarDays,
   ChevronRight,
   CircleDot,
@@ -24,17 +22,15 @@ import {
   Upload,
   UserRound,
   Video,
-  X,
+  EyeOff,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { BOTON, COLOR_ESTADO } from '@/lib/estilo/denso'
 import { toMadrid } from '@/lib/timezone'
-import { colorForAgent, type ResultadoDeCita } from '@/lib/types/appointments'
+import { colorForAgent } from '@/lib/types/appointments'
 import { CRM_INTERACTION_LABELS, crmContact, type CrmDocument, type CrmDocumentKind, type CrmInteraction, type CrmInteractionKind } from '@/lib/types/crm'
 import { iniciales } from '@/lib/crm/lista'
-import { ETIQUETA_DE_SITUACION, notaDeDescarte, situacionDeLaCita } from '@/lib/crm/pestanas'
 import { ESTADO_DE_NOTA } from './etiquetas'
-import { SelectorDeMotivo } from './filas'
 import { FechaEditable, PastillaDeEstado, Persona } from './TablaCrm'
 import type { ContextoFicha } from './tipos'
 
@@ -57,24 +53,6 @@ const TIPOS_DE_DOCUMENTO: Array<{ id: CrmDocumentKind; nombre: string }> = [
   { id: 'contrato', nombre: 'Contrato' },
   { id: 'otro', nombre: 'Otro' },
 ]
-
-const RESULTADOS: Array<{ valor: ResultadoDeCita; texto: string }> = [
-  { valor: 'qualified', texto: 'Cualificada' },
-  { valor: 'semi_qualified', texto: 'Semi' },
-  { valor: 'not_qualified', texto: 'No cualificada' },
-  { valor: 'no_show', texto: 'No asistió' },
-]
-
-const TONO_DE_SITUACION = {
-  por_celebrar: 'azul',
-  sin_resultado: 'ambar',
-  cualificada: 'verde',
-  semi_cualificada: 'violeta',
-  no_cualificada: 'rojo',
-  no_asistio: 'naranja',
-  cancelada: 'gris',
-  sin_cita: 'gris',
-} as const
 
 const ENTRADA =
   'h-[26px] w-full min-w-0 rounded-[5px] border border-transparent bg-transparent px-1.5 text-[12.5px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)] hover:bg-[var(--ls-sup2)] focus:border-[var(--ls-acc-graf)] focus:bg-[var(--ls-sup2)] read-only:hover:bg-transparent'
@@ -131,8 +109,6 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
   const k = crmContact(client)
   const appt = client.appointment
   const dueno = ctx.team.find((p) => p.id === client.owner_id) ?? null
-  const situacion = situacionDeLaCita(client, ctx.ahora)
-  const [descartando, setDescartando] = useState(false)
 
   // Los datos de contacto que vienen de la cita son los de la cita (crmContact): solo se escriben aquí los que la cita no trae
   const telDeCita = Boolean(appt?.lead_phone)
@@ -171,18 +147,9 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
     }
   }
 
-  async function descartar(motivo: string | null, detalle?: string) {
-    setDescartando(false)
-    await ctx.cambiarFase('perdido')
-    const cuerpo = notaDeDescarte(motivo, detalle)
-    if (!cuerpo) return
-    const { data, error } = await supabase
-      .from('crm_interactions')
-      .insert({ client_id: client.id, author_id: ctx.currentUser.id, kind: 'nota', body: cuerpo })
-      .select('*, author:profiles!crm_interactions_author_id_fkey(id, full_name, email, role, calendar_color)')
-      .single()
-    if (error) toast.warning('Se ha descartado, pero no se ha podido apuntar el motivo.')
-    else ctx.setInteracciones([data as CrmInteraction, ...ctx.interacciones])
+  async function quitarDelCrm() {
+    if (!window.confirm('¿Quitar este cliente del CRM? No se borra nada: su cita sigue en la Agenda y desde ella se puede volver a mover al CRM.')) return
+    await ctx.patch({ en_crm: false })
   }
 
   /* ---------- los documentos ---------- */
@@ -306,54 +273,7 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
             </span>
           </Propiedad>
         )}
-        <Propiedad icono={<CalendarCheck />} nombre="Cita">
-          {appt?.start_time ? (
-            <span className="flex flex-wrap items-center gap-1.5 px-1.5 text-[12.5px] text-[var(--ls-t1)]">
-              <span className="tabular-nums">{conHora(appt.start_time)}</span>
-              {ctx.puedeResultadoDeCita ? (
-                RESULTADOS.map((o) => {
-                  const activa = appt.status === o.valor
-                  return (
-                    <button
-                      key={o.valor}
-                      type="button"
-                      disabled={ctx.cambiandoCita}
-                      onClick={() => !activa && void ctx.cambiarEstadoCita(o.valor)}
-                      className={`inline-flex h-[21px] items-center rounded-[5px] border px-[7px] text-[11px] font-medium disabled:opacity-50 ${activa ? 'border-[var(--ls-acc-graf)] bg-[var(--ls-acc-suave)] text-[var(--ls-t1)]' : 'border-[var(--ls-linea)] bg-[var(--ls-sup)] text-[var(--ls-t4)] hover:bg-[var(--ls-sup3)] hover:text-[var(--ls-t1)]'}`}
-                    >
-                      {o.texto}
-                    </button>
-                  )
-                })
-              ) : (
-                <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--ls-t3)]">
-                  <span className="h-[7px] w-[7px] rounded-full" style={{ backgroundColor: COLOR_ESTADO[TONO_DE_SITUACION[situacion]] }} />
-                  {ETIQUETA_DE_SITUACION[situacion]}
-                </span>
-              )}
-            </span>
-          ) : (
-            <span className="px-1.5 text-[12.5px] text-[var(--ls-t4)]">Alta manual, sin cita</span>
-          )}
-        </Propiedad>
       </div>
-
-      {/* Seguir o descartar: lo que se decide de un lead recién reunido */}
-      {client.stage === 'nuevo' && puedeEditar && (
-        <div className="mt-3 rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[12px] text-[var(--ls-t3)]">¿Seguimos con este lead?</span>
-            <span className="flex-1" />
-            <button type="button" className={`${BOTON.base} ${BOTON.primario}`} onClick={() => void ctx.cambiarFase('seguimiento')}>
-              <ArrowRight className="h-3 w-3" /> Seguir
-            </button>
-            <button type="button" className={`${BOTON.base} ${BOTON.secundario}`} onClick={() => setDescartando((v) => !v)}>
-              <X className="h-3 w-3" /> Descartar
-            </button>
-          </div>
-          {descartando && <SelectorDeMotivo onCancelar={() => setDescartando(false)} onElegir={(m, d) => void descartar(m, d)} />}
-        </div>
-      )}
 
       {/* ---------------- Documentos ---------------- */}
       {ctx.esDireccion && (
@@ -515,6 +435,16 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
             </div>
           )}
         </>
+      )}
+
+      {/* Una ficha que vino de una cita puede volver a quedarse solo en la Agenda (y volver aquí con «Mover a CRM clientes») */}
+      {client.appointment_id && puedeEditar && client.en_crm !== undefined && (
+        <div className="mt-6 border-t border-[var(--ls-linea)] pt-3">
+          <button type="button" onClick={() => void quitarDelCrm()} className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--ls-t4)] hover:text-[var(--ls-e-rojo)]">
+            <EyeOff className="h-3 w-3" /> Quitar del CRM de clientes
+          </button>
+          <span className="ml-2 text-[11px] text-[var(--ls-t4)]">No se borra nada: la cita sigue en la Agenda y se puede volver a mover.</span>
+        </div>
       )}
     </div>
   )

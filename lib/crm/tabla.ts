@@ -1,34 +1,35 @@
 import { crmContact, type CrmClientWithDetails, type CrmStage } from '@/lib/types/crm'
 import { toMadrid } from '@/lib/timezone'
-import { pestanaDe, type PestanaDelCrm } from './pestanas'
+import { pestanaDe } from './pestanas'
 
 /**
  * EL CRM COMO UNA TABLA (al estilo de la base de LEADS de Notion que usaba el equipo).
  * ====================================================================================
  * Una fila por cliente con lo que se mira cada día: estado, próximo paso, fecha, propuesta, reuniones, responsable y cómo contactarle. Se ordena por cualquier columna y se
- * agrupa en «Abiertos», «Cita agendada», «En seguimiento», «Cerrados» o «Todos». Aquí solo está la lógica pura (qué filas, en qué orden, qué va en el calendario): la pantalla es
+ * agrupa en «Abiertos», «Cerrados» o «Todos». Solo salen las fichas que el equipo mete (a mano o con «Mover a CRM clientes» desde la cita): las citas agendadas no entran solas
+ * (migración 396). Aquí solo está la lógica pura (qué filas, en qué orden, qué va en el calendario): la pantalla es
  * components/crm/hub/TablaCrm.tsx, CalendarioCrm.tsx y TableroCrm.tsx.
  */
 
-export type GrupoDeLaTabla = 'abiertos' | PestanaDelCrm | 'todos'
+export type GrupoDeLaTabla = 'abiertos' | 'cerrado' | 'todos'
 
 export const GRUPOS_DE_LA_TABLA: ReadonlyArray<{ id: GrupoDeLaTabla; nombre: string }> = [
   { id: 'abiertos', nombre: 'Abiertos' },
-  { id: 'cita', nombre: 'Cita agendada' },
-  { id: 'seguimiento', nombre: 'En seguimiento' },
   { id: 'cerrado', nombre: 'Cerrados' },
   { id: 'todos', nombre: 'Todos' },
 ]
 
 export function enElGrupo(stage: CrmStage, grupo: GrupoDeLaTabla): boolean {
   if (grupo === 'todos') return true
-  const p = pestanaDe(stage)
-  if (grupo === 'abiertos') return p !== 'cerrado'
-  return p === grupo
+  const cerrado = pestanaDe(stage) === 'cerrado'
+  return grupo === 'cerrado' ? cerrado : !cerrado
 }
 
+/** Las fases de un cliente abierto, en el orden del embudo (los chips de «Abiertos» y las columnas del tablero) */
+export const FASES_ABIERTAS: readonly CrmStage[] = ['nuevo', 'seguimiento', 'propuesta_enviada', 'revision_propuesta', 'negociacion']
+
 export function contarPorGrupo(clientes: readonly { stage: CrmStage }[]): Record<GrupoDeLaTabla, number> {
-  const r: Record<GrupoDeLaTabla, number> = { abiertos: 0, cita: 0, seguimiento: 0, cerrado: 0, todos: 0 }
+  const r: Record<GrupoDeLaTabla, number> = { abiertos: 0, cerrado: 0, todos: 0 }
   for (const c of clientes) for (const g of GRUPOS_DE_LA_TABLA) if (enElGrupo(c.stage, g.id)) r[g.id]++
   return r
 }
@@ -36,9 +37,9 @@ export function contarPorGrupo(clientes: readonly { stage: CrmStage }[]): Record
 /** El orden del embudo, para ordenar por estado y para las columnas del tablero */
 export const FASES_EN_ORDEN: readonly CrmStage[] = ['nuevo', 'seguimiento', 'propuesta_enviada', 'revision_propuesta', 'negociacion', 'ganado', 'perdido']
 
-/** El nombre de cada estado en la tabla: «nuevo» es la cita agendada (como la pestaña) */
+/** El nombre de cada estado en la tabla */
 export const ESTADO_EN_LA_TABLA: Record<CrmStage, string> = {
-  nuevo: 'Cita agendada',
+  nuevo: 'Nuevo',
   seguimiento: 'En seguimiento',
   propuesta_enviada: 'Propuesta enviada',
   revision_propuesta: 'Revisión de propuesta',
@@ -47,7 +48,7 @@ export const ESTADO_EN_LA_TABLA: Record<CrmStage, string> = {
   perdido: 'Perdido',
 }
 
-export type ColumnaOrdenable = 'nombre' | 'estado' | 'accion' | 'fecha' | 'documentos' | 'reuniones' | 'responsable' | 'cita' | 'contacto' | 'alta'
+export type ColumnaOrdenable = 'nombre' | 'estado' | 'accion' | 'fecha' | 'documentos' | 'reuniones' | 'responsable' | 'contacto' | 'alta'
 
 export interface OrdenDeLaTabla {
   columna: ColumnaOrdenable
@@ -90,8 +91,6 @@ function valorDe(c: CrmClientWithDetails, columna: ColumnaOrdenable, datos: Dato
       return datos.reuniones.get(c.id) ?? 0
     case 'responsable':
       return c.owner_id ? (datos.nombres.get(c.owner_id)?.toLocaleLowerCase('es') ?? null) : null
-    case 'cita':
-      return c.appointment?.start_time ?? null
     case 'contacto':
       return datos.ultimoContacto.get(c.id) ?? null
     case 'alta':
@@ -132,12 +131,9 @@ export interface EventoDelCalendario {
   clientId: string
   /** yyyy-MM-dd en hora de España */
   dia: string
-  tipo: 'accion' | 'cita'
   titulo: string
-  /** El próximo paso, o la persona de la cita */
+  /** El próximo paso */
   detalle: string | null
-  /** HH:mm de la cita; null en una acción (solo tiene día) */
-  hora: string | null
   stage: CrmStage
 }
 
@@ -148,23 +144,14 @@ export function diaEnMadrid(iso: string): string {
   return `${d.getFullYear()}-${dosCifras(d.getMonth() + 1)}-${dosCifras(d.getDate())}`
 }
 
-/**
- * Lo que va en el calendario: el próximo paso de cada cliente en su fecha (los cerrados no: ya no hay nada que hacer) y la cita de los que están en «Cita agendada».
- */
+/** Lo que va en el calendario: el próximo paso de cada cliente en su fecha (los cerrados no: ya no hay nada que hacer) */
 export function eventosDelCalendario(clientes: readonly CrmClientWithDetails[]): EventoDelCalendario[] {
   const r: EventoDelCalendario[] = []
   for (const c of clientes) {
-    const { titulo, persona } = nombreDeLaFila(c)
-    if (c.next_action_date && c.stage !== 'ganado' && c.stage !== 'perdido') {
-      r.push({ clientId: c.id, dia: c.next_action_date.slice(0, 10), tipo: 'accion', titulo, detalle: c.next_action?.trim() || null, hora: null, stage: c.stage })
-    }
-    const inicio = c.appointment?.start_time
-    if (inicio && c.stage === 'nuevo' && c.appointment?.status !== 'cancelled') {
-      const d = toMadrid(new Date(inicio))
-      r.push({ clientId: c.id, dia: diaEnMadrid(inicio), tipo: 'cita', titulo, detalle: persona, hora: `${dosCifras(d.getHours())}:${dosCifras(d.getMinutes())}`, stage: c.stage })
-    }
+    if (!c.next_action_date || c.stage === 'ganado' || c.stage === 'perdido') continue
+    r.push({ clientId: c.id, dia: c.next_action_date.slice(0, 10), titulo: nombreDeLaFila(c).titulo, detalle: c.next_action?.trim() || null, stage: c.stage })
   }
-  return r.sort((a, b) => a.dia.localeCompare(b.dia) || (a.hora ?? '99').localeCompare(b.hora ?? '99') || a.titulo.localeCompare(b.titulo, 'es'))
+  return r.sort((a, b) => a.dia.localeCompare(b.dia) || a.titulo.localeCompare(b.titulo, 'es'))
 }
 
 /** Las semanas (de lunes a domingo) que cubren un mes: 5 o 6 filas de 7 días, con los días de los meses de al lado para completar */

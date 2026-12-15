@@ -3,14 +3,13 @@
 import { memo, useState, type ReactNode } from 'react'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
-import { ArrowDown, ArrowUp, Building2, CalendarCheck, CalendarDays, CircleDot, History, Mail, MessageCircle, MessageSquareText, Paperclip, Phone, Plus, UserRound, Video } from 'lucide-react'
+import { ArrowDown, ArrowUp, Building2, CalendarDays, CircleDot, History, Mail, MessageCircle, MessageSquareText, Paperclip, Phone, Plus, UserRound, Video } from 'lucide-react'
 import { CELDA, COLOR_ESTADO, TABLA } from '@/lib/estilo/denso'
 import { toMadrid } from '@/lib/timezone'
 import { colorForAgent, type CalendarPerson } from '@/lib/types/appointments'
 import { CRM_STAGE_DOTS, crmContact, type CrmClient, type CrmClientWithDetails, type CrmStage } from '@/lib/types/crm'
 import type { AlcanceDelCrm } from '@/lib/crm/acceso'
 import { estadoDeLaAccion, iniciales } from '@/lib/crm/lista'
-import { ETIQUETA_DE_SITUACION, situacionDeLaCita } from '@/lib/crm/pestanas'
 import { ESTADO_EN_LA_TABLA, FASES_EN_ORDEN, nombreDeLaFila, type ColumnaOrdenable, type OrdenDeLaTabla } from '@/lib/crm/tabla'
 import type { Pestana } from './tipos'
 
@@ -63,23 +62,10 @@ const COLUMNAS: readonly Columna[] = [
   { id: 'responsable', nombre: 'Responsable', icono: <UserRound className={ICONO} />, ancho: 140, ordenable: true },
   { id: 'telefono', nombre: 'Teléfono', icono: <Phone className={ICONO} />, ancho: 150, ordenable: false },
   { id: 'email', nombre: 'Email', icono: <Mail className={ICONO} />, ancho: 210, ordenable: false },
-  { id: 'cita', nombre: 'Cita', icono: <CalendarCheck className={ICONO} />, ancho: 168, ordenable: true },
   { id: 'contacto', nombre: 'Última actividad', icono: <History className={ICONO} />, ancho: 118, ordenable: true },
 ]
 
-const TONO_DE_SITUACION = {
-  por_celebrar: 'azul',
-  sin_resultado: 'ambar',
-  cualificada: 'verde',
-  semi_cualificada: 'violeta',
-  no_cualificada: 'rojo',
-  no_asistio: 'naranja',
-  cancelada: 'gris',
-  sin_cita: 'gris',
-} as const
-
 const fechaCorta = (dia: string) => format(new Date(`${dia.slice(0, 10)}T12:00:00Z`), 'd MMM yyyy', { locale: es })
-const conHora = (iso: string) => format(toMadrid(new Date(iso)), 'd MMM · HH:mm', { locale: es })
 
 function haceCuanto(iso: string, ahora: number): string {
   const dias = Math.floor((ahora - Date.parse(iso)) / 86_400_000)
@@ -221,7 +207,6 @@ const FilaDeLaTabla = memo(function FilaDeLaTabla({ c, activa, alcance, team, do
   const k = crmContact(c)
   const dueno = team.find((p) => p.id === c.owner_id) ?? null
   const abierto = c.stage !== 'ganado' && c.stage !== 'perdido'
-  const situacion = situacionDeLaCita(c, ahora)
   const celda = `${TABLA.celda} !h-[34px]`
 
   return (
@@ -312,16 +297,6 @@ const FilaDeLaTabla = memo(function FilaDeLaTabla({ c, activa, alcance, team, do
           </a>
         ) : (
           <span className={CELDA.vacia}>—</span>
-        )}
-      </td>
-      <td className={celda}>
-        {c.appointment?.start_time ? (
-          <span className="inline-flex items-center gap-1.5" title={ETIQUETA_DE_SITUACION[situacion]}>
-            <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ backgroundColor: COLOR_ESTADO[TONO_DE_SITUACION[situacion]] }} />
-            <span className="tabular-nums">{conHora(c.appointment.start_time)}</span>
-          </span>
-        ) : (
-          <span className={CELDA.vacia}>Alta manual</span>
         )}
       </td>
       <td className={celda}>{ultimo ? <span className="tabular-nums">{haceCuanto(ultimo, ahora)}</span> : <span className={CELDA.vacia}>—</span>}</td>

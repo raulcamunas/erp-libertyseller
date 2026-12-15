@@ -35,6 +35,7 @@ import { AudioRecordingField } from './AudioRecordingField'
 import { AttachmentsField } from './AttachmentsField'
 import { TranscriptionPanel } from './TranscriptionPanel'
 import { CommentsThread } from './CommentsThread'
+import { MoverACrm } from './MoverACrm'
 import { BuscadorDeClientes } from './BuscadorDeClientes'
 import { ESTADO_DE_CITA, iniciales } from './estados'
 
@@ -389,10 +390,14 @@ export function AppointmentSheet({ mode, appointment, prefill, team, currentUser
           </SheetHeader>
 
           {mode === 'edit' && appointment && !isExternal && (
-            <span className={`${INSIGNIA.base} mt-2`}>
-              <GlifoActual className={INSIGNIA.icono} style={{ color: COLOR_ESTADO[estadoActual.tono] }} aria-hidden />
-              {estadoActual.largo}
-            </span>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <span className={INSIGNIA.base}>
+                <GlifoActual className={INSIGNIA.icono} style={{ color: COLOR_ESTADO[estadoActual.tono] }} aria-hidden />
+                {estadoActual.largo}
+              </span>
+              {/* Pasar el lead al CRM de clientes (ya no entra solo: migración 396) */}
+              <MoverACrm citaId={appointment.id} />
+            </div>
           )}
         </div>
 
