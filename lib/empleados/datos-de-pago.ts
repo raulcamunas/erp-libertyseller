@@ -16,7 +16,14 @@ export const NOMBRE_DEL_TIPO: Record<TipoDeCuenta, string> = {
   otro: 'Otro país',
 }
 
-export const MONEDAS_DE_COBRO = ['USD', 'MXN', 'COP', 'EUR', 'otra'] as const
+/**
+ * Pagamos SIEMPRE en dólares (sale de la cartera en USD de Payset). Raúl, 15 dic 2026: la cuenta tiene que ser en USD, y la persona lo confirma al
+ * enviar (antes elegía la moneda y tres cuentas llegaron en pesos colombianos).
+ */
+export const MONEDA_DE_PAGO = 'USD'
+
+/** ¿Es una cuenta en la que podemos pagar? (las de antes del 15 dic pueden tener otra moneda: hay que volver a pedírselas) */
+export const cuentaEnDolares = (d: Pick<DatosDePago, 'moneda'>) => String(d.moneda ?? '').trim().toUpperCase() === MONEDA_DE_PAGO
 
 export interface DatosDePago {
   tipo: TipoDeCuenta
@@ -30,7 +37,10 @@ export interface DatosDePago {
   // Banco
   banco: string
   paisBanco: string
+  /** Siempre USD desde el 15 dic 2026 (las anteriores pueden tener COP, MXN…) */
   moneda: string
+  /** La persona marcó «Mi cuenta recibe dólares (USD)» al enviar */
+  confirmaUsd?: boolean
   swift?: string
   // Según el tipo
   numeroCuenta?: string
@@ -91,7 +101,7 @@ export function validarDatos(entrada: Record<string, unknown>): { ok: true; dato
     pais: texto(entrada.pais, 60),
     banco: texto(entrada.banco),
     paisBanco: texto(entrada.paisBanco, 60),
-    moneda: texto(entrada.moneda, 10).toUpperCase(),
+    moneda: MONEDA_DE_PAGO,
   }
   if (d.titular.length < 4 || !d.titular.includes(' ')) e.titular = 'Pon nombre y apellidos, como en el banco'
   if (d.calle.length < 4) e.calle = 'Falta la calle y el número'
@@ -101,7 +111,10 @@ export function validarDatos(entrada: Record<string, unknown>): { ok: true; dato
   if (tipo === 'us' && d.estado.length < 2) e.estado = 'En EE. UU. hace falta el estado'
   if (d.banco.length < 2) e.banco = 'Falta el nombre del banco'
   if (d.paisBanco.length < 2) e.paisBanco = 'Falta el país del banco'
-  if (!d.moneda) e.moneda = 'Elige la moneda en la que cobras'
+  const moneda = texto(entrada.moneda, 10).toUpperCase()
+  if (moneda && moneda !== MONEDA_DE_PAGO) e.moneda = 'Te pagamos en dólares: la cuenta tiene que ser en USD'
+  if (entrada.confirmaUsd === true || entrada.confirmaUsd === 'si') d.confirmaUsd = true
+  else e.confirmaUsd = 'Confirma que tu cuenta recibe dólares (USD). Si es en pesos u otra moneda, no nos sirve.'
 
   const swift = soloDigitos(entrada.swift).toUpperCase()
   if (swift) {

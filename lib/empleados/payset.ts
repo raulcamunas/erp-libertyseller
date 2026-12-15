@@ -9,7 +9,7 @@
  * PURO: lo usan la ruta (que es la única que ve las cuentas enteras) y las pruebas.
  */
 
-import type { DatosDePago } from './datos-de-pago'
+import { cuentaEnDolares, type DatosDePago } from './datos-de-pago'
 import { ESTADOS, PAISES_DEL_BANCO, PAISES_DEL_BENEFICIARIO, PROPOSITOS } from './payset-listas'
 
 export { PROPOSITOS } from './payset-listas'
@@ -263,6 +263,9 @@ export function filaDePayset(e: EntradaDePago, o: OpcionesDePago): FilaRevisada 
   const d = e.datos
   if (!(e.importe > 0)) problemas.push('No tiene nada que cobrar este mes')
   if (!d) return { fila: null, problemas: [...problemas, 'No ha enviado sus datos de pago (pídeselos desde «Datos de pago»)'], avisos }
+
+  // Pagamos en dólares: una cuenta en pesos (o cualquier otra moneda) no entra hasta que la persona dé una en USD
+  if (!cuentaEnDolares(d)) problemas.push(`Su cuenta es en ${String(d.moneda || 'otra moneda').toUpperCase()} y pagamos en USD: pídele una cuenta en dólares desde «Datos de pago»`)
 
   // Titular
   const nombre = partirNombre(d.titular)

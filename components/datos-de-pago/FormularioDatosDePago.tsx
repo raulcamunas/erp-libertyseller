@@ -4,20 +4,19 @@ import { useState } from 'react'
 import { CheckCircle2, Lock, TriangleAlert } from 'lucide-react'
 import { Cabecera } from '@/components/encaje/Cabecera'
 import { FUENTE_CUERPO, FUENTE_TITULO } from '@/components/encaje/marca'
-import { NOMBRE_DEL_TIPO, TIPOS_DE_CUENTA, validarDatos, type TipoDeCuenta } from '@/lib/empleados/datos-de-pago'
+import { MONEDA_DE_PAGO, NOMBRE_DEL_TIPO, TIPOS_DE_CUENTA, validarDatos, type TipoDeCuenta } from '@/lib/empleados/datos-de-pago'
 
 /**
  * EL FORMULARIO QUE RELLENA EL EMPLEADO. Se adapta al país de la cuenta y comprueba al enviar lo mismo que el servidor (los dígitos de control de la
  * CLABE, el IBAN o el número de ruta), para que un número mal copiado se corrija aquí y no en un pago devuelto. Pensado para el móvil: llega por WhatsApp.
  */
 
-const MONEDA_POR_TIPO: Record<TipoDeCuenta, string> = { us: 'USD', mx: 'MXN', co: 'COP', iban: 'EUR', otro: '' }
 const PAIS_POR_TIPO: Record<TipoDeCuenta, string> = { us: 'Estados Unidos', mx: 'México', co: 'Colombia', iban: '', otro: '' }
 
 type Valores = Record<string, string>
 
 export function FormularioDatosDePago({ token, nombre }: { token: string; nombre: string }) {
-  const [v, setV] = useState<Valores>({ tipo: '' })
+  const [v, setV] = useState<Valores>({ tipo: '', moneda: MONEDA_DE_PAGO })
   const [errores, setErrores] = useState<Record<string, string>>({})
   const [estado, setEstado] = useState<'editando' | 'enviando' | 'hecho'>('editando')
   const [error, setError] = useState<string | null>(null)
@@ -28,7 +27,7 @@ export function FormularioDatosDePago({ token, nombre }: { token: string; nombre
     if (errores[k]) setErrores((e) => ({ ...e, [k]: '' }))
   }
   const elegirTipo = (t: TipoDeCuenta) =>
-    setV((x) => ({ ...x, tipo: t, moneda: x.moneda || MONEDA_POR_TIPO[t], paisBanco: x.paisBanco || PAIS_POR_TIPO[t], pais: x.pais || PAIS_POR_TIPO[t] }))
+    setV((x) => ({ ...x, tipo: t, paisBanco: x.paisBanco || PAIS_POR_TIPO[t], pais: x.pais || PAIS_POR_TIPO[t] }))
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault()
@@ -144,7 +143,21 @@ export function FormularioDatosDePago({ token, nombre }: { token: string; nombre
               {tipo === 'otro' && campo('numeroCuenta', 'Número de cuenta')}
               {campo('swift', tipo === 'otro' ? 'Código SWIFT / BIC del banco' : 'Código SWIFT / BIC (si lo sabes)', { placeholder: 'p. ej. BOFAUS3N' })}
               {campo('paisBanco', 'País del banco')}
-              {elegir('moneda', 'Moneda en la que cobras', [['USD', 'USD'], ['MXN', 'MXN'], ['COP', 'COP'], ['EUR', 'EUR']])}
+              <div className={`rounded-2xl border px-4 py-3.5 ${errores.confirmaUsd ? 'border-[#C23B3B] bg-[#FBE3E0]' : 'border-[#F26212]/40 bg-[#FBEFE8]'}`}>
+                <p className="text-[14.5px] font-semibold text-[#141414]">Te pagamos en dólares (USD)</p>
+                <p className="mt-1 text-[13px] leading-snug text-[#5E5852]">La cuenta tiene que estar en dólares. Si tu cuenta es en pesos o en otra moneda, no nos sirve: necesitamos una cuenta en dólares.</p>
+                <label htmlFor="c-confirmaUsd" className="mt-3 flex cursor-pointer items-start gap-3">
+                  <input
+                    id="c-confirmaUsd"
+                    type="checkbox"
+                    checked={v.confirmaUsd === 'si'}
+                    onChange={(e) => poner('confirmaUsd', e.target.checked ? 'si' : '')}
+                    className="mt-0.5 h-5 w-5 shrink-0 accent-[#F26212]"
+                  />
+                  <span className="text-[14px] font-semibold leading-snug text-[#141414]">Confirmo que esta cuenta está en dólares (USD) y puede recibir transferencias en dólares</span>
+                </label>
+                {(errores.confirmaUsd || errores.moneda) && <span className="mt-2 block text-[12.5px] text-[#C23B3B]">{errores.confirmaUsd || errores.moneda}</span>}
+              </div>
             </Bloque>
 
             <Bloque titulo="Tu dirección" ayuda="La pide el banco para poder enviarte el dinero.">

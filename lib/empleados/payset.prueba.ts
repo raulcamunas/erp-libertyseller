@@ -57,7 +57,7 @@ const co: DatosDePago = {
   pais: 'Colombia',
   banco: 'Bancolombia',
   paisBanco: 'Colombia',
-  moneda: 'COP',
+  moneda: 'USD',
   numeroCuenta: '12345678901',
   documento: '1020304050',
   tipoCuentaBancaria: 'ahorros',
@@ -80,6 +80,8 @@ const r2 = filaDePayset({ nombre: 'Patricia', importe: 450, datos: us }, o)
 ok('EE. UU.: estado, ruta como código de banco, sin avisos', r2.fila?.['Beneficiary state'] === 'NC' && r2.fila?.['Bank code'] === '026009593' && r2.avisos.length === 0, JSON.stringify(r2))
 ok('EE. UU.: calle y número', r2.fila?.['Beneficiary street'] === 'Main Street Apt 4' && r2.fila?.['Beneficiary building'] === '100')
 
+const enPesos = filaDePayset({ nombre: 'X', importe: 10, datos: { ...co, moneda: 'COP' } }, o)
+ok('cuenta en pesos: no entra (pagamos en USD)', enPesos.fila === null && enPesos.problemas.some((p) => p.includes('COP')), JSON.stringify(enPesos.problemas))
 const sinDatos = filaDePayset({ nombre: 'Jose', importe: 302, datos: null }, o)
 ok('sin datos de pago: no entra', sinDatos.fila === null && sinDatos.problemas.some((p) => p.includes('datos de pago')))
 const sinSwift = filaDePayset({ nombre: 'X', importe: 10, datos: { ...co, banco: 'Banco Raro' } }, o)
