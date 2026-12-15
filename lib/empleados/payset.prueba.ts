@@ -1,5 +1,5 @@
 import type { DatosDePago } from './datos-de-pago'
-import { COLUMNAS, comisionValida, conceptoPorDefecto, csvDePayset, estadoDeEeuu, filaDePayset, hojasDePayset, limpiar, paisDePayset, partirDireccion, partirNombre } from './payset'
+import { COLUMNAS, conceptoPorDefecto, csvDePayset, estadoDeEeuu, filaDePayset, hojasDePayset, limpiar, paisDePayset, partirDireccion, partirNombre } from './payset'
 import { PAISES_DEL_BANCO, PAISES_DEL_BENEFICIARIO, PROPOSITOS } from './payset-listas'
 
 let fallos = 0
@@ -92,14 +92,6 @@ const malProposito = filaDePayset({ nombre: 'X', importe: 10, datos: co }, { con
 ok('propósito que no está en la lista: no entra', malProposito.fila === null)
 const iban = filaDePayset({ nombre: 'X', importe: 10, datos: { ...co, tipo: 'iban', iban: 'ES9121000418450200051332', numeroCuenta: undefined, swift: 'CAIXESBBXXX', banco: 'CaixaBank', paisBanco: 'España', pais: 'España', calle: 'Calle Mayor 1', ciudad: 'Madrid', codigoPostal: '28013' } }, o)
 ok('IBAN español', iban.fila?.['IBAN/Account number'] === 'ES9121000418450200051332' && iban.fila?.['Bank country'] === 'Spain' && iban.fila?.['Bank address'] === 'Spain', JSON.stringify(iban))
-
-console.log('\n=== la comisión del banco ===')
-const conComision = filaDePayset({ nombre: 'Daniela', importe: 572, datos: co }, { ...o, comision: 6.11 })
-ok('se suma al importe', conComision.fila?.Amount === '578.11', conComision.fila?.Amount)
-ok('sin comisión, el importe tal cual', filaDePayset({ nombre: 'Daniela', importe: 572, datos: co }, { ...o, comision: 0 }).fila?.Amount === '572.00')
-ok('una comisión negativa o sin sentido no resta', filaDePayset({ nombre: 'Daniela', importe: 572, datos: co }, { ...o, comision: -20 }).fila?.Amount === '572.00')
-ok('tope de la comisión', comisionValida(500) === 50 && comisionValida('6.114') === 6.11 && comisionValida('abc') === 0)
-ok('con comisión pero sin nada que cobrar, fuera', filaDePayset({ nombre: 'X', importe: 0, datos: co }, { ...o, comision: 6.11 }).fila === null)
 
 console.log('\n=== los ficheros ===')
 const csv = csvDePayset([r1.fila!, r2.fila!])

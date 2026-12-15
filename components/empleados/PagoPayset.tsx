@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Download, Send, X, XCircle } from 'lucide-react'
 import { BOTON, CAMPO, COLOR_ESTADO, TABLA, TEXTO, TIPO } from '@/lib/estilo/denso'
-import { COMISION_POR_DEFECTO, MAX_CONCEPTO, PROPOSITO_POR_DEFECTO, PROPOSITOS, comisionValida, conceptoPorDefecto } from '@/lib/empleados/payset'
+import { MAX_CONCEPTO, PROPOSITO_POR_DEFECTO, PROPOSITOS, conceptoPorDefecto } from '@/lib/empleados/payset'
 import { monthLongLabel } from '@/lib/types/employees'
 
 export interface PersonaAPagar {
@@ -23,7 +23,6 @@ interface FilaVista {
 }
 
 const CLAVE_PROPOSITO = 'empleados:payset-proposito'
-const CLAVE_COMISION = 'empleados:payset-comision'
 const usd = (n: number) => `${n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} US$`
 
 /**
@@ -37,8 +36,6 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
   const [error, setError] = useState<string | null>(null)
   const [concepto, setConcepto] = useState(() => conceptoPorDefecto(period))
   const [proposito, setProposito] = useState(PROPOSITO_POR_DEFECTO)
-  /** Lo que se suma a cada uno por la comisión de su banco al recibir (texto: se escribe con coma o punto) */
-  const [comisionTexto, setComisionTexto] = useState(String(COMISION_POR_DEFECTO).replace('.', ','))
   const [fuera, setFuera] = useState<Set<string>>(new Set())
   const [bajando, setBajando] = useState<'xlsx' | 'csv' | null>(null)
 
@@ -46,8 +43,6 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
     try {
       const guardado = window.localStorage.getItem(CLAVE_PROPOSITO)
       if (guardado && PROPOSITOS.includes(guardado)) setProposito(guardado)
-      const comisionGuardada = window.localStorage.getItem(CLAVE_COMISION)
-      if (comisionGuardada !== null) setComisionTexto(comisionGuardada)
     } catch {
       /* sin localStorage: el de siempre */
     }
@@ -55,12 +50,10 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
 
   useEffect(() => setConcepto(conceptoPorDefecto(period)), [period])
 
-  const comision = comisionValida(comisionTexto.replace(',', '.'))
-
   const cuerpo = useCallback(
     (formato: 'vista' | 'xlsx' | 'csv', lista: PersonaAPagar[]) =>
-      JSON.stringify({ periodo: period, concepto, proposito, comision, formato, personas: lista.map((p) => ({ employeeId: p.employeeId, importe: Math.round(p.importe * 100) / 100 })) }),
-    [period, concepto, proposito, comision]
+      JSON.stringify({ periodo: period, concepto, proposito, formato, personas: lista.map((p) => ({ employeeId: p.employeeId, importe: Math.round(p.importe * 100) / 100 })) }),
+    [period, concepto, proposito]
   )
 
   const cargar = useCallback(async () => {
@@ -75,7 +68,7 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
-    // El concepto, el propósito y la comisión no cambian quién entra: no hace falta volver a pedirlo al escribir
+    // El concepto y el propósito no cambian quién entra: no hace falta volver a pedirlo al escribir
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [personas, period])
 
@@ -88,22 +81,13 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
 
   const listas = useMemo(() => (filas ?? []).filter((f) => f.problemas.length === 0), [filas])
   const elegidas = listas.filter((f) => !fuera.has(f.employeeId))
-  const total = elegidas.reduce((s, f) => s + f.importe + comision, 0)
+  const total = elegidas.reduce((s, f) => s + f.importe, 0)
   const conceptoLimpio = concepto.trim()
 
   function cambiarProposito(p: string) {
     setProposito(p)
     try {
       window.localStorage.setItem(CLAVE_PROPOSITO, p)
-    } catch {
-      /* da igual */
-    }
-  }
-
-  function cambiarComision(t: string) {
-    setComisionTexto(t)
-    try {
-      window.localStorage.setItem(CLAVE_COMISION, t)
     } catch {
       /* da igual */
     }
@@ -169,7 +153,7 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
               <p className={`${TIPO.s} ${TEXTO.t3}`}>
                 El fichero de «Bulk payment» de Payset con lo que toca pagar a cada uno este mes y sus datos de pago. Lo descargas, lo subes en Payset desde la cartera en dólares y revisas allí el lote antes de confirmar. El ERP no paga nada.
               </p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-[200px_1fr_200px]">
+              <div className="mt-3 grid gap-3 sm:grid-cols-[220px_1fr]">
                 <label className={CAMPO.contenedor}>
                   <span className={CAMPO.etiqueta}>Concepto (sale en el extracto)</span>
                   <input value={concepto} maxLength={MAX_CONCEPTO} onChange={(e) => setConcepto(e.target.value)} className={CAMPO.input} />
@@ -186,20 +170,6 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
                       </option>
                     ))}
                   </select>
-                </label>
-                <label className={CAMPO.contenedor}>
-                  <span className={CAMPO.etiqueta}>Más por la comisión del banco</span>
-                  <span className="relative block">
-                    <input
-                      value={comisionTexto}
-                      inputMode="decimal"
-                      onChange={(e) => cambiarComision(e.target.value.replace(/[^0-9.,]/g, ''))}
-                      className={`${CAMPO.input} w-full pr-12 tabular-nums`}
-                      aria-label="Dólares de más a cada persona por la comisión de su banco"
-                    />
-                    <span className={`pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 ${TIPO.s} ${TEXTO.t3}`}>US$</span>
-                  </span>
-                  <span className={CAMPO.nota}>A cada uno · Wise les quita 6,11</span>
                 </label>
               </div>
             </div>
@@ -245,14 +215,7 @@ export function PagoPayset({ period, personas }: { period: string; personas: Per
                             <span className={`block ${TEXTO.t1} font-medium`}>{f.nombre}</span>
                             {f.payset && <span className={`block ${TIPO.s} ${TEXTO.t3}`}>En Payset: {f.payset.nombre}</span>}
                           </td>
-                          <td className={`${TABLA.celda} align-top text-right tabular-nums ${dentro ? TEXTO.t1 : TEXTO.t4}`}>
-                            {usd(f.importe + comision)}
-                            {comision > 0 && (
-                              <span className={`block ${TIPO.s} ${TEXTO.t3}`}>
-                                {usd(f.importe)} + {usd(comision)} banco
-                              </span>
-                            )}
-                          </td>
+                          <td className={`${TABLA.celda} align-top text-right tabular-nums ${dentro ? TEXTO.t1 : TEXTO.t4}`}>{usd(f.importe)}</td>
                           <td className={`${TABLA.celda} align-top !whitespace-normal`}>
                             {f.payset ? (
                               <>

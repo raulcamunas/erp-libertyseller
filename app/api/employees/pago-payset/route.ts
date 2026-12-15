@@ -4,17 +4,15 @@ import { getUserProfile } from '@/lib/supabase/get-user-profile'
 import { createServiceClient } from '@/lib/supabase/service'
 import type { DatosDePago } from '@/lib/empleados/datos-de-pago'
 import { cuentaResumida } from '@/lib/empleados/datos-de-pago'
-import { comisionValida, csvDePayset, filaDePayset, hojasDePayset, MAX_CONCEPTO, PROPOSITOS, type FilaPayset } from '@/lib/empleados/payset'
+import { csvDePayset, filaDePayset, hojasDePayset, MAX_CONCEPTO, PROPOSITOS, type FilaPayset } from '@/lib/empleados/payset'
 
 /**
  * EL FICHERO DE PAGO MASIVO DE PAYSET. SOLO ADMINISTRADORES (lleva las cuentas enteras: como «Datos de pago», ni los socios).
  *
- *   POST { periodo, concepto, proposito, comision, personas: [{ employeeId, importe }], formato: 'vista' }
+ *   POST { periodo, concepto, proposito, personas: [{ employeeId, importe }], formato: 'vista' }
  *        → de cada persona, cómo saldría en Payset (la cuenta solo con sus 4 últimas cifras), lo deducido (avisos) y lo que la deja fuera (problemas)
  *   POST { …, formato: 'xlsx' | 'csv' }
  *        → el fichero para subir en Payset, solo con las personas sin problemas
- *
- * «comision»: dólares de más por persona para cubrir lo que le quita su banco al recibir (Wise, 6,11 por SWIFT). Va sumado en el importe del fichero.
  *
  * Los importes los manda la pantalla (son los mismos «A pagar» en dólares que se ven en Pagos a empleados). El ERP no paga nada: solo prepara el fichero.
  */
@@ -26,7 +24,6 @@ interface Peticion {
   periodo?: unknown
   concepto?: unknown
   proposito?: unknown
-  comision?: unknown
   personas?: unknown
   formato?: unknown
 }
@@ -41,7 +38,6 @@ export async function POST(request: NextRequest) {
   const formato = c.formato === 'xlsx' || c.formato === 'csv' ? c.formato : 'vista'
   const concepto = typeof c.concepto === 'string' ? c.concepto.slice(0, MAX_CONCEPTO * 2) : ''
   const proposito = typeof c.proposito === 'string' ? c.proposito : ''
-  const comision = comisionValida(c.comision)
   if (!periodo) return NextResponse.json({ error: 'Falta el mes' }, { status: 400 })
   if (!PROPOSITOS.includes(proposito)) return NextResponse.json({ error: 'Ese propósito no está en la lista de Payset' }, { status: 400 })
   if (!Array.isArray(c.personas) || c.personas.length === 0 || c.personas.length > 100) return NextResponse.json({ error: 'No hay nadie a quien pagar' }, { status: 400 })
@@ -69,7 +65,7 @@ export async function POST(request: NextRequest) {
 
   const revisadas = personas.map((p) => {
     const d = datos.get(p.employeeId) ?? null
-    const r = filaDePayset({ nombre: nombre.get(p.employeeId) ?? '', importe: p.importe, datos: d }, { concepto, proposito, comision })
+    const r = filaDePayset({ nombre: nombre.get(p.employeeId) ?? '', importe: p.importe, datos: d }, { concepto, proposito })
     return { ...p, nombre: nombre.get(p.employeeId) ?? '—', datos: d, ...r }
   })
 
@@ -79,7 +75,6 @@ export async function POST(request: NextRequest) {
         employeeId: r.employeeId,
         nombre: r.nombre,
         importe: r.importe,
-        comision,
         // Lo que se ve en la pantalla: nunca la cuenta entera
         payset: r.fila
           ? {
@@ -101,7 +96,7 @@ export async function POST(request: NextRequest) {
   const filas = revisadas.map((r) => r.fila).filter((f): f is FilaPayset => f !== null)
   if (filas.length === 0) return NextResponse.json({ error: 'Nadie está listo para Payset: revisa lo que falta en cada persona' }, { status: 422 })
   // Rastro sin datos bancarios: quién bajó el fichero, de qué mes y de cuántas personas
-  console.info('Empleados · fichero de Payset', { por: yo.id, periodo, formato, personas: filas.length, comision })
+  console.info('Empleados · fichero de Payset', { por: yo.id, periodo, formato, personas: filas.length })
 
   const nombreFichero = `payset-pagos-${periodo}`
   if (formato === 'csv') {

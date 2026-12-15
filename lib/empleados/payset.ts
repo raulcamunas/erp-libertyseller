@@ -45,9 +45,6 @@ export type FilaPayset = Record<Columna, string>
 export const MONEDA = 'USD'
 export const PROPOSITO_POR_DEFECTO = 'Salary'
 export const MAX_CONCEPTO = 18
-/** Lo que se suma a cada persona para cubrir lo que su banco le quita al recibir (Wise: 6,11 US$ fijos por cada pago que le llega por SWIFT o wire) */
-export const COMISION_POR_DEFECTO = 6.11
-export const MAX_COMISION = 50
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 /** «Pago dic 2026»: lo que sale en el extracto de Payset para cuadrarlo */
@@ -247,8 +244,6 @@ export interface EntradaDePago {
 export interface OpcionesDePago {
   concepto: string
   proposito: string
-  /** Dólares de más para cubrir la comisión de su banco al recibir (se suman a lo que toca pagar) */
-  comision?: number
 }
 
 export interface FilaRevisada {
@@ -261,11 +256,6 @@ export interface FilaRevisada {
 }
 
 const dinero = (n: number) => (Math.round(n * 100) / 100).toFixed(2)
-/** La comisión que se cubre, entre 0 y MAX_COMISION (cualquier otra cosa, 0) */
-export function comisionValida(n: unknown): number {
-  const v = Number(n)
-  return Number.isFinite(v) && v > 0 ? Math.min(MAX_COMISION, Math.round(v * 100) / 100) : 0
-}
 
 export function filaDePayset(e: EntradaDePago, o: OpcionesDePago): FilaRevisada {
   const problemas: string[] = []
@@ -339,7 +329,7 @@ export function filaDePayset(e: EntradaDePago, o: OpcionesDePago): FilaRevisada 
       'Last name': nombre.apellidos,
       'Company name': '',
       'Beneficiary type': 'Individual',
-      Amount: dinero(e.importe + comisionValida(o.comision)),
+      Amount: dinero(e.importe),
       Currency: MONEDA,
       'IBAN/Account number': cuenta,
       'BIC/SWIFT': swift,
