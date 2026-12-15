@@ -30,7 +30,8 @@ import type { VacationsView } from '@/lib/vacations/client'
 import { SalaryMatrix } from './SalaryMatrix'
 import { EmployeeDetail } from './EmployeeDetail'
 import { CellEditor } from './CellEditor'
-import { PagosDelMes } from './PagosDelMes'
+import { PagosDelMes, filasDelMes } from './PagosDelMes'
+import { PagoPayset } from './PagoPayset'
 import { DatosDePagoEquipo } from './DatosDePagoEquipo'
 import { BarraReparto, CabeceraTarjeta, Pastilla, Tarjeta, velo } from '@/components/contabilidad/ui'
 import { NuevoPago } from './NuevoPago'
@@ -262,6 +263,15 @@ export function EmployeesBoard({
 
   const upcoming = useMemo(() => futureSteps(steps, undefined, currentPeriod), [steps, currentPeriod])
 
+  // Lo que se paga este mes a cada uno, en dólares (la cartera de Payset de la que sale el pago masivo): los mismos «A pagar» que la tabla
+  const personasPayset = useMemo(
+    () =>
+      filasDelMes(sorted, data, hoursDetail, period, (n, cur) => toDollars(n, cur, usdEur))
+        .filter((f) => f.total > 0.005)
+        .map((f) => ({ employeeId: f.employee.id, nombre: f.employee.name, importe: f.total })),
+    [sorted, data, hoursDetail, period, usdEur]
+  )
+
   // Lo que hay que revisar en TODA la ventana, no solo en el mes en curso: los
   // meses que se quedaron sin apuntar son de hace medio año y por eso nadie
   // los ve. Los futuros nunca cuentan aquí —no tienen registro con el que
@@ -431,6 +441,7 @@ export function EmployeesBoard({
 
         <div className="flex flex-wrap items-center gap-2">
           <DatosDePagoEquipo />
+          <PagoPayset period={period} personas={personasPayset} />
           <button
             type="button"
             onClick={() => setVacationsOpen(true)}

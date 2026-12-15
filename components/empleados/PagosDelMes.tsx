@@ -35,7 +35,7 @@ export interface PagosDelMesProps {
   onExtrasChange: (lista: EmployeeExtra[]) => void
 }
 
-interface Fila {
+export interface Fila {
   employee: Employee
   base: number
   citas: number
@@ -50,6 +50,42 @@ interface Fila {
 interface DatoBanco {
   employeeId: string
   datos: { banco: string; cuenta: string; moneda: string } | null
+}
+
+/**
+ * Lo que cobra cada persona en `period`, con `conv` pasando cada importe a la moneda en que se mira. Lo usan esta tabla (en US$ o €) y el pago masivo de
+ * Payset (siempre en dólares, la cartera de la que sale), así los dos dicen lo mismo.
+ */
+export function filasDelMes(
+  employees: Employee[],
+  data: EmployeesDataset,
+  hoursDetail: Record<string, Record<string, PersonCost>>,
+  period: string,
+  conv: (n: number, cur: EmployeeCurrency) => number
+): Fila[] {
+  const out: Fila[] = []
+  for (const employee of employees) {
+    const m = employeeMonth(employee, period, data)
+    if (!isWithinContract(employee, period) && m.extras.length === 0) continue
+    const cost = hoursDetail[employee.id]?.[period]
+    const porHoras = (m.source === 'horas' || (m.source === 'sin_registro' && employee.pay_model === 'horas')) && cost
+    const base = porHoras ? conv(cost.salary, 'USD') : conv(m.amount, m.currency)
+    // Los de sueldo fijo también pueden cobrar citas (Jhanna, manager comercial): van aparte de su sueldo, en dólares
+    const citas = porHoras ? conv(cost.commissions, 'USD') : conv(m.citas, 'USD')
+    const sueltos = m.extras.reduce((s, e) => s + conv(Number(e.amount), e.currency), 0)
+    out.push({
+      employee,
+      base,
+      citas,
+      sueltos,
+      total: base + citas + sueltos,
+      horas: porHoras ? cost.hours : null,
+      nCitas: porHoras ? cost.appointments : m.nCitas || null,
+      extras: m.extras,
+      fuente: m.source,
+    })
+  }
+  return out
 }
 
 /**
@@ -74,32 +110,11 @@ export function PagosDelMes({ employees, data, hoursDetail, period, currentPerio
 
   const conv = (n: number, cur: EmployeeCurrency) => (moneda === 'USD' ? toDollars(n, cur, usdEur) : toEuros(n, cur, usdEur))
 
-  const filas = useMemo(() => {
-    const out: Fila[] = []
-    for (const employee of employees) {
-      const m = employeeMonth(employee, period, data)
-      if (!isWithinContract(employee, period) && m.extras.length === 0) continue
-      const cost = hoursDetail[employee.id]?.[period]
-      const porHoras = (m.source === 'horas' || (m.source === 'sin_registro' && employee.pay_model === 'horas')) && cost
-      const base = porHoras ? conv(cost.salary, 'USD') : conv(m.amount, m.currency)
-      // Los de sueldo fijo también pueden cobrar citas (Jhanna, manager comercial): van aparte de su sueldo, en dólares
-      const citas = porHoras ? conv(cost.commissions, 'USD') : conv(m.citas, 'USD')
-      const sueltos = m.extras.reduce((s, e) => s + conv(Number(e.amount), e.currency), 0)
-      out.push({
-        employee,
-        base,
-        citas,
-        sueltos,
-        total: base + citas + sueltos,
-        horas: porHoras ? cost.hours : null,
-        nCitas: porHoras ? cost.appointments : m.nCitas || null,
-        extras: m.extras,
-        fuente: m.source,
-      })
-    }
-    return out
+  const filas = useMemo(
+    () => filasDelMes(employees, data, hoursDetail, period, conv),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [employees, data, hoursDetail, period, moneda, usdEur])
+    [employees, data, hoursDetail, period, moneda, usdEur]
+  )
 
   const comerciales = filas.filter((f) => f.employee.pay_model === 'horas')
   const fijos = filas.filter((f) => f.employee.pay_model !== 'horas')
