@@ -1,4 +1,4 @@
-import { casarNota, horasEntre, mismoNombre, palabrasDelNombre, type CandidatoDeCita } from './casar'
+import { casarNota, clientesPorElTitulo, horasEntre, mismoNombre, palabrasDelNombre, type CandidatoDeCita } from './casar'
 
 let fallos = 0
 let comprobaciones = 0
@@ -98,6 +98,25 @@ console.log('\n=== lo que no debe casar ===')
   ok('una reunión interna no casa con nadie', !interna.casada)
   ok('los candidatos sin ningún dato no casan', !casarNota(nota({ invitados: ['a@b.com'], googleEventId: 'e' }), [c('A'), c('B')]).casada)
   ok('un correo en blanco entre los invitados no casa con un candidato sin correo', !casarNota(nota({ invitados: ['  ', ''] }), [c('A', { email: null }), c('B', { email: '' })]).casada)
+}
+
+console.log('\nReuniones de seguimiento por el título')
+{
+  const todos = [
+    c('BIZ1', { nombre: 'David Portilla', empresa: 'BIZARROS Y ATREVIDOS SL' }),
+    c('BIZ2', { nombre: 'DAVID PORTILLA', empresa: 'Bizarros y Atrevidos, Sociedad Limitada' }),
+    c('GUSTO', { nombre: 'GustoPharma España', empresa: 'GustoPharma España SL' }),
+    c('NESPRAL', { nombre: 'Asistente Juan Nespral', empresa: 'Comercial Nespral' }),
+    c('SHOES', { nombre: 'Ana', empresa: 'Zapatos Ana' }),
+  ]
+  ok('«Reunión Amazon GustoPharma» -> GustoPharma', JSON.stringify(clientesPorElTitulo('Reunión Amazon GustoPharma', todos)) === '["GUSTO"]')
+  ok('«Reunión Seguimiento | David Portilla» -> las dos fichas de David', clientesPorElTitulo('Reunión Seguimiento | David Portilla', todos).length === 2)
+  ok('«Reunión Comercial» es interna aunque haya «Comercial Nespral»', clientesPorElTitulo('Reunión Comercial', todos).length === 0)
+  ok('«Reunión Semanal | Comerciales Liberty Seller» es interna', clientesPorElTitulo('Reunión Semanal | Comerciales Liberty Seller', todos).length === 0)
+  ok('«Seguimiento Semanal | ShoesF» sin ficha no casa', clientesPorElTitulo('Seguimiento Semanal | ShoesF', todos).length === 0)
+  ok('«Seguimiento | Nespral» -> Nespral', JSON.stringify(clientesPorElTitulo('Seguimiento | Nespral', todos)) === '["NESPRAL"]')
+  ok('un nombre de tres letras no basta («Revisión | Ana»)', clientesPorElTitulo('Revisión | Ana', todos).length === 0)
+  ok('la cita de siempre no se mira aquí (sin barra con espacios)', clientesPorElTitulo('Formación comerciales', todos).length === 0)
 }
 
 console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS\n`)

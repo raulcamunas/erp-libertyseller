@@ -73,7 +73,7 @@ export default async function CrmClientsPage({ searchParams }: { searchParams?: 
   // `.order()`. Y como supabase-js no lanza cuando una consulta falla —devuelve
   // `{ error }`— Promise.all tampoco altera el manejo de errores: ninguna de
   // estas seis puede rechazar la promesa.
-  const [clientsRes, teamRes, workHoursRes, payrollRatesRes, qualified, fxRes, historialRes, notasRes, contactos, descartes] =
+  const [clientsRes, teamRes, workHoursRes, payrollRatesRes, qualified, fxRes, historialRes, notasRes, contactos, descartes, documentos] =
     await Promise.all([
       (() => {
         const consulta = supabase
@@ -144,6 +144,11 @@ export default async function CrmClientsPage({ searchParams }: { searchParams?: 
       fetchAllTolerante<{ client_id: string; body: string; occurred_at: string }>('motivos de descarte (crm)', (desde, hasta) =>
         supabase.from('crm_interactions').select('client_id, body, occurred_at').eq('kind', 'nota').like('body', `${PREFIJO_DE_DESCARTE}%`).order('occurred_at', { ascending: true }).range(desde, hasta)
       ),
+      // Los documentos (las propuestas en PDF), EN LIGERO: solo de qué cliente es cada uno, para la columna «Propuesta» de la tabla. Son de dirección (la tabla quedó fuera del
+      // permiso de los managers en la 212): a los demás no se les piden
+      esDireccion
+        ? fetchAllTolerante<{ id: string; client_id: string }>('documentos (crm)', (desde, hasta) => supabase.from('crm_documents').select('id, client_id').order('id', { ascending: true }).range(desde, hasta))
+        : Promise.resolve([] as { id: string; client_id: string }[]),
     ])
 
   const clients = clientsRes.data
@@ -178,6 +183,7 @@ export default async function CrmClientsPage({ searchParams }: { searchParams?: 
         notasIniciales={notasRes.filas}
         contactosIniciales={contactos}
         motivosDeDescarte={motivosDeDescarte}
+        documentosIniciales={documentos}
         migracionFalta={migracionFalta}
         clienteInicial={clienteInicial}
       />

@@ -148,7 +148,7 @@ function Accion({ tono = 'secundario', icono, children, onClick, disabled, titul
 }
 
 /** El motivo de descartar, dentro de la propia fila: un clic en el motivo y hecho. «Otro» deja escribir una frase */
-function SelectorDeMotivo({ onElegir, onCancelar }: { onElegir: (motivo: string | null, detalle?: string) => void; onCancelar: () => void }) {
+export function SelectorDeMotivo({ onElegir, onCancelar }: { onElegir: (motivo: string | null, detalle?: string) => void; onCancelar: () => void }) {
   const [otro, setOtro] = useState(false)
   const [detalle, setDetalle] = useState('')
   const chip = `${BOTON.chip} !h-[22px] hover:!border-[var(--ls-linea2)]`

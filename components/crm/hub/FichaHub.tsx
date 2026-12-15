@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
 import { toast } from 'sonner'
-import { AlertTriangle, ExternalLink, Mail, Phone, Video } from 'lucide-react'
+import { AlertTriangle, ExternalLink, Mail, Phone, Video, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { BOTON, COLOR_ESTADO } from '@/lib/estilo/denso'
 import { toMadrid } from '@/lib/timezone'
@@ -21,6 +21,7 @@ import { LineaDeFases } from './LineaDeFases'
 import { Aviso } from './piezas'
 import { PESTANAS, type ContextoFicha, type Pestana } from './tipos'
 import { PestanaResumen } from './PestanaResumen'
+import { PestanaSeguimiento } from './PestanaSeguimiento'
 import { PestanaReunion } from './PestanaReunion'
 import { PestanaPropuesta } from './PestanaPropuesta'
 import { PestanaActividad } from './PestanaActividad'
@@ -62,12 +63,18 @@ interface Props {
   clientes: ReadonlyArray<{ id: string; nombre: string; empresa: string | null }>
   /** Avisa a la lista de que las notas de este cliente han cambiado (se ha analizado una, se ha reasignado…) */
   onNotasCambiadas?: () => void
+  /** La pestaña con la que se abre (por defecto, Seguimiento) */
+  pestanaInicial?: Pestana
+  /** Abierta como panel al lado de la tabla: la X que la cierra */
+  onCerrar?: () => void
+  /** Avisa a la tabla de que los documentos de este cliente han cambiado (la columna «Propuesta») */
+  onDocumentos?: (lista: CrmDocument[]) => void
 }
 
-export function FichaHub({ client, team, currentUser, onPatched, alcance, historialInicial, migracionFaltaInicial, clientes, onNotasCambiadas }: Props) {
+export function FichaHub({ client, team, currentUser, onPatched, alcance, historialInicial, migracionFaltaInicial, clientes, onNotasCambiadas, pestanaInicial = 'seguimiento', onCerrar, onDocumentos }: Props) {
   const supabase = createClient()
   const puedeEditar = alcance.puedeMover
-  const [pestana, setPestana] = useState<Pestana>('resumen')
+  const [pestana, setPestana] = useState<Pestana>(pestanaInicial)
   const [interacciones, setInteracciones] = useState<CrmInteraction[]>([])
   const [documentos, setDocumentos] = useState<CrmDocument[]>([])
   const [historial, setHistorial] = useState<EntradaDeFase[]>(historialInicial)
@@ -86,10 +93,10 @@ export function FichaHub({ client, team, currentUser, onPatched, alcance, histor
   const appt = client.appointment
   const contacto = crmContact(client)
 
-  // Una ficha nueva empieza en el Resumen
+  // Una ficha nueva empieza en su pestaña de trabajo (o en la que se pidió: la de reuniones al pulsar el contador de la tabla)
   useEffect(() => {
-    setPestana('resumen')
-  }, [client.id])
+    setPestana(pestanaInicial)
+  }, [client.id, pestanaInicial])
 
   const cargarNotas = useCallback(async () => {
     const { data, error } = await supabase.from('crm_notas_reunion').select(COLUMNAS_DE_NOTA).eq('client_id', client.id).neq('estado', 'ignorada').order('fecha_reunion', { ascending: false, nullsFirst: false })
@@ -240,7 +247,10 @@ export function FichaHub({ client, team, currentUser, onPatched, alcance, histor
     interacciones,
     setInteracciones,
     documentos,
-    setDocumentos,
+    setDocumentos: (lista: CrmDocument[]) => {
+      setDocumentos(lista)
+      onDocumentos?.(lista)
+    },
     historial,
     notas,
     cargando,
@@ -292,6 +302,11 @@ export function FichaHub({ client, team, currentUser, onPatched, alcance, histor
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             )}
+            {onCerrar && (
+              <button type="button" onClick={onCerrar} className={`${BOTON.icono} ml-1`} title="Cerrar (Esc)" aria-label="Cerrar la ficha">
+                <X className="h-4 w-4" />
+              </button>
+            )}
             {dueno && (
               <span className="ml-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ backgroundColor: colorForAgent(dueno.id, dueno.calendar_color) }} title={`Responsable: ${dueno.full_name || dueno.email || ''}`}>
                 {(dueno.full_name || dueno.email || '?').slice(0, 2).toUpperCase()}
@@ -338,6 +353,7 @@ export function FichaHub({ client, team, currentUser, onPatched, alcance, histor
             {FALTA_MIGRACION_258} Mientras tanto la ficha funciona sin historial de fases, sin notas de Gemini y sin plan de propuesta.
           </Aviso>
         )}
+        {pestana === 'seguimiento' && <PestanaSeguimiento ctx={ctx} />}
         {pestana === 'resumen' && <PestanaResumen ctx={ctx} plan={plan} avance={avance} linea={linea} />}
         {pestana === 'reunion' && <PestanaReunion ctx={ctx} />}
         {pestana === 'propuesta' && <PestanaPropuesta ctx={ctx} plan={plan} avance={avance} />}

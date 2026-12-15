@@ -4,9 +4,10 @@ import { type CalendarPerson, type ResultadoDeCita } from '@/lib/types/appointme
 import type { CrmClientWithDetails, CrmDocument, CrmInteraction, CrmStage } from '@/lib/types/crm'
 import type { UserProfile } from '@/lib/supabase/get-user-profile'
 
-export type Pestana = 'resumen' | 'reunion' | 'propuesta' | 'actividad' | 'documentos' | 'datos'
+export type Pestana = 'seguimiento' | 'resumen' | 'reunion' | 'propuesta' | 'actividad' | 'documentos' | 'datos'
 
 export const PESTANAS: ReadonlyArray<{ id: Pestana; nombre: string }> = [
+  { id: 'seguimiento', nombre: 'Seguimiento' },
   { id: 'resumen', nombre: 'Resumen' },
   { id: 'reunion', nombre: 'Reunión' },
   { id: 'propuesta', nombre: 'Propuesta' },

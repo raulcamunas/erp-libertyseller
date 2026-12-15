@@ -41,7 +41,8 @@ interface FichaConCita {
   appointment_id: string | null
   lead_name: string | null
   lead_email: string | null
-  appointment: { id: string | null; google_event_id: string | null; lead_name: string | null; lead_email: string | null; start_time: string | null } | Array<{ id: string | null; google_event_id: string | null; lead_name: string | null; lead_email: string | null; start_time: string | null }> | null
+  lead_company: string | null
+  appointment: { id: string | null; google_event_id: string | null; lead_name: string | null; lead_email: string | null; lead_company: string | null; start_time: string | null } | Array<{ id: string | null; google_event_id: string | null; lead_name: string | null; lead_email: string | null; lead_company: string | null; start_time: string | null }> | null
 }
 
 export function almacenDeSupabase(db: SupabaseClient): AlmacenDeNotas {
@@ -64,7 +65,7 @@ export function almacenDeSupabase(db: SupabaseClient): AlmacenDeNotas {
         filas = await fetchAll<FichaConCita>((desde, hasta) =>
           db
             .from('crm_clients')
-            .select('id, appointment_id, lead_name, lead_email, appointment:appointments!crm_clients_appointment_id_fkey(id, google_event_id, lead_name, lead_email, start_time)')
+            .select('id, appointment_id, lead_name, lead_email, lead_company, appointment:appointments!crm_clients_appointment_id_fkey(id, google_event_id, lead_name, lead_email, lead_company, start_time)')
             .order('id', { ascending: true })
             .range(desde, hasta)
         )
@@ -81,6 +82,7 @@ export function almacenDeSupabase(db: SupabaseClient): AlmacenDeNotas {
           email: cita?.lead_email ?? f.lead_email,
           nombre: cita?.lead_name ?? f.lead_name,
           inicio: cita?.start_time ?? null,
+          empresa: cita?.lead_company ?? f.lead_company,
         }
       })
     },
@@ -108,6 +110,19 @@ export function almacenDeSupabase(db: SupabaseClient): AlmacenDeNotas {
 
     async sinCita(desdeIso, max) {
       const { data, error } = await tabla().select(COLUMNAS_GUARDADA).eq('estado', 'sin_cita').gte('creada_en', desdeIso).order('creada_en', { ascending: false }).limit(max)
+      if (error) throw fallo(error)
+      return (data ?? []) as NotaGuardada[]
+    },
+
+    async ignoradasPorRevisar(desdeIso, max) {
+      const { data, error } = await tabla()
+        .select(COLUMNAS_GUARDADA)
+        .eq('estado', 'ignorada')
+        .eq('completa', false)
+        .is('drive_file_id', null)
+        .gte('creada_en', desdeIso)
+        .order('creada_en', { ascending: false })
+        .limit(max)
       if (error) throw fallo(error)
       return (data ?? []) as NotaGuardada[]
     },

@@ -54,7 +54,14 @@ export function esReunionConCliente(titulo: string): boolean {
  * Comerciales», «Onboarding de Jhanna») se descartan SIN abrir el documento.
  */
 export function esReunionSinTitulo(titulo: string): boolean {
-  return /^(?:reuni[oó]n|meeting)\s+(?:del|on)\s+\d{1,2}\s+\S+\.?\s+\d{4}\s+(?:a las|at)\s+\d{1,2}:\d{2}/i.test(titulo.trim())
+  const t = titulo.trim()
+  return (
+    /^(?:reuni[oó]n|meeting)\s+(?:del|on)\s+\d{1,2}\s+\S+\.?\s+\d{4}\s+(?:a las|at)\s+\d{1,2}:\d{2}/i.test(t) ||
+    // La otra forma de Meet cuando se abre una reunión al momento: «Reunión iniciada a las 2026/12/15 19:22 CET»
+    /^(?:reuni[oó]n\s+iniciada\s+a\s+las|meeting\s+started\s+at)\s+\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}/i.test(t) ||
+    // «Reunión Amazon» a secas: la llamada con un cliente que se montó a mano
+    /^reuni[oó]n\s+amazon$/i.test(t)
+  )
 }
 
 /** «Ana Pérez» a partir del título de la cita (sin el prefijo, sin «(Socio único)» y sin espacios de más) */

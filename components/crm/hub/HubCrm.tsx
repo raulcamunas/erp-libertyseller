@@ -1,50 +1,51 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AnimatePresence } from 'framer-motion'
-import { BarChart3, CalendarCheck, Check, ChevronLeft, Handshake, MailSearch, MousePointerClick, Pencil, Plus, Search, Trophy } from 'lucide-react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { BarChart3, CalendarCheck, CalendarRange, Check, Columns3, Handshake, MailSearch, Pencil, Plus, Search, Table2, Trophy } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { fetchAll } from '@/lib/supabase/paginacion'
 import { BOTON, CIFRAS, COLOR_ESTADO, INSIGNIA, TITULO } from '@/lib/estilo/denso'
 import { toMadrid } from '@/lib/timezone'
-import { crmContact, type CrmClientWithDetails, type CrmStage } from '@/lib/types/crm'
+import { toast } from 'sonner'
+import { crmContact, type CrmClient, type CrmClientWithDetails, type CrmStage } from '@/lib/types/crm'
 import { type WorkHourEntry, type PayrollRate, ESTADOS_QUE_COBRAN } from '@/lib/types/payroll'
 import { monthCostTotal } from '@/lib/payroll/cost'
 import type { CalendarPerson } from '@/lib/types/appointments'
 import type { UserProfile } from '@/lib/supabase/get-user-profile'
-import { useIsMobile } from '@/lib/use-is-mobile'
-import { cicloDeVenta, type EntradaDeFase } from '@/lib/crm/fases'
+import type { EntradaDeFase } from '@/lib/crm/fases'
 import type { AlcanceDelCrm } from '@/lib/crm/acceso'
 import { agruparPorCliente, cifrasDelPipeline, ETIQUETA_CORTA, FILTRO_INICIAL, filtrarClientes, resumenDeFila, type NotaLigera } from '@/lib/crm/lista'
 import {
   FASES_DEL_SEGUIMIENTO,
   FILTROS_DE_CITA,
-  ORDENES_DE_SEGUIMIENTO,
   coincideConElFiltroDeCita,
-  contarPorPestana,
   cuentaDeCerrados,
   cuentaDeCitas,
   ordenarCerrados,
   ordenarCitas,
+  notaDeDescarte,
+  PREFIJO_DE_DESCARTE,
   ordenarSeguimiento,
   pestanaDe,
   resumenDeContactos,
-  situacionDeLaCita,
   type ContactoLigero,
   type FiltroDeCerrado,
   type FiltroDeCita,
-  type OrdenDeSeguimiento,
-  type PestanaDelCrm,
 } from '@/lib/crm/pestanas'
+import { contarPorGrupo, enElGrupo, GRUPOS_DE_LA_TABLA, nombreDeLaFila, ordenarTabla, siguienteOrden, type ColumnaOrdenable, type DatosDeLaFila, type GrupoDeLaTabla, type OrdenDeLaTabla } from '@/lib/crm/tabla'
 import { esTablaInexistente } from '@/lib/crm/migracion'
 import { NewLeadDialog } from '../NewLeadDialog'
 import { MonthBreakdown } from '../MonthBreakdown'
 import { BandejaDeNotas } from './BandejaDeNotas'
-import { BarraDePestanas } from './BarraDePestanas'
+import { CalendarioCrm } from './CalendarioCrm'
 import { FichaHub } from './FichaHub'
-import { FilaDeCerrado, FilaDeCita, FilaDeSeguimiento, SinFilas } from './filas'
+import { SelectorDeMotivo, SinFilas } from './filas'
 import { Boton } from './piezas'
-import { useAccionesDeFase } from './useAccionesDeFase'
+import { TablaCrm } from './TablaCrm'
+import { TableroCrm } from './TableroCrm'
+import type { Pestana } from './tipos'
+import { useEdicionRapida } from './useEdicionRapida'
 
 /**
  * EL CRM DE CLIENTES, EL HUB.
@@ -91,7 +92,18 @@ export interface HubCrmProps {
   migracionFalta: boolean
   /** Si se llega con ?cliente=<id>, esa ficha abierta */
   clienteInicial: string | null
+  /** Los documentos, en ligero (de qué cliente es cada uno), para la columna «Propuesta». Solo dirección; vacío para los demás */
+  documentosIniciales: { id: string; client_id: string }[]
 }
+
+type Vista = 'tabla' | 'calendario' | 'tablero'
+
+const VISTAS: ReadonlyArray<{ id: Vista; nombre: string; icono: React.ReactNode }> = [
+  { id: 'tabla', nombre: 'Tabla', icono: <Table2 className="h-3.5 w-3.5" /> },
+  { id: 'calendario', nombre: 'Calendario', icono: <CalendarRange className="h-3.5 w-3.5" /> },
+  { id: 'tablero', nombre: 'Tablero', icono: <Columns3 className="h-3.5 w-3.5" /> },
+]
+const CLAVE_DE_VISTA = 'crm.vista'
 
 const CLIENT_SELECT = `
   *,
@@ -124,25 +136,28 @@ export function HubCrm({
   motivosDeDescarte,
   migracionFalta,
   clienteInicial,
+  documentosIniciales,
 }: HubCrmProps) {
   const supabase = createClient()
   // Lo que cuesta el equipo, las notas de Gemini y el desglose del mes son de dirección; dar de alta, de dirección y del autónomo (para sí mismo)
   const puedeVerCosteEquipo = alcance.esDireccion
   const [clients, setClients] = useState<CrmClientWithDetails[]>(initialClients)
   const clienteDeInicio = clienteInicial ? (initialClients.find((c) => c.id === clienteInicial) ?? null) : null
-  // Se abre en la pestaña del cliente que se pidió; si no, en la primera que tenga algo
-  const [pestana, setPestana] = useState<PestanaDelCrm>(() => {
-    if (clienteDeInicio) return pestanaDe(clienteDeInicio.stage)
-    const cuentas = contarPorPestana(initialClients)
-    return cuentas.cita > 0 ? 'cita' : cuentas.seguimiento > 0 ? 'seguimiento' : cuentas.cerrado > 0 ? 'cerrado' : 'cita'
-  })
+  // Se abre con los ABIERTOS (lo que se trabaja); si se pidió un cliente cerrado, en Cerrados
+  const [grupo, setGrupo] = useState<GrupoDeLaTabla>(() => (clienteDeInicio && pestanaDe(clienteDeInicio.stage) === 'cerrado' ? 'cerrado' : 'abiertos'))
+  const [vista, setVista] = useState<Vista>('tabla')
+  const [orden, setOrden] = useState<OrdenDeLaTabla | null>(null)
+  // La ficha abierta al lado (el «peek» de Notion) y la pestaña con la que se abre
   const [selectedId, setSelectedId] = useState<string | null>(clienteDeInicio?.id ?? null)
+  const [pestanaDeFicha, setPestanaDeFicha] = useState<Pestana>('seguimiento')
+  const [documentos, setDocumentos] = useState(documentosIniciales)
+  // El motivo con el que se perdió cada cliente (la nota «Descartado: …» más reciente)
+  const [motivos, setMotivos] = useState(motivosDeDescarte)
   const [texto, setTexto] = useState('')
   const [responsable, setResponsable] = useState('todos')
   const [filtroCita, setFiltroCita] = useState<FiltroDeCita | 'otras'>('todas')
   const [filtroFase, setFiltroFase] = useState<CrmStage | 'todas'>('todas')
   const [soloVencidas, setSoloVencidas] = useState(false)
-  const [ordenSeguimiento, setOrdenSeguimiento] = useState<OrdenDeSeguimiento>('accion')
   const [filtroCerrado, setFiltroCerrado] = useState<FiltroDeCerrado>('ganados')
   const [showNewLead, setShowNewLead] = useState(false)
   const [showBreakdown, setShowBreakdown] = useState(false)
@@ -150,9 +165,15 @@ export function HubCrm({
   const [historiales, setHistoriales] = useState(historialesIniciales)
   const [notas, setNotas] = useState(notasIniciales)
   const [contactos, setContactos] = useState(contactosIniciales)
-  const [motivos, setMotivos] = useState(motivosDeDescarte)
-  // En móvil no caben lista y ficha a la vez: se enseña una u otra
-  const isMobile = useIsMobile()
+  // La vista se recuerda en este navegador (tabla, calendario o tablero)
+  useEffect(() => {
+    const guardada = window.localStorage.getItem(CLAVE_DE_VISTA)
+    if (guardada === 'tabla' || guardada === 'calendario' || guardada === 'tablero') setVista(guardada)
+  }, [])
+  const elegirVista = (v: Vista) => {
+    setVista(v)
+    window.localStorage.setItem(CLAVE_DE_VISTA, v)
+  }
 
   // «Ahora» se refresca cada minuto: los días en la fase y las acciones vencidas no pueden quedarse en el momento de cargar la página
   const [ahora, setAhora] = useState(() => Date.now())
@@ -205,11 +226,26 @@ export function HubCrm({
       })
       // Una toma de contacto nueva (de esta pantalla o de otra) actualiza el «último contacto» de la lista
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'crm_interactions' }, (payload) => {
-        const fila = payload.new as ContactoLigero
+        const fila = payload.new as ContactoLigero & { body?: string | null }
+        // Un descarte (desde la ficha o desde otra pantalla) trae su motivo
+        if (fila?.client_id && fila.kind === 'nota' && fila.body?.startsWith(PREFIJO_DE_DESCARTE)) {
+          const cuerpo = fila.body
+          setMotivos((prev) => ({ ...prev, [fila.client_id]: cuerpo }))
+        }
         if (fila?.client_id && fila.kind && fila.occurred_at) setContactos((prev) => (prev.some((x) => x.client_id === fila.client_id && x.kind === fila.kind && x.occurred_at === fila.occurred_at) ? prev : [...prev, { client_id: fila.client_id, kind: fila.kind, occurred_at: fila.occurred_at }]))
       })
     if (alcance.esDireccion) {
       canal = canal
+        // Un PDF subido (aquí o en otra pantalla) o borrado cambia la columna «Propuesta»
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'crm_documents' }, (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const old = payload.old as { id: string }
+            setDocumentos((prev) => prev.filter((d) => d.id !== old.id))
+            return
+          }
+          const row = payload.new as { id: string; client_id: string }
+          if (row?.id && row.client_id) setDocumentos((prev) => (prev.some((d) => d.id === row.id) ? prev : [...prev, { id: row.id, client_id: row.client_id }]))
+        })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'work_hours' }, (payload) => {
           if (payload.eventType === 'DELETE') {
             const old = payload.old as { id: string }
@@ -269,46 +305,50 @@ export function HubCrm({
   const resumenes = useMemo(() => new Map(clients.map((c) => [c.id, resumenDeFila(c, historiales[c.id], notasPorCliente[c.id], ahora)])), [clients, historiales, notasPorCliente, ahora])
   const cifras = useMemo(() => cifrasDelPipeline(clients, historiales, resumenes), [clients, historiales, resumenes])
   const contactosPorCliente = useMemo(() => resumenDeContactos(contactos), [contactos])
-  const duenos = useMemo(() => new Map(team.map((p) => [p.id, p])), [team])
 
-  // La búsqueda y el responsable valen para las tres pestañas: los números de la barra son los de lo que se está buscando
+  // La búsqueda y el responsable valen para todos los grupos: los números de los grupos son los de lo que se está buscando
   const base = useMemo(() => filtrarClientes(clients, { ...FILTRO_INICIAL, texto, responsable }, resumenes), [clients, texto, responsable, resumenes])
-  const porPestana = useMemo(() => contarPorPestana(base), [base])
+  const porGrupo = useMemo(() => contarPorGrupo(base), [base])
+  const delGrupo = useMemo(() => base.filter((c) => enElGrupo(c.stage, grupo)), [base, grupo])
 
-  const deCita = useMemo(() => base.filter((c) => pestanaDe(c.stage) === 'cita'), [base])
-  const cuentaCitas = useMemo(() => cuentaDeCitas(deCita, ahora), [deCita, ahora])
-  const filasDeCita = useMemo(() => ordenarCitas(deCita.filter((c) => coincideConElFiltroDeCita(c, filtroCita, ahora)), ahora), [deCita, filtroCita, ahora])
+  const cuentaCitas = useMemo(() => cuentaDeCitas(delGrupo, ahora), [delGrupo, ahora])
+  const cuentaCerrados = useMemo(() => cuentaDeCerrados(delGrupo), [delGrupo])
+  const vencidas = useMemo(() => delGrupo.filter((c) => resumenes.get(c.id)?.accion?.estado === 'vencida').length, [delGrupo, resumenes])
 
-  const deSeguimiento = useMemo(() => base.filter((c) => pestanaDe(c.stage) === 'seguimiento'), [base])
-  const vencidas = useMemo(() => deSeguimiento.filter((c) => resumenes.get(c.id)?.accion?.estado === 'vencida').length, [deSeguimiento, resumenes])
-  const filasDeSeguimiento = useMemo(
-    () =>
-      ordenarSeguimiento(
-        deSeguimiento.filter((c) => (filtroFase === 'todas' || c.stage === filtroFase) && (!soloVencidas || resumenes.get(c.id)?.accion?.estado === 'vencida')),
-        ordenSeguimiento,
-        contactosPorCliente,
-        ahora
-      ),
-    [deSeguimiento, filtroFase, soloVencidas, ordenSeguimiento, contactosPorCliente, resumenes, ahora]
-  )
+  // Lo que la tabla sabe de cada fila además de la ficha: cuántos documentos y reuniones tiene, la última actividad y el nombre del responsable
+  const datosDeFila = useMemo<DatosDeLaFila>(() => {
+    const docs = new Map<string, number>()
+    for (const d of documentos) docs.set(d.client_id, (docs.get(d.client_id) ?? 0) + 1)
+    const reus = new Map<string, number>()
+    for (const n of notas) if (n.client_id) reus.set(n.client_id, (reus.get(n.client_id) ?? 0) + 1)
+    const ultimo = new Map<string, string>()
+    for (const k of contactos) {
+      const prev = ultimo.get(k.client_id)
+      if (!prev || Date.parse(k.occurred_at) > Date.parse(prev)) ultimo.set(k.client_id, k.occurred_at)
+    }
+    const nombres = new Map(team.map((p) => [p.id, p.full_name || p.email || '']))
+    return { documentos: docs, reuniones: reus, ultimoContacto: ultimo, nombres }
+  }, [documentos, notas, contactos, team])
 
-  const deCerrado = useMemo(() => base.filter((c) => pestanaDe(c.stage) === 'cerrado'), [base])
-  const cuentaCerrados = useMemo(() => cuentaDeCerrados(deCerrado), [deCerrado])
-  const filasDeCerrado = useMemo(() => ordenarCerrados(deCerrado, filtroCerrado), [deCerrado, filtroCerrado])
-
-  const filasVisibles = pestana === 'cita' ? filasDeCita : pestana === 'seguimiento' ? filasDeSeguimiento : filasDeCerrado
-  const idsVisibles = useMemo(() => filasVisibles.map((c) => c.id), [filasVisibles])
+  const filasVisibles = useMemo(() => {
+    const filtradas = delGrupo.filter((c) => {
+      if (grupo === 'cita' && !coincideConElFiltroDeCita(c, filtroCita, ahora)) return false
+      if (grupo === 'seguimiento' && filtroFase !== 'todas' && c.stage !== filtroFase) return false
+      if (grupo === 'cerrado' && c.stage !== (filtroCerrado === 'ganados' ? 'ganado' : 'perdido')) return false
+      if (soloVencidas && resumenes.get(c.id)?.accion?.estado !== 'vencida') return false
+      return true
+    })
+    if (orden) return ordenarTabla(filtradas, orden, datosDeFila)
+    // El orden de siempre de cada grupo: la cita más próxima, la acción más urgente, el último cierre; y en Abiertos y Todos, por fecha del próximo paso
+    if (grupo === 'cita') return ordenarCitas(filtradas, ahora)
+    if (grupo === 'seguimiento') return ordenarSeguimiento(filtradas, 'accion', contactosPorCliente, ahora)
+    if (grupo === 'cerrado') return ordenarCerrados(filtradas, filtroCerrado)
+    return ordenarTabla(filtradas, { columna: 'fecha', sentido: 'asc' }, datosDeFila)
+  }, [delGrupo, grupo, filtroCita, filtroFase, filtroCerrado, soloVencidas, resumenes, orden, datosDeFila, contactosPorCliente, ahora])
 
   const selected = clients.find((c) => c.id === selectedId) ?? null
   const clientesLigeros = useMemo(() => clients.map((c) => ({ id: c.id, nombre: crmContact(c).name?.trim() || 'Sin nombre', empresa: crmContact(c).company?.trim() || null })), [clients])
   const sinCliente = notas.filter((n) => n.estado === 'sin_cita').length
-
-  // En escritorio siempre hay una ficha a la vista: la primera de la lista. Si lo que está abierto sale de la lista (se ha movido de pestaña, se ha filtrado) pasa a la siguiente
-  useEffect(() => {
-    if (isMobile) return
-    if (selectedId && idsVisibles.includes(selectedId)) return
-    setSelectedId(idsVisibles[0] ?? null)
-  }, [idsVisibles, selectedId, isMobile])
 
   const stats = useMemo(() => {
     const won = clients.filter((c) => c.stage === 'ganado')
@@ -338,60 +378,89 @@ export function HubCrm({
    * en la lista) o un botón de la LISTA (la pantalla pasa a la siguiente de la lista: lo normal cuando se está decidiendo una por una).
    */
   const handlePatched = useCallback(
-    (id: string, patch: Partial<CrmClientWithDetails>, origen: 'ficha' | 'lista' = 'ficha') => {
+    (id: string, patch: Partial<CrmClientWithDetails>) => {
       setClients((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
       if (patch.stage && !migracionFalta) {
         setHistoriales((h) => ({ ...h, [id]: [...(h[id] ?? []), { etapa: patch.stage as CrmStage, desde: new Date().toISOString(), origen: 'manual' }] }))
       }
-      if (patch.stage && origen === 'ficha') setPestana(pestanaDe(patch.stage))
     },
     [migracionFalta]
   )
 
-  const alMoverDesdeLaLista = useCallback((id: string, patch: Partial<CrmClientWithDetails>) => handlePatched(id, patch, 'lista'), [handlePatched])
-  const alCambiarElMotivo = useCallback((id: string, nota: string | null) => setMotivos((prev) => (nota ? { ...prev, [id]: nota } : Object.fromEntries(Object.entries(prev).filter(([k]) => k !== id)))), [])
-  const { mover, cambiarResultadoDeCita, ocupados } = useAccionesDeFase({ currentUserId: currentUser.id, onPatched: alMoverDesdeLaLista, onMotivo: alCambiarElMotivo })
+  const { guardar: guardarSinMotivo } = useEdicionRapida(handlePatched)
 
-  function elegirPestana(p: PestanaDelCrm) {
-    setPestana(p)
-    setSoloVencidas(false)
-    if (isMobile) setSelectedId(null)
+  // PERDER UN LEAD DESDE LA TABLA O EL TABLERO PIDE EL MOTIVO (opcional), como antes en la lista: se apunta como nota «Descartado: …» y es lo que se enseña en Perdidos
+  const [porDescartar, setPorDescartar] = useState<CrmClientWithDetails | null>(null)
+  const guardar = useCallback(
+    async (c: CrmClientWithDetails, campos: Partial<CrmClient>): Promise<boolean> => {
+      if (campos.stage === 'perdido' && c.stage !== 'perdido') {
+        setPorDescartar(c)
+        return false
+      }
+      return guardarSinMotivo(c, campos)
+    },
+    [guardarSinMotivo]
+  )
+  async function descartar(c: CrmClientWithDetails, motivo: string | null, detalle?: string) {
+    setPorDescartar(null)
+    if (!(await guardarSinMotivo(c, { stage: 'perdido' }))) return
+    const cuerpo = notaDeDescarte(motivo, detalle)
+    if (!cuerpo) return
+    const { error } = await supabase.from('crm_interactions').insert({ client_id: c.id, author_id: currentUser.id, kind: 'nota', body: cuerpo })
+    if (error) toast.warning('Se ha descartado, pero no se ha podido apuntar el motivo.')
+    else setMotivos((prev) => ({ ...prev, [c.id]: cuerpo }))
   }
+
+  function elegirGrupo(g: GrupoDeLaTabla) {
+    setGrupo(g)
+    setSoloVencidas(false)
+    setOrden(null)
+  }
+
+  const abrir = useCallback((id: string, p: Pestana = 'seguimiento') => {
+    setPestanaDeFicha(p)
+    setSelectedId(id)
+  }, [])
+  const cerrarFicha = useCallback(() => setSelectedId(null), [])
+
+  // Escape cierra la ficha (si no se está escribiendo en un campo)
+  useEffect(() => {
+    if (!selectedId) return
+    const alPulsar = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      setSelectedId(null)
+    }
+    window.addEventListener('keydown', alPulsar)
+    return () => window.removeEventListener('keydown', alPulsar)
+  }, [selectedId])
 
   const chip = (activo: boolean) => `${BOTON.chip} ${activo ? BOTON.chipEncendido : ''}`
   const contador = (n: number) => <span className="tabular-nums text-[var(--ls-t4)]">{n}</span>
 
-  const propsDeFila = (c: CrmClientWithDetails) => ({
-    c,
-    r: resumenes.get(c.id)!,
-    activa: c.id === selectedId,
-    onElegir: setSelectedId,
-    alcance,
-    dueno: c.owner_id ? duenos.get(c.owner_id) : null,
-    ocupado: ocupados.has(c.id),
-    onAccion: mover,
-  })
-
   const sinNada = (
-    <SinFilas icono={pestana === 'cita' ? <CalendarCheck /> : pestana === 'seguimiento' ? <Handshake /> : <Trophy />}>
+    <SinFilas icono={grupo === 'cita' ? <CalendarCheck /> : grupo === 'cerrado' ? <Trophy /> : <Handshake />}>
       {clients.length === 0
         ? alcance.veTodos
           ? 'Todavía no hay leads. En cuanto se agende una cita aparecerá aquí automáticamente.'
           : 'Todavía no llevas ningún cliente. Cuando des de alta uno, o se te asigne uno, aparecerá aquí.'
         : base.length === 0
           ? 'Ningún cliente coincide con la búsqueda.'
-          : pestana === 'cita'
-            ? 'No hay leads en esta lista. Los que se agenden aparecen aquí solos; los que decidas seguir pasan a «En seguimiento» y los que descartes, a «Cerrado».'
-            : pestana === 'seguimiento'
-              ? 'No hay leads en seguimiento. Los que decidas seguir desde «Cita agendada» aparecen aquí con su proceso.'
-              : filtroCerrado === 'ganados'
-                ? 'Todavía no hay clientes cerrados.'
-                : 'No hay leads perdidos ni descartados.'}
+          : grupo === 'cita'
+            ? 'No hay leads con la cita agendada. Los que se agenden aparecen aquí solos.'
+            : grupo === 'seguimiento'
+              ? 'No hay leads en seguimiento.'
+              : grupo === 'cerrado'
+                ? filtroCerrado === 'ganados'
+                  ? 'Todavía no hay clientes cerrados.'
+                  : 'No hay leads perdidos ni descartados.'
+                : 'Nada en este grupo.'}
     </SinFilas>
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
+    <div className="relative flex h-full min-h-0 flex-col gap-2">
       {/* ---------------- Título y acciones ---------------- */}
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
@@ -419,37 +488,68 @@ export function HubCrm({
         )}
       </div>
 
-      {/* ---------------- La barra de arriba: las tres pestañas ---------------- */}
-      <BarraDePestanas
-        activa={pestana}
-        cuentas={porPestana}
-        onElegir={elegirPestana}
-        derecha={
-          <>
-            {alcance.veTodos && (
-              <select value={responsable} onChange={(e) => setResponsable(e.target.value)} className={SELECT_SENCILLO} aria-label="Responsable">
-                <option value="todos">Todos los responsables</option>
-                <option value="sin">Sin asignar</option>
-                {team.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.full_name || p.email}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div className="relative w-[200px] max-w-full shrink">
-              <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[var(--ls-t4)]" />
-              <input
-                value={texto}
-                onChange={(e) => setTexto(e.target.value)}
-                placeholder="Buscar cliente, empresa, email…"
-                aria-label="Buscar"
-                className="h-[26px] w-full rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] pl-7 pr-2 text-[12.5px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)] hover:border-[var(--ls-linea2)] focus:border-[var(--ls-acc-graf)] focus:shadow-[inset_0_0_0_1px_var(--ls-acc-graf)]"
-              />
-            </div>
-          </>
-        }
-      />
+      {/* ---------------- Grupos, vistas, responsable y búsqueda ---------------- */}
+      <div className="flex shrink-0 flex-wrap items-center gap-[6px]">
+        <div className="flex items-center gap-[3px] overflow-x-auto rounded-[8px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-[3px]" role="tablist" aria-label="Grupo">
+          {GRUPOS_DE_LA_TABLA.map((g) => {
+            const activo = grupo === g.id
+            return (
+              <button
+                key={g.id}
+                type="button"
+                role="tab"
+                aria-selected={activo}
+                onClick={() => elegirGrupo(g.id)}
+                className={`inline-flex h-[24px] items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-[12px] font-medium ${activo ? 'bg-[var(--ls-sup3)] text-[var(--ls-t1)] shadow-[inset_0_0_0_1px_var(--ls-linea2)]' : 'text-[var(--ls-t3)] hover:text-[var(--ls-t1)]'}`}
+              >
+                {g.nombre}
+                <span className="tabular-nums text-[var(--ls-t4)]">{porGrupo[g.id]}</span>
+              </button>
+            )
+          })}
+        </div>
+        <div className="flex items-center gap-[3px] rounded-[8px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-[3px]" role="tablist" aria-label="Vista">
+          {VISTAS.map((v) => {
+            const activa = vista === v.id
+            return (
+              <button
+                key={v.id}
+                type="button"
+                role="tab"
+                aria-selected={activa}
+                onClick={() => elegirVista(v.id)}
+                title={v.nombre}
+                className={`inline-flex h-[24px] items-center gap-1.5 rounded-[6px] px-2 text-[12px] font-medium ${activa ? 'bg-[var(--ls-sup3)] text-[var(--ls-t1)] shadow-[inset_0_0_0_1px_var(--ls-linea2)]' : 'text-[var(--ls-t3)] hover:text-[var(--ls-t1)]'}`}
+              >
+                {v.icono}
+                <span className="hidden sm:inline">{v.nombre}</span>
+              </button>
+            )
+          })}
+        </div>
+        <span className="flex-1" />
+        {alcance.veTodos && (
+          <select value={responsable} onChange={(e) => setResponsable(e.target.value)} className={`${SELECT_SENCILLO} !h-[30px] !rounded-[8px] !px-2 !text-[12px]`} aria-label="Responsable">
+            <option value="todos">Todos los responsables</option>
+            <option value="sin">Sin asignar</option>
+            {team.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.full_name || p.email}
+              </option>
+            ))}
+          </select>
+        )}
+        <div className="relative w-[230px] max-w-full shrink">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ls-t4)]" />
+          <input
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+            placeholder="Buscar cliente, empresa, email…"
+            aria-label="Buscar"
+            className="h-[30px] w-full rounded-[8px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] pl-8 pr-2 text-[12.5px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)] hover:border-[var(--ls-linea2)] focus:border-[var(--ls-acc-graf)] focus:shadow-[inset_0_0_0_1px_var(--ls-acc-graf)]"
+          />
+        </div>
+      </div>
 
       {/* ---------------- Cifras del embudo ---------------- */}
       <div className="shrink-0 overflow-x-auto">
@@ -529,103 +629,137 @@ export function HubCrm({
         </div>
       </div>
 
-      {/* ---------------- Los filtros de la pestaña ---------------- */}
-      <div className="flex shrink-0 items-center gap-[6px] overflow-x-auto pb-px lg:flex-wrap lg:overflow-visible">
-        {pestana === 'cita' &&
-          FILTROS_DE_CITA.filter((f) => f.id === 'todas' || f.id === filtroCita || cuentaCitas[f.id] > 0).map((f) => (
-            <button key={f.id} type="button" onClick={() => setFiltroCita(f.id)} className={chip(filtroCita === f.id)}>
-              {f.nombre} {contador(cuentaCitas[f.id])}
-            </button>
-          ))}
-        {pestana === 'seguimiento' && (
-          <>
-            <button type="button" onClick={() => setFiltroFase('todas')} className={chip(filtroFase === 'todas')}>
-              Todos {contador(deSeguimiento.length)}
-            </button>
-            {FASES_DEL_SEGUIMIENTO.map((f) => (
-              <button key={f} type="button" onClick={() => setFiltroFase(filtroFase === f ? 'todas' : f)} className={chip(filtroFase === f)}>
-                {ETIQUETA_CORTA[f]} {contador(deSeguimiento.filter((c) => c.stage === f).length)}
+      {/* ---------------- Los filtros del grupo ---------------- */}
+      {(grupo === 'cita' || grupo === 'seguimiento' || grupo === 'cerrado' || vencidas > 0 || orden) && (
+        <div className="flex shrink-0 items-center gap-[6px] overflow-x-auto pb-px lg:flex-wrap lg:overflow-visible">
+          {grupo === 'cita' &&
+            FILTROS_DE_CITA.filter((f) => f.id === 'todas' || f.id === filtroCita || cuentaCitas[f.id] > 0).map((f) => (
+              <button key={f.id} type="button" onClick={() => setFiltroCita(f.id)} className={chip(filtroCita === f.id)}>
+                {f.nombre} {contador(cuentaCitas[f.id])}
               </button>
             ))}
-            {vencidas > 0 && (
-              <>
-                <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-[var(--ls-linea2)]" />
-                <button type="button" onClick={() => setSoloVencidas((v) => !v)} className={chip(soloVencidas)}>
-                  Acción vencida <span className="tabular-nums text-[var(--ls-acc)]">{vencidas}</span>
+          {grupo === 'seguimiento' && (
+            <>
+              <button type="button" onClick={() => setFiltroFase('todas')} className={chip(filtroFase === 'todas')}>
+                Todos {contador(delGrupo.length)}
+              </button>
+              {FASES_DEL_SEGUIMIENTO.map((f) => (
+                <button key={f} type="button" onClick={() => setFiltroFase(filtroFase === f ? 'todas' : f)} className={chip(filtroFase === f)}>
+                  {ETIQUETA_CORTA[f]} {contador(delGrupo.filter((c) => c.stage === f).length)}
                 </button>
-              </>
-            )}
-            <span className="flex-1" />
-            <select value={ordenSeguimiento} onChange={(e) => setOrdenSeguimiento(e.target.value as OrdenDeSeguimiento)} className={SELECT_SENCILLO} aria-label="Orden">
-              {ORDENES_DE_SEGUIMIENTO.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.nombre}
-                </option>
               ))}
-            </select>
-          </>
-        )}
-        {pestana === 'cerrado' && (
-          <>
-            <button type="button" onClick={() => setFiltroCerrado('ganados')} className={chip(filtroCerrado === 'ganados')}>
-              Ganados {contador(cuentaCerrados.ganados)}
-            </button>
-            <button type="button" onClick={() => setFiltroCerrado('perdidos')} className={chip(filtroCerrado === 'perdidos')}>
-              Perdidos y descartados {contador(cuentaCerrados.perdidos)}
-            </button>
-          </>
-        )}
-      </div>
-
-      {/* ---------------- Lista y ficha ---------------- */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 lg:grid-cols-[minmax(340px,460px)_minmax(0,1fr)]">
-        <div className={`min-h-0 flex-col overflow-hidden rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] ${isMobile && selectedId ? 'hidden' : 'flex'}`}>
-          <div className="shrink-0 border-b border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-1.5">
-            <p className="text-[11px] tabular-nums text-[var(--ls-t4)]">
-              {filasVisibles.length === 1 ? '1 lead' : `${filasVisibles.length} leads`}
-              {pestana === 'cita' && ' · la cita más próxima primero'}
-            </p>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {filasVisibles.length === 0
-              ? sinNada
-              : pestana === 'cita'
-                ? filasDeCita.map((c) => <FilaDeCita key={c.id} {...propsDeFila(c)} situacion={situacionDeLaCita(c, ahora)} onResultadoDeCita={cambiarResultadoDeCita} />)
-                : pestana === 'seguimiento'
-                  ? filasDeSeguimiento.map((c) => <FilaDeSeguimiento key={c.id} {...propsDeFila(c)} contactos={contactosPorCliente.get(c.id)} ahora={ahora} />)
-                  : filasDeCerrado.map((c) => <FilaDeCerrado key={c.id} {...propsDeFila(c)} ciclo={c.stage === 'ganado' ? cicloDeVenta(historiales[c.id] ?? []) : null} motivo={motivos[c.id]} />)}
-          </div>
-        </div>
-
-        <div className={`min-h-0 flex-col overflow-hidden rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] ${isMobile && !selectedId ? 'hidden' : 'flex'}`}>
-          {isMobile && selectedId && (
-            <button type="button" onClick={() => setSelectedId(null)} className="flex shrink-0 items-center gap-1.5 border-b border-[var(--ls-linea)] px-3 py-2 text-[12px] font-medium text-[var(--ls-t3)] hover:text-[var(--ls-t1)]">
-              <ChevronLeft className="h-4 w-4" /> Volver a la lista
+            </>
+          )}
+          {grupo === 'cerrado' && (
+            <>
+              <button type="button" onClick={() => setFiltroCerrado('ganados')} className={chip(filtroCerrado === 'ganados')}>
+                Ganados {contador(cuentaCerrados.ganados)}
+              </button>
+              <button type="button" onClick={() => setFiltroCerrado('perdidos')} className={chip(filtroCerrado === 'perdidos')}>
+                Perdidos y descartados {contador(cuentaCerrados.perdidos)}
+              </button>
+            </>
+          )}
+          {vencidas > 0 && grupo !== 'cerrado' && (
+            <>
+              {(grupo === 'cita' || grupo === 'seguimiento') && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-[var(--ls-linea2)]" />}
+              <button type="button" onClick={() => setSoloVencidas((v) => !v)} className={chip(soloVencidas)}>
+                Próximo paso vencido <span className="tabular-nums text-[var(--ls-acc)]">{vencidas}</span>
+              </button>
+            </>
+          )}
+          <span className="flex-1" />
+          {orden && vista === 'tabla' && (
+            <button type="button" onClick={() => setOrden(null)} className={`${BOTON.chip} text-[var(--ls-t4)]`}>
+              Quitar el orden
             </button>
           )}
-          {selected ? (
-            <div className="min-h-0 flex-1">
-              <FichaHub
-                key={selected.id}
-                client={selected}
-                team={team}
-                currentUser={currentUser}
-                onPatched={(patch) => handlePatched(selected.id, patch, 'ficha')}
-                alcance={alcance}
-                historialInicial={historiales[selected.id] ?? []}
-                migracionFaltaInicial={migracionFalta}
-                clientes={clientesLigeros}
-                onNotasCambiadas={refrescarNotas}
-              />
-            </div>
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-              <MousePointerClick className="h-6 w-6 text-[var(--ls-t4)]" />
-              <p className="text-[13px] text-[var(--ls-t3)]">Selecciona un lead de la lista para ver su ficha completa.</p>
-            </div>
-          )}
         </div>
+      )}
+
+      {/* ---------------- La tabla, el calendario o el tablero ---------------- */}
+      <div className="flex min-h-0 flex-1 flex-col">
+        {vista === 'tabla' && (
+          <TablaCrm
+            filas={filasVisibles}
+            alcance={alcance}
+            team={team}
+            orden={orden}
+            onOrden={(col: ColumnaOrdenable) => setOrden((o) => siguienteOrden(o, col))}
+            documentos={datosDeFila.documentos}
+            reuniones={datosDeFila.reuniones}
+            ultimoContacto={datosDeFila.ultimoContacto}
+            seleccionado={selectedId}
+            onAbrir={abrir}
+            onGuardar={guardar}
+            ahora={ahora}
+            onNuevo={alcance.puedeAlta ? () => setShowNewLead(true) : null}
+            vacio={sinNada}
+            motivos={motivos}
+          />
+        )}
+        {vista === 'calendario' && <CalendarioCrm clientes={filasVisibles} puedeMover={alcance.puedeMover} onAbrir={(id) => abrir(id)} onGuardar={guardar} />}
+        {vista === 'tablero' && (
+          <TableroCrm
+            clientes={filasVisibles}
+            grupo={grupo}
+            team={team}
+            puedeMover={alcance.puedeMover}
+            documentos={datosDeFila.documentos}
+            reuniones={datosDeFila.reuniones}
+            ahora={ahora}
+            onAbrir={(id) => abrir(id)}
+            onGuardar={guardar}
+          />
+        )}
+        <p className="shrink-0 px-1 pt-1 text-[11px] tabular-nums text-[var(--ls-t4)]">
+          {filasVisibles.length === 1 ? '1 cliente' : `${filasVisibles.length} clientes`}
+          {vista === 'tabla' && ' · clic en una cabecera para ordenar · clic en una fila para abrir su ficha'}
+          {vista === 'calendario' && alcance.puedeMover && ' · arrastra un próximo paso a otro día para cambiar su fecha'}
+          {vista === 'tablero' && alcance.puedeMover && ' · arrastra una tarjeta a otra columna para cambiar su estado'}
+        </p>
       </div>
+
+      {/* ---------------- El motivo de perder un lead (desde la tabla o el tablero) ---------------- */}
+      {porDescartar && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4" onClick={() => setPorDescartar(null)} role="dialog" aria-label="Motivo del descarte">
+          <div className="w-[min(460px,100%)] rounded-[10px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] p-3 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <p className="text-[13px] font-semibold text-[var(--ls-t1)]">Pasar «{nombreDeLaFila(porDescartar).titulo}» a perdido</p>
+            <SelectorDeMotivo onCancelar={() => setPorDescartar(null)} onElegir={(m, d) => void descartar(porDescartar, m, d)} />
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- La ficha, al lado (como la vista lateral de Notion) ---------------- */}
+      <AnimatePresence>
+        {selected && (
+          <motion.aside
+            key="ficha"
+            initial={{ x: 40, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: 40, opacity: 0 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+            className="absolute inset-y-0 right-0 z-30 flex w-full flex-col overflow-hidden border-l border-[var(--ls-linea2)] bg-[var(--ls-sup)] shadow-[-18px_0_40px_-12px_rgba(0,0,0,0.45)] lg:w-[min(780px,64%)] lg:rounded-l-[8px]"
+            aria-label="Ficha del cliente"
+          >
+            <FichaHub
+              key={selected.id}
+              client={selected}
+              team={team}
+              currentUser={currentUser}
+              onPatched={(patch) => handlePatched(selected.id, patch)}
+              alcance={alcance}
+              historialInicial={historiales[selected.id] ?? []}
+              migracionFaltaInicial={migracionFalta}
+              clientes={clientesLigeros}
+              onNotasCambiadas={refrescarNotas}
+              pestanaInicial={pestanaDeFicha}
+              onCerrar={cerrarFicha}
+              onDocumentos={(lista) => setDocumentos((prev) => [...prev.filter((d) => d.client_id !== selected.id), ...lista.map((d) => ({ id: d.id, client_id: d.client_id }))])}
+            />
+          </motion.aside>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>{showBreakdown && <MonthBreakdown clients={clients} team={team} hours={hours} rates={rates} qualified={qualified} usdEur={usdEur} onClose={() => setShowBreakdown(false)} />}</AnimatePresence>
 
@@ -638,8 +772,8 @@ export function HubCrm({
             onClose={() => setShowNewLead(false)}
             onCreated={(created) => {
               setClients((prev) => (prev.some((c) => c.id === created.id) ? prev : [created, ...prev]))
-              setSelectedId(created.id)
-              setPestana(pestanaDe(created.stage))
+              abrir(created.id)
+              setGrupo(pestanaDe(created.stage) === 'cerrado' ? 'cerrado' : 'abiertos')
               setTexto('')
               setResponsable('todos')
               setFiltroCita('todas')

@@ -102,6 +102,10 @@ console.log('\n=== reuniones sin título ===')
 {
   ok('«Reunión del 23 oct 2026 a las 12:03 PM CEST»', esReunionSinTitulo('Reunión del 23 oct 2026 a las 12:03 PM CEST'))
   ok('sin tilde y con punto en el mes', esReunionSinTitulo('Reunion del 3 sept. 2026 a las 9:05 AM CEST'))
+  ok('«Reunión iniciada a las 2026/12/15 19:22 CET»', esReunionSinTitulo('Reunión iniciada a las 2026/12/15 19:22 CET'))
+  ok('«Meeting started at 2026/12/15 19:22 CET»', esReunionSinTitulo('Meeting started at 2026/12/15 19:22 CET'))
+  ok('«Reunión Amazon» a secas', esReunionSinTitulo('Reunión Amazon'))
+  ok('«Reunión Amazon GustoPharma» no es «sin título»', !esReunionSinTitulo('Reunión Amazon GustoPharma'))
   ok('en inglés', esReunionSinTitulo('Meeting on 23 Oct 2026 at 12:03 PM CEST'))
   ok('una reunión con título, no (ni interna ni de cliente)', !esReunionSinTitulo('Reunión Semanal | Comerciales Liberty Seller') && !esReunionSinTitulo('Consultoría Estratégica Amazon · Liberty Seller · Ana') && !esReunionSinTitulo('Unbording Jhanna'))
 }

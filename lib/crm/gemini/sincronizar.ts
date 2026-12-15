@@ -1,5 +1,5 @@
 import { analizarReunion, construirEncargoDeAnalisis, hayAlgoQueAnalizar, type DatosDelAnalisis, type OpcionesDelAnalisis, type ResultadoDelAnalisis } from './analisis'
-import { casarNota, type CandidatoDeCita, type ResultadoDeCasar } from './casar'
+import { casarNota, clientesPorElTitulo, type CandidatoDeCita, type ResultadoDeCasar } from './casar'
 import { esCorreoDeGemini, esReunionConCliente, esReunionSinTitulo, leerCorreoDeGemini, tituloDeLaReunion } from './correo'
 import { fusionarNotas, leerDocumento } from './documento'
 import { ErrorDeGoogle } from './errores-google'
@@ -100,6 +100,11 @@ export interface AlmacenDeNotas {
   actualizar(id: string, cambios: CambiosDeNota): Promise<void>
   /** El contenido de una nota y la ficha de su cliente, listo para el encargo de la IA. null si la nota ya no existe */
   datosParaAnalizar(id: string): Promise<DatosDelAnalisis | null>
+  /**
+   * Reuniones apuntadas como «ignoradas» sin revisar todavía con las reglas de ahora (seguimientos con el cliente en el título, «Reunión iniciada a las…»), desde esa fecha.
+   * Una vez revisada se marca `completa` para no volver a mirarla. Opcional: el almacén de las pruebas no lo tiene
+   */
+  ignoradasPorRevisar?(desdeIso: string, max: number): Promise<NotaGuardada[]>
 }
 
 /* ------------------------------------------------------------------ */
@@ -120,6 +125,8 @@ export interface OpcionesDeSincronizacion {
   maxIncompletas?: number
   /** Cuántas notas se analizan por pasada. 2 */
   maxAnalisis?: number
+  /** Cuántas reuniones ignoradas se vuelven a mirar por pasada. 6 */
+  maxIgnoradas?: number
   /** Cuántos intentos de análisis antes de dejar la nota en `error`. 4 */
   maxIntentosDeAnalisis?: number
   /** Minutos que se espera tras un análisis fallido antes de reintentarlo. 10 */
@@ -171,6 +178,17 @@ function notaIgnorada(id: string, titulo: string, fecha: string | null): NotaNue
     transcripcion: null,
     completa: false,
   }
+}
+
+/**
+ * De quién es la nota: por el evento, el invitado o el nombre con la fecha (casarNota) y, si nada de eso, por el cliente que nombra el título de un seguimiento cuando solo hay UNO
+ * («Reunión Seguimiento | David Portilla»). Con varias fichas posibles se queda sin cita y alguien la asigna en la bandeja.
+ */
+function veredictoConTitulo(nota: NotaLeida, candidatos: readonly CandidatoDeCita[], porTitulo: readonly string[]): ResultadoDeCasar {
+  const v = casarNota(nota, candidatos)
+  if (v.casada || porTitulo.length !== 1) return v
+  const ficha = candidatos.find((c) => c.clientId === porTitulo[0])
+  return { casada: true, clientId: porTitulo[0], appointmentId: ficha?.appointmentId ?? null, metodo: 'nombre' }
 }
 
 function notaNuevaDe(nota: NotaLeida, veredicto: ResultadoDeCasar): NotaNueva {
@@ -323,7 +341,9 @@ export async function sincronizarNotasDeGemini(google: FuenteDeGoogle, almacen: 
         tratados++
         continue
       }
-      if (!esReunionConCliente(tituloDelAsunto) && !esReunionSinTitulo(tituloDelAsunto)) {
+      // Un seguimiento con el cliente en el título («Reunión Seguimiento | David Portilla») se abre como una cita
+      const porTitulo = !esReunionConCliente(tituloDelAsunto) && !esReunionSinTitulo(tituloDelAsunto) ? clientesPorElTitulo(tituloDelAsunto, await cargarCandidatos()) : []
+      if (!esReunionConCliente(tituloDelAsunto) && !esReunionSinTitulo(tituloDelAsunto) && porTitulo.length === 0) {
         const llegada = Number.isFinite(encabezado.recibidoMs) ? new Date(encabezado.recibidoMs).toISOString() : null
         if ((await almacen.insertar(notaIgnorada(id, tituloDelAsunto, llegada))) === 'creada') r.ignoradas++
         tratados++
@@ -361,8 +381,8 @@ export async function sincronizarNotasDeGemini(google: FuenteDeGoogle, almacen: 
         if (nota.driveFileId) continue
       }
 
-      const veredicto = casarNota(final, await cargarCandidatos())
-      if (!conCliente && !veredicto.casada) {
+      const veredicto = veredictoConTitulo(final, await cargarCandidatos(), porTitulo)
+      if (!conCliente && !veredicto.casada && porTitulo.length === 0) {
         if ((await almacen.insertar(notaIgnorada(id, final.titulo, final.fechaReunion))) === 'creada') r.ignoradas++
         tratados++
         continue
@@ -372,6 +392,57 @@ export async function sincronizarNotasDeGemini(google: FuenteDeGoogle, almacen: 
     }
   } catch (error) {
     alFallarGoogle(error, 'Gmail')
+  }
+
+  /* ---------- 1b. las ignoradas que con las reglas de ahora sí son de un cliente ---------- */
+  // Los seguimientos con el cliente en el título y las «Reunión iniciada a las…» se apuntaban como internas sin abrirlas. Se revisan una vez (y se marcan `completa` al revisarlas)
+  if (!r.detenida && almacen.ignoradasPorRevisar) {
+    try {
+      const filas = await almacen.ignoradasPorRevisar(new Date(ahora().getTime() - 120 * DIA_MS).toISOString(), opciones.maxIgnoradas ?? 6)
+      for (const fila of filas) {
+        if (queda() < 30_000 || r.detenida || documentosBloqueados) break
+        const revisada = () => almacen.actualizar(fila.id, { completa: true })
+        const porTitulo = clientesPorElTitulo(fila.titulo, await cargarCandidatos())
+        if ((!esReunionSinTitulo(fila.titulo) && porTitulo.length === 0) || !fila.gmail_message_id) {
+          await revisada()
+          continue
+        }
+        let correo
+        try {
+          correo = await google.leerCorreo(fila.gmail_message_id)
+        } catch (error) {
+          alFallarGoogle(error, 'No se pudo releer un correo de Gemini')
+          if (r.detenida) break
+          continue
+        }
+        const nota = correo ? leerCorreoDeGemini(correo) : null
+        if (!nota) {
+          await revisada()
+          continue
+        }
+        let final = nota
+        if (nota.driveFileId) {
+          const delDocumento = await abrirDocumento(nota.driveFileId, nota.titulo)
+          if (delDocumento) final = fusionarNotas(nota, delDocumento)
+          else if (r.detenida || documentosBloqueados) break
+        }
+        const veredicto = veredictoConTitulo(final, await cargarCandidatos(), porTitulo)
+        if (!veredicto.casada && porTitulo.length === 0) {
+          await revisada()
+          continue
+        }
+        try {
+          await almacen.actualizar(fila.id, { ...notaNuevaDe(final, veredicto), analisis_intentos: 0 })
+          r.recasadas++
+        } catch (error) {
+          // El documento ya está en otra nota (índice único): esta se queda como estaba, revisada
+          avisar(`No se pudo guardar «${fila.titulo.slice(0, 80)}»: ${(error as Error).message}`)
+          await revisada()
+        }
+      }
+    } catch (error) {
+      alFallarGoogle(error, 'Reuniones descartadas')
+    }
   }
 
   /* ---------- 2. completar las notas que solo tienen el correo ---------- */

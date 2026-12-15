@@ -28,6 +28,8 @@ export interface CandidatoDeCita {
   nombre: string | null
   /** Inicio de la cita (ISO); null en una ficha dada de alta a mano */
   inicio: string | null
+  /** La empresa del lead (para reconocer las reuniones de seguimiento por el título) */
+  empresa?: string | null
 }
 
 export type ResultadoDeCasar =
@@ -136,4 +138,43 @@ export function casarNota(nota: Pick<NotaLeida, 'googleEventId' | 'invitados' | 
   }
 
   return { casada: false, motivo: hubo ? 'ambigua' : 'ninguna' }
+}
+
+/* ------------------------------------------------------------------ */
+/* Reuniones de seguimiento: el cliente va en el título                */
+/* ------------------------------------------------------------------ */
+
+/** Palabras de un título que dicen qué reunión es, no con quién */
+const PALABRAS_DE_REUNION = new Set([
+  'reunion', 'reuniones', 'seguimiento', 'semanal', 'mensual', 'llamada', 'call', 'meeting', 'amazon', 'liberty', 'seller', 'revision', 'kickoff', 'arranque', 'onboarding',
+  'presentacion', 'propuesta', 'cierre', 'con', 'comercial', 'comerciales', 'ventas', 'equipo', 'formacion', 'closer', 'b2b', 'interna', 'sales', 'consultoria', 'estrategica',
+  'setup', 'set', 'up', 'demo', 'ads', 'ppc', 'seo',
+])
+
+/**
+ * LAS REUNIONES QUE NO SON LA CITA PERO SÍ SON CON UN CLIENTE: «Reunión Seguimiento | David Portilla», «Reunión Amazon GustoPharma». El equipo las titula con el nombre del lead o de su
+ * empresa: detrás de una barra («… | Nombre», «… · Nombre», «… - Nombre») o detrás de «Reunión Amazon». Devuelve las fichas cuyo nombre o empresa contiene TODAS las palabras de ese
+ * trozo (quitando las que solo dicen qué reunión es). Sin barra ni «Reunión Amazon» no se mira nada: «Reunión Comercial» es interna aunque haya un cliente llamado «Comercial …».
+ */
+export function clientesPorElTitulo(titulo: string, candidatos: readonly CandidatoDeCita[]): string[] {
+  const t = titulo.trim()
+  let trozo: string | null = null
+  const barra = t.split(/\s+[|·•\-–]\s+/)
+  if (barra.length >= 2) trozo = barra[barra.length - 1]
+  else {
+    const amazon = /^reuni[oó]n\s+amazon\s+(.+)$/i.exec(t)
+    if (amazon) trozo = amazon[1]
+  }
+  if (!trozo) return []
+  const palabras = palabrasDelNombre(trozo).filter((p) => !PALABRAS_DE_REUNION.has(p))
+  // Algo que distinga: al menos una palabra de 4 letras
+  if (palabras.length === 0 || !palabras.some((p) => p.length >= 4)) return []
+  const ids = new Set<string>()
+  for (const c of candidatos) {
+    for (const nombre of [c.nombre, c.empresa ?? null]) {
+      const pn = palabrasDelNombre(nombre)
+      if (pn.length > 0 && palabras.every((p) => pn.includes(p))) ids.add(c.clientId)
+    }
+  }
+  return [...ids]
 }
