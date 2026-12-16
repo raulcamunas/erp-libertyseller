@@ -397,6 +397,8 @@ export interface LineaGenerada {
   unidades: number
   /** Lo que sale de la cuenta base, para poder comparar */
   base: number
+  /** Lo que propone el plan de «Reponer» para esta referencia (sin pasada reciente, no viene): el número que ve el equipo */
+  plan?: number | null
   /** Quién ha puesto la cantidad: la IA (comprobada) o el cálculo base */
   origen: 'ia' | 'calculo'
   /** La cantidad de la IA se ha recortado porque pasaba del tope de esta referencia */
@@ -426,6 +428,8 @@ export interface DescartadaGenerada {
   /** Lo que habría salido de la cuenta base, para saber qué se está dejando fuera */
   base: number
   ritmo: number
+  /** Lo que mandaba el plan de «Reponer» (si la IA deja fuera algo que el plan manda, se ve) */
+  plan?: number | null
 }
 
 const PRIORIDAD_DE_URGENCIA: Record<Urgencia, Nivel> = { critica: 'alta', alta: 'alta', normal: 'media', baja: 'baja' }

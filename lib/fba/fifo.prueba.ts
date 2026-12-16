@@ -1,4 +1,4 @@
-import { repartirSku, type Movimiento, type Remesa, type LineaRemesa } from '@/lib/fba/fifo'
+import { repartirSku, unidadesQueNoLlegaron, type Movimiento, type Remesa, type LineaRemesa } from '@/lib/fba/fifo'
 
 let fallos = 0
 function comprobar(nombre: string, real: unknown, esperado: unknown) {
@@ -326,6 +326,16 @@ console.log('\n=== 22. UNA UNIDAD ENCONTRADA COMPENSA ANTES LA VENTA QUE NO TEN�
   const r = repartirSku('XXXXX', l1, una, movs, { hoy: '2026-09-20' })
   comprobar('quedan 0: no sobra nada en la remesa', r.quedan, 0)
   comprobar('y no queda nada sin atribuir', r.sinAtribuir, 0)
+}
+
+{
+  // 16 dic 2026: un envío en tránsito decía «367 no llegaron: se pueden reclamar»
+  const l = [{ enviadas: 300, recibidas: 0 }, { enviadas: 67, recibidas: 0 }, { enviadas: 10, recibidas: null }]
+  comprobar('en tránsito: no falta nada', unidadesQueNoLlegaron('IN_TRANSIT', '2026-12-11', l, '2026-12-16'), 0)
+  comprobar('recibiendo hace poco: todavía no', unidadesQueNoLlegaron('RECEIVING', '2026-11-24', [{ enviadas: 842, recibidas: 838 }], '2026-12-16'), 0)
+  comprobar('recibiendo atascado (> 45 d): sí', unidadesQueNoLlegaron('RECEIVING', '2026-09-20', [{ enviadas: 842, recibidas: 838 }], '2026-12-16'), 4)
+  comprobar('cerrado: las que faltan, sin las líneas sin respuesta', unidadesQueNoLlegaron('CLOSED', '2026-12-01', l, '2026-12-16'), 367)
+  comprobar('sin estado: nada', unidadesQueNoLlegaron(null, '2026-01-01', l, '2026-12-16'), 0)
 }
 
 console.log(fallos === 0 ? '\n  TODO CORRECTO\n' : `\n  ${fallos} COMPROBACIONES FALLIDAS\n`)

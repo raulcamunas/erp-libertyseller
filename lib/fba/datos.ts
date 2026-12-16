@@ -13,6 +13,7 @@ import {
   type Remesa,
   type RepartoSku,
   recepcionContada,
+  unidadesQueNoLlegaron,
 } from './fifo'
 
 /**
@@ -740,12 +741,8 @@ export async function panelDeCliente(clienteId: string, opciones: OpcionesPanel)
       analisisIa: analisisPorRemesa.get(r.id) ?? null,
       propuesta: propuestaPorRemesa.get(r.id) ?? null,
       envios: enviosPorRemesa.get(r.id) ?? [],
-      // Solo de las líneas que Amazon ya ha contestado: una línea sin respuesta
-      // todavía no falta, simplemente no se sabe.
-      unidadesQueNoLlegaron: lineas.reduce(
-        (s, l) => s + (l.recibidas !== null && l.recibidas < l.enviadas ? l.enviadas - l.recibidas : 0),
-        0
-      ),
+      // Solo cuando Amazon ha terminado de recibir (cerrado, o atascado en «Recibiendo»): de camino no falta nada
+      unidadesQueNoLlegaron: unidadesQueNoLlegaron(r.estado_amazon, r.fecha_envio, lineas, opciones.hoy),
       lineas,
       eventos: eventosPorRemesa.get(r.id) ?? [],
       ventasPorDia,

@@ -575,8 +575,8 @@ function Revision({
               <th className={cx(TABLA.cabecera, TABLA.derecha)} title="Devoluciones sobre lo vendido en 90 días">
                 Devol.
               </th>
-              <th className={cx(TABLA.cabecera, TABLA.derecha)} title="Lo que sale de la cuenta, sin la IA">
-                Cálculo
+              <th className={cx(TABLA.cabecera, TABLA.derecha)} title="Lo que propone el plan de «Reponer» para esta referencia (sin plan reciente, la cuenta sin la IA)">
+                Plan
               </th>
               <th className={cx(TABLA.cabecera, TABLA.derecha)}>Mandar</th>
               <th className={TABLA.cabecera}>Prioridad</th>
@@ -612,7 +612,12 @@ function Revision({
                   <td className={cx(TABLA.celda, TABLA.numero)} style={l.tasaDevolucion !== null && l.tasaDevolucion >= 0.12 ? { color: COLOR_ESTADO.ambar } : undefined}>
                     {l.tasaDevolucion === null ? <span className="text-[var(--ls-t4)]">—</span> : pct(l.tasaDevolucion)}
                   </td>
-                  <td className={cx(TABLA.celda, TABLA.numero, 'text-[var(--ls-t3)]')}>{n0(l.base)}</td>
+                  <td
+                    className={cx(TABLA.celda, TABLA.numero, 'text-[var(--ls-t3)]')}
+                    title={typeof l.plan === 'number' ? `El plan de «Reponer» manda ${l.plan} · la cuenta sin IA, ${l.base}` : 'La cuenta sin la IA'}
+                  >
+                    {n0(typeof l.plan === 'number' ? l.plan : l.base)}
+                  </td>
                   <td className={TABLA.celda}>
                     <input
                       value={f.unidades}
@@ -671,7 +676,7 @@ function Revision({
                       </span>
                       <span>{n2(l.ritmo)} ud/día</span>
                       <span>{l.cobertura === null ? '—' : `${n1(l.cobertura)} días`}</span>
-                      <span>Cálculo {n0(l.base)}</span>
+                      <span>Plan {n0(typeof l.plan === 'number' ? l.plan : l.base)}</span>
                       <span className="inline-flex items-center gap-1">
                         <span className="h-[7px] w-[7px] rounded-full" style={{ background: pri.color }} aria-hidden />
                         {pri.texto}
@@ -714,9 +719,13 @@ function Revision({
                       <span className="mr-2 font-mono text-[11.5px] text-[var(--ls-t3)]">{d.sku}</span>
                       <span className="text-[12.5px] text-[var(--ls-t2)]">{d.nombre ?? ''}</span>
                     </span>
-                    <span className="text-[12px] tabular-nums text-[var(--ls-t3)] md:text-right" title="Lo que habría salido de la cuenta">
-                      <span className="md:hidden">Cálculo </span>
-                      {n0(d.base)}
+                    <span
+                      className="text-[12px] tabular-nums md:text-right"
+                      style={{ color: (d.plan ?? 0) > 0 ? COLOR_ESTADO.ambar : 'var(--ls-t3)' }}
+                      title={(d.plan ?? 0) > 0 ? `El plan de «Reponer» sí manda ${d.plan}: mira el motivo antes de dejarlo fuera` : 'Lo que habría salido de la cuenta'}
+                    >
+                      <span className="md:hidden">{(d.plan ?? 0) > 0 ? 'El plan manda ' : 'Cálculo '}</span>
+                      {n0(typeof d.plan === 'number' ? d.plan : d.base)}
                     </span>
                     <span className="text-[12px] leading-[1.4] text-[var(--ls-t2)]">{d.motivo}</span>
                   </li>
@@ -727,8 +736,8 @@ function Revision({
         )}
 
         <p className="border-t border-[var(--ls-linea)] px-3 py-[9px] text-[11.5px] leading-[1.5] text-[var(--ls-t4)]">
-          Se analizaron {propuesta.analizadas} referencias; otras {propuesta.sinNecesidad} tienen stock y no necesitan envío. El «cálculo» es ritmo de venta por días de cobertura menos lo que habrá al llegar y lo que ya está en otras
-          propuestas; la IA lo revisa y lo corrige con lo que una cuenta no sabe. Lo que no se ve aquí —cuánto tiene el cliente en su almacén— lo sabe quien lo revisa.
+          Se analizaron {propuesta.analizadas} referencias; otras {propuesta.sinNecesidad} tienen stock y no necesitan envío. «Plan» es lo que propone «Reponer» para cada referencia; la IA
+          parte de él y lo corrige con lo que una cuenta no sabe (tendencia, devoluciones, tallas, fechas). Los envíos que llevan demasiado de camino sin llegar no cuentan. Lo que no se ve aquí —cuánto tiene el cliente en su almacén— lo sabe quien lo revisa.
         </p>
       </div>
     </div>

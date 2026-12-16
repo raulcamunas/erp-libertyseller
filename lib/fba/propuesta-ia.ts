@@ -4,7 +4,7 @@ import { construirIndice } from './catalogo/indice'
 import { listarCatalogo } from './catalogo/servidor'
 import { mercadoDeRemesaDe, tieneCatalogo } from './clientes-de-sesion'
 import { leerComprometido } from './comprometido-datos'
-import { construirMensajes, type ExtraCatalogo } from './ia-prompt'
+import { construirMensajes, sinTotales, type ExtraCatalogo } from './ia-prompt'
 import { pedirPropuestaIa } from './ia-reposicion'
 import { enviosDelCliente, inventarioDeCliente } from './inventario-datos'
 import { medirCadencia, medirRecepcion, medirTransporte } from './medidas-cliente'
@@ -118,9 +118,13 @@ export async function generarPropuestaIa(entrada: {
       ? {
           ...inventarioBruto,
           skus: inventarioBruto.skus.map((k) => {
+            // Lo de camino, sin los envíos DUDOSOS del plan (16 dic 2026, Creative Toys: 300 ud de un envío del 20 sep con 87 días
+            // sin recibir nada contaban como «de camino» y la IA dejaba fuera tres agotados que el plan sí mandaba)
+            const p = ritmoPlan.plan.get(k.sku)
+            const entrante = p && p.dudoso > 0 ? Math.max(0, k.entrante - p.dudoso) : k.entrante
             const r = ritmoPlan.ritmo.get(k.sku)
-            if (r == null || !(r > 0)) return k
-            return { ...k, ritmoPlan: r, cobertura: Math.round((k.vendibles / r) * 10) / 10 }
+            if (r == null || !(r > 0)) return entrante === k.entrante ? k : { ...k, entrante }
+            return { ...k, entrante, ritmoPlan: r, cobertura: Math.round((k.vendibles / r) * 10) / 10 }
           }),
         }
       : inventarioBruto
@@ -165,7 +169,7 @@ export async function generarPropuestaIa(entrada: {
     // La IA ve el cálculo base ya neto de lo comprometido; se le dice en una línea para que no lo vuelva a pedir por su cuenta
     const notaComprometido = notaDeComprometido(comprometido.porSku, seleccion.candidatas.map((c) => c.sku.sku))
     const paraIa = notaComprometido ? { ...parametros, notas: [parametros.notas, notaComprometido].filter(Boolean).join('\n') } : parametros
-    const mensajes = construirMensajes({ clienteNombre, hoy, inventario, seleccion, parametros: paraIa, plazo, extras })
+    const mensajes = construirMensajes({ clienteNombre, hoy, inventario, seleccion, parametros: paraIa, plazo, extras, plan: ritmoPlan?.plan })
     const r = await pedirPropuestaIa(mensajes)
     respuesta = r.respuesta
     modelo = r.modelo
@@ -197,11 +201,13 @@ export async function generarPropuestaIa(entrada: {
   }
 
   /* ---------- las líneas, con los datos que necesita una remesa ---------- */
+  const delPlan = (sku: string): number | null => (ritmoPlan?.origen === 'plan' ? Math.max(0, Math.round(ritmoPlan.plan.get(sku)?.cantidad ?? 0)) : null)
   const lineas = tope.lineas.map((l) => {
     const f = fichas.get(l.sku)
+    const conPlan = { ...l, plan: delPlan(l.sku) }
     return f
-      ? { ...l, referencia: f.ref, nombre: f.nombre, variante: f.talla, ean: f.ean, fnsku: f.fnsku ?? l.fnsku, asin: f.asin ?? l.asin }
-      : l
+      ? { ...conPlan, referencia: f.ref, nombre: f.nombre, variante: f.talla, ean: f.ean, fnsku: f.fnsku ?? l.fnsku, asin: f.asin ?? l.asin }
+      : conPlan
   })
 
   return {
@@ -209,8 +215,9 @@ export async function generarPropuestaIa(entrada: {
     hoy,
     generadaEn: new Date().toISOString(),
     lineas,
-    descartadas: [...mezcla.descartadas, ...tope.fuera],
-    resumen: respuesta?.resumen || null,
+    descartadas: [...mezcla.descartadas, ...tope.fuera].map((d) => ({ ...d, plan: delPlan(d.sku) })),
+    // Los totales los cuenta el sistema: la IA suma mal (decía «1.577 unidades» con 1.939 en las líneas)
+    resumen: respuesta?.resumen ? sinTotales(respuesta.resumen) || null : null,
     estrategia: respuesta?.estrategia || null,
     riesgos: respuesta?.riesgos ?? [],
     dudas: respuesta?.dudas ?? [],

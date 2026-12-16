@@ -161,6 +161,28 @@ export function recepcionContada(estadoAmazon: string | null | undefined): boole
   return !!estadoAmazon && RECEPCION_CONTADA.has(estadoAmazon)
 }
 
+/** Días de «Recibiendo» a partir de los que lo que falta se da por perdido aunque Amazon no haya cerrado el envío */
+export const RECIBIENDO_ATASCADO_DIAS = 45
+
+/**
+ * LAS UNIDADES QUE NO LLEGARON (lo que se puede reclamar). Solo cuando Amazon ya ha terminado de recibir: envío CERRADO, o
+ * «Recibiendo» desde hace más de 45 días (se ha quedado atascado). Antes contaba en cuanto Amazon contestaba, y un envío salido
+ * hacía 5 días y todavía en tránsito decía «367 no llegaron: se pueden reclamar» (Creative Toys, 16 dic 2026): no faltaba nada,
+ * simplemente no había llegado.
+ */
+export function unidadesQueNoLlegaron(
+  estadoAmazon: string | null | undefined,
+  fechaEnvio: string | null | undefined,
+  lineas: ReadonlyArray<{ enviadas: number; recibidas: number | null }>,
+  hoy: string
+): number {
+  const estado = (estadoAmazon ?? '').toUpperCase()
+  const dias = fechaEnvio ? Math.round((Date.parse(`${hoy.slice(0, 10)}T00:00:00Z`) - Date.parse(`${fechaEnvio.slice(0, 10)}T00:00:00Z`)) / 86_400_000) : 0
+  const termino = estado === 'CLOSED' || (estado === 'RECEIVING' && dias > RECIBIENDO_ATASCADO_DIAS)
+  if (!termino) return 0
+  return lineas.reduce((s, l) => s + (l.recibidas !== null && l.recibidas < l.enviadas ? l.enviadas - l.recibidas : 0), 0)
+}
+
 export interface RepartoLinea {
   remesaId: string
   sku: string

@@ -1,5 +1,5 @@
 import type { InventarioCliente, SkuInventario } from '@/lib/fba/inventario'
-import { ESQUEMA_RESPUESTA, INSTRUCCIONES, construirMensajes, eventosProximos, leerRespuesta, type ExtraCatalogo } from '@/lib/fba/ia-prompt'
+import { ESQUEMA_RESPUESTA, INSTRUCCIONES, construirMensajes, eventosProximos, leerRespuesta, sinTotales, type ExtraCatalogo } from '@/lib/fba/ia-prompt'
 import { MAX_CANDIDATAS_IA, PARAMETROS_POR_DEFECTO, calcularBase, seleccionarCandidatas, type ParametrosReposicion } from '@/lib/fba/reposicion'
 
 let fallos = 0
@@ -292,6 +292,27 @@ console.log('\n=== leer lo que contesta ===')
 
 // Que se use: si el cálculo base cambia de firma, esta prueba lo notaría
 ok('la cuenta base sigue siendo la que alimenta el mensaje', calcularBase(cuatro[0], P).unidades > 0)
+
+console.log('\n=== el plan del ERP y los totales (16 dic 2026) ===')
+{
+  const sku0 = seleccion.candidatas[0].sku.sku
+  const plan = new Map([[sku0, { cantidad: 55.4, prioridad: 'tarde', dudoso: 120, diasConStock90: 31, serieFiable: true }]])
+  const u = JSON.parse(construirMensajes({ clienteNombre: 'X', hoy: '2026-12-16', inventario: inv, seleccion, parametros: P, plazo: sinPlazo, extras: new Map(), plan }).usuario) as { referencias: Array<Record<string, unknown>> }
+  const r0 = u.referencias.find((r) => r.sku === sku0)!
+  ok('la fila lleva lo que propone el plan', JSON.stringify(r0.planDelErp) === JSON.stringify({ unidades: 55, prioridad: 'tarde' }), JSON.stringify(r0.planDelErp))
+  ok('y los días con stock de 90 (agotado ≠ no se vende)', r0.diasConStockDe90 === 31)
+  ok('y el envío que no llega', r0.envioQueNoLlega === 120)
+  const otra = u.referencias.find((r) => r.sku !== sku0)
+  ok('sin plan para una referencia, no se inventa', !otra || (otra.planDelErp === undefined && otra.diasConStockDe90 === undefined))
+  const sinSerie = JSON.parse(construirMensajes({ clienteNombre: 'X', hoy: '2026-12-16', inventario: inv, seleccion, parametros: P, plazo: sinPlazo, extras: new Map(), plan: new Map([[sku0, { cantidad: 0, prioridad: null, dudoso: 0, diasConStock90: 90, serieFiable: false }]]) }).usuario) as { referencias: Array<Record<string, unknown>> }
+  const s0 = sinSerie.referencias.find((r) => r.sku === sku0)!
+  ok('con la serie de stock poco fiable no se dan los días con stock', s0.diasConStockDe90 === undefined && s0.envioQueNoLlega === undefined)
+  ok('las instrucciones hablan de agotado ≠ no se vende y del plan', INSTRUCCIONES.includes('AGOTADO NO ES') && INSTRUCCIONES.includes('planDelErp'))
+  ok('quita la frase del total', sinTotales('Propongo reponer los agotados. Total propuesto: 1577 unidades en 27 SKUs.') === 'Propongo reponer los agotados.')
+  ok('y «suman 300 uds»', sinTotales('Subo los superventas. Entre todas suman 300 uds. Bajo lo lento.') === 'Subo los superventas. Bajo lo lento.')
+  ok('deja las frases con números que no son totales', sinTotales('Vende 4,9 ud/día y se agota en 2 días.') === 'Vende 4,9 ud/día y se agota en 2 días.')
+  ok('deja «total» sin números', sinTotales('Prioridad total a los agotados.') === 'Prioridad total a los agotados.')
+}
 
 console.log(fallos === 0 ? '\nTODO BIEN\n' : `\n${fallos} FALLOS\n`)
 if (fallos > 0) process.exit(1)

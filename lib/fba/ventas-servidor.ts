@@ -310,13 +310,37 @@ const LINEAS_VIGENTES_DIAS = 7
  * líneas (falta la 316, el planificador no ha corrido o sus líneas ya se vaciaron), el `ritmoPlan` del inventario de
  * siempre. `origen` dice de cuál salió, para la línea gris de la pantalla.
  */
+/** Lo que la pasada del planificador guarda de una línea y le sirve a la propuesta con IA */
+interface LineaDePasada {
+  sku?: string
+  cantidad?: number
+  prioridad?: string
+  deCamino?: number
+  dudoso?: number
+  ritmo?: { previsto?: number | null; base?: number | null; diasConStock90?: number; serieDeStockFiable?: boolean }
+}
+
+/** Lo que el plan de «Reponer» sabe de una referencia: para que la propuesta con IA parta del mismo número y no cuente envíos que no llegan */
+export interface LoQueSabeElPlan {
+  /** Lo que propone el plan (0 = nada) */
+  cantidad: number
+  prioridad: string | null
+  /** Lo de camino que el plan SÍ cuenta (sin los envíos dudosos) */
+  deCamino: number | null
+  /** Unidades de envíos que llevan demasiado de camino sin que Amazon reciba nada: no cuentan */
+  dudoso: number
+  diasConStock90: number | null
+  serieFiable: boolean
+}
+
 export async function ritmoParaLotes(
   service: Servicio,
   clienteId: string,
   hoy: string,
   inventario: () => Promise<Array<{ sku: string; ritmoPlan: number }>>
-): Promise<{ ritmo: Map<string, number>; origen: 'plan' | 'inventario'; calculadoAt: string | null }> {
+): Promise<{ ritmo: Map<string, number>; origen: 'plan' | 'inventario'; calculadoAt: string | null; plan: Map<string, LoQueSabeElPlan> }> {
   const ritmo = new Map<string, number>()
+  const plan = new Map<string, LoQueSabeElPlan>()
   const { data, error } = await service
     .from('fba_plan_pasadas')
     .select('calculado_at, lineas')
@@ -325,17 +349,27 @@ export async function ritmoParaLotes(
     .order('calculado_at', { ascending: false })
     .limit(1)
   if (error && !faltaLaTabla(error)) throw error
-  const pasada = ((data ?? []) as Array<{ calculado_at: string; lineas: Array<{ sku?: string; ritmo?: { previsto?: number | null; base?: number | null } }> | null }>)[0]
+  const pasada = ((data ?? []) as Array<{ calculado_at: string; lineas: Array<LineaDePasada> | null }>)[0]
   if (pasada && Array.isArray(pasada.lineas) && pasada.lineas.length > 0) {
+    const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
     for (const l of pasada.lineas) {
       const r = Number(l?.ritmo?.previsto ?? l?.ritmo?.base)
       if (l?.sku && Number.isFinite(r) && r > 0) ritmo.set(l.sku, r)
+      if (l?.sku)
+        plan.set(l.sku, {
+          cantidad: n(l.cantidad) ?? 0,
+          prioridad: typeof l.prioridad === 'string' ? l.prioridad : null,
+          deCamino: n(l.deCamino),
+          dudoso: n(l.dudoso) ?? 0,
+          diasConStock90: n(l.ritmo?.diasConStock90),
+          serieFiable: l.ritmo?.serieDeStockFiable !== false,
+        })
     }
-    return { ritmo, origen: 'plan', calculadoAt: pasada.calculado_at }
+    return { ritmo, origen: 'plan', calculadoAt: pasada.calculado_at, plan }
   }
 
   for (const s of await inventario()) if (Number.isFinite(s.ritmoPlan) && s.ritmoPlan > 0) ritmo.set(s.sku, s.ritmoPlan)
-  return { ritmo, origen: 'inventario', calculadoAt: null }
+  return { ritmo, origen: 'inventario', calculadoAt: null, plan }
 }
 
 /* ------------------------------------------------------------------ */
