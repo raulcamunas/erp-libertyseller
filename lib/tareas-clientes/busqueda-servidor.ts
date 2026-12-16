@@ -1,7 +1,7 @@
 import { createServiceClient } from '@/lib/supabase/service'
 import { MIN_LETRAS_DE_BUSQUEDA } from './busqueda'
 import type { Permitidos } from './permisos'
-import { ErrorDeTareas, esUuid } from './servidor'
+import { ErrorDeTareas, esUuid, idsDeClientesEliminados } from './servidor'
 
 /**
  * EL BUSCADOR DEL SERVIDOR: busca en títulos, cuerpos y comentarios de las tareas sin archivar, solo en los clientes que puede ver quien busca (y, si se pide, en uno).
@@ -36,8 +36,8 @@ export async function buscarTareas(consulta: unknown, permitidos: Permitidos, cl
   }
 
   const service = createServiceClient()
-  const { data, error } = await service.rpc('tc_buscar', { p_q: q, p_clientes: ids, p_limite: LIMITE })
-  if (!error) return (data ?? []).map((r: { donde: ResultadoDeBusqueda['donde']; tarea_id: string; cliente_id: string; titulo: string; estado: string; fragmento: string }) => ({ donde: r.donde, tarea_id: r.tarea_id, cliente_id: r.cliente_id, titulo: r.titulo, estado: r.estado, fragmento: r.fragmento ?? '' }))
+  const [{ data, error }, eliminados] = await Promise.all([service.rpc('tc_buscar', { p_q: q, p_clientes: ids, p_limite: LIMITE }), idsDeClientesEliminados()])
+  if (!error) return ((data ?? []) as Array<{ donde: ResultadoDeBusqueda['donde']; tarea_id: string; cliente_id: string; titulo: string; estado: string; fragmento: string }>).filter((r) => !eliminados.has(r.cliente_id)).map((r: { donde: ResultadoDeBusqueda['donde']; tarea_id: string; cliente_id: string; titulo: string; estado: string; fragmento: string }) => ({ donde: r.donde, tarea_id: r.tarea_id, cliente_id: r.cliente_id, titulo: r.titulo, estado: r.estado, fragmento: r.fragmento ?? '' }))
 
   // Sin la función (migración sin lanzar): la misma búsqueda con `ilike`, que distingue acentos
   const patron = comoPatron(q)
@@ -52,5 +52,5 @@ export async function buscarTareas(consulta: unknown, permitidos: Permitidos, cl
     const i = t.contenido_texto.toLowerCase().indexOf(q.toLowerCase())
     salida.push({ donde: 'cuerpo', tarea_id: t.id, cliente_id: t.cliente_id, titulo: t.titulo, estado: t.estado, fragmento: t.contenido_texto.slice(Math.max(0, i - 50), Math.max(0, i - 50) + 160) })
   }
-  return salida.slice(0, LIMITE)
+  return salida.filter((r) => !eliminados.has(r.cliente_id)).slice(0, LIMITE)
 }

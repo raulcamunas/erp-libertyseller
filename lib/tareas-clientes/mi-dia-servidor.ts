@@ -1,7 +1,7 @@
 import { createServiceClient } from '@/lib/supabase/service'
 import { arrastrarPendientes, esDiaValido, limpiarPlan, limpiarTexto, MAX_NOTAS, MAX_REVISION, progresoDelPlan, resumirDia, sumarDiasA, type DiaConApuntes, type PuntoDelPlan } from './mi-dia'
 import { filtrarPorCliente, type Permitidos } from './permisos'
-import { ErrorDeTareas, esUuid, personasConAcceso } from './servidor'
+import { ErrorDeTareas, esUuid, idsDeClientesEliminados, personasConAcceso } from './servidor'
 import { estadosDe, estaHecha, type ClienteTC } from './tipos'
 import { hoyEnEspana } from './filtros'
 
@@ -119,7 +119,8 @@ async function comentariosRecientes(yo: string, permitidos: Permitidos): Promise
   if (ordenadas.length === 0) return []
   const { data: tareas } = await service.from('tc_tareas').select('id, titulo, cliente_id').in('id', [...new Set(ordenadas.map((c) => c.tarea_id))])
   const tareaDe = new Map(((tareas ?? []) as Array<{ id: string; titulo: string; cliente_id: string }>).map((t) => [t.id, t]))
-  const visibles = filtrarPorCliente(ordenadas, permitidos, (c) => tareaDe.get(c.tarea_id)?.cliente_id)
+  const eliminados = await idsDeClientesEliminados()
+  const visibles = filtrarPorCliente(ordenadas, permitidos, (c) => tareaDe.get(c.tarea_id)?.cliente_id).filter((c) => !eliminados.has(tareaDe.get(c.tarea_id)?.cliente_id ?? ''))
   return visibles.slice(0, 25).map((c) => ({
     id: c.id,
     tarea_id: c.tarea_id,
@@ -147,7 +148,8 @@ async function tareasNuevas(yo: string, permitidos: Permitidos): Promise<TareaNu
   for (const t of (creadas.data ?? []) as Array<{ id: string; cliente_id: string; creado_en: string; creado_por: string | null }>) {
     if (!salida.has(t.id)) salida.set(t.id, { tarea_id: t.id, cuando: t.creado_en, quien: '', motivo: 'creada', cliente: t.cliente_id })
   }
-  const lista = filtrarPorCliente([...salida.values()], permitidos, (x) => x.cliente || null).sort((a, b) => b.cuando.localeCompare(a.cuando)).slice(0, 15)
+  const eliminados = await idsDeClientesEliminados()
+  const lista = filtrarPorCliente([...salida.values()], permitidos, (x) => x.cliente || null).filter((x) => !eliminados.has(x.cliente)).sort((a, b) => b.cuando.localeCompare(a.cuando)).slice(0, 15)
   return lista.map(({ cliente: _c, ...resto }) => (void _c, resto))
 }
 

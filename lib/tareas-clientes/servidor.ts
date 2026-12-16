@@ -208,6 +208,7 @@ export async function cargarCliente(clienteId: string, userId: string, permitido
     personasConAcceso(),
   ])
   if (!cliente.data) throw new ErrorDeTareas('Ese cliente no existe.', 404)
+  if ((cliente.data as ClienteTC).activo === false) throw new ErrorDeTareas('Este cliente está eliminado. Un administrador puede recuperarlo desde «Clientes eliminados», al final del inicio de Tareas Clientes.', 404)
   const clientes = ((otros.data ?? []) as Array<Pick<ClienteTC, 'id' | 'nombre' | 'icono' | 'color' | 'grupo' | 'orden'>>).filter((c) => puedeVer(permitidos, c.id))
   return { cliente: cliente.data as ClienteTC, tareas: (tareas.data ?? []) as unknown as TareaLigera[], clientes, preferencias: preferencias.data ?? null, personas }
 }
@@ -222,7 +223,10 @@ export async function cargarTodas(userId: string, permitidos?: Permitidos) {
     service.from('tc_preferencias').select('*').eq('usuario_id', userId).maybeSingle(),
     personasConAcceso(),
   ])
-  return { clientes: (clientes.data ?? []) as ClienteTC[], tareas: (tareas.data ?? []) as unknown as TareaLigera[], preferencias: preferencias.data ?? null, personas }
+  // Las tareas de un cliente eliminado no salen en «Todas» ni en «Mis tareas»
+  const activos = new Set(((clientes.data ?? []) as ClienteTC[]).map((c) => c.id))
+  const visibles = ((tareas.data ?? []) as unknown as TareaLigera[]).filter((t) => activos.has(t.cliente_id))
+  return { clientes: (clientes.data ?? []) as ClienteTC[], tareas: visibles, preferencias: preferencias.data ?? null, personas }
 }
 
 export async function cargarTarea(id: string, permitidos?: Permitidos) {
@@ -291,7 +295,8 @@ export async function generarAvisosDeFecha(userId: string, permitidos?: Permitid
     service.from('tc_tareas').select('id, cliente_id, titulo, estado, fecha_inicio, fecha_fin').eq('archivada', false).contains('responsables', [userId]).limit(5000),
   ])
   const hechas = new Map((clientes.data ?? []).map((c: { id: string; opciones: ClienteTC['opciones'] }) => [c.id, new Set(estadosDe({ opciones: c.opciones }).filter((e) => e.grupo === 'hecho').map((e) => e.nombre))]))
-  const abiertas = ((tareas.data ?? []) as Array<{ id: string; cliente_id: string; titulo: string; estado: string; fecha_inicio: string | null; fecha_fin: string | null }>).filter((t) => !hechas.get(t.cliente_id)?.has(t.estado) && puedeVer(permitidos, t.cliente_id))
+  // `hechas` solo tiene los clientes activos: los de un cliente eliminado no avisan
+  const abiertas = ((tareas.data ?? []) as Array<{ id: string; cliente_id: string; titulo: string; estado: string; fecha_inicio: string | null; fecha_fin: string | null }>).filter((t) => hechas.has(t.cliente_id) && !hechas.get(t.cliente_id)?.has(t.estado) && puedeVer(permitidos, t.cliente_id))
   // El «hoy» es el de España: a las 23:30 de allí no puede ser ya mañana
   const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
   const avisos = avisosDeFecha(abiertas, hoy)
@@ -764,9 +769,15 @@ export async function actualizarCliente(actor: Actor & { esAdmin: boolean }, id:
     if (!actor.esAdmin) throw new ErrorDeTareas('Solo un administrador decide qué ve el cliente.', 403)
     l.visible_cliente = cambios.visible_cliente === true
   }
+  // «Eliminar» un cliente es apagarlo (activo = false): desaparece para todo el equipo y deja de sincronizarse con Notion, pero sus tareas siguen ahí y se recupera desde
+  // «Clientes eliminados» del inicio. Quién y cuándo se apunta en `opciones.eliminado` (se quita al recuperarlo)
   if ('activo' in cambios) {
-    if (!actor.esAdmin) throw new ErrorDeTareas('Solo un administrador puede activar o desactivar un cliente.', 403)
+    if (!actor.esAdmin) throw new ErrorDeTareas('Solo un administrador puede eliminar o recuperar un cliente.', 403)
     l.activo = cambios.activo !== false
+    const { data: actual } = await createServiceClient().from('tc_clientes').select('opciones').eq('id', id).maybeSingle()
+    const { eliminado: _antes, ...resto } = ((actual?.opciones as Record<string, unknown> | null) ?? {}) as Record<string, unknown>
+    void _antes
+    l.opciones = l.activo ? resto : { ...resto, eliminado: { por: actor.nombre, por_id: actor.userId, en: new Date().toISOString() } }
   }
   if ('gestor_id' in cambios) {
     if (!actor.esAdmin) throw new ErrorDeTareas('Solo un administrador decide quién gestiona un cliente.', 403)
@@ -787,6 +798,34 @@ export async function actualizarCliente(actor: Actor & { esAdmin: boolean }, id:
   if (error && 'gestor_id' in l && (error.code === 'PGRST204' || error.code === '42703')) throw new ErrorDeTareas('Falta lanzar la migración 398 (el responsable de cada cliente).', 500)
   if (error || !data) throw new ErrorDeTareas(`No se ha podido guardar el cliente: ${error?.message ?? 'no existe'}`, error ? 500 : 404)
   return data as ClienteTC
+}
+
+/** Los ids de los clientes eliminados (apagados): para quitar sus tareas de Mi día y de la búsqueda */
+export async function idsDeClientesEliminados(): Promise<Set<string>> {
+  const { data } = await createServiceClient().from('tc_clientes').select('id').eq('activo', false)
+  return new Set(((data ?? []) as Array<{ id: string }>).map((c) => c.id))
+}
+
+export interface ClienteEliminado {
+  id: string
+  nombre: string
+  icono: string | null
+  color: string
+  eliminado: { por?: string; en?: string } | null
+  tareas: number
+}
+
+/** Los clientes eliminados, para recuperarlos desde el inicio. Solo administradores */
+export async function clientesEliminados(actor: Actor & { esAdmin: boolean }): Promise<ClienteEliminado[]> {
+  if (!actor.esAdmin) throw new ErrorDeTareas('Solo un administrador ve los clientes eliminados.', 403)
+  const service = createServiceClient()
+  const { data, error } = await service.from('tc_clientes').select('id, nombre, icono, color, opciones').eq('activo', false).order('nombre')
+  if (error) throw new ErrorDeTareas(`No se han podido leer los clientes eliminados: ${error.message}`, 500)
+  const filas = (data ?? []) as Array<{ id: string; nombre: string; icono: string | null; color: string; opciones: Record<string, unknown> | null }>
+  const cuentas = await Promise.all(filas.map((c) => service.from('tc_tareas').select('id', { count: 'exact', head: true }).eq('cliente_id', c.id).eq('archivada', false)))
+  return filas
+    .map((c, i) => ({ id: c.id, nombre: c.nombre, icono: c.icono, color: c.color, eliminado: (c.opciones?.eliminado as ClienteEliminado['eliminado']) ?? null, tareas: cuentas[i].count ?? 0 }))
+    .sort((a, b) => (b.eliminado?.en ?? '').localeCompare(a.eliminado?.en ?? ''))
 }
 
 /**

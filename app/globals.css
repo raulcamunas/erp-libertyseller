@@ -4465,6 +4465,14 @@ body.tc-agarrando .tc-fa, body.tc-agarrando .tc-fa *, body.tc-agarrando .tc-fa::
 .tc-ini-estrella[data-puesta='true'] { color: var(--tc-yellow); }
 .tc-ini-estrella[data-puesta='true'] svg { fill: currentColor; }
 .tc-ini-estrella:active { scale: 0.85; }
+/* Eliminar un cliente (solo administradores): la papelera asoma al pasar por encima de la tarjeta (en móvil se ve siempre, apagada) */
+.tc-ini-eliminar { opacity: 0; }
+.tc-ini-cliente:hover .tc-ini-eliminar, .tc-ini-eliminar:focus-visible { opacity: 1; }
+.tc-ini-eliminar:hover { background: color-mix(in srgb, var(--ls-e-rojo) 14%, transparent); color: var(--ls-e-rojo); }
+@media (hover: none) { .tc-ini-eliminar { opacity: 0.6; } }
+.tc-ini-eliminados { margin-top: 34px; }
+.tc-ini-eliminados-boton { display: inline-flex; height: 32px; align-items: center; gap: 7px; border-radius: 10px; padding: 0 10px; font-size: 12.5px; font-weight: 550; color: var(--ls-t3); transition: background-color 0.15s ease, color 0.15s ease; }
+.tc-ini-eliminados-boton:hover { background: var(--ls-sup2); color: var(--ls-t1); }
 .tc-ini-cliente-flecha { position: absolute; right: 14px; top: 14px; color: #fff; opacity: 0; translate: -4px 4px; transition: opacity 0.2s ease, translate 0.2s ease; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5)); }
 .tc-ini-cliente:hover .tc-ini-cliente-flecha { opacity: 0.95; translate: 0 0; }
 /* Quién gestiona el cliente (components/tareas-clientes/GestorDelCliente.tsx): arriba a la derecha de la tarjeta, su cara con un halo suave de su color (--persona) y su

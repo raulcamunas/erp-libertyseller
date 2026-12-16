@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { closestCenter, DndContext, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, rectSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { AlertTriangle, ArrowUpRight, Bot, CheckCircle2, Flame, ImageIcon, LayoutGrid, LogOut, Palette, Search, ShieldCheck, Plus, Star, Sun, Timer, UserCheck, X } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, Bot, CheckCircle2, Flame, ImageIcon, LayoutGrid, LogOut, Palette, Search, ShieldCheck, Plus, Star, Sun, Timer, Trash2, UserCheck, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { EstadisticasDeCliente } from '@/lib/tareas-clientes/servidor'
 import { ETIQUETA_DE_GRUPO, type ClienteTC, type GrupoDeCliente, type Portada as PortadaGuardada } from '@/lib/tareas-clientes/tipos'
@@ -19,6 +19,7 @@ import { SalidaDeNotion } from './SalidaDeNotion'
 import { NuevoCliente } from './NuevoCliente'
 import { TareasAutomaticas } from './TareasAutomaticas'
 import { GestorDelCliente } from './GestorDelCliente'
+import { ClientesEliminados, ConfirmarEliminarCliente } from './EliminarCliente'
 import { PilaDeAvatares } from './ui'
 import { usePresencia } from './PresenciaProvider'
 import { EnLinea, Presentes } from './PresenciaVisual'
@@ -109,6 +110,38 @@ export function Inicio({ esAdmin, inicial = null }: { esAdmin: boolean; inicial?
       await pedir(`${BASE}/preferencias`, { metodo: 'PUT', cuerpo: cambios })
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se ha podido guardar')
+    }
+  }
+
+  // Eliminar un cliente (solo administradores): se apaga, no se borra nada; «Deshacer» en el aviso y «Clientes eliminados» al final para recuperarlo
+  const [aEliminar, setAEliminar] = useState<ClienteTC | null>(null)
+  const [eliminando, setEliminando] = useState(false)
+  const [versionEliminados, setVersionEliminados] = useState(0)
+  const recuperar = async (id: string) => {
+    try {
+      const { cliente } = await pedir<{ cliente: ClienteTC }>(`${BASE}/clientes/${id}`, { metodo: 'PATCH', cuerpo: { activo: true } })
+      toast.success(`«${cliente.nombre}» ha vuelto`)
+      await cargar()
+      setVersionEliminados((v) => v + 1)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se ha podido recuperar el cliente')
+      throw e
+    }
+  }
+  const eliminar = async () => {
+    const c = aEliminar
+    if (!c) return
+    setEliminando(true)
+    try {
+      await pedir(`${BASE}/clientes/${c.id}`, { metodo: 'PATCH', cuerpo: { activo: false } })
+      setDatos((d) => (d ? { ...d, clientes: d.clientes.filter((x) => x.id !== c.id) } : d))
+      setAEliminar(null)
+      setVersionEliminados((v) => v + 1)
+      toast.success(`«${c.nombre}» eliminado`, { description: 'Sus tareas no se han borrado.', action: { label: 'Deshacer', onClick: () => void recuperar(c.id).catch(() => undefined) } })
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se ha podido eliminar el cliente')
+    } finally {
+      setEliminando(false)
     }
   }
 
@@ -248,6 +281,7 @@ export function Inicio({ esAdmin, inicial = null }: { esAdmin: boolean; inicial?
             personas={datos.personas}
             esAdmin={esAdmin}
             onGestor={(id, gestor) => void cambiarGestor(id, gestor)}
+            onEliminar={setAEliminar}
             favoritos={prefs.favoritos}
             onAbrir={(id) => router.push(`/dashboard/tareas-clientes/${id}`)}
             onFavorito={(id) => void guardarPrefs({ favoritos: prefs.favoritos.includes(id) ? prefs.favoritos.filter((x) => x !== id) : [...prefs.favoritos, id] })}
@@ -256,6 +290,17 @@ export function Inicio({ esAdmin, inicial = null }: { esAdmin: boolean; inicial?
           />
         )
       })}
+      {esAdmin && <ClientesEliminados version={versionEliminados} onRecuperar={recuperar} />}
+      {aEliminar && (
+        <ConfirmarEliminarCliente
+          nombre={aEliminar.nombre}
+          icono={aEliminar.icono}
+          tareas={datos.estadisticas[aEliminar.id]?.total ?? 0}
+          ocupado={eliminando}
+          onCancelar={() => setAEliminar(null)}
+          onConfirmar={() => void eliminar()}
+        />
+      )}
     </div>
   )
 }
@@ -283,7 +328,7 @@ function Atajo({ icono, titulo, detalle, onClick, color, alerta, grande, i = 0 }
   )
 }
 
-function GrupoDeTarjetas({ viendoPorCliente, grupo, clientes, ordenable, estadisticas, casos, personas, esAdmin, onGestor, favoritos, onAbrir, onFavorito, onOrden, onReordenado }: { viendoPorCliente: ReadonlyMap<string, Conectado[]>; grupo: GrupoDeCliente; clientes: ClienteTC[]; ordenable: boolean; estadisticas: Record<string, EstadisticasDeCliente>; casos: Record<string, number>; personas: DatosDeInicio['personas']; esAdmin: boolean; onGestor: (clienteId: string, gestorId: string | null) => void; favoritos: string[]; onAbrir: (id: string) => void; onFavorito: (id: string) => void; onOrden: (ids: string[]) => void; onReordenado: (ids: string[]) => void }) {
+function GrupoDeTarjetas({ viendoPorCliente, grupo, clientes, ordenable, estadisticas, casos, personas, esAdmin, onGestor, onEliminar, favoritos, onAbrir, onFavorito, onOrden, onReordenado }: { viendoPorCliente: ReadonlyMap<string, Conectado[]>; grupo: GrupoDeCliente; clientes: ClienteTC[]; ordenable: boolean; estadisticas: Record<string, EstadisticasDeCliente>; casos: Record<string, number>; personas: DatosDeInicio['personas']; esAdmin: boolean; onGestor: (clienteId: string, gestorId: string | null) => void; onEliminar: (c: ClienteTC) => void; favoritos: string[]; onAbrir: (id: string) => void; onFavorito: (id: string) => void; onOrden: (ids: string[]) => void; onReordenado: (ids: string[]) => void }) {
   const sensores = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }))
   const alSoltar = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return
@@ -292,7 +337,7 @@ function GrupoDeTarjetas({ viendoPorCliente, grupo, clientes, ordenable, estadis
     onReordenado(nuevo)
     onOrden(nuevo)
   }
-  const tarjetas = clientes.map((c, i) => <Tarjeta key={c.id} cliente={c} e={estadisticas[c.id]} casos={casos[c.id] ?? 0} personas={personas} esAdmin={esAdmin} onGestor={onGestor} viendo={viendoPorCliente.get(c.id) ?? []} favorito={favoritos.includes(c.id)} indice={i} ordenable={ordenable} onAbrir={onAbrir} onFavorito={onFavorito} />)
+  const tarjetas = clientes.map((c, i) => <Tarjeta key={c.id} cliente={c} e={estadisticas[c.id]} casos={casos[c.id] ?? 0} personas={personas} esAdmin={esAdmin} onGestor={onGestor} onEliminar={onEliminar} viendo={viendoPorCliente.get(c.id) ?? []} favorito={favoritos.includes(c.id)} indice={i} ordenable={ordenable} onAbrir={onAbrir} onFavorito={onFavorito} />)
   return (
     <section className="tc-ini-grupo" aria-label={ETIQUETA_DE_GRUPO[grupo]}>
       <h2 className="tc-grupo-titulo" style={{ '--tono': `var(--tc-${COLOR_DE_GRUPO[grupo]})` } as CSSProperties}><span className="tc-punto" />{ETIQUETA_DE_GRUPO[grupo]}<span className="font-normal tracking-normal text-[var(--ls-t4)]">{clientes.length}</span><span className="tc-ini-linea" /></h2>
@@ -309,7 +354,7 @@ function GrupoDeTarjetas({ viendoPorCliente, grupo, clientes, ordenable, estadis
   )
 }
 
-function Tarjeta({ viendo, cliente: c, e, casos, personas, esAdmin, onGestor, favorito, indice, ordenable, onAbrir, onFavorito }: { viendo: Conectado[]; cliente: ClienteTC; e: EstadisticasDeCliente | undefined; casos: number; personas: DatosDeInicio['personas']; esAdmin: boolean; onGestor: (clienteId: string, gestorId: string | null) => void; favorito: boolean; indice: number; ordenable: boolean; onAbrir: (id: string) => void; onFavorito: (id: string) => void }) {
+function Tarjeta({ viendo, cliente: c, e, casos, personas, esAdmin, onGestor, onEliminar, favorito, indice, ordenable, onAbrir, onFavorito }: { viendo: Conectado[]; cliente: ClienteTC; e: EstadisticasDeCliente | undefined; casos: number; personas: DatosDeInicio['personas']; esAdmin: boolean; onGestor: (clienteId: string, gestorId: string | null) => void; onEliminar: (c: ClienteTC) => void; favorito: boolean; indice: number; ordenable: boolean; onAbrir: (id: string) => void; onFavorito: (id: string) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: c.id, disabled: !ordenable })
   const total = e?.total ?? 0
   // El %, la barra y los números (en curso, pendientes, vencidas) son de QUIEN MIRA (sus tareas en este cliente), no del equipo: lo pidió Raúl el 7 dic 2026. Sin tareas suyas, «—»
@@ -343,6 +388,11 @@ function Tarjeta({ viendo, cliente: c, e, casos, personas, esAdmin, onGestor, fa
             <p className="truncate text-[15.5px] font-semibold tracking-[-0.01em] text-[var(--ls-t1)]">{c.nombre}</p>
             <p className="truncate text-[12px] text-[var(--ls-t3)]">{c.descripcion || `${total} ${total === 1 ? 'tarea' : 'tareas'}`}</p>
           </div>
+          {esAdmin && (
+            <button type="button" aria-label={`Eliminar ${c.nombre}`} title="Eliminar cliente" onClick={(ev) => { ev.stopPropagation(); onEliminar(c) }} onPointerDown={(ev) => ev.stopPropagation()} onKeyDown={(ev) => ev.stopPropagation()} className="tc-ini-estrella tc-ini-eliminar">
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
           <button type="button" aria-label={favorito ? 'Quitar de favoritos' : 'Añadir a favoritos'} aria-pressed={favorito} onClick={(ev) => { ev.stopPropagation(); onFavorito(c.id) }} onPointerDown={(ev) => ev.stopPropagation()} className="tc-ini-estrella" data-puesta={favorito ? 'true' : undefined}><Star className="h-4 w-4" /></button>
         </div>
 
