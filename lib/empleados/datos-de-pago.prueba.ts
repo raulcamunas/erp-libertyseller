@@ -27,6 +27,11 @@ const sinRuta = validarDatos({ ...usDatos, numeroRuta: '' })
 ok('EE. UU. sin routing number: error en la ruta', !sinRuta.ok && 'numeroRuta' in sinRuta.errores)
 const viveEnUsa = validarDatos({ ...usDatos, pais: 'Estados Unidos', estado: '' })
 ok('vive en EE. UU. sin estado: error en el estado', !viveEnUsa.ok && 'estado' in viveEnUsa.errores)
+// 16 dic 2026: Jhanna puso «Orlando» (su ciudad) como estado
+const ciudadComoEstado = validarDatos({ ...usDatos, pais: 'Estados Unidos', ciudad: 'Orlando', estado: 'Orlando', codigoPostal: '32822' })
+ok('una ciudad como estado: error que propone el de su código postal', !ciudadComoEstado.ok && /Florida \(FL\)/.test(ciudadComoEstado.errores.estado ?? ''), JSON.stringify(ciudadComoEstado))
+ok('con el estado bien, pasa', validarDatos({ ...usDatos, pais: 'Estados Unidos', ciudad: 'Orlando', estado: 'Florida', codigoPostal: '32822' }).ok)
+ok('con la sigla, pasa', validarDatos({ ...usDatos, pais: 'Estados Unidos', ciudad: 'Orlando', estado: 'FL', codigoPostal: '32822' }).ok)
 const sinSwift = validarDatos({ ...usDatos, swift: '' })
 ok('sin SWIFT: error', !sinSwift.ok && 'swift' in sinSwift.errores)
 for (const t of ['co', 'mx', 'otro']) {

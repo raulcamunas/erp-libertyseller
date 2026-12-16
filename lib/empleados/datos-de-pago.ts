@@ -5,6 +5,8 @@
  * dígito de control —CLABE, IBAN, número de ruta de EE. UU.—: un número mal copiado se para aquí y no en un pago devuelto a fin de mes.
  */
 
+import { NOMBRE_DEL_ESTADO, estadoDeEeuu, estadoPorCodigoPostal } from './estados-eeuu'
+
 export const TIPOS_DE_CUENTA = ['us', 'mx', 'co', 'iban', 'otro'] as const
 export type TipoDeCuenta = (typeof TIPOS_DE_CUENTA)[number]
 
@@ -137,7 +139,13 @@ export function validarDatos(entrada: Record<string, unknown>): { ok: true; dato
   if (d.codigoPostal.length < 3) e.codigoPostal = 'Falta el código postal'
   if (d.pais.length < 2) e.pais = 'Falta el país'
   // El estado solo si vive en EE. UU. (con una cuenta de Wise de EE. UU. se puede vivir en Colombia)
-  if (/^(estados unidos|ee\.? ?uu\.?|usa|us|united states)$/i.test(d.pais.trim()) && d.estado.length < 2) e.estado = 'En EE. UU. hace falta el estado'
+  if (/^(estados unidos|ee\.? ?uu\.?|usa|us|united states)$/i.test(d.pais.trim())) {
+    // Un estado de verdad, no la ciudad (16 dic 2026: Jhanna puso «Orlando»). Si no lo reconocemos, se le propone el de su código postal
+    const porZip = estadoPorCodigoPostal(d.codigoPostal)
+    if (d.estado.length < 2) e.estado = porZip ? `En EE. UU. hace falta el estado: por tu código postal, ${NOMBRE_DEL_ESTADO[porZip]} (${porZip})` : 'En EE. UU. hace falta el estado'
+    else if (!estadoDeEeuu(d.estado))
+      e.estado = porZip ? `«${d.estado}» no es un estado de EE. UU. Por tu código postal, pon ${NOMBRE_DEL_ESTADO[porZip]} (${porZip})` : `«${d.estado}» no es un estado de EE. UU. Pon el estado, por ejemplo Florida o FL`
+  }
   if (d.banco.length < 2) e.banco = 'Falta el nombre del banco'
   if (d.paisBanco.length < 2) e.paisBanco = 'Falta el país del banco'
   const moneda = texto(entrada.moneda, 10).toUpperCase()

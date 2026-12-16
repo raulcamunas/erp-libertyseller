@@ -38,6 +38,9 @@ igual('estado con sigla', estadoDeEeuu('Carolina del Norte / NC'), 'NC')
 igual('estado con nombre', estadoDeEeuu('Illinois'), 'IL')
 igual('estado en español', estadoDeEeuu('Nueva York'), 'NY')
 igual('estado inventado', estadoDeEeuu('Boyacá'), null)
+igual('una ciudad no es un estado', estadoDeEeuu('Orlando'), null)
+igual('sigla en minúsculas sola', estadoDeEeuu('fl'), 'FL')
+igual('«de» no es Delaware', estadoDeEeuu('Distrito de Columbia'), 'DC')
 
 console.log('\n=== limpieza ===')
 igual('concepto cortado a 18', limpiar('Pago de diciembre de 2026', /[0-9A-Za-z .]/, 18), 'Pago de diciembre')
@@ -90,6 +93,13 @@ ok('una cuenta de EE. UU. va en dólares aunque haya cambio', filaDePayset({ nom
 const us: DatosDePago = { ...co, tipo: 'us', titular: 'Patricia Ann Smith Jones', calle: '100 Main Street Apt 4', ciudad: 'Charlotte', estado: 'Carolina del Norte / NC', codigoPostal: '28202', pais: 'Estados Unidos', banco: 'Bank of America', paisBanco: 'Estados Unidos', moneda: 'USD', swift: 'BOFAUS3N', numeroRuta: '026009593', numeroCuenta: '12345678', documento: undefined, tipoCuentaBancaria: 'corriente' }
 const r2 = filaDePayset({ nombre: 'Patricia', importe: 450, datos: us }, o)
 ok('EE. UU.: estado, ruta como código de banco, sin avisos', r2.fila?.['Beneficiary state'] === 'NC' && r2.fila?.['Bank code'] === '026009593' && r2.avisos.length === 0, JSON.stringify(r2))
+// 16 dic 2026: Jhanna puso su ciudad como estado; su ZIP dice Florida
+const r2b = filaDePayset({ nombre: 'Jhanna', importe: 630, datos: { ...us, ciudad: 'Orlando', estado: 'Orlando', codigoPostal: '32822' } }, o)
+ok('ciudad como estado: sale del código postal (FL) con aviso', r2b.fila?.['Beneficiary state'] === 'FL' && r2b.problemas.length === 0 && r2b.avisos.some((x) => x.includes('Florida') && x.includes('Orlando')), JSON.stringify(r2b))
+const r2c = filaDePayset({ nombre: 'Patricia', importe: 450, datos: { ...us, estado: 'Texas', codigoPostal: '28202' } }, o)
+ok('estado que no cuadra con el ZIP: se respeta y se avisa', r2c.fila?.['Beneficiary state'] === 'TX' && r2c.avisos.some((x) => x.includes('no cuadra')), JSON.stringify(r2c.avisos))
+const r2d = filaDePayset({ nombre: 'Patricia', importe: 450, datos: { ...us, estado: 'Orlando', codigoPostal: 'abc' } }, o)
+ok('sin estado ni ZIP válido: problema', !r2d.fila && r2d.problemas.some((x) => x.includes('Orlando')), JSON.stringify(r2d.problemas))
 ok('EE. UU.: calle y número', r2.fila?.['Beneficiary street'] === 'Main Street Apt 4' && r2.fila?.['Beneficiary building'] === '100')
 
 const enPesos = filaDePayset({ nombre: 'X', importe: 10, datos: { ...co, moneda: 'COP' } }, o)

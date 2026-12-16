@@ -11,6 +11,7 @@
 
 import { cuentaEnSuMoneda, monedaDeLaCuenta, rutaValida, type DatosDePago, type MonedaDePago } from './datos-de-pago'
 import { ESTADOS, PAISES_DEL_BANCO, PAISES_DEL_BENEFICIARIO, PROPOSITOS } from './payset-listas'
+import { NOMBRE_DEL_ESTADO, estadoDeEeuu as estadoDeNombre, estadoPorCodigoPostal } from './estados-eeuu'
 
 export { PROPOSITOS } from './payset-listas'
 
@@ -192,29 +193,10 @@ const paisIso = (codigo: string, lista: readonly string[]) => {
   return p && lista.includes(p) ? p : null
 }
 
-const ESTADOS_EEUU: Record<string, string> = {
-  alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT', delaware: 'DE', florida: 'FL',
-  georgia: 'GA', hawaii: 'HI', hawai: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA', kansas: 'KS', kentucky: 'KY', louisiana: 'LA',
-  luisiana: 'LA', maine: 'ME', maryland: 'MD', massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', misisipi: 'MS', missouri: 'MO',
-  misuri: 'MO', montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH', 'nuevo hampshire': 'NH', 'new jersey': 'NJ', 'nueva jersey': 'NJ',
-  'new mexico': 'NM', 'nuevo mexico': 'NM', 'new york': 'NY', 'nueva york': 'NY', 'north carolina': 'NC', 'carolina del norte': 'NC', 'north dakota': 'ND',
-  'dakota del norte': 'ND', ohio: 'OH', oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', pensilvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC',
-  'carolina del sur': 'SC', 'south dakota': 'SD', 'dakota del sur': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT', virginia: 'VA',
-  washington: 'WA', 'west virginia': 'WV', 'virginia occidental': 'WV', wisconsin: 'WI', wyoming: 'WY', 'district of columbia': 'DC', 'distrito de columbia': 'DC',
-  'puerto rico': 'PR',
-}
-
-/** El estado de EE. UU. con sus 2 letras («Carolina del Norte / NC» → NC, «Illinois» → IL); null si no se reconoce */
+/** El estado de EE. UU. con sus 2 letras («Carolina del Norte / NC» → NC, «Illinois» → IL); null si no se reconoce o Payset no lo tiene en su lista */
 export function estadoDeEeuu(texto: unknown): string | null {
-  const t = sinAcentos(String(texto ?? ''))
-  const sigla = t.match(/\b([A-Z]{2})\b/g)?.find((x) => x !== 'US' && ESTADOS.includes(x))
-  if (sigla) return sigla
-  const p = plano(t)
-  if (ESTADOS_EEUU[p]) return ESTADOS_EEUU[p]
-  const encontrado = Object.keys(ESTADOS_EEUU)
-    .sort((a, b) => b.length - a.length)
-    .find((k) => new RegExp(`\\b${k}\\b`).test(p))
-  return encontrado ? ESTADOS_EEUU[encontrado] : null
+  const e = estadoDeNombre(texto)
+  return e && ESTADOS.includes(e) ? e : null
 }
 
 /** El SWIFT de los bancos de Colombia más comunes, para quien no lo puso (es público y es siempre el mismo para todo el banco) */
@@ -319,8 +301,16 @@ export function filaDePayset(e: EntradaDePago, o: OpcionesDePago): FilaRevisada 
   let estado = 'Not USA'
   if (pais === 'United States') {
     const e2 = estadoDeEeuu(d.estado)
-    if (e2) estado = e2
-    else problemas.push(`No reconozco el estado «${d.estado || 'vacío'}» de EE. UU.`)
+    // Por el código postal (16 dic 2026: Jhanna puso «Orlando», su ciudad, como estado; su ZIP 32822 es de Florida)
+    const porZip = estadoPorCodigoPostal(d.codigoPostal)
+    const zip = porZip && ESTADOS.includes(porZip) ? porZip : null
+    if (e2) {
+      estado = e2
+      if (zip && zip !== e2) avisos.push(`El estado (${e2}) no cuadra con su código postal (${String(d.codigoPostal).trim()} es de ${NOMBRE_DEL_ESTADO[zip] ?? zip})`)
+    } else if (zip) {
+      estado = zip
+      avisos.push(`Estado sacado del código postal: ${NOMBRE_DEL_ESTADO[zip] ?? zip} (${zip})${d.estado ? `; en sus datos pone «${d.estado}»` : ''}`)
+    } else problemas.push(`No reconozco el estado «${d.estado || 'vacío'}» de EE. UU. ni lo saco del código postal: pídele los datos de nuevo`)
   }
   const ciudad = limpiar(d.ciudad, DIRECCION, 60)
   if (ciudad.length < 3) problemas.push('La ciudad tiene que tener al menos 3 letras')
