@@ -1,7 +1,7 @@
 'use client'
 
-import { Fragment, memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { AlignLeft, ArrowDown, ArrowUp, CalendarDays, ChevronRight, CircleDashed, Eye, EyeOff, FileText, History, Lock, Mail, MessageCircle, MessageSquare, PanelRightOpen, Paperclip, Phone, Plus, SlidersHorizontal, Type, UserRound, Users, Video } from 'lucide-react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
+import { AlignLeft, ArrowDown, ArrowUp, CalendarDays, ChevronRight, CircleDashed, Eye, EyeOff, FileText, GripVertical, History, Lock, Mail, MessageCircle, MessageSquare, PanelRightOpen, Paperclip, Phone, Plus, SlidersHorizontal, Type, UserRound, Users, Video } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { CalendarPerson } from '@/lib/types/appointments'
 import { crmContact, type CrmClient, type CrmClientWithDetails, type CrmStage } from '@/lib/types/crm'
@@ -50,6 +50,8 @@ export interface PropsDeLaTabla {
   clave: string
   /** Las columnas que se han quitado con «Propiedades» (como en Notion); el nombre del cliente no se puede quitar */
   ocultas: ReadonlySet<string>
+  /** Colocar una fila encima (antes) o debajo de otra arrastrándola; null cuando no se puede (ordenando por una columna, en Cerrados, sin permiso) */
+  onMover: ((id: string, destino: string, antes: boolean) => void) | null
 }
 
 export type ColumnaId = Exclude<ColumnaOrdenable, 'alta'> | 'telefono' | 'email'
@@ -239,11 +241,31 @@ interface PropsDeFila {
   columnas: readonly ColumnaId[]
   onAbrir: (id: string, pestana?: Pestana) => void
   onGuardar: (c: CrmClientWithDetails, campos: Partial<CrmClient>) => Promise<boolean>
+  /** Colocar la fila a mano arrastrándola (null: no se puede ahora, p. ej. ordenando por una columna) */
+  arrastre: Arrastre | null
+  /** Dónde caería la fila que se arrastra: encima o debajo de esta (la raya naranja) */
+  marca: 'antes' | 'despues' | null
+  /** Esta es la fila que se está arrastrando */
+  levantada: boolean
+}
+
+interface Arrastre {
+  empezar: (id: string) => void
+  encima: (id: string, antes: boolean) => void
+  soltar: (id: string, destino: string, antes: boolean) => void
+  terminar: () => void
+}
+
+/** El tipo del dato que lleva una fila al arrastrarla (para no aceptar ficheros ni texto de fuera) */
+const TIPO_DE_FILA = 'text/x-crm-fila'
+const mitadDeArriba = (e: DragEvent<HTMLElement>) => {
+  const r = e.currentTarget.getBoundingClientRect()
+  return e.clientY < r.top + r.height / 2
 }
 
 const SIN_FICHEROS: readonly string[] = []
 
-const FilaDeLaTabla = memo(function FilaDeLaTabla({ c, activa, alcance, personas, ficheros, reuniones, comentarios, ultimo, motivo, ahora, indice, columnas, onAbrir, onGuardar }: PropsDeFila) {
+const FilaDeLaTabla = memo(function FilaDeLaTabla({ c, activa, alcance, personas, ficheros, reuniones, comentarios, ultimo, motivo, ahora, indice, columnas, onAbrir, onGuardar, arrastre, marca, levantada }: PropsDeFila) {
   const { titulo, persona } = nombreDeLaFila(c)
   const k = crmContact(c)
   const lleva = personas.find((p) => p.id === c.owner_id) ?? c.owner ?? null
@@ -258,9 +280,32 @@ const FilaDeLaTabla = memo(function FilaDeLaTabla({ c, activa, alcance, personas
   const fin = (id: ColumnaId) => (id === ultima ? ' !border-r-0' : '')
   const celdas: Record<ColumnaId, () => ReactNode> = {
     nombre: () => (
-        <td key="nombre" className={`${celda} sticky left-0 z-10 bg-[var(--ls-fondo)]${fin('nombre')}`} style={{ width: COLUMNAS[0].ancho, maxWidth: COLUMNAS[0].ancho }}>
+        <td key="nombre" className={`${celda} sticky left-0 z-10 bg-[var(--crm-fija,var(--ls-fondo))]${fin('nombre')}`} style={{ width: COLUMNAS[0].ancho, maxWidth: COLUMNAS[0].ancho }}>
           <span className="flex min-w-0 items-center gap-[7px]">
-            <IconoDePagina />
+            {arrastre ? (
+              // La manija para colocar la fila (como los ⋮⋮ de Notion): aparece al pasar por la fila, en el sitio del icono de la página
+              <span
+                draggable
+                onDragStart={(e) => {
+                  e.stopPropagation()
+                  const tr = e.currentTarget.closest('tr')
+                  if (tr) e.dataTransfer.setDragImage(tr, 28, 18)
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData(TIPO_DE_FILA, c.id)
+                  arrastre.empezar(c.id)
+                }}
+                onDragEnd={arrastre.terminar}
+                onClick={(e) => e.stopPropagation()}
+                className="relative -ml-[2px] flex h-[24px] w-[19px] shrink-0 cursor-grab items-center justify-center rounded-[4px] hover:bg-[var(--ls-sup3)] active:cursor-grabbing"
+                title="Arrastra para subir o bajar la fila"
+                aria-label="Arrastrar para reordenar"
+              >
+                <IconoDePagina className="transition-opacity group-hover/fila:opacity-0" />
+                <GripVertical className="absolute h-4 w-4 text-[var(--ls-t2)] opacity-0 transition-opacity group-hover/fila:opacity-100" />
+              </span>
+            ) : (
+              <IconoDePagina />
+            )}
             <span className="min-w-0 truncate font-medium" title={persona ? `${titulo} - ${persona}` : titulo}>
               {titulo}
               {persona && <span className="font-normal text-[var(--ls-t3)]"> - {persona}</span>}
@@ -390,9 +435,29 @@ const FilaDeLaTabla = memo(function FilaDeLaTabla({ c, activa, alcance, personas
 
   return (
     <tr
-      className={`group/fila crm-fila cursor-pointer hover:[&>td]:bg-[var(--ls-sup)] ${activa ? '[&>td]:!bg-[var(--ls-sel)]' : ''}`}
+      className={`group/fila crm-fila cursor-pointer hover:[&>td]:bg-[var(--ls-sup)] ${activa ? '[&>td]:!bg-[var(--ls-sel)]' : ''} ${marca === 'antes' ? '[&>td]:shadow-[inset_0_2px_0_var(--ls-acc)]' : marca === 'despues' ? '[&>td]:shadow-[inset_0_-2px_0_var(--ls-acc)]' : ''} ${levantada ? 'opacity-40' : ''}`}
       style={{ '--crm-retraso': `${Math.min(indice, 26) * 14}ms` } as CSSProperties}
       onClick={() => onAbrir(c.id)}
+      onDragOver={
+        arrastre
+          ? (e) => {
+              if (!e.dataTransfer.types.includes(TIPO_DE_FILA)) return
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+              arrastre.encima(c.id, mitadDeArriba(e))
+            }
+          : undefined
+      }
+      onDrop={
+        arrastre
+          ? (e) => {
+              const id = e.dataTransfer.getData(TIPO_DE_FILA)
+              if (!id) return
+              e.preventDefault()
+              arrastre.soltar(id, c.id, mitadDeArriba(e))
+            }
+          : undefined
+      }
     >
       {columnas.map((id) => celdas[id]())}
     </tr>
@@ -434,7 +499,7 @@ export function OpcionesDePersona({ personas }: { personas: CalendarPerson[] }) 
 function CabeceraDeBloque({ stage, n, vencidas, plegado, columnas, onPlegar }: { stage: CrmStage; n: number; vencidas: number; plegado: boolean; columnas: number; onPlegar: () => void }) {
   return (
     <tr>
-      <td colSpan={columnas} className={`sticky z-[15] border-b ${LINEA} bg-[var(--ls-fondo)] p-0`} style={{ top: ALTO_DE_CABECERA }}>
+      <td colSpan={columnas} className={`sticky z-[15] border-b ${LINEA} bg-[var(--crm-fija,var(--ls-fondo))] p-0`} style={{ top: ALTO_DE_CABECERA }}>
         <button type="button" onClick={onPlegar} aria-expanded={!plegado} className="sticky left-0 flex h-[40px] items-center gap-2 px-1.5 pt-1 text-left">
           <ChevronRight className="h-4 w-4 text-[var(--ls-t3)]" style={{ transform: plegado ? 'none' : 'rotate(90deg)', transition: 'transform .18s' }} />
           <EtiquetaDeFase stage={stage} grande />
@@ -454,7 +519,29 @@ function CabeceraDeBloque({ stage, n, vencidas, plegado, columnas, onPlegar }: {
 /* La tabla                                                            */
 /* ------------------------------------------------------------------ */
 
-export function TablaCrm({ filas, alcance, personas, orden, onOrden, ficheros, reuniones, comentarios, ultimoContacto, seleccionado, onAbrir, onGuardar, ahora, onNuevo, vacio, motivos, agrupar, clave, ocultas }: PropsDeLaTabla) {
+export function TablaCrm({ filas, alcance, personas, orden, onOrden, ficheros, reuniones, comentarios, ultimoContacto, seleccionado, onAbrir, onGuardar, ahora, onNuevo, vacio, motivos, agrupar, clave, ocultas, onMover }: PropsDeLaTabla) {
+  // Arrastrar filas: cuál se ha levantado y dónde caería (la raya encima o debajo de una fila)
+  const [levantada, setLevantada] = useState<string | null>(null)
+  const [marca, setMarca] = useState<{ id: string; antes: boolean } | null>(null)
+  const terminar = useCallback(() => {
+    setLevantada(null)
+    setMarca(null)
+  }, [])
+  const arrastre = useMemo<Arrastre | null>(
+    () =>
+      onMover
+        ? {
+            empezar: (id) => setLevantada(id),
+            encima: (id, antes) => setMarca((m) => (m && m.id === id && m.antes === antes ? m : { id, antes })),
+            soltar: (id, destino, antes) => {
+              terminar()
+              onMover(id, destino, antes)
+            },
+            terminar,
+          }
+        : null,
+    [onMover, terminar]
+  )
   // Las propuestas en PDF son de dirección: a los demás no se les cargan, así que la columna ni aparece. El resto, las que no se hayan quitado
   const COLUMNAS_VISIBLES = useMemo(() => columnasPosibles(alcance.esDireccion).filter((col) => col.id === 'nombre' || !ocultas.has(col.id)), [alcance.esDireccion, ocultas])
   const idsVisibles = useMemo(() => COLUMNAS_VISIBLES.map((col) => col.id), [COLUMNAS_VISIBLES])
@@ -509,6 +596,9 @@ export function TablaCrm({ filas, alcance, personas, orden, onOrden, ficheros, r
       columnas={idsVisibles}
       onAbrir={onAbrir}
       onGuardar={onGuardar}
+      arrastre={arrastre}
+      marca={marca && levantada && marca.id === c.id && levantada !== c.id ? (marca.antes ? 'antes' : 'despues') : null}
+      levantada={levantada === c.id}
     />
   )
 
@@ -534,7 +624,7 @@ export function TablaCrm({ filas, alcance, personas, orden, onOrden, ficheros, r
               return (
                 <th
                   key={col.id}
-                  className={`sticky top-0 whitespace-nowrap border-b ${i < COLUMNAS_VISIBLES.length - 1 ? 'border-r' : ''} ${LINEA} bg-[var(--ls-fondo)] px-2 text-left text-[13px] font-normal text-[var(--ls-t3)] ${i === 0 ? 'left-0 z-30' : 'z-20'}`}
+                  className={`sticky top-0 whitespace-nowrap border-b ${i < COLUMNAS_VISIBLES.length - 1 ? 'border-r' : ''} ${LINEA} bg-[var(--crm-fija,var(--ls-fondo))] px-2 text-left text-[13px] font-normal text-[var(--ls-t3)] ${i === 0 ? 'left-0 z-30' : 'z-20'}`}
                   style={{ height: ALTO_DE_CABECERA }}
                   aria-sort={activa ? (orden?.sentido === 'asc' ? 'ascending' : 'descending') : undefined}
                 >

@@ -119,6 +119,53 @@ export function ordenarTabla(filas: readonly CrmClientWithDetails[], orden: Orde
   return conValor.map((x) => x.c)
 }
 
+/* ------------------------------------------------------------------ */
+/* El orden a mano (arrastrar las filas, como en Notion)               */
+/* ------------------------------------------------------------------ */
+
+const conPosicion = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
+/** El hueco entre dos filas al numerar de nuevo: deja sitio para muchas idas y venidas a mitad de camino antes de tener que renumerar */
+const PASO = 1024
+
+/**
+ * EL ORDEN DE SIEMPRE CUANDO YA SE HA COLOCADO ALGO A MANO: primero las que aún no tienen sitio (las nuevas, por fecha de llamar, para que se vean),
+ * luego las colocadas, por su posición. Si nadie ha arrastrado nada todavía, es el orden por fecha de llamar de antes.
+ */
+export function ordenarAMano(filas: readonly CrmClientWithDetails[], datos: DatosDeLaFila): CrmClientWithDetails[] {
+  const sinSitio = ordenarTabla(filas.filter((c) => !conPosicion(c.posicion)), { columna: 'fecha', sentido: 'asc' }, datos)
+  const colocadas = filas.filter((c) => conPosicion(c.posicion)).sort((a, b) => (a.posicion as number) - (b.posicion as number))
+  return [...sinSitio, ...colocadas]
+}
+
+/**
+ * SOLTAR UNA FILA ENCIMA O DEBAJO DE OTRA: las posiciones que hay que guardar. Lo normal es una sola (la de la fila movida, a mitad de camino entre
+ * sus vecinas); si las vecinas no tienen sitio todavía o ya no cabe nada entre ellas, se renumera la lista entera (solo las que cambian).
+ * `lista` es la lista COMPLETA en el orden de ahora, no solo lo que se ve con un filtro, para que lo oculto no se descoloque.
+ */
+export function moverFila(lista: ReadonlyArray<{ id: string; posicion?: number | null }>, id: string, destino: string, antes: boolean): Array<{ id: string; posicion: number }> {
+  if (id === destino) return []
+  const movida = lista.find((x) => x.id === id)
+  const sin = lista.filter((x) => x.id !== id)
+  const i = sin.findIndex((x) => x.id === destino)
+  if (!movida || i < 0) return []
+  const k = antes ? i : i + 1
+  const previa = sin[k - 1]
+  const siguiente = sin[k]
+  // ¿Ya está ahí? (soltarla justo encima de la que tiene debajo, o debajo de la que tiene encima)
+  if (lista.indexOf(movida) === k && lista[k - 1] === previa) return []
+  const p = previa?.posicion
+  const n = siguiente?.posicion
+  if ((!previa || conPosicion(p)) && (!siguiente || conPosicion(n))) {
+    if (previa && siguiente && conPosicion(p) && conPosicion(n)) {
+      if (n - p > 1e-6) return [{ id, posicion: (p + n) / 2 }]
+    } else if (previa && conPosicion(p)) return [{ id, posicion: p + PASO }]
+    else if (siguiente && conPosicion(n)) return [{ id, posicion: n - PASO }]
+    else return [{ id, posicion: PASO }]
+  }
+  const nueva = [...sin.slice(0, k), movida, ...sin.slice(k)]
+  return nueva.map((x, j) => ({ id: x.id, posicion: (j + 1) * PASO, antes: x.posicion })).filter((x) => x.antes !== x.posicion).map(({ id: i2, posicion }) => ({ id: i2, posicion }))
+}
+
 /** Clic en una cabecera: primero hacia arriba, luego hacia abajo, luego vuelve al orden de siempre (null) */
 export function siguienteOrden(actual: OrdenDeLaTabla | null, columna: ColumnaOrdenable): OrdenDeLaTabla | null {
   if (!actual || actual.columna !== columna) return { columna, sentido: columna === 'documentos' || columna === 'reuniones' || columna === 'contacto' ? 'desc' : 'asc' }

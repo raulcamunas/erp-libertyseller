@@ -54,6 +54,8 @@ export interface CrmClient {
   preguntas: Record<string, string>
   /** Sale en la pantalla «CRM de clientes» (migración 396). Las fichas que crea una cita nacen ocultas; undefined si la migración no está lanzada */
   en_crm?: boolean
+  /** El orden puesto a mano arrastrando las filas de la tabla (migración 397). null = todavía sin colocar: va arriba, por fecha de llamar */
+  posicion?: number | null
 
   /** Lo que se le va a proponer (migración 258). Su forma vive en lib/crm/propuesta.ts (leerPlan). No existe hasta que la migración esté lanzada */
   propuesta_plan?: unknown

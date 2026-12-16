@@ -6257,3 +6257,45 @@ html.light {
     animation: none !important;
   }
 }
+
+
+/* =====================================================================================================================================================
+   CRM DE CLIENTES: EL FONDO Y LOS PANELES DE CRISTAL (16 dic 2026)
+   Detrás de todo, `.crm-lienzo`: el fondo que elige cada persona (los colores, degradados, dibujos y efectos de Tareas de Clientes) o, sin elegir, una
+   luz suave de ambiente. Llega hasta los bordes de la ventana comiéndose el relleno de la página. Encima, la tabla y la ficha son cristal: translúcidos
+   y, en el ordenador, desenfocando lo de detrás. En el móvil NO hay desenfoque (va lento al hacer scroll): el cristal es casi opaco.
+   Las celdas fijas de la tabla (cabecera y columna del nombre) van más opacas para tapar lo que pasa por debajo al desplazarse.
+   ===================================================================================================================================================== */
+.crm-pagina {
+  --crm-superficie: color-mix(in srgb, var(--ls-sup) 90%, transparent);
+  --crm-fija: color-mix(in srgb, var(--ls-sup) 96%, transparent);
+  --crm-borde: color-mix(in srgb, var(--ls-t1) 10%, transparent);
+  --crm-ficha: var(--ls-sup);
+  --crm-ficha-cabecera: transparent;
+  --crm-ficha-cuerpo: color-mix(in srgb, var(--ls-fondo) 40%, transparent);
+}
+.crm-lienzo {
+  position: absolute;
+  inset: -1rem;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(980px 560px at 4% -12%, color-mix(in srgb, var(--ls-acc-graf) 18%, transparent), transparent 72%),
+    radial-gradient(820px 520px at 104% 0%, color-mix(in srgb, var(--tc-purple) 13%, transparent), transparent 70%),
+    radial-gradient(900px 600px at 60% 118%, color-mix(in srgb, var(--tc-blue) 8%, transparent), transparent 70%),
+    var(--tc-base);
+}
+@media (min-width: 640px) { .crm-lienzo { inset: -1.5rem; } }
+@media (min-width: 1024px) { .crm-lienzo { inset: -2rem; } }
+.crm-lienzo[data-fondo='true']::after { content: ''; position: absolute; inset: 0; background: var(--tc-cortina); }
+.crm-ficha-panel { background: var(--crm-ficha); }
+@media (min-width: 1024px) and (hover: hover) {
+  .crm-pagina {
+    --crm-superficie: color-mix(in srgb, var(--ls-sup) 64%, transparent);
+    --crm-fija: color-mix(in srgb, var(--ls-sup) 93%, transparent);
+    --crm-ficha: color-mix(in srgb, var(--ls-sup) 76%, transparent);
+    --crm-ficha-cuerpo: color-mix(in srgb, var(--ls-fondo) 28%, transparent);
+  }
+  .crm-cristal { -webkit-backdrop-filter: blur(24px) saturate(150%); backdrop-filter: blur(24px) saturate(150%); }
+}

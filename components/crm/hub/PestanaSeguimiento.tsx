@@ -24,6 +24,8 @@ import {
   Users,
   Video,
   EyeOff,
+  Eye,
+  ExternalLink,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { BOTON, COLOR_ESTADO } from '@/lib/estilo/denso'
@@ -57,28 +59,75 @@ const TIPOS_DE_DOCUMENTO: Array<{ id: CrmDocumentKind; nombre: string }> = [
 ]
 
 const ENTRADA =
-  'h-[26px] w-full min-w-0 rounded-[5px] border border-transparent bg-transparent px-1.5 text-[12.5px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)] hover:bg-[var(--ls-sup2)] focus:border-[var(--ls-acc-graf)] focus:bg-[var(--ls-sup2)] read-only:hover:bg-transparent'
+  'h-[32px] w-full min-w-0 rounded-[7px] border border-transparent bg-transparent px-2 text-[14px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)] hover:bg-[var(--ls-sup2)] focus:border-[var(--ls-acc-graf)] focus:bg-[var(--ls-sup2)] read-only:hover:bg-transparent'
 
-/** Una propiedad: icono y nombre a la izquierda, el valor a la derecha (como en una página de Notion) */
+/** Las tarjetas de la ficha (como las del panel de una tarea de Tareas Clientes): borde suave, esquinas grandes y un poco de luz */
+const TARJETA = 'crm-ficha-tarjeta rounded-[14px] border border-[var(--ls-linea2)] bg-[color-mix(in_srgb,var(--ls-sup2)_62%,transparent)]'
+
+/** Una propiedad: icono y nombre a la izquierda, el valor a la derecha (una fila de la tarjeta de propiedades) */
 function Propiedad({ icono, nombre, children }: { icono: ReactNode; nombre: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-[30px] items-start gap-2">
-      <span className="flex h-[28px] w-[132px] shrink-0 items-center gap-1.5 text-[12px] text-[var(--ls-t4)] [&>svg]:h-3.5 [&>svg]:w-3.5">
+    <div className="flex min-h-[50px] items-center gap-3 px-4 py-1.5">
+      <span className="flex w-[118px] shrink-0 items-center gap-2.5 text-[13.5px] leading-tight text-[var(--ls-t3)] sm:w-[190px] [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0 [&>svg]:text-[var(--ls-t4)]">
         {icono}
         {nombre}
       </span>
-      <div className="flex min-h-[28px] min-w-0 flex-1 items-center">{children}</div>
+      <div className="flex min-h-[32px] min-w-0 flex-1 items-center text-[14px]">{children}</div>
     </div>
   )
 }
 
-function Titulo({ icono, children, derecha }: { icono: ReactNode; children: ReactNode; derecha?: ReactNode }) {
+/** Una sección en su tarjeta: el icono en un cuadradito de color, el título, cuántos hay y lo de la derecha */
+function Seccion({ icono, titulo, cuantos, tono = 'var(--ls-acc)', derecha, children }: { icono: ReactNode; titulo: string; cuantos?: number; tono?: string; derecha?: ReactNode; children: ReactNode }) {
   return (
-    <div className="mb-2 mt-5 flex items-center gap-1.5 border-b border-[var(--ls-linea)] pb-1.5 text-[12.5px] font-semibold text-[var(--ls-t1)] [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:text-[var(--ls-t4)]">
-      {icono}
+    <section className={`${TARJETA} mt-4 p-4`}>
+      <header className="mb-3 flex items-center gap-2.5">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] [&>svg]:h-4 [&>svg]:w-4" style={{ color: tono, background: `color-mix(in srgb, ${tono} 15%, transparent)` }}>
+          {icono}
+        </span>
+        <h3 className="text-[15.5px] font-semibold tracking-[-0.01em] text-[var(--ls-t1)]">{titulo}</h3>
+        {cuantos !== undefined && cuantos > 0 && <span className="rounded-full bg-[var(--ls-sup3)] px-2 py-[1px] text-[12px] font-semibold tabular-nums text-[var(--ls-t2)]">{cuantos}</span>}
+        <span className="flex-1" />
+        {derecha}
+      </header>
       {children}
-      <span className="flex-1" />
-      {derecha}
+    </section>
+  )
+}
+
+/**
+ * LA PROPUESTA QUE SE MANDÓ, A LA VISTA: la última propuesta en PDF, con su nombre y fecha, y el PDF dentro de la ficha (el visor del navegador). Los PDF están en un almacén
+ * público (`crm-documents`), así que se pueden enseñar en un marco; «Abrir» lo lleva a una pestaña aparte.
+ */
+function VistaDeLaPropuesta({ doc, etiqueta }: { doc: CrmDocument; etiqueta: string }) {
+  const [vista, setVista] = useState(true)
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-3.5 py-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--ls-e-rojo)_14%,transparent)] text-[var(--ls-e-rojo)]">
+          <FileText className="h-5 w-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14.5px] font-semibold text-[var(--ls-t1)]" title={doc.filename}>
+            {doc.filename}
+          </span>
+          <span className="block text-[12.5px] text-[var(--ls-t3)]">
+            {etiqueta} · enviada el {soloDia(doc.created_at)}
+            {doc.file_size ? ` · ${tamano(doc.file_size)}` : ''}
+          </span>
+        </span>
+        <button type="button" onClick={() => setVista((v) => !v)} className="inline-flex h-9 items-center gap-2 rounded-[9px] border border-[var(--ls-linea2)] px-3 text-[13px] text-[var(--ls-t1)] hover:bg-[var(--ls-sup2)]">
+          <Eye className="h-4 w-4" /> {vista ? 'Ocultar' : 'Ver aquí'}
+        </button>
+        <a href={doc.file_url} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-2 rounded-[9px] border border-[var(--ls-linea2)] px-3 text-[13px] text-[var(--ls-t1)] hover:bg-[var(--ls-sup2)]">
+          <ExternalLink className="h-4 w-4" /> Abrir
+        </a>
+      </div>
+      {vista && (
+        <div className="mt-3 overflow-hidden rounded-[12px] border border-[var(--ls-linea2)] bg-white">
+          <iframe key={doc.id} src={`${doc.file_url}#navpanes=0&view=FitH`} title={`Propuesta: ${doc.filename}`} loading="lazy" className="block h-[min(640px,70vh)] w-full border-0" />
+        </div>
+      )}
     </div>
   )
 }
@@ -190,19 +239,24 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
   }
 
   const etiquetaDoc = (d: CrmDocument) => TIPOS_DE_DOCUMENTO.find((t) => t.id === d.kind)?.nombre ?? 'Documento'
+  // La propuesta que se mandó: la más reciente de tipo «propuesta» (si no hay ninguna marcada así, el último PDF)
+  const propuesta = useMemo(() => {
+    const porFecha = [...ctx.documentos].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    return porFecha.find((d) => d.kind === 'propuesta') ?? porFecha[0] ?? null
+  }, [ctx.documentos])
 
   return (
-    <div className="mx-auto max-w-[760px] px-1 pb-6">
+    <div className="mx-auto max-w-[820px] pb-8">
       {/* ---------------- Propiedades ---------------- */}
-      <div className="flex flex-col">
+      <div className={`${TARJETA} flex flex-col divide-y divide-[var(--ls-linea)] overflow-hidden`}>
         <Propiedad icono={<CircleDot />} nombre="Estado">
           <PastillaDeEstado stage={client.stage} editable={puedeEditar} onCambiar={(s) => void ctx.cambiarFase(s)} />
         </Propiedad>
         {/* Persona: quién lo lleva, como en Notion (Raúl, Mario o el comercial al que se le delega) */}
         <Propiedad icono={<Users />} nombre="Persona">
-          <span className="relative inline-flex h-[26px] items-center gap-1.5 rounded-[5px] px-1.5 text-[12.5px] text-[var(--ls-t1)] hover:bg-[var(--ls-sup2)]">
+          <span className="relative inline-flex h-[32px] items-center gap-2 rounded-[7px] px-2 text-[14px] text-[var(--ls-t1)] hover:bg-[var(--ls-sup2)]">
             <Persona p={dueno} />
-            {dueno && dueno.role !== 'admin' && <span className="rounded-[3px] px-1 text-[10.5px] text-[var(--ls-t3)] shadow-[inset_0_0_0_1px_var(--ls-linea2)]">delegado</span>}
+            {dueno && dueno.role !== 'admin' && <span className="rounded-full px-2 py-[1px] text-[11.5px] text-[var(--ls-t3)] shadow-[inset_0_0_0_1px_var(--ls-linea2)]">delegado</span>}
             {ctx.puedeImportes && (
               <select aria-label="Persona" value={client.owner_id ?? ''} onChange={(e) => void ctx.patch({ owner_id: e.target.value || null })} className="absolute inset-0 cursor-pointer opacity-0">
                 <option value="">Sin asignar</option>
@@ -212,7 +266,7 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
           </span>
         </Propiedad>
         <Propiedad icono={<UserRound />} nombre="Comercial que lo trajo">
-          <span className="inline-flex h-[26px] items-center px-1.5 text-[12.5px]">
+          <span className="inline-flex h-[32px] items-center px-2 text-[14px]">
             <PersonaNotion p={comercialQueLoTrajo(client)} vacio={client.appointment_id ? 'Sin comercial' : 'Dado de alta a mano'} />
           </span>
         </Propiedad>
@@ -220,18 +274,18 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
           <TextoDeFicha valor={client.next_action} editable={puedeEditar} placeholder="Llamar el jueves para cerrar…" onGuardar={(v) => ctx.commitText('next_action', v)} />
         </Propiedad>
         <Propiedad icono={<CalendarDays />} nombre="Fecha llamar">
-          <span className="w-[160px] text-[12.5px]">
+          <span className="w-full max-w-[220px] px-2 text-[14px]">
             <FechaEditable dia={client.next_action_date} editable={puedeEditar} abierto={client.stage !== 'ganado' && client.stage !== 'perdido'} ahora={ctx.ahora} onGuardar={(d) => void ctx.patch({ next_action_date: d })} />
           </span>
         </Propiedad>
         <Propiedad icono={<Phone />} nombre="Teléfono">
           {telDeCita ? (
-            <span className="flex items-center gap-2 px-1.5 text-[12.5px]">
+            <span className="flex items-center gap-2.5 px-2 text-[14px]">
               <a href={`tel:${k.phone}`} className="tabular-nums text-[var(--ls-t1)] hover:text-[var(--ls-acc)]">
                 {k.phone}
               </a>
               <a href={`https://wa.me/${paraWhatsApp(k.phone ?? '')}`} target="_blank" rel="noopener noreferrer" className="text-[var(--ls-t4)] hover:text-[var(--ls-e-verde)]" title="WhatsApp">
-                <MessageCircle className="h-3.5 w-3.5" />
+                <MessageCircle className="h-4 w-4" />
               </a>
             </span>
           ) : (
@@ -240,7 +294,7 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
         </Propiedad>
         <Propiedad icono={<Mail />} nombre="Email">
           {emailDeCita ? (
-            <a href={`mailto:${k.email}`} className="truncate px-1.5 text-[12.5px] text-[var(--ls-t1)] hover:text-[var(--ls-acc)]">
+            <a href={`mailto:${k.email}`} className="truncate px-2 text-[14px] text-[var(--ls-t1)] hover:text-[var(--ls-acc)]">
               {k.email}
             </a>
           ) : (
@@ -248,7 +302,7 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
           )}
         </Propiedad>
         <Propiedad icono={<Building2 />} nombre="Empresa">
-          {empresaDeCita ? <span className="truncate px-1.5 text-[12.5px] text-[var(--ls-t1)]">{k.company}</span> : <TextoDeFicha valor={client.lead_company} editable={puedeEditar} placeholder="Nombre de la empresa" onGuardar={(v) => ctx.commitText('lead_company', v)} />}
+          {empresaDeCita ? <span className="truncate px-2 text-[14px] text-[var(--ls-t1)]">{k.company}</span> : <TextoDeFicha valor={client.lead_company} editable={puedeEditar} placeholder="Nombre de la empresa" onGuardar={(v) => ctx.commitText('lead_company', v)} />}
         </Propiedad>
         <Propiedad icono={<Globe2 />} nombre="País">
           <TextoDeFicha valor={client.country} editable={puedeEditar} placeholder="España, México…" onGuardar={(v) => ctx.commitText('country', v)} />
@@ -263,7 +317,7 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
                 onBlur={(e) => e.target.value !== String(client.setup_budget ?? '') && ctx.commitNumber('setup_budget', e.target.value)}
                 inputMode="decimal"
                 placeholder="Set up €"
-                className={`${ENTRADA} w-[110px] tabular-nums`}
+                className={`${ENTRADA} w-[130px] tabular-nums`}
               />
               <span className="text-[var(--ls-t4)]">·</span>
               <input
@@ -273,68 +327,169 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
                 onBlur={(e) => e.target.value !== String(client.maintenance_budget ?? '') && ctx.commitNumber('maintenance_budget', e.target.value)}
                 inputMode="decimal"
                 placeholder="€/mes"
-                className={`${ENTRADA} w-[110px] tabular-nums`}
+                className={`${ENTRADA} w-[130px] tabular-nums`}
               />
             </span>
           </Propiedad>
         )}
       </div>
 
+      {/* ---------------- La propuesta que se mandó, a la vista ---------------- */}
+      {ctx.esDireccion && propuesta && (
+        <Seccion icono={<FileText />} titulo={propuesta.kind === 'propuesta' ? 'Propuesta enviada' : 'Último documento'} tono="var(--ls-e-rojo)">
+          <VistaDeLaPropuesta doc={propuesta} etiqueta={etiquetaDoc(propuesta)} />
+        </Seccion>
+      )}
+
+      {/* ---------------- La conversación ---------------- */}
+      <Seccion icono={<MessageSquareText />} titulo="Comentarios" cuantos={comentarios.length} tono="var(--nt-azul-punto)">
+        {ctx.cargando ? (
+          <p className="flex items-center gap-1.5 text-[13px] text-[var(--ls-t4)]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Cargando…
+          </p>
+        ) : (
+          <div className="flex flex-col gap-4">
+            {comentarios.length === 0 && <p className="text-[13.5px] text-[var(--ls-t4)]">Todavía no hay comentarios. Apunta aquí cada llamada, cada WhatsApp y lo que te digan.</p>}
+            {comentarios.map((i) => {
+              const autor = i.author
+              const nombre = autor?.full_name || autor?.email || 'Alguien'
+              return (
+                <div key={i.id} className="flex gap-3">
+                  <span className="mt-[1px] flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white" style={{ backgroundColor: autor ? colorForAgent(autor.id, autor.calendar_color) : 'var(--ls-t4)' }}>
+                    {iniciales(nombre)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
+                      <span className="font-semibold text-[var(--ls-t1)]">{nombre.split(' ')[0]}</span>
+                      <span className="tabular-nums text-[var(--ls-t4)]">{conHora(i.occurred_at)}</span>
+                      {i.kind !== 'nota' && <span className="rounded-full border border-[var(--ls-linea2)] px-2 text-[11.5px] text-[var(--ls-t3)]">{CRM_INTERACTION_LABELS[i.kind]}</span>}
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-[14px] leading-[1.55] text-[var(--ls-t2)]">{i.body}</p>
+                  </div>
+                </div>
+              )
+            })}
+
+            {puedeEditar && (
+              <div className="flex gap-3">
+                <span className="mt-[3px] flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white" style={{ backgroundColor: colorForAgent(ctx.currentUser.id, ctx.team.find((p) => p.id === ctx.currentUser.id)?.calendar_color ?? null) }}>
+                  {iniciales(ctx.currentUser.full_name || ctx.currentUser.email)}
+                </span>
+                <div className="min-w-0 flex-1 rounded-[12px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] focus-within:border-[var(--ls-acc-graf)]">
+                  <textarea
+                    value={texto}
+                    onChange={(e) => setTexto(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                        e.preventDefault()
+                        void comentar()
+                      }
+                    }}
+                    rows={texto.split('\n').length > 2 ? 4 : 2}
+                    placeholder="Añade un comentario… (⌘/Ctrl + Intro para enviar)"
+                    className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[14px] leading-[1.55] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)]"
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2.5">
+                    {TIPOS_DE_COMENTARIO.map((t) => (
+                      <button key={t} type="button" onClick={() => setTipo(t)} aria-pressed={tipo === t} className={`inline-flex h-[26px] items-center rounded-full border px-2.5 text-[12px] ${tipo === t ? 'border-[var(--ls-acc-borde)] bg-[var(--ls-acc-suave)] text-[var(--ls-acc)]' : 'border-[var(--ls-linea2)] text-[var(--ls-t3)] hover:text-[var(--ls-t1)]'}`}>
+                        {CRM_INTERACTION_LABELS[t]}
+                      </button>
+                    ))}
+                    <span className="flex-1" />
+                    <button type="button" disabled={!texto.trim() || enviando} onClick={() => void comentar()} className={`${BOTON.base} ${BOTON.primario} !h-8 !rounded-[9px] !px-3 !text-[13px]`}>
+                      {enviando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Comentar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Seccion>
+
+      {/* ---------------- Reuniones de Meet ---------------- */}
+      {!ctx.migracionFalta && (
+        <Seccion icono={<Video />} titulo="Reuniones" cuantos={ctx.notas.length} tono="var(--nt-verde-punto)">
+          {ctx.notas.length === 0 ? (
+            <p className="text-[13.5px] text-[var(--ls-t4)]">{ctx.cargando ? 'Cargando…' : 'Sin reuniones de Meet enlazadas. Las notas de Gemini de sus llamadas aparecen aquí solas.'}</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {ctx.notas.map((n) => (
+                <button key={n.id} type="button" onClick={() => ctx.irA('reunion')} className="group rounded-[12px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-3.5 py-3 text-left hover:border-[var(--ls-linea2)] hover:bg-[var(--ls-sup2)]">
+                  <span className="flex items-center gap-2.5">
+                    <Video className="h-4 w-4 shrink-0 text-[var(--ls-t4)]" />
+                    <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-[var(--ls-t1)]">{n.titulo}</span>
+                    <span className="hidden shrink-0 text-[12.5px] tabular-nums text-[var(--ls-t4)] sm:inline">{n.fecha_reunion ? conHora(n.fecha_reunion) : ''}</span>
+                    <span className="shrink-0 rounded-full px-2 py-[1px] text-[11.5px]" style={{ color: COLOR_ESTADO[ESTADO_DE_NOTA[n.estado].tono], background: `color-mix(in srgb, ${COLOR_ESTADO[ESTADO_DE_NOTA[n.estado].tono]} 13%, transparent)` }}>
+                      {ESTADO_DE_NOTA[n.estado].texto}
+                    </span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[var(--ls-t4)] group-hover:text-[var(--ls-t1)]" />
+                  </span>
+                  {n.resumen && <span className="mt-1.5 line-clamp-3 block text-[13px] leading-[1.5] text-[var(--ls-t3)]">{n.resumen}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </Seccion>
+      )}
+
       {/* ---------------- Documentos ---------------- */}
       {ctx.esDireccion && (
-        <>
-          <Titulo
-            icono={<Paperclip />}
-            derecha={
-              puedeEditar && (
-                <span className="flex items-center gap-1">
-                  <select value={tipoDeDocumento} onChange={(e) => setTipoDeDocumento(e.target.value as CrmDocumentKind)} aria-label="Tipo de documento" className="h-6 rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-1 text-[11.5px] text-[var(--ls-t3)] outline-none">
-                    {TIPOS_DE_DOCUMENTO.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.nombre}
-                      </option>
-                    ))}
-                  </select>
-                  <button type="button" disabled={subiendo} onClick={() => entradaDeFichero.current?.click()} className={`${BOTON.base} ${BOTON.secundario}`}>
-                    {subiendo ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />} Subir PDF
-                  </button>
-                  <input
-                    ref={entradaDeFichero}
-                    type="file"
-                    accept="application/pdf,.pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0]
-                      if (f) void subir(f)
-                    }}
-                  />
-                </span>
-              )
-            }
-          >
-            Documentos {ctx.documentos.length > 0 && <span className="font-normal tabular-nums text-[var(--ls-t4)]">{ctx.documentos.length}</span>}
-          </Titulo>
+        <Seccion
+          icono={<Paperclip />}
+          titulo="Documentos"
+          cuantos={ctx.documentos.length}
+          tono="var(--nt-morado-punto)"
+          derecha={
+            puedeEditar && (
+              <span className="flex items-center gap-1.5">
+                <select value={tipoDeDocumento} onChange={(e) => setTipoDeDocumento(e.target.value as CrmDocumentKind)} aria-label="Tipo de documento" className="h-8 rounded-[8px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-2 text-[12.5px] text-[var(--ls-t2)] outline-none">
+                  {TIPOS_DE_DOCUMENTO.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.nombre}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" disabled={subiendo} onClick={() => entradaDeFichero.current?.click()} className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-[var(--ls-linea2)] px-2.5 text-[12.5px] text-[var(--ls-t1)] hover:bg-[var(--ls-sup2)] disabled:opacity-50">
+                  {subiendo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />} Subir PDF
+                </button>
+                <input
+                  ref={entradaDeFichero}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f) void subir(f)
+                  }}
+                />
+              </span>
+            )
+          }
+        >
           {ctx.cargando ? (
-            <p className="flex items-center gap-1.5 text-[11.5px] text-[var(--ls-t4)]">
-              <Loader2 className="h-3 w-3 animate-spin" /> Cargando…
+            <p className="flex items-center gap-1.5 text-[13px] text-[var(--ls-t4)]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Cargando…
             </p>
           ) : ctx.documentos.length === 0 ? (
-            <p className="text-[12px] text-[var(--ls-t4)]">Sin documentos. Sube aquí la propuesta en PDF.</p>
+            <p className="text-[13.5px] text-[var(--ls-t4)]">Sin documentos. Sube aquí la propuesta en PDF y se verá arriba.</p>
           ) : (
-            <div className="grid gap-1.5 sm:grid-cols-2">
+            <div className="grid gap-2 sm:grid-cols-2">
               {ctx.documentos.map((d) => (
                 <a
                   key={d.id}
                   href={d.file_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex min-w-0 items-center gap-2 rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-2 py-1.5 hover:border-[var(--ls-linea2)] hover:bg-[var(--ls-sup2)]"
+                  className="flex min-w-0 items-center gap-3 rounded-[12px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-3 py-2.5 hover:bg-[var(--ls-sup2)]"
                   title={d.filename}
                 >
-                  <FileText className="h-4 w-4 shrink-0 text-[var(--ls-e-rojo)]" />
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-[color-mix(in_srgb,var(--ls-e-rojo)_14%,transparent)] text-[var(--ls-e-rojo)]">
+                    <FileText className="h-4 w-4" />
+                  </span>
                   <span className="min-w-0">
-                    <span className="block truncate text-[12px] font-medium text-[var(--ls-t1)]">{d.filename}</span>
-                    <span className="block text-[10.5px] text-[var(--ls-t4)]">
+                    <span className="block truncate text-[13.5px] font-medium text-[var(--ls-t1)]">{d.filename}</span>
+                    <span className="block text-[12px] text-[var(--ls-t4)]">
                       {etiquetaDoc(d)} · {soloDia(d.created_at)}
                       {d.file_size ? ` · ${tamano(d.file_size)}` : ''}
                     </span>
@@ -343,112 +498,16 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
               ))}
             </div>
           )}
-        </>
-      )}
-
-      {/* ---------------- La conversación ---------------- */}
-      <Titulo icono={<MessageSquareText />}>
-        Comentarios {comentarios.length > 0 && <span className="font-normal tabular-nums text-[var(--ls-t4)]">{comentarios.length}</span>}
-      </Titulo>
-      {ctx.cargando ? (
-        <p className="flex items-center gap-1.5 text-[11.5px] text-[var(--ls-t4)]">
-          <Loader2 className="h-3 w-3 animate-spin" /> Cargando…
-        </p>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {comentarios.length === 0 && <p className="text-[12px] text-[var(--ls-t4)]">Todavía no hay comentarios. Apunta aquí cada llamada, cada WhatsApp y lo que te digan.</p>}
-          {comentarios.map((i) => {
-            const autor = i.author
-            const nombre = autor?.full_name || autor?.email || 'Alguien'
-            return (
-              <div key={i.id} className="flex gap-2">
-                <span className="mt-[1px] flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[9.5px] font-bold text-white" style={{ backgroundColor: autor ? colorForAgent(autor.id, autor.calendar_color) : 'var(--ls-t4)' }}>
-                  {iniciales(nombre)}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-baseline gap-x-1.5 text-[11.5px]">
-                    <span className="font-semibold text-[var(--ls-t1)]">{nombre.split(' ')[0]}</span>
-                    <span className="tabular-nums text-[var(--ls-t4)]">{conHora(i.occurred_at)}</span>
-                    {i.kind !== 'nota' && <span className="rounded-[4px] border border-[var(--ls-linea)] px-1 text-[10.5px] text-[var(--ls-t3)]">{CRM_INTERACTION_LABELS[i.kind]}</span>}
-                  </p>
-                  <p className="mt-0.5 whitespace-pre-wrap break-words text-[12.5px] leading-[1.5] text-[var(--ls-t2)]">{i.body}</p>
-                </div>
-              </div>
-            )
-          })}
-
-          {puedeEditar && (
-            <div className="flex gap-2">
-              <span className="mt-[3px] flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[9.5px] font-bold text-white" style={{ backgroundColor: colorForAgent(ctx.currentUser.id, ctx.team.find((p) => p.id === ctx.currentUser.id)?.calendar_color ?? null) }}>
-                {iniciales(ctx.currentUser.full_name || ctx.currentUser.email)}
-              </span>
-              <div className="min-w-0 flex-1 rounded-[8px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] focus-within:border-[var(--ls-acc-graf)]">
-                <textarea
-                  value={texto}
-                  onChange={(e) => setTexto(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                      e.preventDefault()
-                      void comentar()
-                    }
-                  }}
-                  rows={texto.split('\n').length > 2 ? 4 : 2}
-                  placeholder="Añade un comentario… (⌘/Ctrl + Intro para enviar)"
-                  className="block w-full resize-none bg-transparent px-2.5 pt-2 text-[12.5px] leading-[1.5] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)]"
-                />
-                <div className="flex items-center gap-1 px-2 pb-1.5">
-                  {TIPOS_DE_COMENTARIO.map((t) => (
-                    <button key={t} type="button" onClick={() => setTipo(t)} className={`${BOTON.chip} !h-[21px] !px-1.5 !text-[11px] ${tipo === t ? BOTON.chipEncendido : ''}`}>
-                      {CRM_INTERACTION_LABELS[t]}
-                    </button>
-                  ))}
-                  <span className="flex-1" />
-                  <button type="button" disabled={!texto.trim() || enviando} onClick={() => void comentar()} className={`${BOTON.base} ${BOTON.primario}`}>
-                    {enviando ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />} Comentar
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ---------------- Reuniones de Meet ---------------- */}
-      {!ctx.migracionFalta && (
-        <>
-          <Titulo icono={<Video />}>
-            Reuniones {ctx.notas.length > 0 && <span className="font-normal tabular-nums text-[var(--ls-t4)]">{ctx.notas.length}</span>}
-          </Titulo>
-          {ctx.notas.length === 0 ? (
-            <p className="text-[12px] text-[var(--ls-t4)]">{ctx.cargando ? 'Cargando…' : 'Sin reuniones de Meet enlazadas. Las notas de Gemini de sus llamadas aparecen aquí solas.'}</p>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              {ctx.notas.map((n) => (
-                <button key={n.id} type="button" onClick={() => ctx.irA('reunion')} className="group rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-2.5 py-2 text-left hover:border-[var(--ls-linea2)] hover:bg-[var(--ls-sup2)]">
-                  <span className="flex items-center gap-2">
-                    <Video className="h-3.5 w-3.5 shrink-0 text-[var(--ls-t4)]" />
-                    <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--ls-t1)]">{n.titulo}</span>
-                    <span className="shrink-0 text-[11px] tabular-nums text-[var(--ls-t4)]">{n.fecha_reunion ? conHora(n.fecha_reunion) : ''}</span>
-                    <span className="shrink-0 text-[10.5px]" style={{ color: COLOR_ESTADO[ESTADO_DE_NOTA[n.estado].tono] }}>
-                      {ESTADO_DE_NOTA[n.estado].texto}
-                    </span>
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--ls-t4)] group-hover:text-[var(--ls-t1)]" />
-                  </span>
-                  {n.resumen && <span className="mt-1 line-clamp-3 block text-[11.5px] leading-[1.45] text-[var(--ls-t3)]">{n.resumen}</span>}
-                </button>
-              ))}
-            </div>
-          )}
-        </>
+        </Seccion>
       )}
 
       {/* Una ficha que vino de una cita puede volver a quedarse solo en la Agenda (y volver aquí con «Mover a CRM clientes») */}
       {client.appointment_id && puedeEditar && client.en_crm !== undefined && (
-        <div className="mt-6 border-t border-[var(--ls-linea)] pt-3">
-          <button type="button" onClick={() => void quitarDelCrm()} className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--ls-t4)] hover:text-[var(--ls-e-rojo)]">
-            <EyeOff className="h-3 w-3" /> Quitar del CRM de clientes
+        <div className="mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 px-1">
+          <button type="button" onClick={() => void quitarDelCrm()} className="inline-flex items-center gap-1.5 rounded-[8px] px-2 py-1 text-[12.5px] text-[var(--ls-t4)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-e-rojo)]">
+            <EyeOff className="h-3.5 w-3.5" /> Quitar del CRM de clientes
           </button>
-          <span className="ml-2 text-[11px] text-[var(--ls-t4)]">No se borra nada: la cita sigue en la Agenda y se puede volver a mover.</span>
+          <span className="text-[12px] text-[var(--ls-t4)]">No se borra nada: la cita sigue en la Agenda y se puede volver a mover.</span>
         </div>
       )}
     </div>

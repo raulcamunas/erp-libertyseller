@@ -151,8 +151,19 @@ async function tareasNuevas(yo: string, permitidos: Permitidos): Promise<TareaNu
   return lista.map(({ cliente: _c, ...resto }) => (void _c, resto))
 }
 
-async function equipoDeHoy(hoy: string): Promise<PersonaDelEquipo[]> {
-  const personas = await personasConAcceso()
+/**
+ * El orden del equipo en «Mi día»: uno mismo primero, luego los empleados por nombre y la dirección (Mario) al final. Lo pidió Raúl el 16 dic 2026: Mario
+ * salía en medio de los empleados por el orden alfabético.
+ */
+async function personasEnOrden(yo: string) {
+  const [personas, admins] = await Promise.all([personasConAcceso(), createServiceClient().from('profiles').select('id').eq('role', 'admin')])
+  const esAdmin = new Set(((admins.data ?? []) as Array<{ id: string }>).map((a) => a.id))
+  const peso = (id: string) => (id === yo ? 0 : esAdmin.has(id) ? 2 : 1)
+  return [...personas].sort((a, b) => peso(a.id) - peso(b.id) || a.nombre.localeCompare(b.nombre, 'es'))
+}
+
+async function equipoDeHoy(hoy: string, yo: string): Promise<PersonaDelEquipo[]> {
+  const personas = await personasEnOrden(yo)
   const { data } = await createServiceClient().from('tc_briefings').select('usuario_id, plan, actualizado_en').eq('dia', hoy).in('usuario_id', personas.map((p) => p.id))
   const porPersona = new Map(((data ?? []) as Array<{ usuario_id: string; plan: unknown; actualizado_en: string }>).map((b) => [b.usuario_id, b]))
   return personas
@@ -161,12 +172,11 @@ async function equipoDeHoy(hoy: string): Promise<PersonaDelEquipo[]> {
       const prog = progresoDelPlan(limpiarPlan(b?.plan) ?? [])
       return { id: p.id, nombre: p.nombre, total: prog.total, hechos: prog.hechos, actualizado_en: b?.actualizado_en ?? null }
     })
-    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
 }
 
 /** El plan de cada uno del equipo (menos uno mismo) un día. Si aún no lo ha abierto, lo pendiente de su último día, SIN crearle nada */
 async function planesDelEquipo(dia: string, hoy: string, yo: string): Promise<PlanDelCompanero[]> {
-  const personas = (await personasConAcceso()).filter((p) => p.id !== yo)
+  const personas = (await personasEnOrden(yo)).filter((p) => p.id !== yo)
   if (personas.length === 0) return []
   const service = createServiceClient()
   const { data, error } = await service.from('tc_briefings').select('usuario_id, plan, actualizado_en').eq('dia', dia).in('usuario_id', personas.map((p) => p.id))
@@ -197,7 +207,7 @@ export async function leerMiDia(quien: Quien, dia: string | null, usuario: strin
     service.from('tc_notas_personales').select('texto').eq('usuario_id', quien.userId).maybeSingle(),
     comentariosRecientes(quien.userId, quien.clientes).catch(() => []),
     tareasNuevas(quien.userId, quien.clientes).catch(() => []),
-    quien.esAdmin ? equipoDeHoy(hoy).catch(() => null) : Promise.resolve(null),
+    quien.esAdmin ? equipoDeHoy(hoy, quien.userId).catch(() => null) : Promise.resolve(null),
     quien.esAdmin && de === quien.userId ? planesDelEquipo(diaFinal, hoy, quien.userId).catch(() => null) : Promise.resolve(null),
   ])
   return { disponible: lectura.disponible, hoy, briefing: lectura.briefing, notas: (notas.data as { texto?: string } | null)?.texto ?? '', comentarios, nuevas, equipo, planesDelEquipo: planes }

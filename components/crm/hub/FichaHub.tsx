@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
 import { toast } from 'sonner'
-import { AlertTriangle, ExternalLink, Mail, Phone, Video, X } from 'lucide-react'
+import { AlertTriangle, Building2, CalendarDays, ExternalLink, Mail, Phone, Video, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { BOTON, COLOR_ESTADO } from '@/lib/estilo/denso'
+import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { toMadrid } from '@/lib/timezone'
 import { colorForAgent, type CalendarPerson, AVISO_DE_RESULTADO, type ResultadoDeCita } from '@/lib/types/appointments'
 import { CRM_STAGE_LABELS, crmContact, type CrmClientWithDetails, type CrmDocument, type CrmInteraction, type CrmStage } from '@/lib/types/crm'
@@ -17,8 +17,8 @@ import type { AlcanceDelCrm } from '@/lib/crm/acceso'
 import { COLUMNAS_DE_NOTA, type FilaDeNota } from '@/lib/crm/gemini/tipos'
 import { esTablaInexistente, FALTA_MIGRACION_258 } from '@/lib/crm/migracion'
 import { iniciales } from '@/lib/crm/lista'
-import { LineaDeFases } from './LineaDeFases'
 import { Aviso } from './piezas'
+import { EtiquetaDeFase, IconoDePagina } from './notion'
 import { PESTANAS, type ContextoFicha, type Pestana } from './tipos'
 import { PestanaResumen } from './PestanaResumen'
 import { PestanaSeguimiento } from './PestanaSeguimiento'
@@ -70,6 +70,9 @@ interface Props {
   /** Avisa a la tabla de que los documentos de este cliente han cambiado (la columna «Propuesta») */
   onDocumentos?: (lista: CrmDocument[]) => void
 }
+
+/** Los botones de icono de la barra de arriba de la ficha: más grandes y redondos que los de la tabla */
+const ICONO_CABECERA = 'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-[var(--ls-t3)] transition-colors hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]'
 
 export function FichaHub({ client, team, currentUser, onPatched, alcance, historialInicial, migracionFaltaInicial, clientes, onNotasCambiadas, pestanaInicial = 'seguimiento', onCerrar, onDocumentos }: Props) {
   const supabase = createClient()
@@ -221,6 +224,7 @@ export function FichaHub({ client, team, currentUser, onPatched, alcance, histor
     }
   }
 
+  // La línea de fases ya no se dibuja arriba, pero Resumen y Actividad la usan (días en la fase, historial)
   const linea = useMemo(() => lineaDeFases(client.stage, historial, new Date(ahora)), [client.stage, historial, ahora])
   const plan = useMemo(() => leerPlan(client.propuesta_plan), [client.propuesta_plan])
   const avance = useMemo(() => avanceDeLaPropuesta(plan, { setup: client.setup_budget, cuota: client.maintenance_budget }), [plan, client.setup_budget, client.maintenance_budget])
@@ -270,72 +274,91 @@ export function FichaHub({ client, team, currentUser, onPatched, alcance, histor
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* ---------------- Cabecera: quién es y dónde está ---------------- */}
-      <div className="shrink-0 border-b border-[var(--ls-linea)] bg-[var(--ls-sup)] px-4 pb-3 pt-3">
-        <div className="flex items-start gap-3">
-          <span className="mt-px flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] text-[12px] font-bold text-[var(--ls-t2)]">{iniciales(contacto.name)}</span>
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[15px] font-semibold tracking-[-0.012em] text-[var(--ls-t1)]">{contacto.name || 'Cliente'}</h2>
-            <p className="truncate text-[11.5px] text-[var(--ls-t3)]">
-              {contacto.company || 'Sin empresa'}
-              {fecha ? ` · Reunión ${fecha}` : ' · Alta manual'}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-[2px]">
-            {contacto.email && (
-              <a href={`mailto:${contacto.email}`} className={BOTON.icono} title={contacto.email}>
-                <Mail className="h-3.5 w-3.5" />
-              </a>
-            )}
-            {contacto.phone && (
-              <a href={`tel:${contacto.phone}`} className={BOTON.icono} title={contacto.phone}>
-                <Phone className="h-3.5 w-3.5" />
-              </a>
-            )}
-            {appt?.google_meet_link && (
-              <a href={appt.google_meet_link} target="_blank" rel="noopener noreferrer" className={BOTON.icono} title="Enlace de la reunión">
-                <Video className="h-3.5 w-3.5" />
-              </a>
-            )}
-            {contacto.amazonLink && (
-              <a href={contacto.amazonLink} target="_blank" rel="noopener noreferrer" className={BOTON.icono} title="Enlace de Amazon">
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            )}
-            {onCerrar && (
-              <button type="button" onClick={onCerrar} className={`${BOTON.icono} ml-1`} title="Cerrar (Esc)" aria-label="Cerrar la ficha">
-                <X className="h-4 w-4" />
-              </button>
-            )}
-            {dueno && (
-              <span className="ml-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ backgroundColor: colorForAgent(dueno.id, dueno.calendar_color) }} title={`Responsable: ${dueno.full_name || dueno.email || ''}`}>
-                {(dueno.full_name || dueno.email || '?').slice(0, 2).toUpperCase()}
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-3">
-          <LineaDeFases linea={linea} puedeEditar={puedeEditar} onCambiar={cambiarFase} />
-        </div>
-      </div>
-
-      {/* ---------------- Pestañas ---------------- */}
-      <div className="flex shrink-0 items-center gap-[5px] overflow-x-auto border-b border-[var(--ls-linea)] bg-[var(--ls-sup)] px-4 py-[7px]" role="tablist">
-        {PESTANAS.filter((p) => p.id !== 'documentos' || alcance.esDireccion).map((p) => {
-          const encendida = pestana === p.id
-          const insignia = insigniaDe(p.id)
-          return (
-            <button key={p.id} type="button" role="tab" aria-selected={encendida} onClick={() => setPestana(p.id)} className={`${BOTON.chip} ${encendida ? BOTON.chipEncendido : ''}`}>
-              {p.nombre}
-              {insignia && <span className={`tabular-nums ${encendida ? 'text-[var(--ls-t2)]' : 'text-[var(--ls-t4)]'}`}>{insignia}</span>}
+      {/* ---------------- Cabecera: quién es (como el panel de una tarea de Tareas Clientes: barra de iconos, etiquetas, título grande) ---------------- */}
+      <div className="shrink-0 bg-[var(--crm-ficha-cabecera,var(--ls-sup))] px-5 pb-1 pt-3 sm:px-7">
+        <div className="flex items-center gap-1">
+          <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-[var(--ls-t4)]">
+            <IconoDePagina className="!text-[var(--ls-t4)]" />
+            <span className="truncate">CRM de clientes</span>
+          </span>
+          <span className="flex-1" />
+          {contacto.email && (
+            <a href={`mailto:${contacto.email}`} className={ICONO_CABECERA} title={contacto.email} aria-label="Escribir un correo">
+              <Mail className="h-4 w-4" />
+            </a>
+          )}
+          {contacto.phone && (
+            <a href={`tel:${contacto.phone}`} className={ICONO_CABECERA} title={contacto.phone} aria-label="Llamar">
+              <Phone className="h-4 w-4" />
+            </a>
+          )}
+          {appt?.google_meet_link && (
+            <a href={appt.google_meet_link} target="_blank" rel="noopener noreferrer" className={ICONO_CABECERA} title="Enlace de la reunión" aria-label="Enlace de la reunión">
+              <Video className="h-4 w-4" />
+            </a>
+          )}
+          {contacto.amazonLink && (
+            <a href={contacto.amazonLink} target="_blank" rel="noopener noreferrer" className={ICONO_CABECERA} title="Enlace de Amazon" aria-label="Enlace de Amazon">
+              <ExternalLink className="h-4 w-4" />
+            </a>
+          )}
+          {onCerrar && (
+            <button type="button" onClick={onCerrar} className={`${ICONO_CABECERA} ml-1`} title="Cerrar (Esc)" aria-label="Cerrar la ficha">
+              <X className="h-[18px] w-[18px]" />
             </button>
-          )
-        })}
+          )}
+        </div>
+
+        {/* Las etiquetas de arriba: la empresa, el estado y quién lo lleva */}
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <span className="inline-flex h-[28px] max-w-full items-center gap-1.5 rounded-full border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-3 text-[13px] text-[var(--ls-t2)]">
+            <Building2 className="h-3.5 w-3.5 shrink-0 text-[var(--ls-t4)]" />
+            <span className="truncate">{contacto.company || 'Sin empresa'}</span>
+          </span>
+          <EtiquetaDeFase stage={client.stage} grande />
+          {dueno && (
+            <span className="inline-flex h-[28px] items-center gap-1.5 rounded-full border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] pl-1 pr-3 text-[13px] text-[var(--ls-t2)]" title={`Persona: ${dueno.full_name || dueno.email || ''}`}>
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white" style={{ backgroundColor: colorForAgent(dueno.id, dueno.calendar_color) }}>
+                {iniciales(dueno.full_name || dueno.email || '?')}
+              </span>
+              {(dueno.full_name || dueno.email || '').split(' ')[0]}
+              {dueno.role !== 'admin' && <span className="text-[11.5px] text-[var(--ls-t4)]">· delegado</span>}
+            </span>
+          )}
+        </div>
+
+        <h2 className="mt-3 break-words text-[26px] font-bold leading-[1.15] tracking-[-0.022em] text-[var(--ls-t1)] sm:text-[30px]">{contacto.name || 'Cliente'}</h2>
+        <p className="mt-1.5 flex items-center gap-1.5 text-[14px] text-[var(--ls-t3)]">
+          <CalendarDays className="h-4 w-4 shrink-0 text-[var(--ls-t4)]" />
+          {fecha ? `Reunión el ${fecha}` : 'Dado de alta a mano'}
+        </p>
+        {/* La línea de fases de arriba se quitó el 16 dic 2026 (Raúl: «quítame esta parte de aquí arriba»): el estado se cambia en «Estado», en Seguimiento */}
+
+        {/* ---------------- Pestañas (subrayadas, como las de Notion) ---------------- */}
+        <div className="-mx-1 mt-4 flex items-center gap-1 overflow-x-auto" role="tablist">
+          {PESTANAS.filter((p) => p.id !== 'documentos' || alcance.esDireccion).map((p) => {
+            const encendida = pestana === p.id
+            const insignia = insigniaDe(p.id)
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                aria-selected={encendida}
+                onClick={() => setPestana(p.id)}
+                className={`relative inline-flex h-10 shrink-0 items-center gap-1.5 rounded-t-[8px] px-3 text-[13.5px] font-medium transition-colors ${encendida ? 'text-[var(--ls-t1)] after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[var(--ls-acc)]' : 'text-[var(--ls-t3)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]'}`}
+              >
+                {p.nombre}
+                {insignia && <span className={`rounded-full px-1.5 text-[11.5px] tabular-nums ${encendida ? 'bg-[var(--ls-acc-suave)] text-[var(--ls-acc)]' : 'bg-[var(--ls-sup3)] text-[var(--ls-t3)]'}`}>{insignia}</span>}
+              </button>
+            )
+          })}
+        </div>
       </div>
+      <div className="h-px shrink-0 bg-[var(--ls-linea)]" />
 
       {/* ---------------- Cuerpo ---------------- */}
-      <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--ls-fondo)] p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--crm-ficha-cuerpo,var(--ls-fondo))] px-4 py-5 sm:px-7">
         {!puedeEditar && (
           <Aviso tono="naranja" icono={<AlertTriangle />} className="mb-3">
             Ficha de solo lectura. Puedes repasarla; cambiarla no está entre tus permisos.

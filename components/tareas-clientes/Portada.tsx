@@ -50,7 +50,8 @@ const PESTANAS = [
 ] as const
 
 /** `animados`: ofrece también los fondos animados (solo tiene sentido para un FONDO, no para una portada) */
-export function SelectorDePortada({ valor, onElegir, titulo, children, animados = false }: { valor: PortadaGuardada | null | undefined; onElegir: (p: PortadaGuardada) => void; titulo: string; children: ReactNode; animados?: boolean }) {
+/** `conSubida`: ofrece subir una imagen (la subida es la de Tareas de Clientes; donde no se tiene ese permiso, solo se puede pegar una dirección) */
+export function SelectorDePortada({ valor, onElegir, titulo, children, animados = false, conSubida = true }: { valor: PortadaGuardada | null | undefined; onElegir: (p: PortadaGuardada) => void; titulo: string; children: ReactNode; animados?: boolean; conSubida?: boolean }) {
   const pestanas = PESTANAS.filter((p) => animados || p.id !== 'animado')
   const [pestana, setPestana] = useState<(typeof PESTANAS)[number]['id']>(valor?.tipo === 'animado' && animados ? 'animado' : valor?.tipo === 'color' ? 'color' : valor?.tipo === 'imagen' ? 'imagen' : valor?.tipo === 'degradado' && valor.valor?.startsWith('p-') ? 'patron' : 'degradado')
   const [subiendo, setSubiendo] = useState(false)
@@ -131,11 +132,13 @@ export function SelectorDePortada({ valor, onElegir, titulo, children, animados 
         {pestana === 'imagen' && (
           <div className="flex flex-col gap-2">
             <input ref={entrada} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" onChange={(e) => e.target.files?.[0] && void subir(e.target.files[0])} />
-            <button type="button" disabled={subiendo} onClick={() => entrada.current?.click()} className="tc-subir">
-              {subiendo ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
-              {subiendo ? 'Subiendo…' : 'Subir una imagen'}
-              <span className="text-[11px] text-[var(--ls-t4)]">JPG, PNG, WebP o GIF · hasta 10 MB</span>
-            </button>
+            {conSubida && (
+              <button type="button" disabled={subiendo} onClick={() => entrada.current?.click()} className="tc-subir">
+                {subiendo ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
+                {subiendo ? 'Subiendo…' : 'Subir una imagen'}
+                <span className="text-[11px] text-[var(--ls-t4)]">JPG, PNG, WebP o GIF · hasta 10 MB</span>
+              </button>
+            )}
             <div className="flex gap-1.5">
               <input value={enlace} onChange={(e) => setEnlace(e.target.value)} placeholder="…o pega la dirección de una imagen" className="h-7 min-w-0 flex-1 rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-2 text-[12px] outline-none placeholder:text-[var(--ls-t4)] focus:border-[var(--ls-acc-graf)]" />
               <button type="button" disabled={!/^https:\/\//.test(enlace.trim())} onClick={() => { onElegir({ tipo: 'imagen', valor: enlace.trim(), y: 50 }); setEnlace('') }} className="rounded-[6px] border border-[var(--ls-linea)] px-2.5 text-[12px] hover:bg-[var(--ls-sup3)] disabled:opacity-40">

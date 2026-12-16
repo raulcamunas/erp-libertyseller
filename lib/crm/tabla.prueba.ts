@@ -1,5 +1,5 @@
 import type { CrmClientWithDetails } from '@/lib/types/crm'
-import { contarPorGrupo, enElGrupo, eventosDelCalendario, nombreDeLaFila, ordenarTabla, semanasDelMes, siguienteOrden, type DatosDeLaFila } from './tabla'
+import { contarPorGrupo, enElGrupo, eventosDelCalendario, moverFila, nombreDeLaFila, ordenarAMano, ordenarTabla, semanasDelMes, siguienteOrden, type DatosDeLaFila } from './tabla'
 
 let fallos = 0
 let comprobaciones = 0
@@ -91,6 +91,40 @@ console.log('\n=== clic en la cabecera ===')
   const d = siguienteOrden(null, 'documentos')
   ok('documentos empieza por los que más tienen', d?.sentido === 'desc' && siguienteOrden(d, 'documentos')?.sentido === 'asc' && siguienteOrden(siguienteOrden(d, 'documentos'), 'documentos') === null)
   ok('otra columna empieza de nuevo', siguienteOrden({ columna: 'fecha', sentido: 'desc' }, 'nombre')?.columna === 'nombre')
+}
+
+console.log('\n=== orden a mano (arrastrar filas) ===')
+{
+  const L = (...xs: Array<[string, number | null]>) => xs.map(([id, posicion]) => ({ id, posicion }))
+  const aplicar = (lista: Array<{ id: string; posicion: number | null }>, cambios: Array<{ id: string; posicion: number }>) => {
+    const m = new Map(cambios.map((c) => [c.id, c.posicion]))
+    return lista.map((x) => ({ ...x, posicion: m.has(x.id) ? m.get(x.id)! : x.posicion })).sort((a, b) => (a.posicion ?? -Infinity) - (b.posicion ?? -Infinity)).map((x) => x.id).join('')
+  }
+  const todas = L(['a', 1024], ['b', 2048], ['c', 3072], ['d', 4096])
+  const m1 = moverFila(todas, 'd', 'b', true)
+  ok('d encima de b: una sola escritura, a mitad de camino', m1.length === 1 && m1[0].id === 'd' && m1[0].posicion === 1536, JSON.stringify(m1))
+  ok('y queda a d b c', aplicar(todas, m1) === 'adbc', aplicar(todas, m1))
+  const m2 = moverFila(todas, 'a', 'd', false)
+  ok('a debajo de d: al final', m2.length === 1 && m2[0].posicion === 4096 + 1024 && aplicar(todas, m2) === 'bcda')
+  const m3 = moverFila(todas, 'c', 'a', true)
+  ok('c encima de a: al principio', m3.length === 1 && m3[0].posicion === 0 && aplicar(todas, m3) === 'cabd')
+  ok('soltarla donde ya estaba no escribe nada', moverFila(todas, 'b', 'c', true).length === 0 && moverFila(todas, 'b', 'a', false).length === 0 && moverFila(todas, 'b', 'b', true).length === 0)
+  const nuevas = L(['x', null], ['y', null], ['a', 1024], ['b', 2048])
+  const m4 = moverFila(nuevas, 'b', 'y', true)
+  ok('entre filas sin sitio: renumera la lista entera', m4.length >= 3 && aplicar(nuevas, m4) === 'xbya', JSON.stringify(m4))
+  const m5 = moverFila(nuevas, 'x', 'b', false)
+  ok('una nueva al final, sin tocar las demás colocadas', aplicar(nuevas, m5) === 'yabx', aplicar(nuevas, m5))
+  const pegadas = L(['a', 1], ['b', 1 + 1e-9], ['c', 5])
+  const m6 = moverFila(pegadas, 'c', 'b', true)
+  ok('sin hueco entre vecinas: renumera', m6.length > 1 && aplicar(pegadas, m6) === 'acb', JSON.stringify(m6))
+  const filas = [
+    cliente('p', { empresa: 'Colocada 2', posicion: 2048, next_action_date: '2026-12-01' }),
+    cliente('q', { empresa: 'Nueva tarde', next_action_date: '2026-12-30' }),
+    cliente('r', { empresa: 'Colocada 1', posicion: 1024 }),
+    cliente('s', { empresa: 'Nueva pronto', next_action_date: '2026-12-02' }),
+  ]
+  const vacio: DatosDeLaFila = { documentos: new Map(), reuniones: new Map(), ultimoContacto: new Map(), nombres: new Map() }
+  ok('las nuevas arriba (por fecha de llamar) y luego las colocadas', ordenarAMano(filas, vacio).map((c) => c.id).join('') === 'sqrp', ordenarAMano(filas, vacio).map((c) => c.id).join(''))
 }
 
 console.log('\n=== calendario ===')
