@@ -1,10 +1,8 @@
-import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
-import { getUserProfile } from '@/lib/supabase/get-user-profile'
+import { APP_ENTRAIS, exigirCasillaEnPagina } from '@/lib/usuarios/acceso-por-casilla'
 import { EntraisTest } from '@/components/entrais/EntraisTest'
 
 /**
- * /dashboard/entrais-test — ENTRAIS TEST. SOLO ADMIN.
+ * /dashboard/entrais-test — ENTRAIS TEST. Un administrador o quien tenga su casilla (desde el 16 dic 2026).
  *
  * Un cliente compra a este proveedor y nos han dado acceso a su API para sacar
  * sus productos, precios y stock. Esto es el banco de pruebas: se llama, se mira
@@ -17,14 +15,8 @@ import { EntraisTest } from '@/components/entrais/EntraisTest'
 export const dynamic = 'force-dynamic'
 
 export default async function EntraisTestPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login')
-
-  const perfil = await getUserProfile()
-  if (perfil?.role !== 'admin') redirect('/dashboard')
+  // Un administrador, o un empleado con la casilla (lib/usuarios/acceso-por-casilla.ts, desde el 16 dic 2026)
+  await exigirCasillaEnPagina([APP_ENTRAIS])
 
   return <EntraisTest />
 }

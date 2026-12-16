@@ -1,5 +1,6 @@
+import { APP_ENTRAIS_PCC, requireCasilla } from '@/lib/usuarios/acceso-por-casilla'
 import { NextResponse, type NextRequest } from 'next/server'
-import { fail, requireAmazonAdmin } from '@/lib/amazon/api'
+import { fail } from '@/lib/amazon/api'
 import { MiraklError, faltaConfigurarPcc } from '@/lib/pccomponentes/mirakl'
 import { ventasDe } from '@/lib/pccomponentes/ventas-servidor'
 
@@ -10,7 +11,7 @@ export const maxDuration = 120
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
 
 export async function GET(request: NextRequest) {
-  const sesion = await requireAmazonAdmin()
+  const sesion = await requireCasilla([APP_ENTRAIS_PCC])
   if (sesion instanceof NextResponse) return sesion
   const falta = faltaConfigurarPcc()
   if (falta) return fail(503, falta)

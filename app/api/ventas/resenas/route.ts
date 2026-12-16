@@ -1,5 +1,6 @@
+import { requireCasilla } from '@/lib/usuarios/acceso-por-casilla'
 import { NextResponse, type NextRequest } from 'next/server'
-import { errorResponse, fail, requireAmazonAdmin, UUID } from '@/lib/amazon/api'
+import { errorResponse, fail, UUID } from '@/lib/amazon/api'
 import { borrarCampana, cambiarEnvio, detalleResenas, guardarCampana, resumenResenas } from '@/lib/ventas/resenas-servidor'
 import type { Campana } from '@/lib/ventas/resenas'
 
@@ -18,7 +19,7 @@ export const runtime = 'nodejs'
 
 export async function GET(request: NextRequest) {
   try {
-    const sesion = await requireAmazonAdmin()
+    const sesion = await requireCasilla(['ventas-resenas'])
     if (sesion instanceof NextResponse) return sesion
     const cuenta = request.nextUrl.searchParams.get('cuenta')
     if (!cuenta) return NextResponse.json(await resumenResenas())
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const sesion = await requireAmazonAdmin()
+    const sesion = await requireCasilla(['ventas-resenas'])
     if (sesion instanceof NextResponse) return sesion
     const b = (await request.json().catch(() => ({}))) as { accion?: string; cuenta?: string; campana?: Partial<Campana>; id?: string; pedido?: string }
     if (typeof b.cuenta !== 'string' || !UUID.test(b.cuenta)) return fail(400, 'Falta la cuenta.')

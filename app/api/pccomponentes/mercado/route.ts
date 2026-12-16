@@ -1,5 +1,6 @@
+import { APP_ENTRAIS_PCC, requireCasilla } from '@/lib/usuarios/acceso-por-casilla'
 import { NextResponse, type NextRequest } from 'next/server'
-import { fail, errorResponse, requireAmazonAdmin } from '@/lib/amazon/api'
+import { fail, errorResponse } from '@/lib/amazon/api'
 import { FALTA_LA_MIGRACION_270, actualizarTramo, leerMercado } from '@/lib/pccomponentes/mercado'
 import { MiraklError, faltaConfigurarPcc } from '@/lib/pccomponentes/mirakl'
 
@@ -23,7 +24,7 @@ function problema(error: unknown): NextResponse {
 
 export async function GET() {
   try {
-    const sesion = await requireAmazonAdmin()
+    const sesion = await requireCasilla([APP_ENTRAIS_PCC])
     if (sesion instanceof NextResponse) return sesion
     return NextResponse.json(await leerMercado())
   } catch (error) {
@@ -33,7 +34,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const sesion = await requireAmazonAdmin()
+    const sesion = await requireCasilla([APP_ENTRAIS_PCC])
     if (sesion instanceof NextResponse) return sesion
     const falta = faltaConfigurarPcc()
     if (falta) return fail(503, falta)

@@ -1,3 +1,4 @@
+import { APPS_DE_VENTAS, requireCasilla } from '@/lib/usuarios/acceso-por-casilla'
 import { NextResponse, type NextRequest } from 'next/server'
 import { buzonesParaInforme } from '@/lib/ventas/informe-diario-servidor'
 import { calcularCostesPorReglas, encenderCostesPorReglas, estadoCostesPorReglas, guardarReglasDeCoste, MIGRACION_COSTES_REGLAS } from '@/lib/ventas/costes-reglas-servidor'
@@ -6,7 +7,7 @@ import { calcularCostesErp, encenderCostesErp, estadoCostesErp, MIGRACION_COSTES
 import { OrigenError } from '@/lib/stock-sync/origenes'
 import { datosForecast, guardarObjetivos, MIGRACION_OBJETIVOS } from '@/lib/ventas/forecast-servidor'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
-import { errorResponse, fail, requireAmazonAdmin, UUID } from '@/lib/amazon/api'
+import { errorResponse, fail, UUID } from '@/lib/amazon/api'
 import { canalesDeVentas, borrarPerfilEnvio, costoDeEnvio, guardarPerfilEnvio, importarEnvioPedidos, anadirCuenta, cambiarIva, cambiarIvaPorPais, guardarAjustes, lotesDeCoste, guardarLotes, borrarLote, historialDeCostes, guardarHistorialDeCostes, borrarCambioDeCoste, cuentasDelPanel, cuentasParaAnadir, filasDelPanel, guardarCoste, guardarCostes, lineasDelPanel, motivosDeReembolso, pedidoDelPanel, productosDelPanel, resumenDeCuentas, sesionesDelPanel } from '@/lib/ventas/panel-servidor'
 
 /**
@@ -43,7 +44,8 @@ const FECHA = /^\d{4}-\d{2}-\d{2}$/
 
 export async function GET(request: NextRequest) {
   try {
-    const sesion = await requireAmazonAdmin()
+    // Leer: cualquiera de las seis pantallas de Contabilidad Amazon lo necesita (la lista de cuentas, el panel). Desde el 16 dic 2026 con la casilla
+    const sesion = await requireCasilla(APPS_DE_VENTAS)
     if (sesion instanceof NextResponse) return sesion
     const q = request.nextUrl.searchParams
     if (q.get('que') === 'cuentas') {
@@ -145,11 +147,25 @@ export async function GET(request: NextRequest) {
   }
 }
 
+/** Qué casillas dejan hacer cada cambio: las de las pantallas que lo usan (components/ventas/*) */
+function appsDeLaAccion(accion: unknown): readonly string[] {
+  if (typeof accion !== 'string') return []
+  if (accion === 'objetivos') return ['ventas']
+  if (accion === 'coste') return ['ventas', 'ventas-productos']
+  if (accion === 'anadir') return ['ventas', 'ventas-configuracion']
+  if (accion === 'costes') return ['ventas-productos']
+  if (accion === 'iva' || accion === 'iva-pais') return ['ventas-productos', 'ventas-configuracion']
+  if (accion.startsWith('envio-')) return ['ventas-envio']
+  if (accion === 'ajustes' || accion.startsWith('costes-reglas') || accion.startsWith('costes-erp') || accion === 'lotes' || accion === 'lote-borrar' || accion.startsWith('historial-costes')) return ['ventas-configuracion']
+  return []
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const sesion = await requireAmazonAdmin()
-    if (sesion instanceof NextResponse) return sesion
     const b = (await request.json().catch(() => ({}))) as { accion?: string; cuenta?: string; sku?: string; coste?: unknown; iva?: unknown }
+    // Cambiar: solo quien tiene la casilla de la pantalla que hace ese cambio (una acción que no esté en la lista, solo un administrador)
+    const sesion = await requireCasilla(appsDeLaAccion(b.accion))
+    if (sesion instanceof NextResponse) return sesion
     if (typeof b.cuenta !== 'string' || !UUID.test(b.cuenta)) return fail(400, 'Falta la cuenta.')
     if (b.accion === 'coste') {
       const sku = typeof b.sku === 'string' ? b.sku.trim() : ''

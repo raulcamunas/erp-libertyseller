@@ -1,5 +1,6 @@
+import { APP_ENTRAIS, requireCasilla } from '@/lib/usuarios/acceso-por-casilla'
 import { NextResponse, type NextRequest } from 'next/server'
-import { fail, requireAmazonAdmin } from '@/lib/amazon/api'
+import { fail } from '@/lib/amazon/api'
 import { createServiceClient } from '@/lib/supabase/service'
 import { estadoDeTopes, olvidarTopes } from '@/lib/entrais/topes'
 
@@ -14,13 +15,13 @@ export const dynamic = 'force-dynamic'
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
 
 export async function GET() {
-  const sesion = await requireAmazonAdmin()
+  const sesion = await requireCasilla([APP_ENTRAIS])
   if (sesion instanceof NextResponse) return sesion
   return NextResponse.json({ topes: await estadoDeTopes() })
 }
 
 export async function POST(request: NextRequest) {
-  const sesion = await requireAmazonAdmin()
+  const sesion = await requireCasilla([APP_ENTRAIS])
   if (sesion instanceof NextResponse) return sesion
   const b = (await request.json().catch(() => null)) as Record<string, unknown> | null
   if (!b) return fail(400, 'Petición vacía')

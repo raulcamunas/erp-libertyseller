@@ -1,5 +1,6 @@
+import { requireCasilla } from '@/lib/usuarios/acceso-por-casilla'
 import { NextResponse, type NextRequest } from 'next/server'
-import { errorResponse, fail, requireAmazonAdmin, UUID } from '@/lib/amazon/api'
+import { errorResponse, fail, UUID } from '@/lib/amazon/api'
 import { apunteValido, borrarApunte, editarApunte, flujoDeCuenta, guardarApuntes, leerPagosDeAmazon, ocultarPago } from '@/lib/ventas/flujo-servidor'
 
 /**
@@ -18,7 +19,7 @@ export const runtime = 'nodejs'
 
 export async function GET(request: NextRequest) {
   try {
-    const sesion = await requireAmazonAdmin()
+    const sesion = await requireCasilla(['ventas-flujo'])
     if (sesion instanceof NextResponse) return sesion
     const cuenta = request.nextUrl.searchParams.get('cuenta') ?? ''
     if (!UUID.test(cuenta)) return fail(400, 'Falta la cuenta.')
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const sesion = await requireAmazonAdmin()
+    const sesion = await requireCasilla(['ventas-flujo'])
     if (sesion instanceof NextResponse) return sesion
     const b = (await request.json().catch(() => ({}))) as Record<string, unknown>
     const cuenta = typeof b.cuenta === 'string' ? b.cuenta : ''

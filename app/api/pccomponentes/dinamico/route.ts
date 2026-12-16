@@ -1,5 +1,6 @@
+import { APP_ENTRAIS_PCC, requireCasilla } from '@/lib/usuarios/acceso-por-casilla'
 import { NextResponse, type NextRequest } from 'next/server'
-import { fail, requireAmazonAdmin } from '@/lib/amazon/api'
+import { fail } from '@/lib/amazon/api'
 import { faltaConfigurarPcc } from '@/lib/pccomponentes/mirakl'
 import { FaltaMigracion321, guardarConfig, leerConfig, pasadaSiToca, ultimosCambios, type ConfigDinamica } from '@/lib/pccomponentes/dinamico-servidor'
 
@@ -16,7 +17,7 @@ export const maxDuration = 300
 const responder = (e: unknown) => (e instanceof FaltaMigracion321 ? fail(503, e.message) : fail(500, e instanceof Error ? e.message : 'Error'))
 
 export async function GET() {
-  const sesion = await requireAmazonAdmin()
+  const sesion = await requireCasilla([APP_ENTRAIS_PCC])
   if (sesion instanceof NextResponse) return sesion
   try {
     const [config, cambios] = await Promise.all([leerConfig(), ultimosCambios(300)])
@@ -27,7 +28,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const sesion = await requireAmazonAdmin()
+  const sesion = await requireCasilla([APP_ENTRAIS_PCC])
   if (sesion instanceof NextResponse) return sesion
   const c = (await request.json().catch(() => ({}))) as Record<string, unknown>
   try {

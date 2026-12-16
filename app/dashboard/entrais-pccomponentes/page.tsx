@@ -1,11 +1,9 @@
-import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
-import { getUserProfile } from '@/lib/supabase/get-user-profile'
+import { APP_ENTRAIS_PCC, exigirCasillaEnPagina } from '@/lib/usuarios/acceso-por-casilla'
 import { MiraklError, baseDePcc, faltaConfigurarPcc, leerCuenta } from '@/lib/pccomponentes/mirakl'
 import { PanelPccomponentes, type EstadoDelPanel } from '@/components/entrais/PanelPccomponentes'
 
 /**
- * /dashboard/entrais-pccomponentes — LA TIENDA DE ENTRAIS EN PCCOMPONENTES. SOLO ADMIN.
+ * /dashboard/entrais-pccomponentes — LA TIENDA DE ENTRAIS EN PCCOMPONENTES. Un administrador o quien tenga su casilla (desde el 16 dic 2026).
  *
  * PcComponentes vende sobre Mirakl y da a cada vendedor una API: aquí se lee todo lo que la tienda de Entrais tiene publicado —ofertas, precios, stock y
  * estado— y se puede probar la subida de una oferta suelta. El stock y los precios automáticos, como en Amazon, vienen después de comprobar esto.
@@ -17,13 +15,8 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
 export default async function EntraisPccomponentesPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login')
-  const perfil = await getUserProfile()
-  if (perfil?.role !== 'admin') redirect('/dashboard')
+  // Un administrador, o un empleado con la casilla (lib/usuarios/acceso-por-casilla.ts, desde el 16 dic 2026)
+  await exigirCasillaEnPagina([APP_ENTRAIS_PCC])
 
   let estado: EstadoDelPanel
   const falta = faltaConfigurarPcc()

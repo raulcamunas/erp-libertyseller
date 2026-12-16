@@ -5,7 +5,7 @@ import { ChevronDown, Search, SearchX, Sparkles, UserPen } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { cn } from '@/lib/utils'
 import { EstadoVacio, Insignia } from '@/components/ui-ls'
-import { CASILLAS, GRUPOS_DE_CASILLAS, casillaCoincide, origenDeCasilla, type CasillaDePermiso } from '@/lib/usuarios/casillas'
+import { CASILLAS, GRUPOS_DE_CASILLAS, casillaCoincide, motivoSinEfecto, origenDeCasilla, type CasillaDePermiso } from '@/lib/usuarios/casillas'
 import { CAMPO, Interruptor } from './piezas'
 
 /**
@@ -27,7 +27,7 @@ export function EditorDeAccesos({ marcadas, onCambiar, puesto }: { marcadas: Rea
     [busqueda],
   )
 
-  const total = CASILLAS.filter((c) => !c.sinEfecto && marcadas.has(c.id)).length
+  const total = CASILLAS.filter((c) => !motivoSinEfecto(c, puesto) && marcadas.has(c.id)).length
 
   const poner = (ids: readonly string[], valor: boolean) => {
     const sig = new Set(marcadas)
@@ -68,7 +68,7 @@ export function EditorDeAccesos({ marcadas, onCambiar, puesto }: { marcadas: Rea
       {grupos.length === 0 && <EstadoVacio compacto icono={SearchX} titulo="Ningún acceso se llama así" descripcion="Prueba con otra palabra: se busca en el nombre y en la descripción." accion={{ texto: 'Borrar la búsqueda', onClick: () => setBusqueda('') }} />}
 
       {grupos.map((g) => {
-        const utiles = g.casillas.filter((c) => !c.sinEfecto)
+        const utiles = g.casillas.filter((c) => !motivoSinEfecto(c, puesto))
         const encendidas = utiles.filter((c) => marcadas.has(c.id)).length
         const todo = utiles.length > 0 && encendidas === utiles.length
         const plegado = plegados.has(g.id) && !busqueda
@@ -131,32 +131,32 @@ function FilaDeCasilla({ casilla: c, marcada, puesto, onCambio }: { casilla: Cas
   const origen = origenDeCasilla(c.id, marcada, puesto)
   const Icono = c.icono
   return (
-    <li className={cn('flex items-start gap-3 py-2 pl-3 pr-1 transition-colors', marcada && !c.sinEfecto && 'bg-[color-mix(in_srgb,var(--ls-mod-personas)_5%,transparent)]')}>
+    <li className={cn('flex items-start gap-3 py-2 pl-3 pr-1 transition-colors', marcada && !motivoSinEfecto(c, puesto) && 'bg-[color-mix(in_srgb,var(--ls-mod-personas)_5%,transparent)]')}>
       <span
-        className={cn('mt-[10px] flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-[var(--ls-linea)]', marcada && !c.sinEfecto ? 'text-[var(--ls-mod-personas)]' : 'text-[var(--ls-t4)]')}
+        className={cn('mt-[10px] flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-[var(--ls-linea)]', marcada && !motivoSinEfecto(c, puesto) ? 'text-[var(--ls-mod-personas)]' : 'text-[var(--ls-t4)]')}
         aria-hidden
       >
         <Icono className="h-[15px] w-[15px]" />
       </span>
       <div className="min-w-0 flex-1 py-[6px]">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className={cn('text-[13.5px] font-medium', c.sinEfecto ? 'text-[var(--ls-t4)]' : 'text-[var(--ls-t1)]')}>{c.nombre}</span>
+          <span className={cn('text-[13.5px] font-medium', motivoSinEfecto(c, puesto) ? 'text-[var(--ls-t4)]' : 'text-[var(--ls-t1)]')}>{c.nombre}</span>
           {origen === 'puesto' && (
             <Insignia tono="violeta" tamano="sm" icono={Sparkles} title="Lo marca el rol o puesto elegido">
               del puesto
             </Insignia>
           )}
-          {origen === 'mano' && !c.sinEfecto && (
+          {origen === 'mano' && !motivoSinEfecto(c, puesto) && (
             <Insignia tono="gris" variante="contorno" tamano="sm" icono={UserPen} title="Añadido a mano, fuera de lo que marca el puesto">
               a mano
             </Insignia>
           )}
         </div>
-        <p className={cn('mt-[2px] text-[12px] leading-snug', c.sinEfecto ? 'text-[var(--ls-e-ambar)]' : 'line-clamp-2 text-[var(--ls-t3)]')} title={c.sinEfecto ? undefined : c.descripcion}>
-          {c.sinEfecto ?? c.descripcion}
+        <p className={cn('mt-[2px] text-[12px] leading-snug', motivoSinEfecto(c, puesto) ? 'text-[var(--ls-e-ambar)]' : 'line-clamp-2 text-[var(--ls-t3)]')} title={motivoSinEfecto(c, puesto) ? undefined : c.descripcion}>
+          {motivoSinEfecto(c, puesto) ?? c.descripcion}
         </p>
       </div>
-      <Interruptor etiqueta={c.nombre} activo={marcada} deshabilitado={!!c.sinEfecto} onCambio={onCambio} />
+      <Interruptor etiqueta={c.nombre} activo={marcada} deshabilitado={!!motivoSinEfecto(c, puesto)} onCambio={onCambio} />
     </li>
   )
 }

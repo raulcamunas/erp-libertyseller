@@ -370,9 +370,11 @@ export async function middleware(request: NextRequest) {
         }
       }
 
-      // Ruta /dashboard/ventas (Sellerboard propio) - Solo admin: las cifras de negocio de los clientes. El filtro de verdad está en /api/ventas
-      if (pathname.startsWith('/dashboard/ventas')) {
-        if (userRole !== 'admin') {
+      // Ruta /dashboard/ventas (Contabilidad Amazon) y las dos de Entrais: hasta el 16 dic 2026 solo admin. Desde ese día también un empleado CON la casilla
+      // de cada pantalla (la comprobación de casillas de más abajo, routeToAppId); un partner o un cliente nunca. El filtro de verdad es requireCasilla()
+      // en /api/ventas, /api/entrais y /api/pccomponentes (lib/usuarios/acceso-por-casilla.ts)
+      if (pathname.startsWith('/dashboard/ventas') || pathname.startsWith('/dashboard/entrais-test') || pathname.startsWith('/dashboard/entrais-pccomponentes')) {
+        if (userRole !== 'admin' && userRole !== 'employee') {
           const url = request.nextUrl.clone()
           url.pathname = '/dashboard'
           return NextResponse.redirect(url)
@@ -392,31 +394,8 @@ export async function middleware(request: NextRequest) {
         }
       }
 
-      // Ruta /dashboard/entrais-test - Solo admin
-      //
-      // Aquí se usan las credenciales de un cliente contra el sistema de su
-      // proveedor, y se ven sus PRECIOS DE COMPRA, que es de lo más sensible que
-      // hay en su negocio. Mismo listón que Amazon API.
-      if (pathname.startsWith('/dashboard/entrais-test')) {
-        if (userRole !== 'admin') {
-          const url = request.nextUrl.clone()
-          url.pathname = '/dashboard'
-          return NextResponse.redirect(url)
-        }
-      }
-
-      // Ruta /dashboard/entrais-pccomponentes - Solo admin
-      //
-      // La tienda de Entrais en PcComponentes: aquí se usa su clave de API de
-      // vendedor y se pueden cambiar precios y stock de una cuenta con pedidos
-      // reales. Mismo listón que Entrais Amazon.
-      if (pathname.startsWith('/dashboard/entrais-pccomponentes')) {
-        if (userRole !== 'admin') {
-          const url = request.nextUrl.clone()
-          url.pathname = '/dashboard'
-          return NextResponse.redirect(url)
-        }
-      }
+      // Entrais (Amazon y PcComponentes): aquí se usan las credenciales del proveedor de un cliente, se ven sus PRECIOS DE COMPRA y se cambian precios y stock de
+      // una cuenta con pedidos reales. Por eso solo entra quien tenga su casilla (bloque de /dashboard/ventas de arriba, desde el 16 dic 2026)
 
       // Ruta /dashboard/marketing-api - Solo admin
       //
@@ -612,6 +591,15 @@ export async function middleware(request: NextRequest) {
           '/dashboard/buybox': 'buybox',
           // Imágenes de listing (Herramientas Agencia): con la casilla; el id va letra por letra como en lib/config/apps.ts
           '/dashboard/imagenes-listing': 'imagenes-listing',
+          // Contabilidad Amazon y Entrais (16 dic 2026, lib/usuarios/acceso-por-casilla.ts): cada pantalla con su casilla; el id va letra por letra como en lib/config/apps.ts
+          '/dashboard/ventas': 'ventas',
+          '/dashboard/ventas/productos': 'ventas-productos',
+          '/dashboard/ventas/envio': 'ventas-envio',
+          '/dashboard/ventas/flujo': 'ventas-flujo',
+          '/dashboard/ventas/configuracion': 'ventas-configuracion',
+          '/dashboard/ventas/resenas': 'ventas-resenas',
+          '/dashboard/entrais-test': 'entrais-test',
+          '/dashboard/entrais-pccomponentes': 'entrais-pccomponentes',
         }
 
         const appId = routeToAppId[pathname]

@@ -838,22 +838,15 @@ export const APPS_SOLO_ADMIN: ReadonlySet<string> = new Set([
   'amazon-api',
   // Una pantalla de decisión, con nombres reales de clientes en las maquetas.
   'disenos',
-  // Las credenciales de un cliente contra el sistema de su proveedor, y sus
-  // precios de COMPRA, que es de lo más sensible que hay en su negocio.
-  'entrais-test',
   // Da a gente de FUERA (el cliente o su agencia) acceso a los datos de venta de un cliente
   'trafico',
-  'entrais-pccomponentes',
   'limpieza-ofertas',
-  // El panel de ventas y beneficio de los clientes (Sellerboard propio)
-  'ventas',
-  'ventas-productos',
-  'ventas-resenas',
-  'ventas-flujo',
-  'ventas-configuracion',
-  'ventas-envio',
   // Da a un cliente su usuario del ERP y decide qué ve (migración 384)
   'portal-clientes',
+  // Las seis pantallas de Contabilidad Amazon ('ventas', 'ventas-productos', 'ventas-envio', 'ventas-flujo', 'ventas-configuracion', 'ventas-resenas') y las dos
+  // de Entrais ('entrais-test', 'entrais-pccomponentes') ESTUVIERON AQUÍ hasta el 16 dic 2026: Daniella tenía sus casillas marcadas y no le salían. Desde ese
+  // día se abren con la casilla, persona a persona (lib/usuarios/acceso-por-casilla.ts). Lo que queda en esta lista sale con la casilla apagada en Gestión de
+  // Usuarios, con su motivo (lib/usuarios/casillas.ts), para que nadie marque una casilla que no da nada.
   // 'marketing-test', 'seo-test' y 'cumplimiento' ESTUVIERON AQUÍ hasta el 14 nov 2026: desde ese día las cuentas
   // de los clientes las llevan los administrativos, persona a persona con la casilla (lib/cuentas/acceso.ts).
   // 'tax-reports' ESTUVO AQUÍ Y SE HA QUITADO. No porque el fichero haya dejado

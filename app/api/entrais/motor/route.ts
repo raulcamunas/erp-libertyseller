@@ -1,5 +1,6 @@
+import { APP_ENTRAIS, requireCasilla } from '@/lib/usuarios/acceso-por-casilla'
 import { NextResponse, type NextRequest } from 'next/server'
-import { fail, requireAmazonAdmin } from '@/lib/amazon/api'
+import { fail } from '@/lib/amazon/api'
 import { createServiceClient } from '@/lib/supabase/service'
 import { fetchAll } from '@/lib/supabase/paginacion'
 import { EntraisError, faltaConfigurar } from '@/lib/entrais/api'
@@ -56,7 +57,7 @@ const CAMPOS_CONFIG = [
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await requireAmazonAdmin()
+    const session = await requireCasilla([APP_ENTRAIS])
     if (session instanceof NextResponse) return session
 
     const body = (await request.json().catch(() => ({}))) as {

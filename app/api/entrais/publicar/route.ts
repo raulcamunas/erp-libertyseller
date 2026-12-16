@@ -1,5 +1,6 @@
+import { APP_ENTRAIS, requireCasilla } from '@/lib/usuarios/acceso-por-casilla'
 import { NextResponse, type NextRequest } from 'next/server'
-import { errorResponse, fail, requireAmazonAdmin } from '@/lib/amazon/api'
+import { errorResponse, fail } from '@/lib/amazon/api'
 import { createServiceClient } from '@/lib/supabase/service'
 import { fetchAll } from '@/lib/supabase/paginacion'
 import { sendChanges, type ChangeToSend } from '@/lib/amazon/data'
@@ -139,7 +140,7 @@ async function candidatas(): Promise<FilaPublicable[]> {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await requireAmazonAdmin()
+    const session = await requireCasilla([APP_ENTRAIS])
     if (session instanceof NextResponse) return session
 
     const body = (await request.json().catch(() => ({}))) as {

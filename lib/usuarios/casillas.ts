@@ -13,7 +13,7 @@ import {
   UsersRound,
   Wrench,
 } from 'lucide-react'
-import { APPS_OCULTAS_A_ADMIN, APPS_SIN_EFECTO, GRUPOS_DEL_MENU, PERMISOS_SUELTOS, apps } from '@/lib/config/apps'
+import { APPS_OCULTAS_A_ADMIN, APPS_SIN_EFECTO, APPS_SOLO_ADMIN, GRUPOS_DEL_MENU, PERMISOS_SUELTOS, apps } from '@/lib/config/apps'
 import { APPS_SIN_MARCAR_AL_HACER_CEO, PUESTO_CEO } from '@/lib/usuarios/ceo'
 import { PERMISOS_DEL_PUESTO, esPuesto } from '@/lib/usuarios/puestos'
 
@@ -45,6 +45,16 @@ export interface CasillaDePermiso {
   sinEfecto?: string
   /** Es un permiso suelto, no una app */
   especial?: boolean
+  /**
+   * Es de solo administradores (APPS_SOLO_ADMIN): a un empleado su casilla no le da nada, así que sale apagada con este motivo. A un CEO sí (sus casillas mandan
+   * en todo, lib/usuarios/ceo.ts), por eso no va en `sinEfecto` y se sigue guardando (16 dic 2026)
+   */
+  soloAdmin?: string
+}
+
+/** El motivo por el que una casilla no hace nada para esa persona (o nada, si sí hace) */
+export function motivoSinEfecto(c: Pick<CasillaDePermiso, 'sinEfecto' | 'soloAdmin'>, puesto: string | null | undefined): string | undefined {
+  return c.sinEfecto ?? (c.soloAdmin && puesto !== PUESTO_CEO ? c.soloAdmin : undefined)
 }
 
 const OTROS_GRUPOS: readonly GrupoDeCasillas[] = [
@@ -113,6 +123,7 @@ export const CASILLAS: readonly CasillaDePermiso[] = [
     icono: a.icon,
     grupo: grupoDelMenuDe.get(a.id) ?? GRUPO_DE_APP[a.id] ?? 'otras',
     sinEfecto: APPS_SIN_EFECTO.get(a.id) ?? SIN_EFECTO_EN_LA_PANTALLA.get(a.id),
+    soloAdmin: APPS_SOLO_ADMIN.has(a.id) ? 'Solo la abren los administradores: a un empleado esta casilla no le da acceso.' : undefined,
   })),
   ...PERMISOS_SUELTOS.map<CasillaDePermiso>((p) => ({
     id: p.id,
