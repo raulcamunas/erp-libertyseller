@@ -257,6 +257,16 @@ export const TAREAS_CRON = [
       'propuestos y avisa al equipo de los urgentes. Después la IA revisa como mucho 3 planes. Solo lee de la base del ERP (no llama a Amazon).',
   },
   {
+    /** 16 dic 2026: los envíos nuevos entran solos, sin «Importar pedidos». Qué se trae y qué no: lib/fba/envios-nuevos.ts y lib/fba/importar-solo.ts */
+    id: 'fba-importar',
+    nombre: 'Importar envíos a FBA',
+    ruta: '/api/fba/cron-importar',
+    cadaMinutos: 30,
+    que:
+      'Mira en la cuenta de Amazon de cada cliente los envíos a FBA que el ERP todavía no tiene y los importa solos (los que llevan fecha y son ' +
+      'del periodo que el ERP ya sigue). Deja para «Importar pedidos» el historial, los que no llevan fecha y los que se parecen a una propuesta abierta.',
+  },
+  {
     /**
      * CADA 2 MINUTOS RECOGE; CADA 3 HORAS EMPIEZA UNA LECTURA NUEVA POR CUENTA.
      *
@@ -641,6 +651,8 @@ export const POLITICA_DE_CARGA: Record<TareaCron, { prioridad: PrioridadDeTarea;
   resenas: { prioridad: 'baja', ayunoMaxMin: 6 * 60 },
   'fba-alertas': { prioridad: 'baja', pesada: true, ayunoMaxMin: 30 * 60 },
   'fba-planificador': { prioridad: 'baja', pesada: true, ayunoMaxMin: 30 * 60 },
+  // Pocas consultas a la base (casi todo es esperar a Amazon): que no pase de 3 h sin traer los envíos nuevos
+  'fba-importar': { prioridad: 'baja', ayunoMaxMin: 3 * 60 },
   'ads-rendimiento': { prioridad: 'baja', ayunoMaxMin: 6 * 60 },
   // El agente PPC escribe en Amazon y vigila el gasto del día: no puede pasar más de media hora sin correr aunque la base vaya justa
   'ads-agente': { prioridad: 'normal', ayunoMaxMin: 30 },

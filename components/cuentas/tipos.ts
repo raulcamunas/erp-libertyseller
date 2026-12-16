@@ -60,7 +60,6 @@ export function enlaceDe(herramienta: PasoDelCiclo['herramienta'], c: Pick<Cuent
 /** Remesas abre por el id del cliente (?cliente=) y una vista concreta */
 export const enlaceRemesas = (c: Pick<CuentaEnLista, 'amazonClientId'>, vista: 'envios' | 'propuestas' | 'inventario' = 'envios') =>
   `/dashboard/remesas?cliente=${encodeURIComponent(c.amazonClientId)}&vista=${vista}`
-export const ENLACE_ALERTAS_FBA = '/dashboard/remesas/alertas'
 
 /** Las cifras de la cuenta tal como las quiere la salud (lib/cuentas/salud.ts). En la lista no hay SEO: sale gris y se mira al abrir */
 export function entradaDeSalud(c: CuentaEnLista, hoy: string): EntradaDeSalud {

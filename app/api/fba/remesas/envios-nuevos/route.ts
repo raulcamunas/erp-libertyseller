@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { UUID, errorResponse, fail } from '@/lib/amazon/api'
 import { puedeEditar, requireFbaAccess } from '@/lib/fba/acceso'
-import { FORMATO_FBA } from '@/lib/fba/envios-nuevos'
+import { cuentanEnElAviso, FORMATO_FBA } from '@/lib/fba/envios-nuevos'
 import { enviosNuevosDeCliente, enviosNuevosDeClientes, importarEnvios } from '@/lib/fba/envios-nuevos-servidor'
 import { diaEnEspana } from '@/lib/fba/fechas'
 import { olvidarTablero } from '@/lib/fba/tablero-servidor'
@@ -11,7 +11,8 @@ import { createServiceClient } from '@/lib/supabase/service'
  * IMPORTAR PEDIDOS: los envíos que Amazon tiene en la cuenta de un cliente y el ERP todavía no.
  *
  *   GET  ?clienteId=…[&refrescar=1]   los envíos nuevos de ese cliente (con caché de 10 minutos; `refrescar` fuerza la pregunta a Amazon)
- *   GET  ?todos=1                     cuántos tiene cada cliente que esta persona puede editar: las insignias del tablero y de la barra de clientes
+ *   GET  ?todos=1                     cuántos tiene cada cliente que esta persona puede editar: las insignias del tablero y de la barra de clientes.
+ *                                     Sin el historial (lo de antes de que el ERP siga al cliente, que no se importa solo: lib/fba/envios-nuevos.ts)
  *   POST { clienteId, envios: [{ shipmentId, mercadoId }] }   los importa (hasta 8 por llamada; la pantalla los manda por tandas)
  *
  * Solo quien PUEDE EDITAR al cliente: importar escribe, y un cliente de fuera con acceso de lectura no ve ni el aviso.
@@ -36,7 +37,14 @@ export async function GET(request: NextRequest) {
       const resultados = await enviosNuevosDeClientes(ids)
       return NextResponse.json({
         ok: true,
-        clientes: resultados.map((r) => ({ clienteId: r.clienteId, nuevos: r.nuevos.length, error: r.error, sinConexion: r.sinConexion, comprobadoAt: r.comprobadoAt })),
+        clientes: resultados.map((r) => ({
+          clienteId: r.clienteId,
+          nuevos: cuentanEnElAviso(r.nuevos),
+          historial: r.nuevos.length - cuentanEnElAviso(r.nuevos),
+          error: r.error,
+          sinConexion: r.sinConexion,
+          comprobadoAt: r.comprobadoAt,
+        })),
       })
     }
     const clienteId = (q.get('clienteId') ?? '').trim()

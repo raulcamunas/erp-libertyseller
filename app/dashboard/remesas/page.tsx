@@ -2,8 +2,7 @@ import { redirect } from 'next/navigation'
 import { Truck } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { contarAlertasGraves, leerPanelDeAlertas, type PanelDeAlertas } from '@/lib/fba/alertas-lectura'
-import { clientesDeSesion, sesionFbaDe } from '@/lib/fba/clientes-de-sesion'
+import { clientesDeSesion } from '@/lib/fba/clientes-de-sesion'
 import { panelDeCliente, type PanelRemesas } from '@/lib/fba/datos'
 import { diaEnEspana } from '@/lib/fba/fechas'
 import { vistaDesdeUrl, type VistaPedida } from '@/lib/fba/vista-url'
@@ -15,8 +14,8 @@ import { panelRemesas } from '@/lib/fba/panel-clientes'
  * REMESAS A FBA · LA PÁGINA (spec remesas-pro §1.2-§1.4 y §11 D25, D27, D37, D39).
  *
  * Qué mandamos a los almacenes de Amazon, cuánto queda vivo de cada envío y qué hay que enviar después. Una sola ruta con las vistas en
- * `?vista=` (hoy · plan · cliente · tablero · alertas) y, dentro de «cliente», la sección en `?seccion=`. Los enlaces viejos (alertas,
- * campana, correos) los traduce `vistaDesdeUrl` (lib/fba/vista-url.ts), en un solo sitio.
+ * `?vista=` (cliente · tablero; Hoy, Plan y Alertas se quitaron el 16 dic 2026) y, dentro de «cliente», la sección en `?seccion=`. Los
+ * enlaces viejos (alertas, campana, correos) los traduce `vistaDesdeUrl` (lib/fba/vista-url.ts), en un solo sitio.
  *
  * ============ QUIÉN ENTRA Y QUÉ VE ============
  * La lista de clientes sale de `clientesDeSesion` (lib/fba/clientes-de-sesion.ts), la única puerta:
@@ -30,8 +29,8 @@ import { panelRemesas } from '@/lib/fba/panel-clientes'
  * panel del cliente (todas sus remesas con su reparto de ventas), mirase lo que mirase la persona. Ahora solo lo calcula cuando hace falta:
  *   · `vista=cliente` y la sección es `envios` o `propuestas`, o
  *   · hay `?remesa=` (las cajas de esa remesa vienen con él, `cajasDe`, como siempre).
- * El cliente de fuera lo recibe recortado (`paraCliente`: sin el análisis de la IA, D26). Hoy, Plan, Resumen, Stock, Ventas, Reposición,
- * Lotes y el Tablero piden sus datos desde el navegador (useAgencia, memoria de 5 min). Las alertas (`vista=alertas`) se leen aquí.
+ * El cliente de fuera lo recibe recortado (`paraCliente`: sin el análisis de la IA, D26). Resumen, Stock, Ventas, Reposición, Lotes y el
+ * Tablero piden sus datos desde el navegador (useAgencia, memoria de 5 min).
  * Las 24 llamadas a `router.refresh()` del módulo siguen funcionando: vuelven a pasar por aquí con la URL de ese momento.
  */
 export const dynamic = 'force-dynamic'
@@ -43,10 +42,6 @@ const uno = (v: string | string[] | undefined): string | undefined => {
   return s ? s : undefined
 }
 
-/**
- * También pinta `/dashboard/remesas/alertas`: aquella página llama a esta con `vista=alertas` (sin redirección, para no romper los
- * marcadores) después de echar al cliente de fuera. La carcasa sabe por la ruta (`usePathname`) que está en las alertas.
- */
 export default async function RemesasPage({ searchParams }: { searchParams: Params }) {
   const supabase = await createClient()
   const {
@@ -97,20 +92,6 @@ export default async function RemesasPage({ searchParams }: { searchParams: Para
     panel = await panelDeCliente(cliente.id, { hoy, cajasDe: remesaDeEste, paraCliente: sesion.actor === 'cliente' })
   }
 
-  /* ---------- alertas: la insignia (agencia) y, en su vista, el tablero entero ---------- */
-  let alertas: { criticas: number; altas: number } | null = null
-  let panelAlertas: PanelDeAlertas | null = null
-  if (sesion.actor === 'agencia') {
-    const fba = sesionFbaDe(sesion)
-    const [cuenta, tablero] = await Promise.all([
-      // Sin romper la pantalla si falta la migración 267 o la lectura falla
-      contarAlertasGraves(fba).catch(() => ({ criticas: 0, altas: 0 })),
-      pedida.vista === 'alertas' ? leerPanelDeAlertas(fba, hoy).catch(() => null) : Promise.resolve(null),
-    ])
-    alertas = cuenta
-    panelAlertas = tablero
-  }
-
   /* ---------- «Cliente» sin cliente (agencia con varios): el panel de todos, vista de pájaro ---------- */
   let todos: Awaited<ReturnType<typeof panelRemesas>> | null = null
   if (pedida.vista === 'cliente' && !uno(searchParams.cliente) && !remesa && sesion.actor === 'agencia' && clientes.length > 1) {
@@ -135,8 +116,6 @@ export default async function RemesasPage({ searchParams }: { searchParams: Para
       clienteInicial={cliente.id}
       remesa={remesa ? { id: remesa.id, estado: remesa.estado } : null}
       panel={panel}
-      panelAlertas={panelAlertas}
-      alertas={alertas}
       hoy={hoy}
       conexiones={conexiones}
       todos={todos}

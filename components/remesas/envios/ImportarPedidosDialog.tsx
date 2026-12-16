@@ -231,6 +231,7 @@ export function ImportarPedidosDialog({
                   <td className={cx(TABLA.celda, 'max-w-[280px] truncate text-[var(--ls-t1)]')}>
                     {e.nombre ?? '—'}
                     {variosMercados && <span className="ml-2 text-[11px] text-[var(--ls-t4)]">{e.mercadoNombre}</span>}
+                    <DestinoDeEnvioTexto destino={e.destino} />
                     {errores[e.shipmentId] && (
                       <span className="mt-[2px] flex items-center gap-1 text-[11px]" style={{ color: COLOR_ESTADO.rojo }}>
                         <AlertTriangle className="h-3 w-3" /> {errores[e.shipmentId]}
@@ -271,6 +272,7 @@ export function ImportarPedidosDialog({
                     {e.diaCreacion ? ` · ${fecha(e.diaCreacion)}` : ''}
                     {variosMercados ? ` · ${e.mercadoNombre}` : ''}
                   </span>
+                  <DestinoDeEnvioTexto destino={e.destino} />
                   {errores[e.shipmentId] && (
                     <span className="mt-1 flex items-center gap-1 text-[12px]" style={{ color: COLOR_ESTADO.rojo }}>
                       <AlertTriangle className="h-3 w-3" aria-hidden /> {errores[e.shipmentId]}
@@ -292,5 +294,18 @@ export function ImportarPedidosDialog({
         </div>
       )}
     </Dialogo>
+  )
+}
+
+/**
+ * Por qué este envío no ha entrado solo (lib/fba/envios-nuevos.ts): el historial, de antes de que el ERP siguiera al cliente, y los que no llevan
+ * fecha en el nombre. Los 'solo' entran en la próxima pasada (cada media hora), así que no dicen nada.
+ */
+function DestinoDeEnvioTexto({ destino }: { destino?: EnvioNuevo['destino'] }) {
+  if (destino !== 'historial' && destino !== 'a_mano') return null
+  return (
+    <span className="mt-[2px] block text-[11px] text-[var(--ls-t4)]">
+      {destino === 'historial' ? 'Antiguo: de antes de que el ERP siguiera a este cliente' : 'Sin fecha en el nombre: no entra solo para no ponerle la de hoy'}
+    </span>
   )
 }

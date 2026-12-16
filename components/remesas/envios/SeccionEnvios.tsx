@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Package } from 'lucide-react'
 import { EstadoVacio } from '@/components/ui-ls'
 import { analizarProductos, resumenDeRitmo } from '@/lib/fba/analisis'
+import { finDeEnvio, type FinDeEnvio } from '@/lib/fba/fin-de-envio'
 import type { PanelRemesas, RemesaDePanel } from '@/lib/fba/datos'
 import { esEnvio, estaEnlazada } from '@/lib/fba/vista'
 import type { ClienteRemesas, SesionRemesas } from '../comun/tipos-ui'
@@ -80,7 +81,15 @@ export function SeccionEnvios({
    * LA ELEGIDA, DERIVADA Y NO CORREGIDA: si todavía no está en el panel (se acaba de crear y el servidor no ha contestado),
    * se enseña la de por defecto sin tocar la elección; cuando lleguen los datos, se abre sola.
    */
-  const envio = envios.find((r) => r.id === elegido) ?? primeroPorDefecto(envios)
+  /** Los envíos terminados aunque les queden unas pocas (solo inservibles, Amazon ya no tiene o restos parados): lib/fba/fin-de-envio.ts */
+  const fines = useMemo(() => {
+    const real = new Map(panel.skus.map((s) => [s.sku, s.stockReal]))
+    const m = new Map<string, FinDeEnvio | null>()
+    for (const r of envios) m.set(r.id, finDeEnvio(r, (sku) => real.get(sku) ?? null, hoy))
+    return m
+  }, [envios, panel.skus, hoy])
+
+  const envio = envios.find((r) => r.id === elegido) ?? primeroPorDefecto(envios, fines)
 
   // El plan: ritmo de cada referencia y transporte mediano (para «Envío dudoso»)
   const { plan } = usePlan(cliente.id, { todas: true })
@@ -92,9 +101,9 @@ export function SeccionEnvios({
   const diasCobertura = useMemo(() => {
     const globales = new Map(panel.skus.map((s) => [s.sku, s]))
     const m = new Map<string, number | null>()
-    for (const r of envios) m.set(r.id, r.quedan === 0 ? null : resumenDeRitmo(r, analizarProductos(r, globales, hoy), hoy).cobertura)
+    for (const r of envios) m.set(r.id, r.quedan === 0 || fines.get(r.id) ? null : resumenDeRitmo(r, analizarProductos(r, globales, hoy), hoy).cobertura)
     return m
-  }, [envios, panel.skus, hoy])
+  }, [envios, panel.skus, hoy, fines])
 
   // D25: si los envíos del panel cambian (estado, llegada, recibidas, alguno que se va o llega), la memoria de las rutas
   // nuevas de este cliente ya no vale. Pasa tras el router.refresh() de cualquier acción, también las de otros paquetes.
@@ -142,6 +151,8 @@ export function SeccionEnvios({
             onElegir={elegir}
             puedeEditar={cliente.puedeEditar}
             onTraer={onTraer}
+            onBuscarEnAmazon={onImportar}
+            fines={fines}
             diasCobertura={diasCobertura}
             hoy={hoy}
             transporteMediano={transporteMediano}
@@ -192,8 +203,8 @@ export function SeccionEnvios({
   )
 }
 
-/** Al abrir Envíos, si no hay ninguno elegido, el más reciente de los enlazados que siga vivo */
-function primeroPorDefecto(envios: RemesaDePanel[]): RemesaDePanel | null {
+/** Al abrir Envíos, si no hay ninguno elegido, el más reciente de los enlazados que siga vivo (ni agotado ni terminado) */
+function primeroPorDefecto(envios: RemesaDePanel[], fines: Map<string, FinDeEnvio | null>): RemesaDePanel | null {
   const enlazados = envios.filter(estaEnlazada).sort((a, b) => b.fechaEnvio.localeCompare(a.fechaEnvio))
-  return enlazados.find((r) => r.quedan > 0) ?? enlazados[0] ?? null
+  return enlazados.find((r) => !fines.get(r.id)) ?? enlazados[0] ?? null
 }

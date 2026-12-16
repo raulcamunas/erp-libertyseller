@@ -17,10 +17,12 @@ import type { EstadoRemesa } from './flujo'
  *   ?cliente=X sin vista            → cliente · envios (como hasta ahora)
  *   ?ia=1                           → cliente del enlace y se abre «Propuesta a medida (IA)» (solo agencia)
  *   ?remesa=R sin vista             → cliente, en «propuestas» o «envios» según el estado de la remesa
- *   ?envio=E                        → plan, con el envío propuesto abierto (solo agencia)
- *   sin nada                        → hoy (agencia) o cliente · resumen (cliente externo: «Mi stock»)
+ *   ?envio=E                        → cliente (el de `?cliente=`, o el panel de todos) con el envío propuesto abierto encima (solo agencia)
+ *   ?vista=hoy | plan | alertas     → cliente: esas tres vistas se QUITARON el 16 dic 2026 (Raúl). La campana, el push y el chat siguen
+ *                                     mandando `?vista=plan&envio=…`: abren el envío propuesto encima, como antes
+ *   sin nada                        → cliente: el panel de todos (agencia) o cliente · resumen (cliente externo: «Mi stock»)
  *
- * El cliente externo no puede pedir hoy, plan, alertas ni la sección reposicion: se le lleva a su vista «cliente».
+ * El cliente externo no puede pedir la sección reposicion: se le lleva a su resumen.
  * Sí conserva un tablero reducido de sus cuentas (D39), pero solo en modo envíos (sin fases).
  *
  * Lo que esta función NO comprueba: que el cliente de la URL exista y esté permitido, ni que tenga catálogo para «base».
@@ -39,7 +41,7 @@ export interface VistaPedida {
 
 type Params = Record<string, string | string[] | undefined>
 
-const VISTAS: readonly VistaRemesas[] = ['hoy', 'plan', 'cliente', 'tablero', 'alertas']
+const VISTAS: readonly VistaRemesas[] = ['cliente', 'tablero']
 const SECCIONES: readonly SeccionCliente[] = ['planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'fba', 'envios', 'lotes', 'propuestas', 'base']
 
 /** Los valores viejos de `?vista=` que eran secciones de un cliente */
@@ -50,8 +52,10 @@ const VISTAS_VIEJAS: Readonly<Record<string, SeccionCliente>> = {
   base: 'base',
 }
 
+/** Las vistas que había hasta el 16 dic 2026: sus enlaces (marcadores, campana, correos) llevan ahora a «cliente» */
+const VISTAS_QUITADAS: readonly string[] = ['hoy', 'plan', 'alertas']
+
 /** Lo que el cliente externo no puede abrir */
-const VISTAS_SOLO_AGENCIA: readonly VistaRemesas[] = ['hoy', 'plan', 'alertas']
 const SECCIONES_SOLO_AGENCIA: readonly SeccionCliente[] = ['planificador', 'reposicion', 'fba']
 
 /** El primer valor de un parámetro, recortado; vacío = no está */
@@ -108,9 +112,12 @@ export function vistaDesdeUrl(
     abrirIa,
   })
 
-  // 1. Un envío propuesto (la campana, el chat, el push): el plan con su panel abierto. Solo agencia.
+  /** La pantalla de entrada de cada uno: la agencia, el planificador del cliente (o, sin cliente, el panel de todos); el de fuera, su resumen */
+  const entrada: SeccionCliente = esCliente ? 'resumen' : 'planificador'
+
+  // 1. Un envío propuesto (la campana, el chat, el push): su panel abierto encima del cliente. Solo agencia.
   if (envioId && !esCliente) {
-    return { vista: 'plan', ...(clienteId ? { clienteId } : {}), envioId, abrirIa: false }
+    return { ...aCliente(entrada), envioId }
   }
 
   // 2. «Propuesta a medida (IA)» desde una alerta: la pantalla del cliente con el diálogo abierto. El cliente externo no la ve.
@@ -127,22 +134,21 @@ export function vistaDesdeUrl(
     return esCliente ? { vista: 'tablero', ...base, abrirIa: false } : { vista: 'tablero', ...base, abrirIa: false, modo: 'fases' }
   }
 
-  // 4. Las vistas de ahora
+  // 4. Las vistas que ya no existen (Hoy, Plan, Alertas)
+  if (vistaTxt && VISTAS_QUITADAS.includes(vistaTxt)) return aCliente(entrada)
+
+  // 5. Las vistas de ahora
   if (esVista(vistaTxt)) {
-    if (esCliente && VISTAS_SOLO_AGENCIA.includes(vistaTxt)) return aCliente('resumen')
     // La agencia entra a un cliente por su Planificador; el cliente externo, por su resumen
-    if (vistaTxt === 'cliente') return aCliente(remesaId ? seccionDeRemesa(estadoRemesa) : esCliente ? 'resumen' : 'planificador')
-    if (vistaTxt === 'tablero') {
-      return !esCliente && modoTxt === 'fases' ? { vista: 'tablero', ...base, abrirIa: false, modo: 'fases' } : { vista: 'tablero', ...base, abrirIa: false }
-    }
-    return { vista: vistaTxt, ...base, abrirIa: false }
+    if (vistaTxt === 'cliente') return aCliente(remesaId ? seccionDeRemesa(estadoRemesa) : entrada)
+    return !esCliente && modoTxt === 'fases' ? { vista: 'tablero', ...base, abrirIa: false, modo: 'fases' } : { vista: 'tablero', ...base, abrirIa: false }
   }
 
-  // 5. Sin vista (o una que no existe): lo que pida el resto de la URL
+  // 6. Sin vista (o una que no existe): lo que pida el resto de la URL
   if (remesaId) return aCliente(seccionDeRemesa(estadoRemesa))
   if (clienteId) return aCliente('envios')
   if (esSeccion(seccionTxt)) return aCliente('resumen')
 
-  // 6. Sin nada: la pantalla de entrada de cada uno
-  return esCliente ? aCliente('resumen') : { vista: 'hoy', abrirIa: false }
+  // 7. Sin nada: la pantalla de entrada de cada uno
+  return aCliente(entrada)
 }

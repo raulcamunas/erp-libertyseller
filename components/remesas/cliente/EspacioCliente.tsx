@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
-  BarChart3, Boxes, ClipboardList, Database, GanttChartSquare, LayoutDashboard, Loader2, Package, Info, PackagePlus, Plus, RefreshCcw, Sparkles, Target, Truck,
+  BarChart3, Boxes, ClipboardList, Database, GanttChartSquare, LayoutDashboard, Loader2, Package, Info, Plus, RefreshCcw, Sparkles, Target, Truck,
 } from 'lucide-react'
 import { Boton, EstadoVacio, Pestanas, type Opcion } from '@/components/ui-ls'
 import type { PanelRemesas, RemesaDePanel } from '@/lib/fba/datos'
@@ -194,22 +194,8 @@ export function EspacioCliente({
 
   const accionesCliente = (
     <>
-      {puedeEditar && (
-        <Boton
-          variante="secundario"
-          tamano="sm"
-          icono={PackagePlus}
-          onClick={() => callbacks.onImportarPedidos(cliente.id)}
-          title="Los envíos que Amazon tiene en la cuenta de este cliente y el ERP todavía no: se marcan y se importan de golpe"
-        >
-          Importar pedidos
-          {nuevos > 0 && (
-            <span className="ml-1 rounded-full px-[6px] text-[10.5px] font-semibold tabular-nums" style={{ background: 'color-mix(in srgb, var(--ls-e-ambar) 18%, transparent)', color: 'var(--ls-e-ambar)' }}>
-              {nuevos}
-            </span>
-          )}
-        </Boton>
-      )}
+      {/* «Importar pedidos» ya no está aquí (16 dic 2026): los envíos entran solos cada media hora (lib/fba/importar-solo.ts). Lo que no entra
+          solo se ve en el aviso de Envíos, y el diálogo sigue en «Buscar envíos en Amazon», al pie de la lista */}
       {puedeEditar && seccion !== 'propuestas' && (
         <Boton variante={conIa ? 'secundario' : 'primario'} tamano="sm" icono={Plus} onClick={onNuevaPropuesta} title="Eliges tú qué mandar, producto a producto">
           Nueva propuesta

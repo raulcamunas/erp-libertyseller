@@ -1,11 +1,12 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
-import { AlertTriangle, CircleHelp, Link2, Package, PackageX, Plus, Search, Sparkles } from 'lucide-react'
+import { AlertTriangle, Archive, CircleHelp, Link2, Package, PackageX, Plus, Search, Sparkles } from 'lucide-react'
 import { EstadoVacio, Insignia, Segmentado, TACTIL } from '@/components/ui-ls'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { serieDeRemesa } from '@/lib/fba/analisis'
 import type { RemesaDePanel } from '@/lib/fba/datos'
+import type { FinDeEnvio } from '@/lib/fba/fin-de-envio'
 import { estaEnlazada } from '@/lib/fba/vista'
 import { cx, Medidor } from '../comun/ui'
 import { useTecladoDeLista } from '../comun/useTeclado'
@@ -18,8 +19,12 @@ import { cuentasDeEnvio, esDelPlan, esDudoso, faltantesAlCerrar } from './reglas
  * LA LISTA DE ENVÍOS: SOLO LOS REALES.
  *
  * Aquí no hay borradores ni nada a medias: cada tarjeta es un envío que existe en Amazon. Por defecto salen los VIVOS
- * —los que aún tienen unidades en el almacén— y enlazados; los agotados y los que no tienen número de envío están
+ * —los que aún tienen unidades que vender— y enlazados; los TERMINADOS y los que no tienen número de envío están
  * detrás de su propio filtro, para que no estorben pero tampoco se pierdan.
+ *
+ * TERMINADOS (16 dic 2026, antes «Agotados»): los agotados y los que solo tienen unas pocas colgando que ya no son un envío que seguir —solo
+ * inservibles, de referencias que Amazon ya no tiene o restos parados más de 60 días—. Raúl: «se quedan en el limbo». La regla es
+ * lib/fba/fin-de-envio.ts; la calcula SeccionEnvios y llega en `fines`. La tarjeta dice por qué (en vez de «quedan» a secas).
  *
  * Se conserva todo lo de antes (buscador por nombre, nº FBA o SKU; filtros con su cuenta; «Sin enlazar»; la chispa de
  * 14 días; ↑↓ con el teclado) con el kit. Novedades (remesas-pro): «vendido» es solo VENTAS (sin retiradas ni mermas),
@@ -29,7 +34,9 @@ import { cuentasDeEnvio, esDelPlan, esDudoso, faltantesAlCerrar } from './reglas
  * pegajosa que pone quien la monta (SeccionEnvios).
  *
  * API (la de siempre, más opcionales)
- *   <ListaEnvios envios seleccionada onElegir puedeEditar onTraer diasCobertura hoy transporteMediano? className? />
+ *   <ListaEnvios envios seleccionada onElegir puedeEditar onTraer onBuscarEnAmazon? fines? diasCobertura hoy transporteMediano? className? />
+ *   `onBuscarEnAmazon`: el enlace discreto del pie, «Buscar envíos en Amazon», que abre «Importar pedidos» (los envíos entran solos cada
+ *   media hora: queda para el historial y los que no llevan fecha).
  *   <TarjetaEnvioVista datos activa? cobertura chispa onClick />   (la usa también el tablero de todos los clientes)
  */
 
@@ -41,6 +48,8 @@ export function ListaEnvios({
   onElegir,
   puedeEditar,
   onTraer,
+  onBuscarEnAmazon,
+  fines,
   diasCobertura,
   hoy,
   transporteMediano = null,
@@ -51,6 +60,9 @@ export function ListaEnvios({
   onElegir: (id: string) => void
   puedeEditar: boolean
   onTraer: () => void
+  onBuscarEnAmazon?: () => void
+  /** Por remesa: terminado aunque le queden unas pocas (fin-de-envio.ts). Sin él, terminado = agotado */
+  fines?: Map<string, FinDeEnvio | null>
   /** Días de cobertura por remesa, para señalar los que se agotan pronto */
   diasCobertura: Map<string, number | null>
   hoy: string
@@ -63,14 +75,15 @@ export function ListaEnvios({
   const [filtro, setFiltro] = useState<Filtro>(() => (envios.length > 0 && !envios.some(estaEnlazada) ? 'sin_enlazar' : 'vivos'))
   const [busca, setBusca] = useState('')
 
+  const terminado = useMemo(() => (r: RemesaDePanel) => r.quedan === 0 || !!fines?.get(r.id), [fines])
   const cuentas = useMemo(
     () => ({
-      vivos: envios.filter((r) => estaEnlazada(r) && r.quedan > 0).length,
-      cerrados: envios.filter((r) => estaEnlazada(r) && r.quedan === 0).length,
+      vivos: envios.filter((r) => estaEnlazada(r) && !terminado(r)).length,
+      cerrados: envios.filter((r) => estaEnlazada(r) && terminado(r)).length,
       todos: envios.filter(estaEnlazada).length,
       sin_enlazar: envios.filter((r) => !estaEnlazada(r)).length,
     }),
-    [envios]
+    [envios, terminado]
   )
 
   const visibles = useMemo(() => {
@@ -79,7 +92,7 @@ export function ListaEnvios({
       .filter((r) => {
         if (filtro === 'sin_enlazar') return !estaEnlazada(r)
         if (!estaEnlazada(r)) return false
-        return filtro === 'vivos' ? r.quedan > 0 : filtro === 'cerrados' ? r.quedan === 0 : true
+        return filtro === 'vivos' ? !terminado(r) : filtro === 'cerrados' ? terminado(r) : true
       })
       .filter(
         (r) =>
@@ -90,7 +103,7 @@ export function ListaEnvios({
       )
       .slice()
       .sort((a, b) => b.fechaEnvio.localeCompare(a.fechaEnvio))
-  }, [envios, filtro, busca])
+  }, [envios, filtro, busca, terminado])
 
   const raiz = useRef<HTMLElement>(null)
   useTecladoDeLista(raiz, visibles.map((r) => r.id), seleccionada, onElegir)
@@ -128,7 +141,7 @@ export function ListaEnvios({
             onCambio={setFiltro}
             opciones={[
               { id: 'vivos', texto: 'Vivos', cuenta: cuentas.vivos },
-              { id: 'cerrados', texto: 'Agotados', cuenta: cuentas.cerrados },
+              { id: 'cerrados', texto: 'Terminados', cuenta: cuentas.cerrados },
               { id: 'todos', texto: 'Todos', cuenta: cuentas.todos },
             ]}
           />
@@ -188,9 +201,20 @@ export function ListaEnvios({
             cobertura={diasCobertura.get(r.id) ?? null}
             chispa={chispas.get(r.id) ?? []}
             dudoso={esDudoso(r, hoy, transporteMediano)}
+            fin={fines?.get(r.id) ?? null}
             onClick={() => onElegir(r.id)}
           />
         ))}
+        {puedeEditar && onBuscarEnAmazon && (
+          <button
+            type="button"
+            onClick={onBuscarEnAmazon}
+            title="Los envíos nuevos entran solos cada media hora. Aquí se traen los antiguos y los que no llevan fecha en el nombre"
+            className={cx('mt-1 self-center rounded-full px-3 py-1 text-[11.5px] text-[var(--ls-t4)] underline-offset-2 hover:text-[var(--ls-t2)] hover:underline', TACTIL)}
+          >
+            Buscar envíos en Amazon
+          </button>
+        )}
       </div>
     </aside>
   )
@@ -202,6 +226,7 @@ function TarjetaEnvio({
   cobertura,
   chispa,
   dudoso,
+  fin,
   indice,
   onClick,
 }: {
@@ -210,6 +235,7 @@ function TarjetaEnvio({
   cobertura: number | null
   chispa: number[]
   dudoso: boolean
+  fin: FinDeEnvio | null
   indice: number
   onClick: () => void
 }) {
@@ -231,6 +257,7 @@ function TarjetaEnvio({
         delPlan: esDelPlan(remesa),
         dudoso,
         faltanAlCerrar: faltantesAlCerrar(remesa),
+        fin: fin && fin.motivo !== 'agotado' ? fin.texto : null,
       }}
       activa={activa}
       cobertura={cobertura}
@@ -262,6 +289,8 @@ export interface DatosDeTarjeta {
   dudoso?: boolean
   /** Amazon lo cerró con faltantes (D18): cuántas no llegaron */
   faltanAlCerrar?: number | null
+  /** Terminado aunque le queden unas pocas: por qué («Solo queda 1 inservible»). Se pinta como agotado (fin-de-envio.ts) */
+  fin?: string | null
 }
 
 export function TarjetaEnvioVista({
@@ -282,7 +311,7 @@ export function TarjetaEnvioVista({
 }) {
   const retiradas = Math.max(0, datos.retiradasYMermas ?? 0)
   const base = Math.max(1, datos.quedan + datos.vendidas + retiradas)
-  const agotado = datos.quedan === 0
+  const agotado = datos.quedan === 0 || !!datos.fin
   const faltan = datos.noLlegaron
   const seAgota = cobertura !== null && cobertura < 7 && !agotado
   const pctVendido = Math.round((datos.vendidas / base) * 100)
@@ -338,8 +367,13 @@ export function TarjetaEnvioVista({
         </span>
       </div>
 
-      {(datos.delPlan || datos.dudoso || (datos.faltanAlCerrar ?? 0) > 0 || (faltan > 0 && !datos.faltanAlCerrar) || seAgota) && (
+      {(datos.fin || datos.delPlan || datos.dudoso || (datos.faltanAlCerrar ?? 0) > 0 || (faltan > 0 && !datos.faltanAlCerrar) || seAgota) && (
         <div className="mt-[10px] flex flex-wrap items-center gap-[6px]">
+          {datos.fin && (
+            <Insignia tono="gris" icono={Archive} tamano="sm" title="Terminado: lo que queda ya no se va a vender desde este envío. Sigue contando en el stock y en Almacén">
+              Terminado · {datos.fin}
+            </Insignia>
+          )}
           {datos.delPlan && (
             <Insignia tono="azul" icono={Sparkles} tamano="sm" title="Nació de un envío propuesto por el planificador">
               Del plan

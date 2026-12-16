@@ -9,6 +9,7 @@ import { urlProducto } from '@/lib/cumplimiento/enlaces'
 import { marketplaceById } from '@/lib/types/amazon'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { ivaDeLaCuenta, ivaDeLinea, totalizar, variacion, type FilaPanel, type Iva, type Periodo, type Totales } from '@/lib/ventas/panel'
+import { bsrDeFila } from '@/lib/ventas/bsr'
 import type { BsrDelProducto, InventarioDelProducto, LineaDelPanel, PedidoDelPanel } from '@/lib/ventas/panel-servidor'
 import { PanelLateral } from '@/components/ui-ls'
 import { rutaVentas } from './api'
@@ -411,7 +412,8 @@ export function TablaProductos({ filas, ivaPct, costes, titulos, buscar, agrupar
         // Inventario: el de sus SKU (el almacén es uno para todos los países)
         const conStock = listaSkus.filter((x) => extras?.stock?.[x] != null)
         const stock = agrupar === 'mercado' || conStock.length === 0 ? null : conStock.reduce((suma, x) => suma + (extras?.stock?.[x] ?? 0), 0)
-        const bsr = agrupar === 'mercado' ? null : (extras?.bsr?.[sku] ?? null)
+        // El de la categoría principal y del país de la fila (lib/ventas/bsr.ts)
+        const bsr = agrupar === 'mercado' ? null : bsrDeFila(extras?.bsr, mkt, sku)
         let sesiones: number | null | undefined = undefined
         if (extras?.sesiones !== undefined && agrupar !== 'mercado') {
           if (!extras.sesiones || !asin) sesiones = null
@@ -535,7 +537,7 @@ export function TablaProductos({ filas, ivaPct, costes, titulos, buscar, agrupar
                 <td className="px-2 text-right tabular-nums text-[var(--ls-t2)]">{pct(p.t.margen, 0)}</td>
                 <td className="whitespace-nowrap px-2 text-right tabular-nums text-[var(--ls-t2)]" title={p.coste == null ? 'Sin coste puesto' : undefined}>{p.t.roi == null ? <span className="text-[var(--ls-t4)]">sin coste</span> : pct(p.t.roi, 0)}</td>
                 {conBsr && (
-                  <td className="whitespace-nowrap px-2 text-right tabular-nums" style={{ color: sube ? VERDE : baja ? ROJO : 'var(--ls-t3)' }} title={p.bsr?.antes != null ? `Hace unos días: ${entero(p.bsr.antes)}` : undefined}>
+                  <td className="whitespace-nowrap px-2 text-right tabular-nums" style={{ color: sube ? VERDE : baja ? ROJO : 'var(--ls-t3)' }} title={p.bsr ? [p.bsr.categoria ? `En ${p.bsr.categoria}` : 'Categoría principal', p.bsr.antes != null ? `Ayer: ${entero(p.bsr.antes)}${p.bsr.antes !== p.bsr.rank ? ` (${p.bsr.rank < p.bsr.antes ? 'mejora' : 'empeora'} un ${Math.round((Math.abs(p.bsr.rank - p.bsr.antes) / p.bsr.antes) * 100)} %)` : ''}` : null].filter(Boolean).join(' · ') : undefined}>
                     {p.bsr ? (
                       <span className="inline-flex items-center gap-1">
                         {sube && <TrendingUp className="h-[12px] w-[12px]" />}

@@ -47,7 +47,7 @@ import {
   type Columna,
 } from '@/components/ui-ls'
 import { cn } from '@/lib/utils'
-import { acosDe, ENLACE_ALERTAS_FBA, enlaceDe, enlaceRemesas, sumaPpc, type CuentaEnLista } from './tipos'
+import { acosDe, enlaceDe, enlaceRemesas, sumaPpc, type CuentaEnLista } from './tipos'
 import { bandera, diaCorto, dinero, entero, paisDeMarketplace, porcentaje } from './formato'
 import { Nota } from './piezas'
 
@@ -597,7 +597,6 @@ export function PestanaRemesas({ c }: { c: CuentaEnLista }) {
         </IrA>
         <IrA href={enlaceRemesas(c, 'propuestas')}>Propuestas</IrA>
         <IrA href={enlaceRemesas(c, 'inventario')}>Inventario</IrA>
-        <IrA href={ENLACE_ALERTAS_FBA}>Alertas FBA</IrA>
       </Atajos>
       {r.error && <Nota tono="rojo">{r.error}</Nota>}
       {r.faltaAlertas && <Nota tono="ambar">Falta lanzar la migración 267 (alertas FBA): sin ella no hay avisos de rotura de stock ni de envíos atascados.</Nota>}
@@ -670,10 +669,8 @@ export function PestanaRemesas({ c }: { c: CuentaEnLista }) {
                   </li>
                 ))}
                 {totalAlertas > alertas.length && (
-                  <li className="px-4 py-3">
-                    <Link href={ENLACE_ALERTAS_FBA} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--ls-t1)] hover:underline">
-                      Ver las {entero(totalAlertas)} en Alertas FBA <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-                    </Link>
+                  <li className="px-4 py-3 text-[12px] text-[var(--ls-t3)]">
+                    Y {entero(totalAlertas - alertas.length)} más
                   </li>
                 )}
               </ul>

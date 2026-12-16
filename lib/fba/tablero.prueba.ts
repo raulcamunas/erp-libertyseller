@@ -17,6 +17,8 @@ console.log('\n=== tarjetas ===')
   ok('primero las que se agotan antes, luego por fecha', r.map((x) => x.id).join() === 'c,b,a,d', r.map((x) => x.id).join())
   ok('una agotada con cobertura baja no cuenta como urgente', ordenarTarjetas([t('x', { quedan: 0, cobertura: 1, fechaEnvio: '2026-01-01' }), t('y', { fechaEnvio: '2026-02-01' })])[0].id === 'y')
   ok('vivo = le queda mercancía', estaVivo(t('v')) && !estaVivo(t('w', { quedan: 0 })))
+  ok('con unas pocas colgando pero terminado: no está vivo', !estaVivo(t('z', { quedan: 1, fin: 'Solo queda 1 inservible' })))
+  ok('un terminado con cobertura baja no cuenta como urgente', ordenarTarjetas([t('x', { quedan: 1, fin: 'Restos', cobertura: 1, fechaEnvio: '2026-01-01' }), t('y', { fechaEnvio: '2026-02-01' })])[0].id === 'y')
 }
 
 console.log('\n=== columnas ===')

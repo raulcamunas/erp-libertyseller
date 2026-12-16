@@ -3,7 +3,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { marketplaceById, marketplaceLabel, mercadosDeConexion } from '@/lib/types/amazon'
 import { ESTADOS_ENVIO_ANULADO, estadoDeEnvios, listarEnviosDeCuenta } from './inbound'
 import { lineasConNombre, crearRemesaDeEnvio } from './importar-envio'
-import { ordenarNuevos, soloNuevos, type EnvioNuevo } from './envios-nuevos'
+import { corteDeImportacion, destinoDeEnvio, ordenarNuevos, propuestaParecida, soloNuevos, type EnvioNuevo } from './envios-nuevos'
+import { FASES_PROPUESTA } from './vista'
 import { diaDeCreacionDeEnvio } from './mercados'
 
 /**
@@ -21,7 +22,10 @@ const DIAS_HACIA_ATRAS = 365
 export interface ResultadoNuevos {
   clienteId: string
   comprobadoAt: string
+  /** Cada uno con su `destino` (solo · historial · a_mano), según `corte` */
   nuevos: EnvioNuevo[]
+  /** Desde qué día se importan solos los de este cliente (corteDeImportacion) */
+  corte: string
   /** Lo que ha fallado al preguntar (un mercado caído, un token que ya no sirve…). Aun así `nuevos` trae lo que sí se ha podido leer */
   error: string | null
   /** El cliente no tiene la cuenta de Amazon conectada: no hay nada que preguntar */
@@ -47,10 +51,11 @@ async function preguntar(clienteId: string): Promise<ResultadoNuevos> {
     .limit(1)
     .maybeSingle()
   const c = conexion as { id: string; marketplace_ids: string[] | null; marketplaces_activos: string[] | null } | null
-  if (!c) return { clienteId, comprobadoAt: ahora, nuevos: [], error: null, sinConexion: true }
+  const corte = await corteDeCliente(service, clienteId)
+  if (!c) return { clienteId, comprobadoAt: ahora, nuevos: [], corte, error: null, sinConexion: true }
 
   const resuelta = await connectionCredentials(c.id)
-  if (!resuelta) return { clienteId, comprobadoAt: ahora, nuevos: [], error: 'La conexión de Amazon de este cliente ya no sirve: hay que volver a autorizarla.', sinConexion: false }
+  if (!resuelta) return { clienteId, comprobadoAt: ahora, nuevos: [], corte, error: 'La conexión de Amazon de este cliente ya no sirve: hay que volver a autorizarla.', sinConexion: false }
 
   const importados = await referenciasYaEnElErp(service, clienteId)
 
@@ -62,7 +67,8 @@ async function preguntar(clienteId: string): Promise<ResultadoNuevos> {
       const enAmazon = await listarEnviosDeCuenta(resuelta.credentials, mercado, DIAS_HACIA_ATRAS)
       const region = marketplaceById(mercado)?.region ?? null
       for (const e of soloNuevos(enAmazon, importados)) {
-        encontrados.push({ shipmentId: e.shipmentId.toUpperCase(), nombre: e.nombre, estado: e.estado, centro: e.centro, mercadoId: mercado, mercadoNombre: marketplaceLabel(mercado), diaCreacion: diaDeCreacionDeEnvio(e.nombre, region) })
+        const diaCreacion = diaDeCreacionDeEnvio(e.nombre, region)
+        encontrados.push({ shipmentId: e.shipmentId.toUpperCase(), nombre: e.nombre, estado: e.estado, centro: e.centro, mercadoId: mercado, mercadoNombre: marketplaceLabel(mercado), diaCreacion, destino: destinoDeEnvio({ diaCreacion }, corte) })
       }
     } catch (e) {
       fallos.push(`${marketplaceLabel(mercado)}: ${e instanceof Error ? e.message.slice(0, 120) : 'no se ha podido consultar'}`)
@@ -70,7 +76,34 @@ async function preguntar(clienteId: string): Promise<ResultadoNuevos> {
   }
   // Un envío no se repite entre mercados (un mismo número solo existe en uno)
   const unicos = [...new Map(encontrados.map((e) => [e.shipmentId, e])).values()]
-  return { clienteId, comprobadoAt: ahora, nuevos: ordenarNuevos(unicos), error: fallos.length > 0 ? fallos.join(' · ') : null, sinConexion: false }
+  return { clienteId, comprobadoAt: ahora, nuevos: ordenarNuevos(unicos), corte, error: fallos.length > 0 ? fallos.join(' · ') : null, sinConexion: false }
+}
+
+/** Desde qué día se importan solos los envíos de un cliente: su remesa ya enviada más antigua (ver corteDeImportacion) */
+async function corteDeCliente(service: ReturnType<typeof createServiceClient>, clienteId: string): Promise<string> {
+  const { data } = await service
+    .from('fba_remesas')
+    .select('fecha_envio')
+    .eq('client_id', clienteId)
+    .in('estado', ['enviada', 'cerrada'])
+    .order('fecha_envio', { ascending: true })
+    .limit(1)
+  return corteDeImportacion((data?.[0] as { fecha_envio: string | null } | undefined)?.fecha_envio ?? null)
+}
+
+/** Las propuestas abiertas de un cliente con sus referencias: un envío que se les parece no se importa solo (propuestaParecida) */
+export async function propuestasAbiertas(service: ReturnType<typeof createServiceClient>, clienteId: string): Promise<Array<{ nombre: string; skus: Set<string> }>> {
+  const { data: remesas } = await service.from('fba_remesas').select('id, nombre').eq('client_id', clienteId).in('estado', [...FASES_PROPUESTA])
+  const filas = (remesas ?? []) as Array<{ id: string; nombre: string | null }>
+  if (filas.length === 0) return []
+  const { data: lineas } = await service.from('fba_remesa_lineas').select('remesa_id, sku').in('remesa_id', filas.map((r) => r.id))
+  const porRemesa = new Map<string, Set<string>>()
+  for (const l of (lineas ?? []) as Array<{ remesa_id: string; sku: string }>) {
+    const set = porRemesa.get(l.remesa_id) ?? new Set<string>()
+    set.add(l.sku)
+    porRemesa.set(l.remesa_id, set)
+  }
+  return filas.map((r) => ({ nombre: (r.nombre ?? '').trim() || 'sin nombre', skus: porRemesa.get(r.id) ?? new Set<string>() })).filter((p) => p.skus.size > 0)
 }
 
 export async function enviosNuevosDeCliente(clienteId: string, opciones: { refrescar?: boolean } = {}): Promise<ResultadoNuevos> {
@@ -96,7 +129,7 @@ export async function enviosNuevosDeClientes(ids: readonly string[], paralelo = 
   async function trabajador() {
     while (siguiente < ids.length) {
       const i = siguiente++
-      salida[i] = await enviosNuevosDeCliente(ids[i]).catch((e) => ({ clienteId: ids[i], comprobadoAt: new Date().toISOString(), nuevos: [], error: e instanceof Error ? e.message.slice(0, 160) : 'No se ha podido consultar', sinConexion: false }))
+      salida[i] = await enviosNuevosDeCliente(ids[i]).catch((e) => ({ clienteId: ids[i], comprobadoAt: new Date().toISOString(), nuevos: [], corte: corteDeImportacion(null), error: e instanceof Error ? e.message.slice(0, 160) : 'No se ha podido consultar', sinConexion: false }))
     }
   }
   await Promise.all(Array.from({ length: Math.min(paralelo, ids.length) }, trabajador))
@@ -105,14 +138,25 @@ export async function enviosNuevosDeClientes(ids: readonly string[], paralelo = 
 
 export interface ResultadoImportacion {
   importados: Array<{ shipmentId: string; id: string; referencias: number; fecha: string }>
-  fallidos: Array<{ shipmentId: string; error: string }>
+  /** `parecida`: no se ha importado porque se parece a una propuesta abierta (solo con `propuestas`) */
+  fallidos: Array<{ shipmentId: string; error: string; parecida?: true }>
 }
+
+class SeParece extends Error {}
 
 /**
  * Importa los envíos elegidos de un cliente, uno a uno. La fecha de envío es el día que lleva el nombre del envío en Amazon («FBA STA (06/10/2026 10:17)») y, si no lo lleva, hoy.
  * Cada envío se vuelve a comprobar contra Amazon y contra el ERP (que no se haya importado entretanto): lo que llega del navegador no se da por bueno.
  */
-export async function importarEnvios(opciones: { clienteId: string; userId: string; envios: Array<{ shipmentId: string; mercadoId: string }>; hoy: string }): Promise<ResultadoImportacion> {
+export async function importarEnvios(opciones: {
+  clienteId: string
+  /** null = la importación automática */
+  userId: string | null
+  envios: Array<{ shipmentId: string; mercadoId: string }>
+  hoy: string
+  /** Solo la importación automática: el envío que se parezca a una de estas propuestas no se importa (se deja para enlazarlo a mano) */
+  propuestas?: ReadonlyArray<{ nombre: string; skus: ReadonlySet<string> }>
+}): Promise<ResultadoImportacion> {
   const service = createServiceClient()
   const salida: ResultadoImportacion = { importados: [], fallidos: [] }
   const { data: conexion } = await service.from('amazon_connections').select('id, marketplace_ids, marketplaces_activos').eq('client_id', opciones.clienteId).eq('is_active', true).limit(1).maybeSingle()
@@ -133,11 +177,13 @@ export async function importarEnvios(opciones: { clienteId: string; userId: stri
       if (ESTADOS_ENVIO_ANULADO.includes(info.estado)) throw new Error(`Está cancelado en Amazon (${info.estado})`)
       const { crudas, lineas } = await lineasConNombre(service, resuelta.credentials, c.id, e.mercadoId, e.shipmentId)
       if (crudas === 0 || lineas.length === 0) throw new Error('Amazon no devuelve ninguna referencia con unidades')
+      const parecida = opciones.propuestas?.length ? propuestaParecida(lineas.map((l) => l.sku), opciones.propuestas) : null
+      if (parecida) throw new SeParece(`Se parece a la propuesta «${parecida}»: si es ella, enlázala desde Propuestas en vez de importarla`)
       const fecha = diaDeCreacionDeEnvio(info.nombre, marketplaceById(e.mercadoId)?.region ?? null) ?? opciones.hoy
       const id = await crearRemesaDeEnvio(service, { clienteId: opciones.clienteId, connectionId: c.id, mercado: e.mercadoId, shipmentId: e.shipmentId, nombre: info.nombre, fecha, estadoAmazon: info.estado, lineas, userId: opciones.userId })
       salida.importados.push({ shipmentId: e.shipmentId, id, referencias: lineas.length, fecha })
     } catch (err) {
-      salida.fallidos.push({ shipmentId: e.shipmentId, error: err instanceof Error ? err.message.slice(0, 160) : 'No se ha podido importar' })
+      salida.fallidos.push({ shipmentId: e.shipmentId, error: err instanceof Error ? err.message.slice(0, 200) : 'No se ha podido importar', ...(err instanceof SeParece ? { parecida: true as const } : {}) })
     }
   }
   if (salida.importados.length > 0) olvidarNuevos(opciones.clienteId)

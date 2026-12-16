@@ -53,7 +53,8 @@ export interface AltaDeEnvio {
   /** El estado que dice Amazon (CLOSED → la remesa nace cerrada) */
   estadoAmazon: string
   lineas: LineaTraida[]
-  userId: string
+  /** Quién la trae. null = la importación automática (cron `fba-importar`) */
+  userId: string | null
 }
 
 /** Crea la remesa y sus líneas, ya enlazada al envío, y anota su seguimiento. Devuelve el id. Si las líneas fallan, no deja la cabecera huérfana */

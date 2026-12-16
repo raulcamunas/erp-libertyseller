@@ -6,6 +6,7 @@
  */
 
 import { createServiceClient } from '@/lib/supabase/service'
+import { bsrDeFilas, type BsrDelProducto, type FilaBsr } from './bsr'
 import { marketplaceById } from '@/lib/types/amazon'
 import { costePickPack, normalizarAjustes, type AjustesCuenta } from './ajustes'
 import { costeDelDia, costesFifo, historialPorSku, moverTarifasMensuales, rangoDeMensuales } from './ajustes-filas'
@@ -658,11 +659,8 @@ export interface ProductoDelCatalogo {
 }
 
 /** El título y el ASIN de cada SKU (del catálogo que ya lee el ERP), el catálogo entero (para «Productos») y los costes puestos */
-export interface BsrDelProducto {
-  rank: number
-  /** El de hace unos días (para la flecha), si lo hay */
-  antes: number | null
-}
+// El BSR es el de la categoría PRINCIPAL, por país, frente a la lectura anterior: lib/ventas/bsr.ts (16 dic 2026)
+export type { BsrDelProducto } from './bsr'
 
 /** El desglose del inventario FBA de un SKU (como el desplegable de Sellerboard) y su ritmo de venta de los últimos 30 días */
 export interface InventarioDelProducto {
@@ -732,26 +730,17 @@ async function leerProductosDelPanel(connectionId: string): Promise<{ titulos: R
   return { titulos, costes, catalogo: [...porSku.values()], stock, bsr, inventario }
 }
 
-/** El BSR de categoría más reciente de cada SKU (últimos 10 días) y el de unos días antes, para la tendencia. Si falla, sin BSR */
+/**
+ * El BSR de cada SKU: el de la categoría PRINCIPAL (`tipo = 'grupo'`, el que enseña Sellerboard), por país, y la lectura anterior para la flecha.
+ * Antes se leía la subcategoría (`tipo = 'categoria'`) y salía 41 donde Sellerboard dice 2.602. Ver lib/ventas/bsr.ts. Si falla, sin BSR.
+ * 3 días cubren todo lo que se guarda (la limpieza deja 2). TODAS las filas: con `.limit(5000)` Supabase daba 1.000.
+ */
 async function bsrDelPanel(connectionId: string): Promise<Record<string, BsrDelProducto>> {
-  // 4 días bastan para el último y el de «antes» (más de 2 días de diferencia). TODAS las filas: con `.limit(5000)` Supabase daba 1.000, solo
-  // ~1.000 SKU tenían BSR y ninguno tendencia en las cuentas grandes
-  const desde = new Date(Date.now() - 4 * 86_400_000).toISOString()
-  const data = await todasLasPaginas<{ sku: string; fecha: string; rank: number }>((d) =>
-    createServiceClient().from('amazon_snapshots_bsr').select('sku, fecha, rank').eq('connection_id', connectionId).eq('tipo', 'categoria').gte('fecha', desde).order('fecha', { ascending: false }).order('sku').order('rank').range(d, d + 999),
+  const desde = new Date(Date.now() - 3 * 86_400_000).toISOString()
+  const data = await todasLasPaginas<FilaBsr>((d) =>
+    createServiceClient().from('amazon_snapshots_bsr').select('sku, marketplace_id, fecha, rank, categoria').eq('connection_id', connectionId).eq('tipo', 'grupo').gte('fecha', desde).order('fecha', { ascending: false }).order('sku').order('marketplace_id').order('rank').range(d, d + 999),
   ).catch(() => null)
-  if (!data) return {}
-  const salida: Record<string, BsrDelProducto> = {}
-  const primera: Record<string, string> = {}
-  for (const f of data) {
-    const b = salida[f.sku]
-    if (!b) {
-      salida[f.sku] = { rank: f.rank, antes: null }
-      primera[f.sku] = f.fecha
-    } else if (Date.parse(primera[f.sku]) - Date.parse(f.fecha) > 2 * 86_400_000) b.antes = f.rank // la más antigua que quede (va de nueva a vieja)
-    else if (b.rank > f.rank && f.fecha.slice(0, 10) === primera[f.sku].slice(0, 10)) b.rank = f.rank // el mismo día, la mejor categoría
-  }
-  return salida
+  return data ? bsrDeFilas(data) : {}
 }
 
 /** Las sesiones por ASIN y país del periodo (del informe de tráfico, si el cliente lo tiene) */

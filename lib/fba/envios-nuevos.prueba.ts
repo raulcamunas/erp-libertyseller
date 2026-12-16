@@ -1,4 +1,4 @@
-import { ordenarNuevos, soloNuevos } from './envios-nuevos'
+import { corteDeImportacion, cuentanEnElAviso, destinoDeEnvio, IMPORTAR_SOLO_DESDE, ordenarNuevos, propuestaParecida, soloNuevos } from './envios-nuevos'
 
 let fallos = 0
 let comprobaciones = 0
@@ -32,6 +32,24 @@ console.log('\n=== ordenarNuevos ===')
     { shipmentId: 'FBA15C', diaCreacion: null },
   ])
   ok('el del día más reciente primero y el sin día, al final', r.map((x) => x.shipmentId).join() === 'FBA15B,FBA15A,FBA15C', r.map((x) => x.shipmentId).join())
+}
+
+console.log('\n=== importación automática ===')
+{
+  ok('con remesas: desde la más antigua', corteDeImportacion('2025-11-03') === '2025-11-03')
+  ok('sin remesas: desde que se encendió', corteDeImportacion(null) === IMPORTAR_SOLO_DESDE && corteDeImportacion('') === IMPORTAR_SOLO_DESDE)
+  ok('una fecha rara no cuela', corteDeImportacion('ayer') === IMPORTAR_SOLO_DESDE)
+  ok('con hora, se queda con el día', corteDeImportacion('2026-03-01T10:00:00Z') === '2026-03-01')
+  const corte = '2026-05-01'
+  ok('del periodo que se sigue: solo', destinoDeEnvio({ diaCreacion: '2026-05-01' }, corte) === 'solo' && destinoDeEnvio({ diaCreacion: '2026-12-10' }, corte) === 'solo')
+  ok('de antes: historial', destinoDeEnvio({ diaCreacion: '2026-04-30' }, corte) === 'historial')
+  ok('sin fecha en el nombre: a mano', destinoDeEnvio({ diaCreacion: null }, corte) === 'a_mano')
+  ok('el aviso no cuenta el historial', cuentanEnElAviso([{ destino: 'solo' }, { destino: 'historial' }, { destino: 'a_mano' }, {}]) === 3)
+  const props = [{ nombre: 'Navidad', skus: new Set(['A', 'B', 'C']) }, { nombre: 'Otra', skus: new Set(['Z']) }]
+  ok('la mitad de las referencias en una propuesta: se parece', propuestaParecida(['A', 'X'], props) === 'Navidad')
+  ok('menos de la mitad: no', propuestaParecida(['A', 'X', 'Y'], props) === null)
+  ok('sin referencias o sin propuestas: no', propuestaParecida([], props) === null && propuestaParecida(['A'], []) === null)
+  ok('se queda con la que más se parece', propuestaParecida(['Z'], props) === 'Otra')
 }
 
 console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS de ${comprobaciones} comprobaciones\n`)

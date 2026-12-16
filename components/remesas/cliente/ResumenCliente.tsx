@@ -311,8 +311,8 @@ export function ResumenCliente({ sesion, cliente, hoy, callbacks }: ResumenClien
               titulo="Lo próximo que hay que enviar"
               ayuda={otrosEnvios > 0 ? `y ${entero(otrosEnvios)} envío${otrosEnvios === 1 ? '' : 's'} propuesto${otrosEnvios === 1 ? '' : 's'} más` : 'Del plan de reposición'}
               derecha={
-                <Boton variante="fantasma" tamano="sm" iconoDerecha={ArrowRight} onClick={() => callbacks.onIrA('plan', undefined, { cliente: cliente.id })}>
-                  Plan
+                <Boton variante="fantasma" tamano="sm" iconoDerecha={ArrowRight} onClick={() => callbacks.onIrA('cliente', 'planificador', { cliente: cliente.id })}>
+                  Planificador
                 </Boton>
               }
             >
@@ -325,7 +325,7 @@ export function ResumenCliente({ sesion, cliente, hoy, callbacks }: ResumenClien
                   proximo={proximo}
                   hoy={hoy}
                   moneda={moneda}
-                  onAbrir={proximo.tipo === 'guardado' ? () => callbacks.onAbrirEnvioPropuesto(proximo.envio.id) : () => callbacks.onIrA('plan', undefined, { cliente: cliente.id })}
+                  onAbrir={proximo.tipo === 'guardado' ? () => callbacks.onAbrirEnvioPropuesto(proximo.envio.id) : () => callbacks.onIrA('cliente', 'planificador', { cliente: cliente.id })}
                 />
               ) : (
                 <EstadoVacio

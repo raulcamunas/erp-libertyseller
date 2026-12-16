@@ -1,0 +1,76 @@
+/**
+ * ¿ESTÁ TERMINADO UN ENVÍO? Lo puro (se comprueba con fin-de-envio.prueba.ts).
+ *
+ * 16 dic 2026, Raúl: «envíos que se quedan atrasados de hace mucho tiempo: habría que darles salida para que no aparezcan ahí, porque se quedan
+ * en el limbo». Hasta hoy un envío seguía «vivo» mientras al reparto FIFO le quedara UNA unidad, y había 29 envíos cerrados con un 10 % o menos
+ * colgando, algunos desde hace un año. Tres casos, mirados uno a uno en los datos reales:
+ *
+ *   · 'inservibles'   solo quedan unidades que no se pueden vender: devoluciones que volvieron rotas (DEFECTIVE, CUSTOMER_DAMAGED…). Se
+ *                     quedan en el envío más antiguo para siempre, porque Amazon no las vende y casi nunca las retira. Es el caso de Abril:
+ *                     «ENVIO - BAÑERAS BEBE - 30pcs - 05/05» con 1 que queda, y 0 vendibles.
+ *   · 'sin_stock'     las que quedan son de referencias de las que Amazon ya no tiene NINGUNA (su stock real es 0): la cuenta del libro dice
+ *                     que hay y no hay. Da igual de qué envío se pensara que eran.
+ *   · 'restos'        quedan muy pocas (como mucho 3, o el 5 % de lo que llegó) y llevan más de 60 días sin venderse una, en un envío que
+ *                     llegó hace más de 60 días. Existen, pero ya no son un envío que seguir: son sueltas.
+ *
+ * Ninguno toca los números: lo que queda sigue contando en el stock y en la pestaña Almacén. Solo cambia dónde sale el envío: en
+ * «Terminados» y no en «Vivos», y en el tablero detrás de «Ver agotados». Y se decide cada vez que se mira: si llegan unidades nuevas, una
+ * devolución vendible o una venta, vuelve solo a «Vivos».
+ */
+
+export type MotivoDeFin = 'agotado' | 'inservibles' | 'sin_stock' | 'restos'
+
+export interface FinDeEnvio {
+  motivo: MotivoDeFin
+  /** Lo que sigue en el reparto (las sueltas). 0 si está agotado */
+  quedan: number
+  /** Una línea para la tarjeta: «Solo quedan 2 inservibles» */
+  texto: string
+}
+
+/** Días sin venderse una para que unas pocas sean «restos», y días desde que llegó */
+export const DIAS_PARADO_RESTOS = 60
+/** «Pocas»: como mucho tantas unidades… */
+export const RESTOS_MAX_UDS = 3
+/** …o esta parte de lo que llegó, si es más */
+export const RESTOS_MAX_PARTE = 0.05
+
+export interface EnvioParaFin {
+  quedan: number
+  /** La llegada confirmada o, si no, el envío ('YYYY-MM-DD') */
+  cuentaDesde: string
+  ventasPorDia: ReadonlyArray<{ fecha: string; vendidas: number }>
+  lineas: ReadonlyArray<{ sku: string; enviadas: number; recibidas: number | null; quedan: number; quedanVendibles: number }>
+}
+
+const DIA_MS = 86_400_000
+const dias = (desde: string, hasta: string): number => Math.round((Date.parse(`${hasta.slice(0, 10)}T00:00:00Z`) - Date.parse(`${desde.slice(0, 10)}T00:00:00Z`)) / DIA_MS)
+const plural = (n: number, uno: string, varios: string) => `${n.toLocaleString('es-ES')} ${n === 1 ? uno : varios}`
+
+/**
+ * null = sigue vivo. `stockReal(sku)` es lo que Amazon dice que hay ahora (null si no se sabe: entonces no se da por agotado en Amazon).
+ */
+export function finDeEnvio(r: EnvioParaFin, stockReal: (sku: string) => number | null | undefined, hoy: string): FinDeEnvio | null {
+  if (r.quedan <= 0) return { motivo: 'agotado', quedan: 0, texto: 'Agotado' }
+
+  const conResto = r.lineas.filter((l) => l.quedan > 0)
+  const vendibles = conResto.reduce((s, l) => s + Math.max(0, l.quedanVendibles), 0)
+  // Las vendibles que Amazon de verdad puede tener: las de una referencia con stock real 0 no existen
+  const vendiblesQueExisten = conResto.reduce((s, l) => s + (stockReal(l.sku) === 0 ? 0 : Math.max(0, l.quedanVendibles)), 0)
+
+  if (vendibles === 0) return { motivo: 'inservibles', quedan: r.quedan, texto: `Solo ${r.quedan === 1 ? 'queda' : 'quedan'} ${plural(r.quedan, 'inservible', 'inservibles')}` }
+  if (vendiblesQueExisten === 0) return { motivo: 'sin_stock', quedan: r.quedan, texto: 'Amazon ya no tiene ninguna' }
+
+  const base = r.lineas.reduce((s, l) => s + Math.max(0, l.recibidas ?? l.enviadas), 0)
+  const pocas = vendiblesQueExisten <= Math.max(RESTOS_MAX_UDS, Math.floor(base * RESTOS_MAX_PARTE))
+  const ultimaVenta = [...r.ventasPorDia].reverse().find((d) => d.vendidas > 0)?.fecha ?? null
+  const llegoHace = dias(r.cuentaDesde, hoy)
+  const paradoHace = ultimaVenta ? dias(ultimaVenta, hoy) : llegoHace
+  if (pocas && llegoHace >= DIAS_PARADO_RESTOS && paradoHace >= DIAS_PARADO_RESTOS) {
+    return { motivo: 'restos', quedan: r.quedan, texto: `${plural(vendiblesQueExisten, 'suelta', 'sueltas')}, sin ventas en ${paradoHace} días` }
+  }
+  return null
+}
+
+/** ¿Sigue vivo? Lo que decide «Vivos» y «Terminados» */
+export const sigueVivo = (r: EnvioParaFin, stockReal: (sku: string) => number | null | undefined, hoy: string): boolean => finDeEnvio(r, stockReal, hoy) === null

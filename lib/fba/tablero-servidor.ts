@@ -1,5 +1,6 @@
 import { analizarProductos, resumenDeRitmo, serieDeRemesa } from './analisis'
 import { panelDeCliente } from './datos'
+import { finDeEnvio } from './fin-de-envio'
 import { esEnvio, esPropuesta, estaEnlazada } from './vista'
 import type { ColumnaTablero, TarjetaTablero } from './tablero'
 
@@ -23,10 +24,12 @@ async function leer(clienteId: string, hoy: string): Promise<Omit<ColumnaTablero
   if (guardado && Date.now() - guardado.en < VIDA_MS) return guardado.datos
   const panel = await panelDeCliente(clienteId, { hoy })
   const globales = new Map(panel.skus.map((s) => [s.sku, s]))
+  const stockReal = (sku: string) => globales.get(sku)?.stockReal ?? null
   const tarjetas: TarjetaTablero[] = panel.remesas
     .filter((r) => esEnvio(r) && estaEnlazada(r))
     .map((r) => {
       const vendidas = r.lineas.reduce((s, l) => s + l.consumidas, 0)
+      const fin = r.quedan > 0 ? finDeEnvio(r, stockReal, hoy) : null
       return {
         id: r.id,
         nombre: r.nombre,
@@ -39,7 +42,8 @@ async function leer(clienteId: string, hoy: string): Promise<Omit<ColumnaTablero
         vendidas,
         noLlegaron: r.unidadesQueNoLlegaron,
         referencias: r.lineas.length,
-        cobertura: r.quedan === 0 ? null : resumenDeRitmo(r, analizarProductos(r, globales, hoy), hoy).cobertura,
+        cobertura: r.quedan === 0 || fin ? null : resumenDeRitmo(r, analizarProductos(r, globales, hoy), hoy).cobertura,
+        fin: fin?.texto ?? null,
         chispa: serieDeRemesa(r, hoy).slice(-14).map((d) => Math.max(0, d.vendidas)),
       }
     })

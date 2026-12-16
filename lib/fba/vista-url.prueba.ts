@@ -15,11 +15,11 @@ const ver = (x: unknown) => JSON.stringify(x)
 console.log('\nSin nada')
 {
   const a = vistaDesdeUrl({}, 'agencia')
-  ok('agencia → hoy', a.vista === 'hoy' && a.abrirIa === false && a.seccion === undefined, ver(a))
+  ok('agencia → cliente sin cliente (el panel de todos)', a.vista === 'cliente' && a.abrirIa === false && a.clienteId === undefined && a.seccion === 'planificador', ver(a))
   const c = vistaDesdeUrl({}, 'cliente')
   ok('cliente externo → su vista cliente (resumen, «Mi stock»)', c.vista === 'cliente' && c.seccion === 'resumen', ver(c))
   const vacio = vistaDesdeUrl({ vista: '  ', cliente: '' }, 'agencia')
-  ok('parámetros vacíos cuentan como que no están', vacio.vista === 'hoy' && vacio.clienteId === undefined, ver(vacio))
+  ok('parámetros vacíos cuentan como que no están', vacio.vista === 'cliente' && vacio.clienteId === undefined, ver(vacio))
 }
 
 console.log('\n?cliente= sin vista (como hoy)')
@@ -67,11 +67,11 @@ console.log('\n?remesa= sin vista')
 console.log('\n?envio=')
 {
   const r = vistaDesdeUrl({ vista: 'plan', envio: 'E', cliente: 'X' }, 'agencia')
-  ok('plan con el envío abierto (enlace de la campana)', r.vista === 'plan' && r.envioId === 'E' && r.clienteId === 'X', ver(r))
+  ok('enlace de la campana (?vista=plan): su cliente con el envío abierto encima', r.vista === 'cliente' && r.seccion === 'planificador' && r.envioId === 'E' && r.clienteId === 'X', ver(r))
   const sin = vistaDesdeUrl({ envio: 'E' }, 'agencia')
-  ok('sin vista también va al plan', sin.vista === 'plan' && sin.envioId === 'E', ver(sin))
-  const otra = vistaDesdeUrl({ vista: 'hoy', envio: 'E' }, 'agencia')
-  ok('el envío gana a otra vista', otra.vista === 'plan' && otra.envioId === 'E', ver(otra))
+  ok('sin cliente: el panel de todos con el envío abierto', sin.vista === 'cliente' && sin.clienteId === undefined && sin.envioId === 'E', ver(sin))
+  const otra = vistaDesdeUrl({ vista: 'tablero', envio: 'E' }, 'agencia')
+  ok('el envío gana a otra vista', otra.vista === 'cliente' && otra.envioId === 'E', ver(otra))
   const c = vistaDesdeUrl({ vista: 'plan', envio: 'E', cliente: 'X' }, 'cliente')
   ok('cliente externo: no hay plan ni envío', c.vista === 'cliente' && c.envioId === undefined, ver(c))
 }
@@ -96,9 +96,14 @@ console.log('\nEnlaces viejos (§1.2)')
 
 console.log('\nVistas de ahora')
 {
-  for (const v of ['hoy', 'plan', 'tablero', 'alertas'] as const) {
+  const tab = vistaDesdeUrl({ vista: 'tablero' }, 'agencia')
+  ok('agencia ?vista=tablero', tab.vista === 'tablero' && tab.seccion === undefined, ver(tab))
+  // Hoy, Plan y Alertas se quitaron el 16 dic 2026: sus enlaces llevan a «cliente»
+  for (const v of ['hoy', 'plan', 'alertas']) {
     const r = vistaDesdeUrl({ vista: v }, 'agencia')
-    ok(`agencia ?vista=${v}`, r.vista === v && r.seccion === undefined, ver(r))
+    ok(`agencia ?vista=${v} (quitada) → el panel de todos`, r.vista === 'cliente' && r.clienteId === undefined && r.seccion === 'planificador', ver(r))
+    const c = vistaDesdeUrl({ vista: v, cliente: 'X' }, 'agencia')
+    ok(`agencia ?vista=${v}&cliente= → el planificador de ese cliente`, c.vista === 'cliente' && c.clienteId === 'X' && c.seccion === 'planificador', ver(c))
   }
   const t = vistaDesdeUrl({ vista: 'tablero', modo: 'fases' }, 'agencia')
   ok('tablero&modo=fases', t.vista === 'tablero' && t.modo === 'fases', ver(t))
@@ -111,7 +116,7 @@ console.log('\nVistas de ahora')
   const mala = vistaDesdeUrl({ vista: 'cliente', seccion: 'nada' }, 'agencia')
   ok('sección que no existe → la de entrada (planificador, agencia)', mala.seccion === 'planificador', ver(mala))
   const rara = vistaDesdeUrl({ vista: 'loquesea' }, 'agencia')
-  ok('vista que no existe → hoy', rara.vista === 'hoy', ver(rara))
+  ok('vista que no existe → cliente', rara.vista === 'cliente' && rara.clienteId === undefined, ver(rara))
   const rep = vistaDesdeUrl({ vista: 'cliente', seccion: 'reposicion', cliente: 'X' }, 'agencia')
   ok('agencia abre reposicion', rep.seccion === 'reposicion', ver(rep))
 }

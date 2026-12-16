@@ -18,6 +18,8 @@ export interface TarjetaTablero {
   cobertura: number | null
   /** Ventas diarias de los últimos 14 días, para la chispa */
   chispa: number[]
+  /** Terminado aunque le queden unas pocas (solo inservibles, Amazon ya no tiene o restos parados): lib/fba/fin-de-envio.ts. Es el texto de la tarjeta */
+  fin?: string | null
 }
 
 export interface ColumnaTablero {
@@ -30,12 +32,15 @@ export interface ColumnaTablero {
   propuestas: number
 }
 
-/** ¿Sigue vivo? Le queda mercancía. Los agotados se esconden detrás de «Ver agotados» para que no tapen lo que importa */
-export const estaVivo = (t: Pick<TarjetaTablero, 'quedan'>): boolean => t.quedan > 0
+/**
+ * ¿Sigue vivo? Le queda mercancía que se puede vender. Los agotados —y los terminados con unas pocas colgando (fin-de-envio.ts)— se esconden
+ * detrás de «Ver agotados» para que no tapen lo que importa
+ */
+export const estaVivo = (t: Pick<TarjetaTablero, 'quedan' | 'fin'>): boolean => t.quedan > 0 && !t.fin
 
 /** Las tarjetas de una columna, de la que más urge a la que menos: primero las que se agotan pronto, luego por fecha de envío */
 export function ordenarTarjetas(tarjetas: readonly TarjetaTablero[]): TarjetaTablero[] {
-  const urge = (t: TarjetaTablero) => (t.quedan > 0 && t.cobertura !== null && t.cobertura < 14 ? t.cobertura : Infinity)
+  const urge = (t: TarjetaTablero) => (estaVivo(t) && t.cobertura !== null && t.cobertura < 14 ? t.cobertura : Infinity)
   return [...tarjetas].sort((a, b) => urge(a) - urge(b) || b.fechaEnvio.localeCompare(a.fechaEnvio))
 }
 

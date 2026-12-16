@@ -3,22 +3,18 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { motion, MotionConfig } from 'framer-motion'
-import { AlertTriangle, BellRing, Loader2, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react'
 import { EstadoVacio } from '@/components/ui-ls'
-import type { PanelDeAlertas } from '@/lib/fba/alertas-lectura'
 import type { PanelRemesas } from '@/lib/fba/datos'
 import { vistaDesdeUrl, type VistaPedida } from '@/lib/fba/vista-url'
-import { PanelAlertas } from './alertas/PanelAlertas'
 import { EspacioCliente, seccionConPanel, seccionesDe } from './cliente/EspacioCliente'
 import type { CallbacksRemesas, ClienteRemesas, IrA, SeccionCliente, SesionRemesas, VistaRemesas } from './comun/tipos-ui'
 import { invalidarRemesas } from './comun/useAgencia'
 import { ImportarPedidosDialog } from './envios/ImportarPedidosDialog'
 import { TraerEnvioDialog } from './envios/TraerEnvioDialog'
 import { useEnviosNuevosDeTodos } from './envios/useEnviosNuevos'
-import { VistaHoy } from './hoy/VistaHoy'
 import { CabeceraRemesas } from './navegacion/CabeceraRemesas'
 import { PanelEnvioPropuesto } from './plan/PanelEnvioPropuesto'
-import { VistaPlan } from './plan/VistaPlan'
 import { NuevaPropuestaDialog } from './propuestas/NuevaPropuestaDialog'
 import { PropuestaIaDialog } from './propuestas/PropuestaIaDialog'
 import { TableroClientes, type ModoTablero } from './tablero/TableroClientes'
@@ -30,7 +26,7 @@ import { PanelDeClientes, VolverATodos, type ClienteDelPanel, type ResumenDelPan
  *
  * Ligera a propósito: la cabecera con las vistas, la vista abierta y lo que se abre encima desde cualquier vista. Nada de cálculos.
  *
- *   agencia            Hoy · Plan · Cliente · Tablero · Alertas
+ *   agencia            Cliente · Tablero (Hoy, Plan y Alertas se quitaron el 16 dic 2026: sus enlaces viejos llevan a «Cliente», ver lib/fba/vista-url.ts)
  *   cliente de fuera   Mi stock (vista «cliente») y, con varias cuentas, Mis cuentas (tablero reducido, solo envíos, sin salud ni €, D39)
  *
  * ============ LA URL MANDA ============
@@ -41,13 +37,15 @@ import { PanelDeClientes, VolverATodos, type ClienteDelPanel, type ResumenDelPan
  *                                          página (Envíos y Propuestas) y no esté: entonces `router.replace`.
  *   · tras ESCRIBIR (crear, importar, traer, convertir) → se vacía la memoria del cliente (`invalidarRemesas`), se navega a lo creado y
  *                                          `router.refresh()`: la pantalla se pone al día sin recargar a mano.
- * `/dashboard/remesas/alertas` pinta esta misma carcasa con la vista `alertas` (la ruta lo dice: `usePathname`).
+ * `/dashboard/remesas/alertas` ya solo redirige aquí.
  *
  * ============ LO QUE SE MONTA UNA SOLA VEZ, AQUÍ ============
- * Se abre desde Hoy, Plan, Tablero, Alertas y Cliente, así que vive en la carcasa y las vistas lo piden con `CallbacksRemesas`:
+ * Se abre desde el Tablero y desde Cliente (y desde la campana, el push y el chat con `?envio=`), así que vive en la carcasa y las vistas lo piden con `CallbacksRemesas`:
  *   · PanelEnvioPropuesto      (agencia) `?envio=<id>` o `onAbrirEnvioPropuesto`. Al convertir, salta a la remesa nueva en Propuestas.
  *   · PropuestaIaDialog        (agencia que edita) `?ia=1` o `onPropuestaAMedida`.
- *   · ImportarPedidosDialog    `onImportarPedidos` (desde la cabecera del cliente, el aviso de Envíos, las tarjetas de Hoy y el «+N» del tablero).
+ *   · ImportarPedidosDialog    `onImportarPedidos` (desde el aviso de Envíos y el «+N» del tablero). Desde el 16 dic 2026 los envíos nuevos
+ *                              se importan solos cada 30 min (cron `fba-importar`, lib/fba/importar-solo.ts): el diálogo queda para lo que la
+ *                              pasada no trae sola (el historial anterior y los que se parecen a una propuesta abierta).
  *   · TraerEnvioDialog         desde Envíos vacío y desde «Traer uno por su número» de Importar pedidos.
  *   · NuevaPropuestaDialog     «Nueva propuesta» (también el cliente de fuera con `puede_editar`, D39).
  *
@@ -64,10 +62,6 @@ export interface EspacioRemesasProps {
   remesa: { id: string; estado: string | null } | null
   /** El panel del cliente (solo si la sección lo necesita, D25) */
   panel: PanelRemesas | null
-  /** El tablero de alertas (solo en la vista alertas) */
-  panelAlertas: PanelDeAlertas | null
-  /** Alertas graves abiertas para la insignia. null = no se enseñan (cliente de fuera) */
-  alertas: { criticas: number; altas: number } | null
   /** YYYY-MM-DD en Madrid */
   hoy: string
   /** La conexión de Amazon de cada cliente: solo llega a un admin («Leer de Amazon») */
@@ -88,11 +82,11 @@ const RUTA = '/dashboard/remesas'
 
 /** Las vistas que puede abrir quien mira, en orden. «Mis cuentas» (los envíos de cada cuenta) solo si el cliente crea y corrige remesas en alguna: el que solo mira ve su stock y sus ventas */
 function vistasDe(sesion: Pick<SesionRemesas, 'actor'>, nClientes: number, algunoEditable: boolean): VistaRemesas[] {
-  if (sesion.actor === 'agencia') return ['hoy', 'plan', 'cliente', 'tablero', 'alertas']
+  if (sesion.actor === 'agencia') return ['cliente', 'tablero']
   return nClientes > 1 && algunoEditable ? ['cliente', 'tablero'] : ['cliente']
 }
 
-export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel, panelAlertas, alertas, hoy, conexiones, todos = null }: EspacioRemesasProps) {
+export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel, hoy, conexiones, todos = null }: EspacioRemesasProps) {
   const router = useRouter()
   const ruta = usePathname() ?? RUTA
   const sp = useSearchParams()
@@ -101,7 +95,6 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
   /** El cliente al que se está yendo (late en el selector mientras llega) */
   const [destino, setDestino] = useState<string | null>(null)
 
-  const enRutaAlertas = /\/remesas\/alertas\/?$/.test(ruta)
   const algunoEditable = clientes.some((c) => c.puedeEditar)
   const vistas = useMemo(() => vistasDe(sesion, clientes.length, algunoEditable), [sesion, clientes.length, algunoEditable])
   const clienteDe = useCallback((id: string | null | undefined) => (id ? clientes.find((c) => c.id === id) ?? null : null), [clientes])
@@ -119,7 +112,7 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
   const pantalla: Pantalla = useMemo(() => {
     const idRemesa = params.remesa ?? null
     const estado = idRemesa ? (panel?.remesas.find((r) => r.id === idRemesa)?.estado ?? (remesa?.id === idRemesa ? remesa.estado : null)) : null
-    const pedida: VistaPedida = enRutaAlertas ? { vista: 'alertas', abrirIa: false } : vistaDesdeUrl(params, sesion.actor, estado)
+    const pedida: VistaPedida = vistaDesdeUrl(params, sesion.actor, estado)
     let vista = pedida.vista
     const entrada: SeccionCliente = sesion.actor === 'agencia' ? 'planificador' : 'resumen'
     let seccion: SeccionCliente = pedida.seccion ?? entrada
@@ -132,7 +125,7 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
     const posibles = seccionesDe(sesion, cliente)
     if (!posibles.includes(seccion)) seccion = seccion === 'base' && posibles.includes('envios') ? 'envios' : posibles.includes(entrada) ? entrada : posibles[0]
     return { vista, seccion, cliente, modo: pedida.modo === 'fases' && sesion.actor === 'agencia' ? 'fases' : 'envios', pedida }
-  }, [params, panel, remesa, enRutaAlertas, sesion, vistas, clienteDe, clienteInicial, clientes])
+  }, [params, panel, remesa, sesion, vistas, clienteDe, clienteInicial, clientes])
 
   const { vista, seccion, cliente } = pantalla
   /** La agencia con varios clientes tiene el panel de todos en «Cliente» sin cliente en la URL */
@@ -167,21 +160,20 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
     (v, s, extra = {}) => {
       const url = urlDe(v, s, extra)
       const clienteDestino = v === 'cliente' ? (extra.cliente ?? cliente.id) : null
-      const mismaPantalla = !enRutaAlertas && v === vista && (v !== 'cliente' || clienteDestino === cliente.id)
+      const mismaPantalla = v === vista && (v !== 'cliente' || clienteDestino === cliente.id)
       const seccionDestino = s ?? seccion
       const faltaPanel =
         v === 'cliente' && (seccionConPanel(seccionDestino) || !!extra.remesa) && !(panel && panel.clienteId === clienteDestino)
-      const faltaAlertas = v === 'alertas' && !panelAlertas
       if (!mismaPantalla) {
         setDestino(clienteDestino)
         empezar(() => router.push(url, { scroll: false }))
-      } else if (faltaPanel || faltaAlertas) {
+      } else if (faltaPanel) {
         empezar(() => router.replace(url, { scroll: false }))
       } else {
         reemplazarUrl(url)
       }
     },
-    [urlDe, cliente.id, enRutaAlertas, vista, seccion, panel, panelAlertas, router, reemplazarUrl]
+    [urlDe, cliente.id, vista, seccion, panel, router, reemplazarUrl]
   )
 
   /** Tras escribir: memoria del cliente fuera, a lo creado, y el servidor vuelve a calcular (la cola del router hace las dos en orden) */
@@ -189,7 +181,7 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
     (clienteId: string, s: SeccionCliente, extra: Record<string, string> = {}) => {
       invalidarRemesas(clienteId)
       const url = urlDe('cliente', s, { ...extra, cliente: clienteId })
-      const misma = !enRutaAlertas && vista === 'cliente' && clienteId === cliente.id
+      const misma = vista === 'cliente' && clienteId === cliente.id
       setDestino(clienteId)
       empezar(() => {
         if (misma) router.replace(url, { scroll: false })
@@ -197,15 +189,13 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
         router.refresh()
       })
     },
-    [urlDe, enRutaAlertas, vista, cliente.id, router]
+    [urlDe, vista, cliente.id, router]
   )
 
-  // Si la sección necesita el panel (o la vista, las alertas) y no ha llegado —por ejemplo al volver «Atrás» a una entrada cambiada con
-  // replaceState—, se pide UNA vez por dirección
+  // Si la sección necesita el panel y no ha llegado —por ejemplo al volver «Atrás» a una entrada cambiada con replaceState—, se pide UNA vez
+  // por dirección
   const pedidoAlServidor = useRef<string | null>(null)
-  const necesitaServidor =
-    (vista === 'cliente' && seccionConPanel(seccion) && !panelDeEste) ||
-    (vista === 'alertas' && sesion.actor === 'agencia' && !panelAlertas)
+  const necesitaServidor = vista === 'cliente' && seccionConPanel(seccion) && !panelDeEste
   const claveDeUrl = `${ruta}?${sp?.toString() ?? ''}`
   useEffect(() => {
     if (!necesitaServidor || navegando) return
@@ -228,17 +218,16 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
       if (!sp?.has(clave)) return
       const p = new URLSearchParams(sp.toString())
       p.delete(clave)
-      // La pantalla se deja explícita: sin `envio`, `?vista=plan` sigue siendo el plan, y sin `ia=1` el cliente sigue en su sección
-      if (!enRutaAlertas) {
-        p.set('vista', vista)
-        if (vista === 'cliente') {
-          p.set('cliente', cliente.id)
-          p.set('seccion', seccion)
-        }
-      }
+      // La pantalla se deja explícita: sin `envio` ni `ia=1` se sigue en la misma vista y, en «cliente», en el mismo (o en el panel de todos)
+      p.set('vista', vista)
+      p.delete('seccion')
+      if (vista === 'cliente' && !verTodos) {
+        p.set('cliente', cliente.id)
+        p.set('seccion', seccion)
+      } else p.delete('cliente')
       reemplazarUrl(`${ruta}${p.toString() ? `?${p.toString()}` : ''}`)
     },
-    [sp, enRutaAlertas, vista, cliente.id, seccion, ruta, reemplazarUrl]
+    [sp, vista, verTodos, cliente.id, seccion, ruta, reemplazarUrl]
   )
 
   const cerrarEnvio = useCallback(() => {
@@ -293,7 +282,6 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
 
   /* ================= PINTAR ================= */
 
-  const clienteDelPlan = vista === 'plan' ? (clienteDe(params.cliente)?.id ?? null) : null
   const cargandoCliente = navegando ? destino : null
   const clienteIa = clienteDe(iaDe)
   const clienteNueva = clienteDe(nuevaDe)
@@ -315,9 +303,8 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
               empezar(() => router.push(`${RUTA}?vista=cliente`, { scroll: false }))
             } else irA(v, v === 'cliente' ? seccion : undefined, v === 'cliente' ? { cliente: cliente.id } : {})
           }}
-          alertas={alertas}
           actualizando={actualizando}
-          onActualizar={vista === 'hoy' ? undefined : actualizar}
+          onActualizar={actualizar}
           // Un cliente que solo mira tiene «Mi stock» y «Ventas» (seccionesDe): el subtítulo no le habla de envíos ni propuestas
           subtitulo={sesion.actor !== 'agencia' && vista === 'cliente' && !cliente.puedeEditar ? 'Tu stock en Amazon y tus ventas' : undefined}
         />
@@ -332,10 +319,6 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
             className="min-w-0"
           >
             <SiFalla clave={`${vista}:${cliente.id}:${seccion}`} onActualizar={actualizar}>
-            {vista === 'hoy' && <VistaHoy sesion={sesion} callbacks={callbacks} />}
-
-            {vista === 'plan' && <VistaPlan sesion={sesion} callbacks={callbacks} clientes={clientes} clienteId={clienteDelPlan} hoy={hoy} />}
-
             {vista === 'tablero' && (
               <TableroClientes
                 sesion={sesion}
@@ -350,18 +333,6 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
                 onAbrirPropuesta={(t) => irA('cliente', 'propuestas', { cliente: t.clienteId, remesa: t.id })}
               />
             )}
-
-            {vista === 'alertas' &&
-              (panelAlertas ? (
-                <PanelAlertas panel={panelAlertas} esAdmin={sesion.esAdmin} sesion={sesion} incrustado onAbrirEnvioPropuesto={callbacks.onAbrirEnvioPropuesto} />
-              ) : navegando || necesitaServidor ? (
-                <p className="flex items-center gap-2 py-6 text-[12.5px] text-[var(--ls-t3)]" role="status">
-                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
-                  Leyendo las alertas…
-                </p>
-              ) : (
-                <EstadoVacio icono={BellRing} acento="remesas" titulo="No se han podido leer las alertas" descripcion="Pulsa «Actualizar» para volver a probar." />
-              ))}
 
             {vista === 'cliente' && verTodos && todos && (
               <PanelDeClientes titulo="Clientes" icono="remesas" incrustado yoId={sesion.usuarioId} clientes={todos.clientes} resumen={todos.resumen} />
@@ -460,7 +431,7 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
               const de = clienteImportar.id
               refrescarNuevos()
               setVersionTablero((v) => v + 1)
-              // Se abre el primero importado en su cliente (aunque el diálogo se abriera desde Hoy o el tablero)
+              // Se abre el primero importado en su cliente (aunque el diálogo se abriera desde el tablero)
               irTrasEscribir(de, 'envios', ids[0] ? { remesa: ids[0] } : {})
             }}
           />

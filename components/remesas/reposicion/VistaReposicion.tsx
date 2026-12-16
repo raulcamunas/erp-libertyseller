@@ -375,8 +375,8 @@ export function VistaReposicion({ sesion, cliente, onAbrirEnvioPropuesto, onIrA,
             icono={Truck}
             acento="remesas"
             acciones={
-              <Boton tamano="sm" variante="fantasma" iconoDerecha={ArrowRight} onClick={() => onIrA('plan', undefined, { cliente: cliente.id })}>
-                Ver en Plan
+              <Boton tamano="sm" variante="fantasma" iconoDerecha={ArrowRight} onClick={() => onIrA('cliente', 'planificador', { cliente: cliente.id })}>
+                Ver en el Planificador
               </Boton>
             }
           >

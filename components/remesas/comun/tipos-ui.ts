@@ -1,7 +1,8 @@
 /** Contrato de pantallas del módulo Remesas (spec remesas-pro §11.6). Solo tipos. */
 import type { SaludCliente } from '@/lib/fba/plan-tipos'
 
-export type VistaRemesas = 'hoy' | 'plan' | 'cliente' | 'tablero' | 'alertas'
+/** Hoy, Plan y Alertas se quitaron el 16 dic 2026: sus enlaces viejos los traduce lib/fba/vista-url.ts */
+export type VistaRemesas = 'cliente' | 'tablero'
 export type SeccionCliente = 'planificador' | 'resumen' | 'stock' | 'ventas' | 'reposicion' | 'fba' | 'envios' | 'lotes' | 'propuestas' | 'base'
 
 export interface SesionRemesas {

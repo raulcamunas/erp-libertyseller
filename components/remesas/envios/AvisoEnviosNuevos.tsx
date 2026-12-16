@@ -29,7 +29,9 @@ export function AvisoEnviosNuevos({ nuevos, onImportar, className }: { nuevos: n
       </span>
       <p className="min-w-0 flex-1 leading-[1.45]">
         {nuevos === 1 ? 'Hay 1 envío nuevo en Amazon que todavía no está en el ERP' : `Hay ${nuevos.toLocaleString('es-ES')} envíos nuevos en Amazon que todavía no están en el ERP`}
-        <span className="block text-[12px] text-[var(--ls-t3)]">Impórtalos para que cuenten en el stock, las ventas y el plan.</span>
+        <span className="block text-[12px] text-[var(--ls-t3)]">
+          Los que llevan fecha en el nombre entran solos en la próxima media hora. Los que no la llevan, o se parecen a una propuesta, impórtalos o enlázalos tú.
+        </span>
       </p>
       <Boton tamano="sm" icono={PackagePlus} onClick={onImportar}>
         Importar

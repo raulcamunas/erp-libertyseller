@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CalendarClock, ChevronDown, Columns3, KanbanSquare, PackagePlus, RefreshCw, Send, Truck } from 'lucide-react'
+import { AlertTriangle, Archive, CalendarClock, ChevronDown, Columns3, KanbanSquare, PackagePlus, RefreshCw, Send, Truck } from 'lucide-react'
 import { MotionConfig } from 'framer-motion'
 import { BarraDeProgreso, Boton, Chispa, EstadoVacio, EsqueletoTarjeta, Insignia, Segmentado, TACTIL } from '@/components/ui-ls'
 import { COLOR_ESTADO, type TonoEstado } from '@/lib/estilo/denso'
@@ -342,7 +342,7 @@ function Columna({
         <p className="mt-[3px] text-[11px] text-[var(--ls-t4)]">
           {vivas.length} {vivas.length === 1 ? 'vivo' : 'vivos'}
           {columna.propuestas > 0 && ` · ${columna.propuestas} ${columna.propuestas === 1 ? 'propuesta' : 'propuestas'}`}
-          {agotadas.length > 0 && ` · ${agotadas.length} ${agotadas.length === 1 ? 'agotado' : 'agotados'}`}
+          {agotadas.length > 0 && ` · ${agotadas.length} ${agotadas.length === 1 ? 'terminado' : 'terminados'}`}
         </p>
         {salud ? (
           <MiniSalud salud={salud} hoy={hoy} onAbrirEnvioPropuesto={onAbrirEnvioPropuesto} />
@@ -354,7 +354,7 @@ function Columna({
       <div className="space-y-[6px] p-[7px]">
         {vivas.length === 0 && (
           <p className="px-2 py-6 text-center text-[11.5px] text-[var(--ls-t4)]">
-            {sinNada ? 'Todavía sin envíos' : agotadas.length > 0 ? 'Nada vivo: todos agotados' : 'Sin envíos vivos'}
+            {sinNada ? 'Todavía sin envíos' : agotadas.length > 0 ? 'Nada vivo: todos terminados' : 'Sin envíos vivos'}
           </p>
         )}
         {vivas.map((t) => (
@@ -369,7 +369,7 @@ function Columna({
               aria-expanded={verAgotados}
             >
               <ChevronDown className={cx('h-3 w-3 transition-transform motion-reduce:transition-none', verAgotados && 'rotate-180')} aria-hidden />
-              {verAgotados ? 'Ocultar agotados' : `Ver ${agotadas.length} ${agotadas.length === 1 ? 'agotado' : 'agotados'}`}
+              {verAgotados ? 'Ocultar terminados' : `Ver ${agotadas.length} ${agotadas.length === 1 ? 'terminado' : 'terminados'}`}
             </button>
             {verAgotados && agotadas.map((t) => <TarjetaEnvio key={t.id} t={t} hoy={hoy} enCamino={dudosos.get(t.id) ?? null} onClick={() => onAbrir(columna.clienteId, t.id)} />)}
           </>
@@ -488,7 +488,8 @@ function esDudoso(t: TarjetaTablero, hoy: string, enCamino: EnCamino | null): bo
 
 function TarjetaEnvio({ t, hoy, enCamino, onClick }: { t: TarjetaTablero; hoy: string; enCamino: EnCamino | null; onClick: () => void }) {
   const base = Math.max(1, t.quedan + t.vendidas)
-  const agotado = t.quedan === 0
+  // Terminado con unas pocas colgando (fin-de-envio.ts): se pinta como agotado y dice por qué
+  const agotado = t.quedan === 0 || !!t.fin
   const seAgota = !agotado && t.cobertura !== null && t.cobertura < 7
   const dudoso = esDudoso(t, hoy, enCamino)
   const estado = estadoAmazon(t)
@@ -538,8 +539,14 @@ function TarjetaEnvio({ t, hoy, enCamino, onClick }: { t: TarjetaTablero; hoy: s
 
       <BarraDeProgreso valor={t.vendidas} maximo={base} acento="remesas" tamano="sm" className="mt-[8px]" etiqueta="Vendido" detalle={`${pct} %`} />
 
-      {(t.noLlegaron > 0 || seAgota || dudoso) && (
+      {(t.fin || t.noLlegaron > 0 || seAgota || dudoso) && (
         <div className="mt-[7px] flex flex-wrap items-center gap-x-3 gap-y-[2px] text-[11px] text-[var(--ls-t3)]">
+          {t.fin && (
+            <span className="inline-flex items-center gap-1" title="Terminado: lo que queda ya no se va a vender desde este envío. Sigue contando en el stock">
+              <Archive className="h-3 w-3" aria-hidden />
+              Terminado · {t.fin}
+            </span>
+          )}
           {seAgota && (
             <span className="inline-flex items-center gap-1" title="Al ritmo de la última semana">
               <AlertTriangle className="h-3 w-3" style={{ color: COLOR_ESTADO.rojo }} aria-hidden />
