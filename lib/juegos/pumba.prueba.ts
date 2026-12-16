@@ -209,10 +209,12 @@ function main() {
     ok('una pulsación de otra carrera no cuenta', !actuarPumba(p, 1, { accion: 'pumba', carrera: 12345 }, ctx).ok)
     ok('lo de «cazar» de antes vale como pulsar', hacer(p, 1, { accion: 'cazar', t: 300 }, T0 + 400).carrera?.pulsos.length === 1)
 
-    let k = preparada(c(5, 'rojo'), [c(6, 'rojo'), c(7, 'rojo')], [c(3, 'azul')])
-    k = hacer(k, 0, { accion: 'pumba' })
-    k = hacer(k, 0, { accion: 'echar', carta: k.manos[0][0].id })
-    ok('cantado antes de echar la penúltima: no hay carrera', !k.carrera && !vistaPumba(k, 1).puedoCantar)
+    // Desde el 16 dic 2026 no se canta antes de echar: solo hay carrera al quedarse con una
+    const k = preparada(c(5, 'rojo'), [c(6, 'rojo'), c(7, 'rojo')], [c(3, 'azul')])
+    ok(
+      'con dos en tu turno no hay botón ni se puede cantar',
+      !vistaPumba(k, 0).puedoCantar && !actuarPumba(k, 0, { accion: 'pumba' }, ctx).ok && hacer(k, 0, { accion: 'echar', carta: k.manos[0][0].id }).carrera?.de === 0,
+    )
     // A dos, con un Salta se vuelve a tirar: si roba con la carrera abierta y sin nadie que haya pulsado, se libra
     const sa = c('salta', 'rojo')
     let r = preparada(c(5, 'rojo'), [sa, c(7, 'rojo')], [c(3, 'azul'), c(5, 'azul')])

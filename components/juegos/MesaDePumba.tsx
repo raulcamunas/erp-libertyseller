@@ -168,9 +168,9 @@ function ReglasDelPumba() {
         sentido. A dos jugadores, las dos hacen lo mismo: vuelves a tirar. {mini({ id: 'r5', color: null, valor: 'color' })} <b>Cambio de color</b>: se echa sobre lo que sea y eliges el color que sigue.
       </p>
       <p>
-        <b>¡Pumba!</b> Con dos cartas, en tu turno, puedes cantarlo antes de echar la penúltima y no pasa nada. Si echas la penúltima sin cantarlo, empieza una <b>carrera</b>: a todos os sale el
-        botón ¡PUMBA! (o pulsa la <b>barra espaciadora</b>). El más rápido gana: si eres tú, te salvas; si es otro, te pilla y robas dos. Cuenta lo que tarda cada uno desde que le sale el botón,
-        así que da igual la conexión de cada uno. Si nadie pulsa en 4 segundos, te libras.
+        <b>¡Pumba!</b> Cuando alguien echa la penúltima y se queda con <b>una carta</b>, empieza una <b>carrera</b>: a todos os sale el botón ¡PUMBA! (o pulsa la <b>barra espaciadora</b>). El
+        más rápido gana: si es el que se ha quedado con una, se salva; si es otro, le pilla y roba dos. Cuenta lo que tarda cada uno desde que le sale el botón, así que da igual la conexión de
+        cada uno. Si nadie pulsa en 4 segundos, se libra.
       </p>
       <p>
         <b>De 2 a 6 jugadores.</b> A más de dos, el primero que se queda sin cartas gana y los demás <b>siguen jugando</b> por el resto de puestos: cuanto mejor quedas, más puntos y experiencia. Si
@@ -192,8 +192,8 @@ function preverPumba(c: Carta, color?: Color) {
     const acabo = resto.length === 0
     const nuevosApartados = acabo ? apartados.map((x, i) => x || i === v.yo) : apartados
     const sigue = !acabo && vivos <= 2 && (c.valor === 'salta' || c.valor === 'vuelta') ? v.yo : siguienteDe(v.yo, v.n, sentido, nuevosApartados, c.valor === 'salta' ? 2 : 1)
-    // Me quedo con una sin haber cantado: se abre mi carrera (y me sale el botón al momento, como a los demás)
-    const abre = resto.length === 1 && !v.cantado[v.yo]
+    // Me quedo con una: se abre mi carrera (y me sale el botón al momento, como a los demás)
+    const abre = resto.length === 1
     const jugadas = v.jugadas + 1
     return {
       ...v,
@@ -217,14 +217,6 @@ function preverPumba(c: Carta, color?: Color) {
       jugadas,
     }
   }
-}
-
-/** Cantar ¡Pumba! en tu turno con dos: el botón se va y sale el grito sin esperar al servidor */
-function preverCanto(v: VistaPumba): VistaPumba {
-  if (!v.puedoCantar || v.carrera) return v
-  const cantado = [...v.cantado] as VistaPumba['cantado']
-  cantado[v.yo] = true
-  return { ...v, puedoCantar: false, cantado, ultima: { j: v.yo, que: 'canta' }, jugadas: v.jugadas + 1 }
 }
 
 /** El fondo del trozo de mesa de un sitio: su tapete o, con el de siempre, un color propio */
@@ -271,10 +263,7 @@ function Gritos({ p, nombres, yo }: { p: VistaPumba; nombres: readonly string[];
     }
     if (p.jugadas === antes.jugadas || !u) return
     const puestos = p.puestos ?? []
-    if (u.que === 'canta') {
-      sonar('pumba')
-      setGrito({ k: Date.now(), texto: '¡PUMBA!', sub: u.j === yo ? 'Has cantado: ya no te pillan' : `Canta ${nombres[u.j]}` })
-    } else if (u.que === 'echa' && p.ganador === null && puestos.includes(u.j)) {
+    if (u.que === 'echa' && p.ganador === null && puestos.includes(u.j)) {
       // A más de dos: alguien acaba y los demás siguen
       const puesto = puestos.indexOf(u.j) + 1
       sonar(u.j === yo ? 'victoria' : 'carta')
@@ -385,7 +374,6 @@ function Tapete({ p, nombres, mesa }: { p: VistaPumba; nombres: readonly string[
   const [miPulso, setMiPulso] = useState<{ n: number; t: number } | null>(null)
   const enCarrera = Boolean(carrera && p.puedoCantar && miPulso?.n !== carrera.n)
   const yaPulse = Boolean(carrera && (miPulso?.n === carrera.n || carrera.pulsados.includes(yo)))
-  const cantarEnMiTurno = Boolean(!carrera && p.puedoCantar)
   const pulsarPumba = useCallback(() => {
     if (carrera && p.puedoCantar) {
       if (miPulso?.n === carrera.n) return
@@ -394,11 +382,11 @@ function Tapete({ p, nombres, mesa }: { p: VistaPumba; nombres: readonly string[
       setMiPulso({ n: carrera.n, t })
       sonar('ficha')
       void pulsarEnLaMesa({ accion: 'pumba', carrera: carrera.n, t })
-    } else if (!carrera && p.puedoCantar) void hacer({ accion: 'pumba' }, preverCanto)
-  }, [carrera, p.puedoCantar, miPulso, pulsarEnLaMesa, hacer])
+    }
+  }, [carrera, p.puedoCantar, miPulso, pulsarEnLaMesa])
   // La barra espaciadora es el ¡PUMBA!
   useEffect(() => {
-    if (!enCarrera && !cantarEnMiTurno) return
+    if (!enCarrera) return
     const tecla = (ev: KeyboardEvent) => {
       if (ev.code !== 'Space' || ev.repeat) return
       const t = ev.target as HTMLElement | null
@@ -408,7 +396,7 @@ function Tapete({ p, nombres, mesa }: { p: VistaPumba; nombres: readonly string[
     }
     window.addEventListener('keydown', tecla)
     return () => window.removeEventListener('keydown', tecla)
-  }, [enCarrera, cantarEnMiTurno, pulsarPumba])
+  }, [enCarrera, pulsarPumba])
 
   const jugables = new Set(p.jugables)
   const echar = (c: Carta, color?: Color) => void hacer({ accion: 'echar', carta: c.id, ...(color ? { color } : {}) }, preverPumba(c, color))
@@ -445,7 +433,7 @@ function Tapete({ p, nombres, mesa }: { p: VistaPumba; nombres: readonly string[
         : u.que === 'pasa'
           ? `${quien(u.j)} pasado`
           : u.que === 'canta'
-            ? `${u.j === yo ? 'Has cantado' : `${nombre(u.j)} canta`} ¡Pumba!`
+            ? `${u.j === yo ? 'Te has salvado' : `${nombre(u.j)} se salva`} con ¡Pumba!`
             : u.que === 'deja'
               ? `${u.j === yo ? 'Lo has dejado' : `${nombre(u.j)} lo ha dejado`}`
               : `${u.j === yo ? 'Has pillado' : `${nombre(u.j)} ha pillado`} a ${u.a === yo ? 'ti' : nombre(u.a)}: +${u.n ?? 2}`
@@ -511,7 +499,6 @@ function Tapete({ p, nombres, mesa }: { p: VistaPumba; nombres: readonly string[
   // ─── Los demás, alrededor ───
   const otroDe = (a: number): OtroDelPumba | undefined => p.otros.find((o) => o.a === a)
   const ordenSitios = Array.from({ length: n - 1 }, (_, k) => (yo + k + 1) % n)
-  const insignia = <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[10px] font-black text-black">¡PUMBA!</span>
   const sitioDeOtro = (a: number) => {
     const o = otroDe(a)
     if (!o) return null
@@ -575,7 +562,6 @@ function Tapete({ p, nombres, mesa }: { p: VistaPumba; nombres: readonly string[
               extra={o.fuera ? 'fuera' : suPuesto ? `${suPuesto}.º` : `${o.cartas} ${o.cartas === 1 ? 'carta' : 'cartas'}`}
               leToca={toca}
             />
-            {o.cantado && !o.fuera && !suPuesto && insignia}
             {pulso && <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-white/85">✓ pulsado</span>}
           </div>
         </div>
@@ -732,7 +718,6 @@ function Tapete({ p, nombres, mesa }: { p: VistaPumba; nombres: readonly string[
   const anchoLado = Math.max(120, cx - anchoMano / 2 - 16)
   const miEtiqueta = (
     <div className="absolute z-10 flex flex-col items-start gap-1.5" style={{ left: 8, bottom: 10, maxWidth: anchoLado }}>
-      {p.cantado[yo] && !miPuesto && insignia}
       <div className={`rounded-full px-2.5 py-1 ring-1 ${meToca ? 'bg-amber-300/20 ring-amber-300/80' : 'bg-black/45 ring-white/15'}`}>
         <EtiquetaJugador compacta={ap.si} nombre={`${nombre(yo)} (tú)`} extra={`${p.miMano.length} ${p.miMano.length === 1 ? 'carta' : 'cartas'}`} leToca={meToca} soyYo />
       </div>
@@ -740,23 +725,6 @@ function Tapete({ p, nombres, mesa }: { p: VistaPumba; nombres: readonly string[
   )
   const botones = (
     <div className="absolute z-10 flex flex-col items-end gap-2" style={{ right: 8, bottom: 10, maxWidth: anchoLado }}>
-      <AnimatePresence>
-        {cantarEnMiTurno && (
-          <motion.button
-            key="cantar"
-            initial={{ scale: 0, rotate: -20 }}
-            animate={{ scale: 1, rotate: 0 }}
-            exit={{ scale: 0, opacity: 0, transition: { duration: 0.12 } }}
-            type="button"
-            onClick={pulsarPumba}
-            className="flex flex-col items-center rounded-2xl bg-amber-300 px-4 py-1.5 font-black text-black shadow-[0_0_24px_rgba(252,211,77,.7)] ring-4 ring-amber-200/40"
-            title="Cántalo antes de echar la penúltima y no habrá carrera (barra espaciadora)"
-          >
-            <span className="text-sm">¡PUMBA!</span>
-            <span className="text-[10px] font-semibold opacity-70">cántalo antes de echar</span>
-          </motion.button>
-        )}
-      </AnimatePresence>
       <div className="flex flex-wrap justify-end gap-2">
         {p.puedoPasar && (
           <motion.button

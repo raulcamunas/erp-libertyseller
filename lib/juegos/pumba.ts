@@ -294,15 +294,9 @@ export function actuarPumba(p: Pumba, j: Asiento, c: Record<string, unknown>, ct
       return { ok: true, partida: q }
     }
     if (c.accion === 'cazar') return { ok: false, error: 'No hay nadie a quien pillar.' }
-    if (p.turno === j && p.manos[j].length === 2 && !p.cantado[j]) {
-      const q = copiar(p)
-      q.cantado[j] = true
-      q.ultima = { j, que: 'canta' }
-      q.jugadas++
-      return { ok: true, partida: q }
-    }
+    // Desde el 16 dic 2026 no se canta antes de echar (Raúl: «tiene que ser cuando quede 1, el que más rápido le dé»): solo hay carrera
     if (p.manos[j].length === 1) return { ok: false, error: 'Tarde: ya ha pasado.' }
-    return { ok: false, error: 'Se canta con dos cartas en tu turno, o al quedarte con una.' }
+    return { ok: false, error: 'El ¡Pumba! sale cuando alguien se queda con una carta.' }
   }
 
   if (p.turno !== j) return { ok: false, error: 'No es tu turno.' }
@@ -322,8 +316,8 @@ export function actuarPumba(p: Pumba, j: Asiento, c: Record<string, unknown>, ct
         return { ok: false, error: 'Esa carta no vale: mismo color o mismo número.' }
       }
       if (esComodin(x) && !esColor(c.color)) return { ok: false, error: 'Elige el color que sigue.' }
-      // Se va a quedar con una sin cantar: si había otra carrera abierta, se cierra antes como esté
-      const abre = q.manos[j].length === 2 && !q.cantado[j]
+      // Se va a quedar con una: si había otra carrera abierta, se cierra antes como esté
+      const abre = q.manos[j].length === 2
       if (abre && q.carrera) resolverCarrera(q, ctx.azar)
       const vivosAntes = vivosDelPumba(q).length
       q.manos[j].splice(i, 1)
@@ -591,7 +585,7 @@ export function vistaPumba(p: Pumba, yo: Asiento): VistaPumba {
     robada: miTurno ? p.robada : null,
     puedoRobar: miTurno && !p.robada,
     puedoPasar: miTurno && Boolean(p.robada),
-    puedoCantar: juego && (k ? !pulse : miTurno && p.manos[yo].length === 2 && !p.cantado[yo]),
+    puedoCantar: juego && Boolean(k) && !pulse,
     puedoCazar: juego && Boolean(k) && k?.de !== yo && !pulse,
     cantado: p.cantado,
     sinCantar: k?.de ?? null,

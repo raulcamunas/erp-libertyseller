@@ -212,8 +212,6 @@ function colorParaComodin(mano: readonly PU.Carta[], sin: PU.Carta, azar: Azar):
 export function jugadaPumba(p: PU.Pumba, yo: Asiento, d: Dificultad, azar: Azar): Record<string, unknown> | null {
   const v = PU.vistaPumba(p, yo)
   if (v.turno !== yo) return null
-  // Con dos en la mano, se canta antes de echar (el fácil se olvida a menudo y se le puede pillar)
-  if (!v.carrera && v.puedoCantar && v.miMano.length === 2 && !v.cantado[yo] && azar() < segun(d, { facil: 0.45, normal: 0.9, dificil: 1 })) return { accion: 'pumba' }
   const echar = (c: PU.Carta) => ({
     accion: 'echar',
     carta: c.id,
