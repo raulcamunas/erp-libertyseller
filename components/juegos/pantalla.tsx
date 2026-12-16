@@ -1,8 +1,10 @@
 'use client'
 
-import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { motion } from 'framer-motion'
+import type { Efecto } from '@/lib/juegos/coleccion'
+import { EfectoVivo } from './vivos'
 
 /**
  * EN EL MÓVIL, LOS JUEGOS A PANTALLA COMPLETA Y SIEMPRE EN HORIZONTAL (lo pidió Raúl el 11 dic 2026).
@@ -57,6 +59,73 @@ export function useDeltaDeMesa() {
   return (dx: number, dy: number): [number, number] => (girada ? [dy / escala, -dx / escala] : [dx / escala, dy / escala])
 }
 
+/**
+ * EN EL ORDENADOR, LA MESA OCUPA TODA LA PANTALLA (Raúl, 16 dic 2026: «que se ajusten al tamaño de la pantalla para que ocupen el completo en pc»).
+ *
+ * El tapete llena el hueco que queda bajo la cabecera de la mesa y lo de dentro se diseña para un ancho fijo (entre ANCHO_ESCRITORIO_MIN y
+ * ANCHO_ESCRITORIO_MAX, el que más se parezca al hueco) y se escala hasta llenarlo: en una pantalla grande todo se ve más grande, no más
+ * pequeño y perdido en medio. Si lo de dentro es más alto que el hueco, se escala menos para que quepa entero (sin scroll).
+ * Lo que va por encima (el final, las reglas, las reacciones) no se escala: va en `encima`.
+ */
+export const ANCHO_ESCRITORIO_MIN = 980
+export const ANCHO_ESCRITORIO_MAX = 1280
+const EscenarioCtx = createContext<{ ancho: number; alto: number } | null>(null)
+/** En el ordenador: lo que mide por dentro el escenario de la mesa (en píxeles del diseño, ya sin el relleno). null fuera de él */
+export const useEscenario = () => useContext(EscenarioCtx)
+const RELLENO_ESCENARIO = 16
+
+export function EscenarioDeEscritorio({ fondo, mueve, efecto, encima, children }: { fondo: string; mueve?: boolean; efecto?: Efecto; encima?: ReactNode; children: ReactNode }) {
+  const caja = useRef<HTMLDivElement>(null)
+  const dentro = useRef<HTMLDivElement>(null)
+  const [hueco, setHueco] = useState({ w: 0, h: 0 })
+  const [natural, setNatural] = useState(0)
+  usarLayout(() => {
+    const c = caja.current
+    const d = dentro.current
+    if (!c || !d) return
+    const medir = () => {
+      setHueco((x) => (x.w === c.clientWidth && x.h === c.clientHeight ? x : { w: c.clientWidth, h: c.clientHeight }))
+      setNatural(d.offsetHeight)
+    }
+    medir()
+    const ro = new ResizeObserver(medir)
+    ro.observe(c)
+    ro.observe(d)
+    return () => ro.disconnect()
+  }, [])
+  const W0 = Math.min(ANCHO_ESCRITORIO_MAX, Math.max(ANCHO_ESCRITORIO_MIN, hueco.w || ANCHO_ESCRITORIO_MIN))
+  const s0 = hueco.w ? hueco.w / W0 : 1
+  const H0 = hueco.h ? hueco.h / s0 : 560
+  // Si lo de dentro no cabe a lo alto, más pequeño (y centrado a lo ancho)
+  const s = natural > H0 + 1 && hueco.h ? Math.max(0.5, hueco.h / natural) : s0
+  const izquierda = Math.max(0, (hueco.w - W0 * s) / 2)
+  return (
+    <motion.div
+      ref={caja}
+      className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border border-black/30"
+      style={{ background: fondo, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.05), inset 0 20px 60px rgba(0,0,0,.35), var(--ls-sombra-2)' }}
+      animate={mueve ? { backgroundPosition: ['0% 50%', '100% 50%', '0% 50%'] } : undefined}
+      transition={mueve ? { repeat: Infinity, duration: 24, ease: 'linear' } : undefined}
+    >
+      {/* El tapete vivo (agua, nieve, brasas…), debajo de todo */}
+      <EfectoVivo efecto={efecto} />
+      <div
+        ref={dentro}
+        className="absolute left-0 top-0 flex flex-col"
+        style={{ width: W0, minHeight: H0, padding: RELLENO_ESCENARIO, transform: `translateX(${izquierda}px) scale(${s})`, transformOrigin: 'top left', visibility: hueco.w ? 'visible' : 'hidden' }}
+      >
+        <PantallaCtx.Provider value={{ girada: false, escala: s }}>
+          <EscenarioCtx.Provider value={{ ancho: W0 - 2 * RELLENO_ESCENARIO, alto: H0 - 2 * RELLENO_ESCENARIO }}>{children}</EscenarioCtx.Provider>
+        </PantallaCtx.Provider>
+      </div>
+      {encima}
+    </motion.div>
+  )
+}
+
+/** Cuánto se escala la mesa (en el móvil y en el ordenador): para pasar medidas de la ventana a medidas de la mesa */
+export const useEscalaDeMesa = () => useContext(PantallaCtx).escala
+
 export function useEsMovil(): boolean {
   const [si, setSi] = useState(false)
   usarLayout(() => {
@@ -80,7 +149,7 @@ interface Medidas {
 }
 
 /** La pantalla del juego: tapa todo, gira si hace falta y escala el escenario. `children` recibe el ancho y el alto del escenario */
-export function PantallaDeJuego({ fondo, mueve, children }: { fondo: string; mueve?: boolean; children: (ancho: number, alto: number) => ReactNode }) {
+export function PantallaDeJuego({ fondo, mueve, efecto, children }: { fondo: string; mueve?: boolean; efecto?: Efecto; children: (ancho: number, alto: number) => ReactNode }) {
   const [m, setM] = useState<Medidas | null>(null)
 
   // Lo que mide la pantalla y lo que se come la muesca (con una sonda que lleva los env(safe-area-inset-*) de relleno)
@@ -175,6 +244,9 @@ export function PantallaDeJuego({ fondo, mueve, children }: { fondo: string; mue
           animate={mueve ? { backgroundPosition: ['0% 50%', '100% 50%', '0% 50%'] } : undefined}
           transition={mueve ? { repeat: Infinity, duration: 24, ease: 'linear' } : undefined}
         />
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <EfectoVivo efecto={efecto} />
+        </div>
         <div className="absolute" style={{ left: pad.izq, top: pad.arr, width: Ws, height: Hs }}>
           <div className="relative" style={{ width: ancho, height: alto, transform: `scale(${s})`, transformOrigin: 'top left' }}>
             <PantallaCtx.Provider value={{ girada: vertical, escala: s }}>{children(ancho, alto)}</PantallaCtx.Provider>

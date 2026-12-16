@@ -1,4 +1,4 @@
-import { logrosNuevos, NIVEL_MAXIMO, nivelDe, PUNTOS_POR_VICTORIA, puntuar, xpContraLaMaquina, xpDelNivel, type PartidaJugada } from '@/lib/juegos/puntos'
+import { logrosNuevos, NIVEL_MAXIMO, nivelDe, PUNTOS_POR_VICTORIA, puntosPorPuesto, puntuar, xpContraLaMaquina, xpDelNivel, type PartidaJugada } from '@/lib/juegos/puntos'
 
 let fallos = 0
 let comprobaciones = 0
@@ -109,6 +109,24 @@ console.log('\n=== mesas de más gente ===')
   // Mario se rinde en una mesa de tres: no gana nadie y él no suma por jugar
   const rendido = puntuar(jugadas({ juego: 'pumba', ganador: null, motivo: 'Mario lo deja', detalle: { rendidos: [1] }, sitios: sitios.slice(0, 3), mesa: 'mesa:pumba:q1w2' }), 3, AHORA)
   ok('el que lo deja no suma por jugar', rendido.puntos[1] === 0 && rendido.puntos[0] > 0, String(rendido.puntos))
+}
+
+console.log('\n=== puestos (el Pumba a más de dos sigue tras el primero) ===')
+{
+  ok('a seis (ganar 30): 30, 15, 11, 8, 4 y 2', [1, 2, 3, 4, 5, 6].map((k) => puntosPorPuesto(30, k, 6)).join() === '30,15,11,8,4,2', [1, 2, 3, 4, 5, 6].map((k) => puntosPorPuesto(30, k, 6)).join())
+  ok('a tres (ganar 15): 15, 8 y 2', [1, 2, 3].map((k) => puntosPorPuesto(15, k, 3)).join() === '15,8,2')
+  // Raúl 2.º, Mario 4.º, Laura 1.ª y la máquina 3.ª
+  const sitios = [{ persona: 0 }, { persona: 1 }, { persona: 2 }, { maquina: 'normal' as const }]
+  const p = puntuar(jugadas({ juego: 'pumba', ganador: 2, motivo: '', detalle: { puestos: [2, 4, 1, 3] }, sitios, mesa: 'mesa:pumba:pp' }), 3, AHORA)
+  ok('la que gana se lleva lo de ganar (20); el 2.º la mitad (10); el último, lo de jugar (2)', p.puntos[2] === 20 && p.puntos[0] === 10 && p.puntos[1] === 2, String(p.puntos))
+  ok('quedar 2.º no es ganar: no cuenta para la racha ni da «Primera sangre»', !p.logros.primera[0])
+  // Con alguien que lo deja: no tiene puesto ni suma
+  const q = puntuar(jugadas({ juego: 'pumba', ganador: 0, motivo: '', detalle: { puestos: [1, null, 2], rendidos: [1] }, sitios: sitios.slice(0, 3), mesa: 'mesa:pumba:qq' }), 3, AHORA)
+  ok('el que lo deja, 0; entre los otros dos, ganar y lo de jugar', q.puntos[1] === 0 && q.puntos[0] === 15 && q.puntos[2] === 2, String(q.puntos))
+  // Practicando contra tres máquinas: quedar 2.º da algo más que perder
+  const pr = puntuar(jugadas({ juego: 'pumba', ganador: 1, motivo: '', detalle: { puestos: [2, 1, 3, 4] }, sitios: [{ persona: 0 }, { maquina: 'dificil' }, { maquina: 'dificil' }, { maquina: 'dificil' }], mesa: 'maquina:pumba:0' }), 2, AHORA)
+  const ultimo = puntuar(jugadas({ juego: 'pumba', ganador: 1, motivo: '', detalle: { puestos: [4, 1, 2, 3] }, sitios: [{ persona: 0 }, { maquina: 'dificil' }, { maquina: 'dificil' }, { maquina: 'dificil' }], mesa: 'maquina:pumba:0' }), 2, AHORA)
+  ok('contra máquinas, quedar 2.º da más experiencia que quedar último', pr.xp[0] > ultimo.xp[0] && ultimo.xp[0] === 1, `${pr.xp[0]} / ${ultimo.xp[0]}`)
 }
 
 console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS\n`)

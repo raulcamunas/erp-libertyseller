@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { avisarEnEscritorio } from '@/lib/avisos/sonido-tareas'
 import { fichaDe, type JuegoId } from '@/lib/juegos/catalogo'
-import type { EstadoDeMesa } from '@/lib/juegos/mesa-servidor'
+import type { EstadoDeMesa, Unirse } from '@/lib/juegos/mesa-servidor'
 import { rutaDeLaMesa } from '@/lib/juegos/claves'
 import { useCualMesa } from './aspecto'
 import { sonar } from './sonidos'
@@ -18,7 +18,11 @@ const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export function useMesa<V>(juego: JuegoId) {
   const [e, setE] = useState<EstadoDeMesa<V> | null>(null)
   const [prohibido, setProhibido] = useState<string | null>(null)
+  /** Una sala en la que no estás sentado pero puedes entrar (abierta o te han invitado): lo que hace falta para pedir sitio */
+  const [unirse, setUnirse] = useState<Unirse | null>(null)
   const [enviando, setEnviando] = useState(false)
+  /** Para volver a escuchar la mesa tras sentarse (el bucle de escucha se para con un 403) */
+  const [intento, setIntento] = useState(0)
   const version = useRef(-1)
   /** Lo último que ha dicho el servidor (para deshacer una jugada adelantada que no vale) */
   const delServidor = useRef<EstadoDeMesa<V> | null>(null)
@@ -43,10 +47,14 @@ export function useMesa<V>(juego: JuegoId) {
       while (vivo) {
         try {
           const r = await fetch(`${api}${api.includes('?') ? '&' : '?'}v=${version.current}`, { cache: 'no-store', signal: ctrl.signal })
-          if (r.status === 403 || r.status === 404) {
-            setProhibido(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Esta mesa no es para ti.')
+          if (r.status === 403 || r.status === 404 || r.status === 410) {
+            const d = (await r.json().catch(() => null)) as { error?: string; unirse?: Unirse | null } | null
+            setUnirse(d?.unirse ?? null)
+            setProhibido(d?.error ?? 'Esta mesa no es para ti.')
             return
           }
+          setProhibido(null)
+          setUnirse(null)
           if (!r.ok) throw new Error(String(r.status))
           aplicar((await r.json()) as EstadoDeMesa<V>)
         } catch {
@@ -59,7 +67,24 @@ export function useMesa<V>(juego: JuegoId) {
       vivo = false
       ctrl.abort()
     }
-  }, [api, aplicar])
+  }, [api, aplicar, intento])
+
+  /** Volver a escuchar la mesa (tras sentarte en una sala desde fuera) */
+  const reintentar = useCallback(() => {
+    version.current = -1
+    setProhibido(null)
+    setUnirse(null)
+    setE(null)
+    setIntento((n) => n + 1)
+  }, [])
+
+  /** Lo que contesta el servidor a una jugada que no vale: 403 con `unirse` (te has levantado) o 410 (la sala ya no está) no son errores */
+  const fuera = useCallback((status: number, d: { error?: string; unirse?: Unirse | null }) => {
+    if (status !== 403 && status !== 410) return false
+    setUnirse(d.unirse ?? null)
+    setProhibido(d.error ?? 'Ya no estás en esta mesa.')
+    return true
+  }, [])
 
   /**
    * Manda una jugada. Con `prever`, la jugada se ve YA (la carta sale, la pieza se queda donde la sueltas) sin esperar al servidor, que tarda lo que
@@ -84,11 +109,11 @@ export function useMesa<V>(juego: JuegoId) {
       }
       try {
         const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) })
-        const d = (await r.json().catch(() => ({}))) as EstadoDeMesa<V> & { error?: string }
+        const d = (await r.json().catch(() => ({}))) as EstadoDeMesa<V> & { error?: string; unirse?: Unirse | null }
         enElAire.current = null
         if (!r.ok) {
           deshacer()
-          toast.error(d.error ?? 'No se ha podido.')
+          if (!fuera(r.status, d)) toast.error(d.error ?? 'No se ha podido.')
           return false
         }
         aplicar(d)
@@ -102,6 +127,22 @@ export function useMesa<V>(juego: JuegoId) {
         enElAire.current = null
         setEnviando(false)
       }
+    },
+    [api, aplicar, fuera],
+  )
+
+  /**
+   * Lo que va con prisa (el ¡PUMBA!): sale al momento sin bloquear nada ni esperar a otra jugada en el aire, y lo que no valga (ya habías pulsado,
+   * la carrera ya se ha cerrado) no da error: la mesa ya enseña lo que ha pasado. Devuelve si el servidor lo ha aceptado
+   */
+  const pulsar = useCallback(
+    async (cuerpo: Record<string, unknown>) => {
+      const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo), keepalive: true }).catch(() => null)
+      if (!r) return false
+      const d = (await r.json().catch(() => ({}))) as EstadoDeMesa<V> & { error?: string }
+      if (!r.ok) return false
+      aplicar(d)
+      return true
     },
     [api, aplicar],
   )
@@ -143,7 +184,7 @@ export function useMesa<V>(juego: JuegoId) {
     }
   }, [meToca, juego])
 
-  return { e, prohibido, enviando, hacer, reaccionar, meToca, maquina }
+  return { e, prohibido, unirse, reintentar, enviando, hacer, pulsar, reaccionar, meToca, maquina }
 }
 
 export type Mesa<V> = ReturnType<typeof useMesa<V>>

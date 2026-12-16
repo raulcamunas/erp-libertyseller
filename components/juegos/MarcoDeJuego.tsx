@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -16,9 +16,17 @@ import {
   Flag,
   Flame,
   Gem,
+  Globe,
   Handshake,
+  LogOut,
+  Lock,
+  Mail,
+  Maximize2,
   Medal,
+  Minimize2,
+  Minus,
   Play,
+  Plus,
   ShieldCheck,
   Spade,
   Sparkles,
@@ -26,6 +34,8 @@ import {
   Target,
   Toilet,
   Trophy,
+  UserPlus,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -34,14 +44,17 @@ import {
 } from 'lucide-react'
 import { DIFICULTADES, dificultadDe, esDificultad, fichaDe, type Dificultad, type JuegoId } from '@/lib/juegos/catalogo'
 import { CATEGORIAS, EQUIPO_INICIAL, objetoDe, TAPETES, type Categoria } from '@/lib/juegos/coleccion'
-import type { Lugar } from '@/lib/juegos/mesa-servidor'
+import type { EstadoDeMesa, Lugar, Unirse } from '@/lib/juegos/mesa-servidor'
 import { LOGROS, rangoDelNivel } from '@/lib/juegos/puntos'
 import { juegoDeLaClave } from '@/lib/juegos/claves'
 import { AspectoDeMesa, Avatar, Celebracion, MuestraDeObjeto, useAspecto, type Aspecto } from './aspecto'
 import { BotonDeReacciones, haceCuanto, ReaccionesFlotantes } from './efectos'
-import { PantallaDeJuego, useEsMovil, ZonaApaisada } from './pantalla'
+import { EscenarioDeEscritorio, PantallaDeJuego, useEsMovil, ZonaApaisada } from './pantalla'
 import { activarSonido, sonar, sonidoActivo } from './sonidos'
 import type { Mesa } from './useMesa'
+import { toast } from 'sonner'
+
+const usarLayout = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 export const ICONO_DE_JUEGO: Record<JuegoId, LucideIcon> = { brisca: Swords, pumba: Bomb, poo: Toilet, poker: Spade, domino: Dice5, damas: Crown, ajedrez: Castle }
 export const ICONO_DE_LOGRO: Record<string, LucideIcon> = { Sparkles, Flame, Zap, Medal, Castle, Swords, ShieldCheck, Trophy, Dice5, Target, Coins, Gem, Crown, Bot, Cpu }
@@ -68,7 +81,10 @@ const botonCabecera =
 /**
  * Lo que comparten todas las mesas: la cabecera (volver a la sala, el rival, el marcador de este juego, sonido, reacciones, reglas, tablas y
  * rendirse), la portada antes de empezar, el aviso de tablas, las reacciones que llegan y el final con los puntos y logros que da.
- * Cada juego pone su tapete con `children`. Se adapta al móvil: la cabecera se recoge y los juegos miden su ancho (useAncho).
+ * Cada juego pone su tapete con `children`. En el móvil, a pantalla completa y tumbado (PantallaDeJuego); en el ordenador, la mesa llena la
+ * pantalla bajo la cabecera y se escala (EscenarioDeEscritorio), con un botón para la pantalla completa de verdad.
+ * Las mesas montadas son SALAS: antes de empezar se ven los sitios, las plazas libres, a quién invitar y las máquinas; quien entra sin estar
+ * sentado ve la puerta para unirse.
  */
 export function MarcoDeJuego<V>({
   juego,
@@ -121,8 +137,42 @@ export function MarcoDeJuego<V>({
   }
   const [confirmar, setConfirmar] = useState(false)
   const [verMesa, setVerMesa] = useState(false)
+  // En el ordenador: la mesa ocupa desde donde empieza hasta abajo del todo (sin scroll), o la pantalla entera
+  const raiz = useRef<HTMLDivElement>(null)
+  const [altoRaiz, setAltoRaiz] = useState<number | null>(null)
+  const [completa, setCompleta] = useState(false)
   const [conSonido, setConSonido] = useState(true)
   const movil = useEsMovil()
+  usarLayout(() => {
+    if (movil || prohibido) return
+    const medir = () => {
+      const r = raiz.current
+      if (!r) return
+      const enCompleta = document.fullscreenElement === r
+      setCompleta(enCompleta)
+      if (enCompleta) return
+      const main = r.closest('main')
+      const abajo = main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0
+      const arriba = r.getBoundingClientRect().top + window.scrollY
+      setAltoRaiz(Math.max(460, Math.floor(window.innerHeight - arriba - abajo)))
+    }
+    medir()
+    // La página entra con una animación que la baja un poco: se vuelve a medir cuando acaba
+    const t = setTimeout(medir, 700)
+    window.addEventListener('resize', medir)
+    document.addEventListener('fullscreenchange', medir)
+    return () => {
+      clearTimeout(t)
+      window.removeEventListener('resize', medir)
+      document.removeEventListener('fullscreenchange', medir)
+    }
+  }, [movil, prohibido])
+  const alternarCompleta = () => {
+    const r = raiz.current
+    if (!r) return
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+    else void r.requestFullscreen?.().catch(() => toast.error('El navegador no deja la pantalla completa.'))
+  }
   const [, setReloj] = useState(0)
   useEffect(() => setConSonido(sonidoActivo()), [])
   useEffect(() => {
@@ -159,7 +209,7 @@ export function MarcoDeJuego<V>({
     if (n && n[1] > n[0]) setTimeout(() => sonar('victoria'), 1300)
   }, [e, partidaId])
 
-  if (prohibido) return <div className="mx-auto max-w-lg p-10 text-center text-[var(--ls-t3)]">{prohibido}</div>
+  if (prohibido) return <PuertaDeLaSala texto={prohibido} unirse={mesa.unirse} onDentro={mesa.reintentar} />
 
   const leTocaA = e && enCurso && e.turno !== null && e.turno !== yo ? e.sitios[e.turno] : null
   const rivalTexto = !e
@@ -217,7 +267,12 @@ export function MarcoDeJuego<V>({
       : e?.rival.aqui
         ? `${suNombre} ya está aquí: a jugar en directo.`
         : `${suNombre} no está ahora: empieza y le llegará el aviso. Cada uno juega cuando puede y la partida se queda guardada.`
-  const botonEmpezar = empezar ? (
+  const faltan = e?.sala ? Math.max(0, e.sala.min - e.sitios.length) : 0
+  const botonEmpezar = faltan ? (
+    <div className="rounded-xl border border-white/15 bg-black/25 px-5 py-2.5 text-sm text-white/75">
+      Falta{faltan > 1 ? 'n' : ''} {faltan} para empezar: invita a alguien o pon una máquina
+    </div>
+  ) : empezar ? (
     empezar(nueva, enviando)
   ) : (
     <button
@@ -231,9 +286,15 @@ export function MarcoDeJuego<V>({
   )
 
   // El final: el título, la experiencia, la subida de nivel, los logros y lo desbloqueado (en el móvil tumbado se reparten en dos columnas)
+  // A más de dos en el Pumba se juegan todos los puestos: «Quedas 2.º de 4»
+  const puestosFinal = (e?.final?.detalle as { puestos?: (number | null)[] } | undefined)?.puestos
+  const miPuesto = puestosFinal?.[yo] ?? null
+  const acaban = puestosFinal ? puestosFinal.filter((x) => x !== null).length : 0
   const tituloFinal = !e?.final
     ? ''
-    : e.final.ganador === null
+    : !yoGano && miPuesto && acaban > 2
+      ? `Quedas ${miPuesto}.º de ${acaban}`
+      : e.final.ganador === null
       ? e.admiteTablas
         ? 'Tablas'
         : 'Empate'
@@ -250,6 +311,7 @@ export function MarcoDeJuego<V>({
         <Trophy className={`h-10 w-10 ${yoGano ? 'text-amber-400 drop-shadow-[0_0_18px_rgba(251,191,36,.6)]' : 'text-white/40'}`} />
       </motion.div>
       <div className="text-xl font-semibold text-white sm:text-2xl">{tituloFinal}</div>
+      {!yoGano && miPuesto && acaban > 2 && e.final.ganador !== null && <div className="text-sm font-semibold text-amber-300">Gana {e.nombres[e.final.ganador]}</div>}
       <div className="text-sm text-white/75">{e.final.motivo}</div>
       {finalExtra?.(e.partida)}
     </>
@@ -327,10 +389,21 @@ export function MarcoDeJuego<V>({
       ].filter(Boolean)
     : []
   const botonesFinal = (
-    <div className="mt-1 flex items-center justify-center gap-2">
+    <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
       <button type="button" onClick={() => setVerMesa(true)} className="rounded-xl border border-white/15 px-4 py-2 text-sm text-white/80 hover:text-white">
         Ver la mesa
       </button>
+      {e?.sala && (
+        <button
+          type="button"
+          disabled={enviando}
+          onClick={() => void hacer({ accion: 'sala', que: 'espera' })}
+          className="rounded-xl border border-white/15 px-4 py-2 text-sm text-white/80 hover:text-white disabled:opacity-50"
+          title="Volver a la sala de espera para cambiar sitios, invitar o quitar máquinas"
+        >
+          Cambiar la mesa
+        </button>
+      )}
       <button type="button" disabled={enviando} onClick={() => nueva()} className="rounded-xl bg-[var(--ls-acc)] px-5 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50">
         {otraEtiqueta}
       </button>
@@ -343,7 +416,7 @@ export function MarcoDeJuego<V>({
     const botonBarra = 'grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black/35 text-white/85 ring-1 ring-white/10 active:bg-black/55 disabled:opacity-50'
     return (
       <AspectoDeMesa valor={aspecto}>
-        <PantallaDeJuego fondo={fondo} mueve={miTapete?.mueve}>
+        <PantallaDeJuego fondo={fondo} mueve={miTapete?.mueve} efecto={miTapete?.efecto}>
           {(ancho, alto) => (
             <>
               <div className="absolute left-0 top-0 z-20 flex h-full w-[46px] flex-col items-center gap-2 py-1.5">
@@ -417,6 +490,7 @@ export function MarcoDeJuego<V>({
                         <p className="text-xs leading-snug text-white/75">{textoPortada}</p>
                         {maquina && <SelectorDeDificultad valor={dificultad} onCambiar={elegirDificultad} compacto={Boolean(empezar)} />}
                         {botonEmpezar}
+                        {e.sala && <SalaDeEspera e={e} hacer={hacer} enviando={enviando} compacta />}
                       </div>
                     </div>
                   ) : (
@@ -508,7 +582,11 @@ export function MarcoDeJuego<V>({
 
   return (
     <AspectoDeMesa valor={aspecto}>
-      <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-3 p-2 sm:p-4 md:gap-4 md:p-6">
+      <div
+        ref={raiz}
+        className="-m-4 flex flex-col gap-2 bg-[var(--bg-color)] p-2 sm:-m-6 sm:p-3 lg:-m-8"
+        style={completa ? undefined : { height: altoRaiz ?? 'calc(100vh - 80px)' }}
+      >
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <Link
             href="/dashboard/juegos"
@@ -582,6 +660,9 @@ export function MarcoDeJuego<V>({
             <button type="button" onClick={() => setVerReglas((v) => !v)} className={botonCabecera}>
               <BookOpen className="h-4 w-4" /> <span className="hidden sm:inline">Reglas</span>
             </button>
+            <button type="button" onClick={alternarCompleta} className={botonCabecera} title={completa ? 'Salir de la pantalla completa' : 'Pantalla completa'} aria-label="Pantalla completa">
+              {completa ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </button>
             {enCurso && e?.admiteTablas && (
               <button type="button" disabled={enviando || e.tablas === yo} onClick={() => void hacer({ accion: 'tablas' })} className={botonCabecera} title="Ofrecer tablas">
                 <Handshake className="h-4 w-4" /> <span className="hidden sm:inline">{e.tablas === yo ? 'Tablas ofrecidas' : 'Ofrecer tablas'}</span>
@@ -612,58 +693,99 @@ export function MarcoDeJuego<V>({
           </div>
         </div>
 
-        {verReglas && (
-          <div className="rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] p-4 text-sm leading-relaxed text-[var(--ls-t2)] [&_b]:text-[var(--ls-t1)] [&_p+p]:mt-2">{reglas}</div>
-        )}
+        <EscenarioDeEscritorio
+          fondo={fondo}
+          mueve={miTapete?.mueve}
+          efecto={miTapete?.efecto}
+          encima={
+            <>
+              {e && <ReaccionesFlotantes reacciones={e.reacciones} yo={yo} nombres={e.nombres} />}
 
-        {esperandole && e && (
-          <div className="flex items-center gap-2 rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-2 text-xs text-[var(--ls-t3)] sm:text-sm">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-amber-300" />
-            <span>
-              Le toca a <b className="text-[var(--ls-t1)]">{nombreDelTurno}</b> {e.turnoDesde ? haceCuanto(e.turnoDesde) : ''}. La partida se queda guardada hasta que juegue.
-            </span>
-          </div>
-        )}
+              {esperandole && e && !hayFinal && (
+                <div className="pointer-events-none absolute left-1/2 top-2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/60 px-3 py-1.5 text-xs text-white/85 ring-1 ring-white/10">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-amber-300" />
+                  <span>
+                    Le toca a <b className="text-white">{nombreDelTurno}</b> {e.turnoDesde ? haceCuanto(e.turnoDesde) : ''}. La partida se queda guardada.
+                  </span>
+                </div>
+              )}
 
-        {enCurso && e?.tablas === el && (
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300/40 bg-amber-300/10 px-4 py-2.5 text-sm text-[var(--ls-t1)]">
-            <Handshake className="h-4 w-4 text-amber-300" />
-            <span>
-              <b>{suNombre}</b> te ofrece tablas.
-            </span>
-            <button
-              type="button"
-              disabled={enviando}
-              onClick={() => void hacer({ accion: 'tablas' })}
-              className="ml-auto rounded-lg bg-amber-300 px-3 py-1 text-xs font-semibold text-black hover:opacity-90 disabled:opacity-50"
-            >
-              Aceptar tablas
-            </button>
-            <button
-              type="button"
-              disabled={enviando}
-              onClick={() => void hacer({ accion: 'rechazarTablas' })}
-              className="rounded-lg border border-[var(--ls-linea)] px-3 py-1 text-xs text-[var(--ls-t2)] hover:text-[var(--ls-t1)] disabled:opacity-50"
-            >
-              Seguir jugando
-            </button>
-          </div>
-        )}
+              {enCurso && e?.tablas === el && (
+                <div className="absolute left-1/2 top-2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/75 py-1.5 pl-3 pr-1.5 text-sm text-white shadow-xl ring-1 ring-amber-300/40">
+                  <Handshake className="h-4 w-4 text-amber-300" />
+                  <span>
+                    <b>{suNombre}</b> te ofrece tablas
+                  </span>
+                  <button
+                    type="button"
+                    disabled={enviando}
+                    onClick={() => void hacer({ accion: 'tablas' })}
+                    className="rounded-full bg-amber-300 px-3 py-1 text-xs font-semibold text-black disabled:opacity-50"
+                  >
+                    Aceptar
+                  </button>
+                  <button type="button" disabled={enviando} onClick={() => void hacer({ accion: 'rechazarTablas' })} className="rounded-full bg-white/10 px-3 py-1 text-xs disabled:opacity-50">
+                    Seguir
+                  </button>
+                </div>
+              )}
 
-        <motion.div
-          className="relative overflow-hidden rounded-2xl border border-black/30 p-2.5 sm:rounded-[22px] sm:p-4 md:p-6"
-          style={{ background: fondo, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.05), inset 0 20px 60px rgba(0,0,0,.35), var(--ls-sombra-2)', '--alto': `${alto}px` } as CSSProperties}
-          animate={miTapete?.mueve ? { backgroundPosition: ['0% 50%', '100% 50%', '0% 50%'] } : undefined}
-          transition={miTapete?.mueve ? { repeat: Infinity, duration: 24, ease: 'linear' } : undefined}
+              <AnimatePresence>
+                {verReglas && (
+                  <motion.div
+                    initial={{ x: 40, opacity: 0 }}
+                    animate={{ x: 0, opacity: 1 }}
+                    exit={{ x: 40, opacity: 0 }}
+                    className="absolute bottom-3 right-3 top-3 z-40 w-[min(520px,60%)] overflow-y-auto overscroll-contain rounded-2xl bg-[#14100C]/95 p-5 pr-11 text-sm leading-relaxed text-white/80 shadow-2xl ring-1 ring-white/10 [&_b]:text-white [&_p+p]:mt-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setVerReglas(false)}
+                      className="absolute right-2.5 top-2.5 grid h-8 w-8 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"
+                      aria-label="Cerrar las reglas"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                    {reglas}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+          <AnimatePresence>
+                {hayFinal && (
+                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-30 grid place-items-center bg-black/70 p-3">
+                    {(yoGano || subo) && <Celebracion tipo={aspecto.mio.celebracion} />}
+                    <motion.div
+                      initial={{ scale: 0.85, y: 20 }}
+                      animate={{ scale: 1, y: 0 }}
+                      transition={{ type: 'spring', stiffness: 260, damping: 18 }}
+                      className="relative z-40 flex max-h-full w-full max-w-md flex-col items-center gap-3 overflow-y-auto rounded-2xl border border-white/10 bg-[#101814]/95 px-5 py-6 text-center shadow-2xl sm:px-8"
+                    >
+                      {cabezaFinal}
+                      {premio && (
+                        <div className="flex w-full flex-col gap-2">
+                          {experiencia}
+                          {subida}
+                          {novedades}
+                        </div>
+                      )}
+                      {maquina && <SelectorDeDificultad valor={dificultad} onCambiar={elegirDificultad} compacto />}
+                      {botonesFinal}
+                    </motion.div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </>
+          }
         >
           {!e ? (
-            <div className="grid min-h-[380px] place-items-center text-sm text-white/70 md:min-h-[var(--alto)]">
+            <div className="grid flex-1 place-items-center text-sm text-white/70">
               <motion.span animate={{ opacity: [0.4, 1, 0.4] }} transition={{ repeat: Infinity, duration: 1.6 }}>
                 Sentándose a la mesa…
               </motion.span>
             </div>
           ) : !e.partida ? (
-            <div className="grid min-h-[380px] place-items-center py-6 md:min-h-[var(--alto)]">
+            <div className="flex flex-1 items-center justify-center gap-10 py-4" style={{ minHeight: alto }}>
               <div className="flex flex-col items-center gap-5 text-center">
                 <motion.div initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 160, damping: 16 }}>
                   {portada}
@@ -672,38 +794,15 @@ export function MarcoDeJuego<V>({
                 {maquina && <SelectorDeDificultad valor={dificultad} onCambiar={elegirDificultad} />}
                 {botonEmpezar}
               </div>
+              {e.sala && <SalaDeEspera e={e} hacer={hacer} enviando={enviando} />}
             </div>
           ) : (
-            <div className="md:min-h-[var(--alto)]">{children(e.partida)}</div>
+            // Lo de cada juego se estira a todo el alto (sus filas se reparten con justify-between)
+            <div className="flex flex-1 flex-col [&>*]:flex-1" style={{ minHeight: alto }}>
+              {children(e.partida)}
+            </div>
           )}
-
-          {e && <ReaccionesFlotantes reacciones={e.reacciones} yo={yo} nombres={e.nombres} />}
-
-          <AnimatePresence>
-            {hayFinal && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-30 grid place-items-center bg-black/70 p-3">
-                {(yoGano || subo) && <Celebracion tipo={aspecto.mio.celebracion} />}
-                <motion.div
-                  initial={{ scale: 0.85, y: 20 }}
-                  animate={{ scale: 1, y: 0 }}
-                  transition={{ type: 'spring', stiffness: 260, damping: 18 }}
-                  className="relative z-40 flex w-full max-w-md flex-col items-center gap-3 rounded-2xl border border-white/10 bg-[#101814]/95 px-5 py-6 text-center shadow-2xl sm:px-8"
-                >
-                  {cabezaFinal}
-                  {premio && (
-                    <div className="flex w-full flex-col gap-2">
-                      {experiencia}
-                      {subida}
-                      {novedades}
-                    </div>
-                  )}
-                  {maquina && <SelectorDeDificultad valor={dificultad} onCambiar={elegirDificultad} compacto />}
-                  {botonesFinal}
-                </motion.div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.div>
+        </EscenarioDeEscritorio>
       </div>
     </AspectoDeMesa>
   )
@@ -806,5 +905,270 @@ function SubidaDeNivel({ antes, despues }: { antes: number; despues: number }) {
       </div>
       <div className="text-xs font-semibold">{nuevoRango ? `Ahora eres ${rango}` : rango}</div>
     </motion.div>
+  )
+}
+
+const botonSala = 'grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/10 text-white/80 hover:bg-white/20 hover:text-white disabled:opacity-40'
+
+/**
+ * LA SALA DE ESPERA de una mesa montada (antes de empezar o tras «Cambiar la mesa»): quién está sentado, las plazas libres, las máquinas, a quién
+ * invitar y si la puede ver cualquiera (abierta) o solo los invitados. Cualquiera de los sentados la puede cambiar; con una partida en curso, no.
+ */
+function SalaDeEspera<V>({ e, hacer, enviando, compacta }: { e: EstadoDeMesa<V>; hacer: Mesa<V>['hacer']; enviando: boolean; compacta?: boolean }) {
+  const [verInvitar, setVerInvitar] = useState(false)
+  const [dificultad, setDificultad] = useState<Dificultad>('normal')
+  const [levantarse, setLevantarse] = useState(false)
+  const sala = e.sala
+  if (!sala) return null
+  const sitios = e.sitios
+  const libres = Math.max(0, sala.plazas - sitios.length)
+  const cambia = sala.cambiable && !enviando
+  const sentadas = new Set(sitios.map((x) => x.persona).filter((x) => x !== null))
+  const paraInvitar = sala.gente.filter((g) => !sentadas.has(g.n))
+  const anfitrion = sala.anfitrion === null ? null : (sitios.find((x) => x.persona === sala.anfitrion)?.nombre ?? sala.gente.find((g) => g.n === sala.anfitrion)?.nombre ?? null)
+  const minPlazas = Math.max(sala.min, sitios.length)
+  const cambiar = (cuerpo: Record<string, unknown>) => void hacer({ accion: 'sala', ...cuerpo })
+  const texto = compacta ? 'text-[11px]' : 'text-xs'
+  return (
+    <motion.div
+      initial={{ x: 20, opacity: 0 }}
+      animate={{ x: 0, opacity: 1 }}
+      className={`flex shrink-0 flex-col gap-2.5 rounded-2xl bg-black/40 text-left text-white ring-1 ring-white/10 ${compacta ? 'w-full p-2.5' : 'w-[360px] p-4'}`}
+    >
+      <div className="flex items-center gap-2">
+        <Users className="h-4 w-4 text-[#FF8A3D]" />
+        <div className="min-w-0 flex-1">
+          <div className={`font-semibold ${compacta ? 'text-xs' : 'text-sm'}`}>
+            Sala · {sitios.length} de {sala.plazas}
+          </div>
+          {anfitrion && <div className={`${texto} text-white/50`}>La ha montado {anfitrion}</div>}
+        </div>
+        <button
+          type="button"
+          disabled={enviando}
+          onClick={() => cambiar({ que: 'abierta', si: !sala.abierta })}
+          className={`flex items-center gap-1 rounded-full px-2.5 py-1 ${texto} font-semibold ring-1 transition-colors disabled:opacity-50 ${sala.abierta ? 'bg-emerald-400/15 text-emerald-300 ring-emerald-300/40' : 'bg-white/5 text-white/70 ring-white/15'}`}
+          title={sala.abierta ? 'Cualquiera de la sala la ve y se puede sentar. Pulsa para que sea solo con invitación' : 'Solo la ven los invitados. Pulsa para abrirla a todos'}
+        >
+          {sala.abierta ? <Globe className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+          {sala.abierta ? 'Abierta' : 'Solo invitados'}
+        </button>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        {sitios.map((x, i) => (
+          <div key={`s${i}`} className={`flex items-center gap-2 rounded-xl px-2 py-1.5 ${i === e.yo ? 'bg-[#F26212]/15 ring-1 ring-[#F26212]/35' : 'bg-white/5'}`}>
+            <Avatar equipo={e.aspecto[i] ?? EQUIPO_INICIAL} nombre={x.nombre} tam={compacta ? 22 : 26} nivel={x.maquina ? undefined : e.niveles[i]} />
+            <div className="min-w-0 flex-1">
+              <div className={`truncate font-medium ${compacta ? 'text-xs' : 'text-sm'}`}>
+                {x.nombre}
+                {i === e.yo && <span className="ml-1 text-white/50">(tú)</span>}
+              </div>
+              <div className={`${texto} text-white/50`}>
+                {x.maquina ? (
+                  <span className="text-emerald-300/90">Máquina · {dificultadDe(x.maquina).nombre}</span>
+                ) : x.aqui ? (
+                  <span className="text-emerald-300/90">● En la mesa</span>
+                ) : x.en ? (
+                  `Está ${lugarDe(x.en)}`
+                ) : (
+                  'No está ahora (le llegará el aviso)'
+                )}
+              </div>
+            </div>
+            {x.maquina && (
+              <button type="button" disabled={!cambia} onClick={() => cambiar({ que: 'maquina', quitar: i })} className={botonSala} title="Quitar la máquina" aria-label="Quitar la máquina">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        ))}
+        {Array.from({ length: libres }, (_, k) => (
+          <div key={`l${k}`} className="flex items-center gap-2 rounded-xl border border-dashed border-white/20 px-2 py-1.5">
+            <span className={`grid shrink-0 place-items-center rounded-full bg-white/5 text-white/40 ${compacta ? 'h-[22px] w-[22px]' : 'h-[26px] w-[26px]'}`}>
+              <Plus className="h-3.5 w-3.5" />
+            </span>
+            <span className={`flex-1 ${texto} text-white/55`}>Sitio libre</span>
+            <button
+              type="button"
+              disabled={!cambia}
+              onClick={() => cambiar({ que: 'maquina', dificultad })}
+              className={`flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 ${texto} text-white/85 hover:bg-white/20 disabled:opacity-40`}
+            >
+              <Bot className="h-3.5 w-3.5" /> Máquina
+            </button>
+            <button type="button" onClick={() => setVerInvitar(true)} className={`flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 ${texto} text-white/85 hover:bg-white/20`}>
+              <UserPlus className="h-3.5 w-3.5" /> Invitar
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 ${texto} text-white/70`}>
+        <span className="flex items-center gap-1.5">
+          Plazas
+          <button type="button" disabled={!cambia || sala.plazas <= minPlazas} onClick={() => cambiar({ que: 'plazas', n: sala.plazas - 1 })} className={botonSala} aria-label="Una plaza menos">
+            <Minus className="h-3.5 w-3.5" />
+          </button>
+          <b className="w-4 text-center tabular-nums text-white">{sala.plazas}</b>
+          <button type="button" disabled={!cambia || sala.plazas >= sala.max} onClick={() => cambiar({ que: 'plazas', n: sala.plazas + 1 })} className={botonSala} aria-label="Una plaza más">
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+        </span>
+        <span className="flex items-center gap-1">
+          Máquinas
+          {DIFICULTADES.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              onClick={() => setDificultad(d.id)}
+              className={`rounded-md px-1.5 py-0.5 ${dificultad === d.id ? 'bg-white/20 font-semibold text-white' : 'text-white/55 hover:text-white'}`}
+            >
+              {d.nombre}
+            </button>
+          ))}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <button
+          type="button"
+          onClick={() => setVerInvitar((v) => !v)}
+          className={`flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 ${compacta ? 'text-xs' : 'text-sm'} font-medium hover:bg-white/15`}
+        >
+          <Mail className="h-4 w-4" /> Invitar a alguien
+        </button>
+        {verInvitar && (
+          <div data-desliza className="flex max-h-48 flex-col gap-1 overflow-y-auto overscroll-contain">
+            {paraInvitar.length === 0 && <div className={`${texto} px-1 text-white/50`}>No queda nadie más a quien invitar.</div>}
+            {paraInvitar.map((g) => {
+              const invitado = sala.invitados.includes(g.n)
+              return (
+                <div key={g.n} className="flex items-center gap-2 rounded-lg bg-white/5 px-2 py-1">
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${g.en ? 'bg-emerald-400' : 'bg-white/25'}`} />
+                  <span className={`min-w-0 flex-1 truncate ${texto}`}>
+                    <b className="font-medium text-white">{g.nombre}</b>
+                    <span className="text-white/45"> · {g.en ? lugarDe(g.en) : 'no está ahora'}</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={enviando}
+                    onClick={() => cambiar({ que: 'invitar', personas: [g.n] })}
+                    className={`shrink-0 rounded-md px-2 py-0.5 ${texto} font-semibold disabled:opacity-50 ${invitado ? 'bg-emerald-400/15 text-emerald-300' : 'bg-[var(--ls-acc)] text-white hover:opacity-90'}`}
+                    title={invitado ? 'Ya está invitado: se lo volvemos a recordar' : 'Le llega a la campana y la sala le sale arriba en Juegos'}
+                  >
+                    {invitado ? 'Invitado ✓' : 'Invitar'}
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        disabled={!cambia}
+        onClick={() => {
+          if (!levantarse) {
+            setLevantarse(true)
+            setTimeout(() => setLevantarse(false), 3000)
+            return
+          }
+          cambiar({ que: 'levantarse' })
+        }}
+        className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 ${texto} disabled:opacity-40 ${levantarse ? 'bg-red-500 font-semibold text-white' : 'text-white/60 hover:text-white'}`}
+      >
+        <LogOut className="h-3.5 w-3.5" /> {levantarse ? (sitios.filter((x) => x.persona !== null).length <= 1 ? 'Seguro: eres el último, la sala se quita' : 'Seguro: dejar mi sitio') : 'Levantarme de la mesa'}
+      </button>
+    </motion.div>
+  )
+}
+
+/** Quien entra en una sala en la que no está sentado: si es abierta o le han invitado, ve quién hay y se sienta; si no, el porqué */
+function PuertaDeLaSala({ texto, unirse, onDentro }: { texto: string; unirse: Unirse | null; onDentro: () => void }) {
+  const [info, setInfo] = useState<Unirse | null>(unirse)
+  const [entrando, setEntrando] = useState(false)
+  useEffect(() => setInfo(unirse), [unirse])
+  // Lo que cambia mientras miras (acaba la partida, se libera un sitio): se pregunta a la sala cada 8 s
+  const clave = unirse?.clave
+  useEffect(() => {
+    if (!clave) return
+    const t = setInterval(async () => {
+      const r = await fetch('/api/juegos', { cache: 'no-store' }).catch(() => null)
+      const d = r?.ok ? ((await r.json().catch(() => null)) as { salas?: Unirse[] } | null) : null
+      const x = d?.salas?.find((y) => y.clave === clave)
+      if (x) setInfo(x)
+    }, 8000)
+    return () => clearInterval(t)
+  }, [clave])
+  if (!info) {
+    return (
+      <div className="mx-auto flex max-w-lg flex-col items-center gap-4 p-10 text-center text-[var(--ls-t3)]">
+        <p>{texto}</p>
+        <Link href="/dashboard/juegos" className="rounded-xl bg-[var(--ls-acc)] px-4 py-2 text-sm font-semibold text-white">
+          Volver a la sala de juegos
+        </Link>
+      </div>
+    )
+  }
+  const ficha = fichaDe(info.juego)
+  const Icono = ICONO_DE_JUEGO[info.juego]
+  const sentarme = async () => {
+    setEntrando(true)
+    const r = await fetch('/api/juegos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'unirse', clave: info.clave }) }).catch(() => null)
+    const d = (await r?.json().catch(() => null)) as { error?: string } | null
+    setEntrando(false)
+    if (!r?.ok) {
+      toast.error(d?.error ?? 'No se ha podido.')
+      return
+    }
+    sonar('ficha')
+    onDentro()
+  }
+  return (
+    <div className="mx-auto flex max-w-md flex-col items-center gap-4 p-6 pt-12 text-center">
+      <span className="grid h-16 w-16 place-items-center rounded-2xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] text-[var(--ls-acc)]">
+        <Icono className="h-8 w-8" />
+      </span>
+      <div>
+        <h1 className="text-xl font-semibold text-[var(--ls-t1)]">Sala de {ficha.nombre}</h1>
+        <p className="text-sm text-[var(--ls-t3)]">
+          {info.invitado ? `${info.anfitrion ?? 'Alguien'} te ha invitado` : info.anfitrion ? `La ha montado ${info.anfitrion}` : 'Sala abierta'}
+        </p>
+      </div>
+      <div className="flex flex-wrap justify-center gap-1.5">
+        {info.nombres.map((x, i) => (
+          <span key={i} className="rounded-full border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-1 text-sm text-[var(--ls-t2)]">
+            {x}
+          </span>
+        ))}
+        {Array.from({ length: info.libres }, (_, k) => (
+          <span key={`l${k}`} className="rounded-full border border-dashed border-[var(--ls-linea)] px-3 py-1 text-sm text-[var(--ls-t4)]">
+            libre
+          </span>
+        ))}
+      </div>
+      <p className="text-sm text-[var(--ls-t3)]">
+        {info.enCurso
+          ? 'Están jugando una partida: en cuanto acabe te puedes sentar.'
+          : info.libres > 0
+            ? `${info.libres} sitio${info.libres > 1 ? 's' : ''} libre${info.libres > 1 ? 's' : ''}.`
+            : 'Está llena: si hay una máquina, te sientas en su lugar.'}
+      </p>
+      <div className="flex gap-2">
+        <Link href="/dashboard/juegos" className="rounded-xl border border-[var(--ls-linea)] px-4 py-2 text-sm text-[var(--ls-t2)] hover:text-[var(--ls-t1)]">
+          Volver
+        </Link>
+        <button
+          type="button"
+          disabled={entrando || info.enCurso}
+          onClick={() => void sentarme()}
+          className="flex items-center gap-1.5 rounded-xl bg-[var(--ls-acc)] px-5 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+        >
+          <UserPlus className="h-4 w-4" /> Sentarme
+        </button>
+      </div>
+    </div>
   )
 }

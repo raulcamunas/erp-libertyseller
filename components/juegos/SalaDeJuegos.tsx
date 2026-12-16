@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { toast } from 'sonner'
-import { Bot, Check, Coins, Crown, Flame, Gamepad2, Gift, LifeBuoy, Lock, Medal, Plus, Shirt, Swords, Trash2, Trophy, Users } from 'lucide-react'
+import { Bot, Check, Coins, Crown, DoorOpen, Flame, Gamepad2, Gift, Globe, LifeBuoy, Lock, Mail, Medal, Plus, Shirt, Swords, Trash2, Trophy, Users } from 'lucide-react'
 import { asientosDe, DIFICULTADES, JUEGOS, NOMBRE_DE_LA_MAQUINA, fichaDe, type JuegoId } from '@/lib/juegos/catalogo'
 import { rutaDeLaMesa } from '@/lib/juegos/claves'
 import { CATEGORIAS, desbloqueado, OBJETOS, siguientePremio, textoDelRequisito, type Categoria, type Objeto, type Progreso, type Rareza } from '@/lib/juegos/coleccion'
@@ -56,6 +57,8 @@ export function SalaDeJuegos() {
   const [pidiendo, setPidiendo] = useState(false)
   const [montar, setMontar] = useState<{ juego: JuegoId | null } | null>(null)
   const [quitando, setQuitando] = useState<string | null>(null)
+  const [uniendo, setUniendo] = useState<string | null>(null)
+  const router = useRouter()
 
   const leer = useCallback(async () => {
     try {
@@ -114,6 +117,23 @@ export function SalaDeJuegos() {
     if (await pedir({ accion: 'quitarMesa', clave })) toast.success('Mesa quitada')
   }
 
+  /** Sentarse en una sala abierta (o a la que te han invitado) y entrar */
+  const unirme = async (clave: string) => {
+    setUniendo(clave)
+    try {
+      const r = await fetch('/api/juegos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'unirse', clave }) }).catch(() => null)
+      const d = (await r?.json().catch(() => null)) as { error?: string } | null
+      if (!r?.ok) {
+        toast.error(d?.error ?? 'No se ha podido.')
+        void leer()
+        return
+      }
+      router.push(rutaDeLaMesa(clave))
+    } finally {
+      setUniendo(null)
+    }
+  }
+
   if (prohibido) return <div className="mx-auto max-w-lg p-10 text-center text-[var(--ls-t3)]">{prohibido}</div>
 
   const yo = s?.yo ?? 0
@@ -167,7 +187,7 @@ export function SalaDeJuegos() {
             onClick={() => setMontar({ juego: null })}
             className="flex h-9 items-center gap-1.5 rounded-xl bg-[var(--ls-acc)] px-3 text-sm font-semibold text-white shadow-sm hover:opacity-90"
           >
-            <Plus className="h-4 w-4" /> Nueva mesa
+            <Plus className="h-4 w-4" /> Nueva sala
           </button>
         )}
       </div>
@@ -320,6 +340,55 @@ export function SalaDeJuegos() {
         </div>
       </div>
 
+      {/* Salas en las que me puedo sentar: primero a las que me invitan, luego las abiertas con sitio */}
+      {(s?.salas ?? []).length > 0 && (
+        <div className="rounded-2xl border border-emerald-400/30 bg-emerald-400/[0.06] p-4">
+          <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-[var(--ls-t1)]">
+            <DoorOpen className="h-4 w-4 text-emerald-500" /> Salas para unirte
+            <span className="text-xs font-normal text-[var(--ls-t3)]">Abiertas por alguien de la sala o donde te han invitado</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {(s?.salas ?? []).map((x) => {
+              const Icono = ICONO_DE_JUEGO[x.juego]
+              return (
+                <div key={x.clave} className={`flex items-center gap-2.5 rounded-xl border bg-[var(--ls-sup)] p-2.5 ${x.invitado ? 'border-amber-300/60' : 'border-[var(--ls-linea)]'}`}>
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-400/15 text-emerald-500">
+                    <Icono className="h-4.5 w-4.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--ls-t1)]">
+                      {fichaDe(x.juego).nombre}
+                      {x.invitado ? (
+                        <span className="flex items-center gap-0.5 rounded-full bg-amber-300 px-1.5 py-0.5 text-[10px] font-semibold text-black">
+                          <Mail className="h-3 w-3" /> Te invitan
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-0.5 rounded-full bg-emerald-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-500">
+                          <Globe className="h-3 w-3" /> Abierta
+                        </span>
+                      )}
+                    </div>
+                    <div className="truncate text-[11px] text-[var(--ls-t3)]">
+                      {yLista(x.nombres)} · {x.enCurso ? 'jugando una partida' : x.libres > 0 ? `${x.libres} libre${x.libres > 1 ? 's' : ''}` : 'llena'}
+                      {x.ultimaJugada ? ` · ${haceCuanto(x.ultimaJugada)}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={uniendo !== null || x.enCurso}
+                    onClick={() => void unirme(x.clave)}
+                    className="shrink-0 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                    title={x.enCurso ? 'Están jugando: en cuanto acabe la partida te puedes sentar' : 'Sentarte en la sala'}
+                  >
+                    {uniendo === x.clave ? 'Entrando…' : 'Unirme'}
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Mis mesas: las montadas en que estoy */}
       {montadas.length > 0 && (
         <div className="rounded-2xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] p-4">
@@ -348,6 +417,15 @@ export function SalaDeJuegos() {
                     <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--ls-t1)]">
                       {fichaDe(m.juego).nombre}
                       {estado && <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${estado.c}`}>{estado.t}</span>}
+                      {m.libres > 0 && (
+                        <span
+                          className="flex items-center gap-0.5 rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ls-t3)]"
+                          title={m.abierta ? 'Abierta: cualquiera de la sala se puede sentar' : 'Solo con invitación'}
+                        >
+                          {m.abierta ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                          {m.libres} libre{m.libres > 1 ? 's' : ''}
+                        </span>
+                      )}
                     </div>
                     <div className="truncate text-[11px] text-[var(--ls-t3)]">
                       Con {conQuien(m)} · {m.ultimaJugada ? haceCuanto(m.ultimaJugada) : m.creada ? `montada ${haceCuanto(m.creada)}` : ''}

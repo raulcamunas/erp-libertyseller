@@ -54,6 +54,22 @@ export const XP_POR_JUGAR_CONTRA_LA_MAQUINA = 1
 export const factorDeMesa = (asientos: number) => 1 + 0.5 * Math.max(0, asientos - 2)
 export const puntosPorGanar = (juego: JuegoId, asientos = 2) => Math.round((PUNTOS_POR_VICTORIA[juego] ?? 10) * factorDeMesa(asientos))
 
+/**
+ * A más de dos con puestos (el Pumba: el primero gana y los demás siguen): lo que se lleva el que queda `puesto` (2.º, 3.º…) de `acaban`. El último,
+ * lo de jugar; entre medias, de la mitad de lo de ganar hacia abajo. Ej. Pumba a 6 (ganar 30): 15, 11, 8, 4 y 2
+ */
+export function puntosPorPuesto(base: number, puesto: number, acaban: number, minimo = PUNTOS_POR_JUGAR): number {
+  if (puesto <= 1) return base
+  if (puesto >= acaban || acaban <= 2) return minimo
+  return Math.max(minimo, Math.round((base * 0.5 * (acaban - puesto)) / (acaban - 2)))
+}
+/** El puesto de cada sitio (1 el que gana; null si lo dejó), si la partida los tiene y es de más de dos */
+function puestosDe(f: PartidaJugada): (number | null)[] | null {
+  const x = f.detalle.puestos
+  if (!Array.isArray(x) || f.sitios.length <= 2) return null
+  return f.sitios.map((_, i) => (typeof x[i] === 'number' && x[i] >= 1 ? (x[i] as number) : null))
+}
+
 /** Lo que da una partida de una persona sola contra la máquina (o varias máquinas: `asientos`) */
 export function xpContraLaMaquina(juego: JuegoId, dificultad: Dificultad, como: 'gana' | 'empata' | 'pierde', rendicion = false, asientos = 2): number {
   const factor = DIFICULTADES.find((d) => d.id === dificultad)?.xp ?? 0.2
@@ -221,6 +237,13 @@ export function puntuar(filas: readonly PartidaJugada[], personas = 2, ahora = D
       const d = dificultadDeLaMesa(f.sitios) ?? 'facil'
       const como = f.ganador === null ? 'empata' : f.ganador === i ? 'gana' : 'pierde'
       ganados[i] = xpContraLaMaquina(f.juego, d, como, rendidos.has(i), f.sitios.length)
+      // Contra varias máquinas, quedar 2.º o 3.º también da algo (lo de ganar, por puesto)
+      const puestosSolo = puestosDe(f)
+      const miPuesto = puestosSolo?.[i]
+      if (como === 'pierde' && !rendidos.has(i) && miPuesto && puestosSolo) {
+        const acaban = puestosSolo.filter((x) => x !== null).length
+        ganados[i] = puntosPorPuesto(xpContraLaMaquina(f.juego, d, 'gana', false, f.sitios.length), miPuesto, acaban, XP_POR_JUGAR_CONTRA_LA_MAQUINA)
+      }
       xp[p] += ganados[i]
       jugadas[p]++
       if (como === 'gana') {
@@ -244,6 +267,8 @@ export function puntuar(filas: readonly PartidaJugada[], personas = 2, ahora = D
 
     // Dos personas o más: cuenta para la clasificación
     const base = puntosPorGanar(f.juego, f.sitios.length)
+    const puestos = puestosDe(f)
+    const acaban = puestos ? puestos.filter((x) => x !== null).length : 0
     for (const i of conPersona) {
       const p = (f.sitios[i] as { persona: Persona }).persona
       jugadas[p]++
@@ -257,7 +282,8 @@ export function puntuar(filas: readonly PartidaJugada[], personas = 2, ahora = D
         ganadosPorJuego[p].add(f.juego)
       } else {
         racha[p] = 0
-        ganados[i] = rendidos.has(i) ? 0 : PUNTOS_POR_JUGAR
+        const puesto = puestos?.[i]
+        ganados[i] = rendidos.has(i) ? 0 : puesto ? puntosPorPuesto(base, puesto, acaban) : PUNTOS_POR_JUGAR
       }
       puntos[p] += ganados[i]
       xp[p] += ganados[i]

@@ -3,8 +3,9 @@
 import { createContext, useContext, useMemo, type CSSProperties, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { Coins, PartyPopper, Rocket, Star } from 'lucide-react'
-import { AVATARES, EQUIPO_INICIAL, FICHAS, MARCOS, REVERSOS, TABLEROS, TAPETES, type Equipo, type Objeto } from '@/lib/juegos/coleccion'
+import { AVATARES, EQUIPO_INICIAL, FICHAS, MARCOS, REVERSOS, TABLEROS, TAPETES, type EmblemaDelDorso, type Equipo, type Objeto } from '@/lib/juegos/coleccion'
 import { Confeti } from './efectos'
+import { EfectoVivo } from './vivos'
 
 /**
  * EL ASPECTO DE LAS MESAS: lo que cada uno lleva puesto de la colección (coleccion.ts). Lo tuyo lo ve el otro (tu avatar con su marco, el dorso
@@ -120,7 +121,7 @@ export function Avatar({ equipo, nombre, tam = 40, nivel, className }: { equipo:
 
 // ─── Dorso de las cartas ────────────────────────────────────────────────────────────────────────────────────────────
 
-function Emblema({ tipo, color, tam }: { tipo: 'rombo' | 'estrella' | 'corona' | 'chip'; color: string; tam: number }) {
+function Emblema({ tipo, color, tam }: { tipo: EmblemaDelDorso; color: string; tam: number }) {
   if (tipo === 'rombo')
     return <div style={{ width: tam, height: tam, transform: 'rotate(45deg)', border: `1.5px solid ${color}`, background: `radial-gradient(circle, ${color}73, transparent 70%)` }} />
   const s = tam * 1.25
@@ -128,6 +129,36 @@ function Emblema({ tipo, color, tam }: { tipo: 'rombo' | 'estrella' | 'corona' |
     return (
       <svg width={s} height={s} viewBox="0 0 24 24" aria-hidden>
         <path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill={`${color}55`} stroke={color} strokeWidth="1.3" strokeLinejoin="round" />
+      </svg>
+    )
+  if (tipo === 'llama')
+    return (
+      <svg width={s} height={s} viewBox="0 0 24 24" aria-hidden>
+        <path d="M12 2c.6 3.4 5.2 5.6 5.2 10.4A5.2 5.2 0 0 1 12 17.6a5.2 5.2 0 0 1-5.2-5.2c0-2.5 1.4-4.2 2.7-5.4.1 2 .9 3.2 2.1 3.7C11.2 7.8 11.2 4.7 12 2z" fill={`${color}55`} stroke={color} strokeWidth="1.3" strokeLinejoin="round" />
+        <path d="M12 12.2c.9 1.3 2 2 2 3.4a2 2 0 0 1-4 0c0-1.3 1.1-2 2-3.4z" fill={color} opacity=".85" />
+      </svg>
+    )
+  if (tipo === 'copo')
+    return (
+      <svg width={s} height={s} viewBox="0 0 24 24" aria-hidden>
+        <g stroke={color} strokeWidth="1.4" strokeLinecap="round" fill="none">
+          <path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9" />
+          <path d="M9.6 4.6 12 7l2.4-2.4M9.6 19.4 12 17l2.4 2.4" />
+        </g>
+      </svg>
+    )
+  if (tipo === 'rayo')
+    return (
+      <svg width={s} height={s} viewBox="0 0 24 24" aria-hidden>
+        <path d="M13.5 2.5 5 13.5h6l-1.5 8 9-11.5h-6z" fill={`${color}66`} stroke={color} strokeWidth="1.3" strokeLinejoin="round" />
+      </svg>
+    )
+  if (tipo === 'luna')
+    return (
+      <svg width={s} height={s} viewBox="0 0 24 24" aria-hidden>
+        <path d="M15.5 3.5a8.5 8.5 0 1 0 5 13.2A7 7 0 0 1 15.5 3.5z" fill={`${color}55`} stroke={color} strokeWidth="1.3" strokeLinejoin="round" />
+        <circle cx="18.5" cy="5.5" r=".9" fill={color} />
+        <circle cx="20.5" cy="9.5" r=".6" fill={color} />
       </svg>
     )
   if (tipo === 'corona')
@@ -186,11 +217,15 @@ export function DorsoDeCarta({
           display: 'grid',
           placeItems: 'center',
           overflow: 'hidden',
+          position: 'relative',
         }}
         animate={r.mueve ? { backgroundPosition: ['0% 0%', '100% 100%', '0% 0%'] } : undefined}
         transition={r.mueve ? { repeat: Infinity, duration: 7, ease: 'linear' } : undefined}
       >
-        <Emblema tipo={r.emblema} color={r.color} tam={ancho * 0.34} />
+        <EfectoVivo efecto={r.efecto} en="carta" />
+        <div className="relative">
+          <Emblema tipo={r.emblema} color={r.color} tam={ancho * 0.34} />
+        </div>
       </motion.div>
     </div>
   )
@@ -424,9 +459,16 @@ export function MuestraDeObjeto({ o, nombre, tam = 44 }: { o: Objeto; nombre: st
       const fondo = TAPETES[o.id]?.fondo ?? 'radial-gradient(120% 90% at 50% 30%, #1F6B4C 0%, #14503A 48%, #0B3124 100%)'
       return (
         <span
-          className="block rounded-lg"
+          className="relative block overflow-hidden rounded-lg"
           style={{ width: tam * 1.3, height: tam, background: fondo, backgroundSize: TAPETES[o.id]?.mueve ? '100% 100%' : undefined, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.08)' }}
-        />
+        >
+          {/* Lo vivo, como en una mesa de verdad y en pequeño (dibujado a 520 × 400 y encogido) */}
+          {TAPETES[o.id]?.efecto && (
+            <span className="absolute left-0 top-0" style={{ width: 520, height: 400, transform: `scale(${(tam * 1.3) / 520})`, transformOrigin: 'top left' }}>
+              <EfectoVivo efecto={TAPETES[o.id]?.efecto} en="mesa" />
+            </span>
+          )}
+        </span>
       )
     }
     case 'tablero': {

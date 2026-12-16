@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { toast } from 'sonner'
-import { Bot, Minus, Plus, UserRound, X } from 'lucide-react'
+import { Bot, Globe, Lock, Mail, Minus, Plus, UserRound, X } from 'lucide-react'
 import { asientosDe, DIFICULTADES, JUEGOS, type Dificultad, type JuegoId } from '@/lib/juegos/catalogo'
 import { rutaDeLaMesa } from '@/lib/juegos/claves'
 import type { EstadoDeLaSala } from '@/lib/juegos/mesa-servidor'
@@ -12,8 +12,10 @@ import { Avatar } from './aspecto'
 import { ICONO_DE_JUEGO } from './MarcoDeJuego'
 
 /**
- * MONTAR UNA MESA (14 dic 2026): el juego, quién se sienta (tú siempre, y las personas de la sala que elijas) y, si sobran sitios, la máquina.
- * Cada juego admite los que admite (catalogo.ts · asientos): la brisca, el ajedrez y las damas, dos; el resto, más. Al montarla se entra.
+ * MONTAR UNA SALA (14 dic 2026; salas con plazas e invitaciones desde el 16 dic): el juego, quién se sienta ya (tú siempre y, como antes, las
+ * personas que elijas con «Sentar»), a quién se invita (le llega el aviso y se sienta él cuando quiera), cuántas plazas tiene, si es abierta
+ * (la ve cualquiera de la sala y se puede sentar) o solo con invitación, y las máquinas. Cada juego admite los que admite (catalogo.ts ·
+ * asientos). Al montarla se entra: si aún faltan para el mínimo, se espera en la sala a que se unan.
  */
 type Hueco = { persona: number } | { maquina: Dificultad }
 
@@ -21,6 +23,9 @@ export function NuevaMesa({ s, juego: inicial, abierta, cerrar, pedir }: { s: Es
   const router = useRouter()
   const [juego, setJuego] = useState<JuegoId>(inicial ?? 'pumba')
   const [personas, setPersonas] = useState<number[]>([])
+  const [invitados, setInvitados] = useState<number[]>([])
+  const [plazasElegidas, setPlazas] = useState<number | null>(null)
+  const [abiertaATodos, setAbiertaATodos] = useState(true)
   const [maquinas, setMaquinas] = useState(0)
   const [dificultad, setDificultad] = useState<Dificultad>('normal')
   const [montando, setMontando] = useState(false)
@@ -30,6 +35,9 @@ export function NuevaMesa({ s, juego: inicial, abierta, cerrar, pedir }: { s: Es
 
   const { min, max } = asientosDe(juego)
   const total = 1 + personas.length + maquinas
+  // Las plazas: al menos las del mínimo, los sentados y los invitados; por defecto, cuatro (o las que admita el juego)
+  const minPlazas = Math.min(max, Math.max(min, total, total + invitados.length))
+  const plazas = Math.min(max, Math.max(minPlazas, plazasElegidas ?? Math.min(max, 4)))
   // Al cambiar a un juego con menos sitios, se quitan primero máquinas y luego los últimos elegidos
   useEffect(() => {
     if (total <= max) return
@@ -39,23 +47,31 @@ export function NuevaMesa({ s, juego: inicial, abierta, cerrar, pedir }: { s: Es
     if (quitarMaquinas) setMaquinas((m) => m - quitarMaquinas)
     if (sobran > 0) setPersonas((p) => p.slice(0, Math.max(0, p.length - sobran)))
   }, [juego, total, max, maquinas])
+  // Con el juego cambia lo que cabe: las plazas vuelven a las de por defecto
+  useEffect(() => setPlazas(null), [juego])
 
   const otras = s.personas.filter((p) => p.n !== s.yo && p.activo)
-  const alternar = (n: number) =>
-    setPersonas((p) => {
-      if (p.includes(n)) return p.filter((x) => x !== n)
-      if (1 + p.length + maquinas >= max) {
-        toast.error(`${JUEGOS.find((j) => j.id === juego)?.nombre} es como mucho de ${max}.`)
-        return p
-      }
-      return [...p, n]
-    })
+  const nombreDelJuego = JUEGOS.find((j) => j.id === juego)?.nombre
+  /** Sentar ya a alguien (como antes): deja de estar invitado */
+  const sentar = (n: number) => {
+    if (personas.includes(n)) return setPersonas((p) => p.filter((x) => x !== n))
+    if (total >= max) return void toast.error(`${nombreDelJuego} es como mucho de ${max}.`)
+    setInvitados((v) => v.filter((x) => x !== n))
+    setPersonas((p) => [...p, n])
+  }
+  /** Invitar: le llega el aviso y se sienta él (hace falta una plaza libre para cada invitado) */
+  const invitar = (n: number) => {
+    if (invitados.includes(n)) return setInvitados((v) => v.filter((x) => x !== n))
+    if (total + invitados.length >= max) return void toast.error(`No quedan plazas: ${nombreDelJuego} es como mucho de ${max}.`)
+    setPersonas((p) => p.filter((x) => x !== n))
+    setInvitados((v) => [...v, n])
+  }
 
   const montar = async () => {
     const sitios: Hueco[] = [{ persona: s.yo }, ...personas.map((persona) => ({ persona })), ...Array.from({ length: maquinas }, () => ({ maquina: dificultad }))]
     setMontando(true)
     try {
-      const d = await pedir({ accion: 'crearMesa', juego, sitios })
+      const d = await pedir({ accion: 'crearMesa', juego, sitios, plazas, abierta: abiertaATodos, invitar: invitados })
       if (d?.mesaNueva) {
         cerrar()
         router.push(rutaDeLaMesa(d.mesaNueva))
@@ -81,8 +97,8 @@ export function NuevaMesa({ s, juego: inicial, abierta, cerrar, pedir }: { s: Es
               <X className="h-4 w-4" />
             </button>
             <div>
-              <div className="text-base font-semibold text-[var(--ls-t1)]">Nueva mesa</div>
-              <div className="text-xs text-[var(--ls-t3)]">Elige el juego y quién se sienta. Si no llegáis, rellena con la máquina.</div>
+              <div className="text-base font-semibold text-[var(--ls-t1)]">Nueva sala</div>
+              <div className="text-xs text-[var(--ls-t3)]">Elige el juego, sienta o invita a quien quieras y deja plazas libres para que se una más gente. Si no llegáis, rellena con la máquina.</div>
             </div>
 
             {/* El juego */}
@@ -109,31 +125,88 @@ export function NuevaMesa({ s, juego: inicial, abierta, cerrar, pedir }: { s: Es
             {/* Quién */}
             <div>
               <div className="mb-1.5 flex items-baseline justify-between text-xs">
-                <span className="font-semibold text-[var(--ls-t2)]">Quién se sienta</span>
-                <span className={`tabular-nums ${total < min || total > max ? 'text-red-500' : 'text-[var(--ls-t3)]'}`}>
-                  {total} de {min === max ? max : `${min}–${max}`}
+                <span className="font-semibold text-[var(--ls-t2)]">Quién juega</span>
+                <span className="tabular-nums text-[var(--ls-t3)]">
+                  {total} sentado{total > 1 ? 's' : ''}
+                  {invitados.length ? ` · ${invitados.length} invitado${invitados.length > 1 ? 's' : ''}` : ''}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                <span className="flex items-center gap-1.5 rounded-full border border-[var(--ls-acc)] bg-[var(--ls-acc)]/10 py-1 pl-1 pr-3 text-xs font-semibold text-[var(--ls-t1)]">
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-2 rounded-xl border border-[var(--ls-acc)] bg-[var(--ls-acc)]/10 px-2 py-1.5 text-xs font-semibold text-[var(--ls-t1)]">
                   <Avatar equipo={s.equipo[s.yo]} nombre={s.nombres[s.yo]} tam={22} /> {s.nombres[s.yo]} (tú)
-                </span>
+                </div>
                 {otras.map((p) => {
-                  const si = personas.includes(p.n)
+                  const sentado = personas.includes(p.n)
+                  const invitado = invitados.includes(p.n)
                   return (
-                    <button
+                    <div
                       key={p.n}
-                      type="button"
-                      onClick={() => alternar(p.n)}
-                      className={`flex items-center gap-1.5 rounded-full border py-1 pl-1 pr-3 text-xs font-medium transition ${si ? 'border-[var(--ls-acc)] bg-[var(--ls-acc)]/10 text-[var(--ls-t1)]' : 'border-[var(--ls-linea)] text-[var(--ls-t3)] hover:text-[var(--ls-t1)]'}`}
+                      className={`flex items-center gap-2 rounded-xl border px-2 py-1 text-xs transition ${sentado || invitado ? 'border-[var(--ls-acc)]/60 bg-[var(--ls-acc)]/5' : 'border-[var(--ls-linea)]'}`}
                     >
                       {s.equipo[p.n] ? <Avatar equipo={s.equipo[p.n]} nombre={p.nombre} tam={22} /> : <UserRound className="h-4 w-4" />}
-                      {p.nombre}
-                      {p.en && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" title="Está en la sala" />}
-                    </button>
+                      <span className="min-w-0 flex-1 truncate font-medium text-[var(--ls-t1)]">
+                        {p.nombre}
+                        {p.en && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 align-middle" title="Está en la sala" />}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => sentar(p.n)}
+                        className={`rounded-lg border px-2 py-1 text-[11px] font-semibold ${sentado ? 'border-[var(--ls-acc)] bg-[var(--ls-acc)] text-white' : 'border-[var(--ls-linea)] text-[var(--ls-t3)] hover:text-[var(--ls-t1)]'}`}
+                        title="Se sienta ya, sin esperar a que entre (le llega el aviso cuando le toque)"
+                      >
+                        {sentado ? 'Sentado ✓' : 'Sentar'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => invitar(p.n)}
+                        className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${invitado ? 'border-amber-400 bg-amber-300 text-black' : 'border-[var(--ls-linea)] text-[var(--ls-t3)] hover:text-[var(--ls-t1)]'}`}
+                        title="Le llega la invitación y se sienta él cuando quiera"
+                      >
+                        <Mail className="h-3 w-3" /> {invitado ? 'Invitado ✓' : 'Invitar'}
+                      </button>
+                    </div>
                   )
                 })}
                 {otras.length === 0 && <span className="px-1 py-1 text-xs text-[var(--ls-t4)]">Aún no hay nadie más en la sala.</span>}
+              </div>
+            </div>
+
+            {/* Plazas y quién la ve */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[var(--ls-linea)] bg-[var(--ls-sup2)] p-2.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-[var(--ls-t2)]">Plazas</span>
+                <button
+                  type="button"
+                  disabled={plazas <= minPlazas}
+                  onClick={() => setPlazas(plazas - 1)}
+                  className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--ls-linea)] disabled:opacity-40"
+                  aria-label="Una plaza menos"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <span className="w-5 text-center text-sm font-semibold tabular-nums text-[var(--ls-t1)]">{plazas}</span>
+                <button type="button" disabled={plazas >= max} onClick={() => setPlazas(plazas + 1)} className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--ls-linea)] disabled:opacity-40" aria-label="Una plaza más">
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+                <span className="text-[11px] text-[var(--ls-t4)]">{plazas - total > 0 ? `${plazas - total} libre${plazas - total > 1 ? 's' : ''}` : 'llena'}</span>
+              </div>
+              <div className="ml-auto flex overflow-hidden rounded-lg border border-[var(--ls-linea)] text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setAbiertaATodos(true)}
+                  className={`flex items-center gap-1 px-2.5 py-1.5 ${abiertaATodos ? 'bg-emerald-400/20 text-emerald-600 dark:text-emerald-300' : 'text-[var(--ls-t3)]'}`}
+                  title="Cualquiera de la sala la ve en Juegos y se puede sentar"
+                >
+                  <Globe className="h-3.5 w-3.5" /> Abierta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAbiertaATodos(false)}
+                  className={`flex items-center gap-1 px-2.5 py-1.5 ${!abiertaATodos ? 'bg-[var(--ls-acc)]/15 text-[var(--ls-t1)]' : 'text-[var(--ls-t3)]'}`}
+                  title="Solo la ven y se sientan los invitados"
+                >
+                  <Lock className="h-3.5 w-3.5" /> Solo invitados
+                </button>
               </div>
             </div>
 
@@ -146,7 +219,13 @@ export function NuevaMesa({ s, juego: inicial, abierta, cerrar, pedir }: { s: Es
                   <Minus className="h-3.5 w-3.5" />
                 </button>
                 <span className="w-5 text-center text-sm font-semibold tabular-nums text-[var(--ls-t1)]">{maquinas}</span>
-                <button type="button" disabled={total >= max} onClick={() => setMaquinas((m) => m + 1)} className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--ls-linea)] disabled:opacity-40" aria-label="Una máquina más">
+                <button
+                  type="button"
+                  disabled={total + invitados.length >= max}
+                  onClick={() => setMaquinas((m) => m + 1)}
+                  className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--ls-linea)] disabled:opacity-40"
+                  aria-label="Una máquina más"
+                >
                   <Plus className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -166,18 +245,18 @@ export function NuevaMesa({ s, juego: inicial, abierta, cerrar, pedir }: { s: Es
               )}
             </div>
             <p className="-mt-2 text-[11px] leading-snug text-[var(--ls-t4)]">
-              {personas.length === 0
+              {personas.length === 0 && invitados.length === 0 && !abiertaATodos
                 ? 'Tú solo con máquinas: es practicar (no cuenta para la clasificación y da menos experiencia).'
-                : 'Con dos personas o más cuenta para la clasificación. Las máquinas ni suman ni restan puntos.'}
+                : 'Con dos personas o más cuenta para la clasificación. Las máquinas ni suman ni restan puntos. Dentro de la sala puedes invitar a más, poner o quitar máquinas y cambiar las plazas.'}
             </p>
 
             <button
               type="button"
-              disabled={montando || total < min || total > max}
+              disabled={montando || total > max}
               onClick={() => void montar()}
               className="rounded-xl bg-[var(--ls-acc)] px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:opacity-90 disabled:opacity-50"
             >
-              {montando ? 'Montando…' : total < min ? `Faltan ${min - total} para jugar` : 'Montar la mesa y entrar'}
+              {montando ? 'Montando…' : total < min ? `Montar la sala y esperar (faltan ${min - total} para empezar)` : 'Montar la sala y entrar'}
             </button>
           </motion.div>
         </motion.div>

@@ -6325,3 +6325,60 @@ html.light {
   }
   .crm-cristal { -webkit-backdrop-filter: blur(24px) saturate(150%); backdrop-filter: blur(24px) saturate(150%); }
 }
+
+/* SALA DE JUEGOS · DORSOS Y TAPETES VIVOS (16 dic 2026, components/juegos/vivos.tsx). Solo transform y opacidad: van por la tarjeta gráfica,
+   también en el móvil. `ev-desliza` mueve un mosaico exactamente una baldosa (--ev-dx, --ev-dy) para que el bucle no dé saltos. */
+.ev {
+  will-change: transform, opacity;
+}
+@keyframes ev-desliza {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(var(--ev-dx, 0px), var(--ev-dy, 0px), 0); }
+}
+@keyframes ev-barrido {
+  0% { transform: translateX(-40%); }
+  55%, 100% { transform: translateX(40%); }
+}
+@keyframes ev-gira {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+@keyframes ev-titila {
+  0%, 100% { opacity: .2; }
+  50% { opacity: 1; }
+}
+@keyframes ev-late {
+  0%, 100% { opacity: .45; }
+  50% { opacity: 1; }
+}
+@keyframes ev-parpadeo {
+  0%, 100% { opacity: .7; }
+  20% { opacity: 1; }
+  35% { opacity: .55; }
+  55% { opacity: .95; }
+  75% { opacity: .6; }
+}
+@keyframes ev-relampago {
+  0%, 58%, 100% { opacity: 0; }
+  60% { opacity: 1; }
+  62% { opacity: .15; }
+  64% { opacity: .9; }
+  71% { opacity: 0; }
+}
+@keyframes ev-deriva {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(-8%, -6%); }
+}
+@keyframes ev-deriva2 {
+  0%, 100% { transform: translate(-6%, -4%); }
+  50% { transform: translate(2%, -9%); }
+}
+@keyframes ev-fugaz {
+  0%, 82% { transform: translate(0, 0); opacity: 0; }
+  84% { opacity: 1; }
+  93% { transform: translate(-32%, 26%); opacity: 0; }
+  100% { transform: translate(-32%, 26%); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ev { animation: none !important; }
+}

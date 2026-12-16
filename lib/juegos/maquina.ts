@@ -1,7 +1,7 @@
 import * as AJ from './ajedrez'
 import * as B from './brisca'
 import type { Dificultad, JuegoId } from './catalogo'
-import { otro, type Asiento, type Jugador } from './comun'
+import { azarFijo, type Asiento, type Jugador } from './comun'
 import * as DA from './damas'
 import * as D from './domino'
 import * as PK from './poker'
@@ -213,7 +213,7 @@ export function jugadaPumba(p: PU.Pumba, yo: Asiento, d: Dificultad, azar: Azar)
   const v = PU.vistaPumba(p, yo)
   if (v.turno !== yo) return null
   // Con dos en la mano, se canta antes de echar (el fácil se olvida a menudo y se le puede pillar)
-  if (v.puedoCantar && v.miMano.length === 2 && !v.cantado[yo] && azar() < segun(d, { facil: 0.45, normal: 0.9, dificil: 1 })) return { accion: 'pumba' }
+  if (!v.carrera && v.puedoCantar && v.miMano.length === 2 && !v.cantado[yo] && azar() < segun(d, { facil: 0.45, normal: 0.9, dificil: 1 })) return { accion: 'pumba' }
   const echar = (c: PU.Carta) => ({
     accion: 'echar',
     carta: c.id,
@@ -247,17 +247,29 @@ export function jugadaPumba(p: PU.Pumba, yo: Asiento, d: Dificultad, azar: Azar)
   )
 }
 
+/**
+ * La máquina en la carrera del ¡Pumba!: si se da cuenta y cuánto tarda en pulsar. Fijo para cada carrera (sale de su número y del sitio), para que
+ * aunque se vuelva a pensar tras cada cambio de la mesa no cambie de idea ni de tiempo. El tiempo es de reacción, como el de las personas
+ */
+export function reaccionEnCarrera(k: Pick<PU.Carrera, 'n' | 'de' | 'desde'>, yo: Asiento, d: Dificultad): number | null {
+  const az = azarFijo((k.n + 1) * 7919 + (yo + 1) * 104729 + (k.desde % 99991))
+  const suya = k.de === yo
+  if (az() >= segun(d, suya ? { facil: 0.45, normal: 0.85, dificil: 1 } : { facil: 0.5, normal: 0.85, dificil: 1 })) return null
+  const [a, b] = segun(d, suya ? { facil: [1100, 2300], normal: [480, 900], dificil: [290, 500] } : { facil: [1000, 2200], normal: [520, 950], dificil: [310, 540] })
+  return Math.round(a + az() * (b - a))
+}
+
 const cerebroPumba: CerebroN<PU.Pumba> = (p, yo, d, azar) => {
   if (p.ganador !== null) return null
   const v = PU.vistaPumba(p, yo)
-  // Si no se da cuenta (o no le da tiempo), sigue con lo suyo: en su turno, juega
-  if (v.puedoCazar && azar() < segun(d, { facil: 0.35, normal: 0.75, dificil: 1 })) {
-    const [a, b] = segun(d, { facil: [2200, 3600], normal: [1300, 2300], dificil: [650, 1100] })
-    return { enMs: entre(azar, a, b), jugada: () => ({ accion: 'cazar' }) }
-  }
-  if (v.sinCantar === yo && v.turno !== yo && azar() < segun(d, { facil: 0.4, normal: 0.85, dificil: 1 })) {
-    const [a, b] = segun(d, { facil: [2400, 3800], normal: [1100, 1900], dificil: [350, 600] })
-    return { enMs: entre(azar, a, b), jugada: () => ({ accion: 'pumba' }) }
+  const k = p.carrera
+  // La carrera del ¡Pumba!: pulsa cuando le toca según su reacción (desde que se abrió, como una persona desde que le sale el botón)
+  if (k && v.puedoCantar) {
+    const reaccion = reaccionEnCarrera(k, yo, d)
+    if (reaccion !== null) {
+      const pasado = Date.now() - k.desde
+      return { enMs: Math.max(0, reaccion - pasado), jugada: () => ({ accion: 'pumba', carrera: k.n, t: Math.max(0, Date.now() - k.desde) }) }
+    }
   }
   if (v.turno !== yo) return null
   // La que acaba de robar sale antes (ya la está mirando); sin nada que echar, roba o pasa sin pensarlo mucho

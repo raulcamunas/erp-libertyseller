@@ -18,6 +18,9 @@ import { REGLAS } from './reglas'
  *     máquina en el sitio 0, como desde el principio;
  *   · «mesa:<juego>:<id>» (14 dic 2026): las que se montan eligiendo quién se sienta, de 2 a 6 según el juego, con personas y máquinas. Con dos
  *     personas o más cuenta para la clasificación; con una sola, es practicar.
+ *     SALAS (16 dic 2026): una mesa montada puede tener plazas libres (`plazas` > sitios). Si es ABIERTA, cualquiera de la sala la ve y se une; si no,
+ *     solo los invitados. Mientras no hay partida en curso, cada uno se puede levantar, invitar a más gente, poner o quitar máquinas y cambiar las
+ *     plazas; para empezar hace falta el mínimo del juego. Si se levanta la última persona, la mesa se quita.
  *
  * SE QUEDAN A MEDIAS: cada cambio se guarda (tabla `juegos_mesas`, migración 390) y, si el servidor se reinicia o uno cierra la pestaña, la partida
  * sigue donde estaba. Se puede jugar en directo (todos en la mesa) o por turnos (cada uno juega cuando puede).
@@ -129,6 +132,33 @@ export interface EstadoDeMesa<V = unknown> {
   /** Lo que lleva puesto cada sitio y su nivel */
   aspecto: Equipo[]
   niveles: number[]
+  /** Las mesas montadas: sus plazas, si es abierta, los invitados y la gente de la sala (para invitar). null en las de siempre y las de practicar */
+  sala: SalaDeLaMesa | null
+}
+/** Lo de una mesa montada como sala */
+export interface SalaDeLaMesa {
+  plazas: number
+  /** Lo que admite el juego */
+  min: number
+  max: number
+  abierta: boolean
+  anfitrion: Persona | null
+  invitados: Persona[]
+  /** Se pueden cambiar los sitios (no hay partida en curso) */
+  cambiable: boolean
+  /** Las personas activas de la sala, para invitar (y dónde están) */
+  gente: { n: Persona; nombre: string; en: Lugar | null }[]
+}
+/** Lo que ve quien no está sentado en una sala que puede ver (abierta o invitado): para unirse */
+export interface Unirse {
+  clave: string
+  juego: JuegoId
+  nombres: string[]
+  plazas: number
+  libres: number
+  enCurso: boolean
+  invitado: boolean
+  anfitrion: string | null
 }
 /** Una mesa en la lista de la sala */
 export interface ResumenDeMesa {
@@ -148,6 +178,15 @@ export interface ResumenDeMesa {
   /** Se puede quitar (las montadas y sin partida en curso) */
   quitable: boolean
   creada: string | null
+  /** Las montadas: las plazas y cuántas quedan libres, y si es abierta */
+  plazas: number
+  libres: number
+  abierta: boolean
+}
+/** Una sala en que no estoy y en la que puedo entrar (abierta o me han invitado) */
+export interface SalaParaUnirse extends Unirse {
+  creada: string | null
+  ultimaJugada: string | null
 }
 /** Una persona en la sala */
 export interface PersonaVista {
@@ -183,6 +222,8 @@ export interface EstadoDeLaSala {
   ultimas: UltimaPartida[]
   /** Las mesas en que estoy sentado (sin las de practicar) */
   mesas: ResumenDeMesa[]
+  /** Las salas en que no estoy y puedo entrar: las abiertas con sitio y a las que me han invitado */
+  salas: SalaParaUnirse[]
   /** Mis partidas contra la máquina a medias */
   contraLaMaquina: Record<JuegoId, { enCurso: boolean; dificultad: Dificultad | null; ultimaJugada: string | null }>
   /** Las veces que cada persona ha ganado a la máquina en cada dificultad */
@@ -224,9 +265,32 @@ interface Mesa {
   premio: Premio | null
   reacciones: Reaccion[]
   creada: number | null
+  /** Las montadas: cuántos caben (los sitios ocupados pueden ser menos), si cualquiera se puede unir, quién la montó y a quién se ha invitado */
+  plazas: number
+  abierta: boolean
+  anfitrion: Persona | null
+  invitados: Persona[]
 }
 /** Lo de la mesa que se guarda */
-const GUARDABLES = ['sitios', 'partida', 'forzado', 'tablas', 'apuntada', 'turnoDe', 'turnoDesde', 'ultimaJugada', 'avisado', 'premio', 'bancaPractica', 'montonPractica', 'creada'] as const
+const GUARDABLES = [
+  'sitios',
+  'partida',
+  'forzado',
+  'tablas',
+  'apuntada',
+  'turnoDe',
+  'turnoDesde',
+  'ultimaJugada',
+  'avisado',
+  'premio',
+  'bancaPractica',
+  'montonPractica',
+  'creada',
+  'plazas',
+  'abierta',
+  'anfitrion',
+  'invitados',
+] as const
 
 interface Salon {
   mesas: Record<string, Mesa>
@@ -245,6 +309,8 @@ interface Salon {
   sucias: Set<string>
   guardando: boolean
   nReaccion: number
+  /** La clasificación calculada (se rehace al apuntar una partida, al cambiar las personas o pasado un minuto) */
+  puntuacion?: { clave: string; hasta: number; p: Puntuacion }
 }
 
 /** Sin preguntar en este tiempo, ya no está */
@@ -380,6 +446,10 @@ function nuevaMesa(clave: string, juego: JuegoId, sitios: Sitio[]): Mesa {
     premio: null,
     reacciones: [],
     creada: null,
+    plazas: sitios.length,
+    abierta: false,
+    anfitrion: null,
+    invitados: [],
   }
 }
 
@@ -453,12 +523,18 @@ async function cargar(): Promise<void> {
       if (!juego) continue
       const guardados = Array.isArray(e.sitios) ? (e.sitios as unknown[]).flatMap(leerSitio) : null
       const deSiempre = sitiosDeLaClave(g.clave, esDificultad(e.dificultad) ? e.dificultad : 'normal')
-      const sitios = guardados && guardados.length >= 2 ? guardados : deSiempre?.sitios
+      // Las montadas pueden estar esperando gente (una sola persona sentada); las demás, con sus dos
+      const sitios = guardados && guardados.length >= (esMontada(g.clave) ? 1 : 2) ? guardados : deSiempre?.sitios
       if (!sitios) continue
       const m = nuevaMesa(g.clave, juego, sitios)
       s.mesas[g.clave] = m
       for (const k of GUARDABLES) if (k in e && k !== 'sitios') (m as unknown as Record<string, unknown>)[k] = e[k]
       if (!Array.isArray(m.avisado) || m.avisado.length !== sitios.length) m.avisado = sitios.map(() => false)
+      const { max } = asientosDe(juego)
+      m.plazas = Math.min(max, Math.max(sitios.length, Number(m.plazas) || sitios.length))
+      m.abierta = m.abierta === true
+      m.anfitrion = Number.isInteger(m.anfitrion) ? m.anfitrion : null
+      m.invitados = Array.isArray(m.invitados) ? m.invitados.filter((x) => Number.isInteger(x)) : []
       const bp = m.bancaPractica as unknown
       if (!Array.isArray(bp) || bp.length !== sitios.length) m.bancaPractica = sitios.map((_, i) => (Array.isArray(bp) ? Number(bp[i]) || BANCA_INICIAL : BANCA_INICIAL))
       // Una partida guardada con una versión anterior del juego, a la de ahora (o fuera si ya no se entiende)
@@ -584,6 +660,18 @@ function equipos(p: Puntuacion): Equipo[] {
 }
 
 const cuantas = () => salon().personas.length
+
+/** La clasificación (niveles, equipo…) sin rehacerla en cada pregunta de cada pantalla: se rehace al apuntar una partida o pasado un minuto */
+function clasificacion(): Puntuacion {
+  const s = salon()
+  const filas = s.resultados ?? []
+  const ahora = Date.now()
+  const clave = `${filas.length}:${cuantas()}:${filas[0]?.cuando ?? ''}`
+  if (s.puntuacion && s.puntuacion.clave === clave && s.puntuacion.hasta > ahora) return s.puntuacion.p
+  const p = puntuar(filas, cuantas(), ahora)
+  s.puntuacion = { clave, hasta: ahora + 60_000, p }
+  return p
+}
 
 function apuntar(m: Mesa, f: Final) {
   const s = salon()
@@ -804,7 +892,7 @@ function estado(m: Mesa, yo: Asiento): EstadoDeMesa {
   const final = finalDe(m)
   const ahora = Date.now()
   const filas = s.resultados ?? []
-  const p = puntuar(filas, cuantas())
+  const p = clasificacion()
   const eq = equipos(p)
   const nombres = nombresDe(m)
   const sitios: SitioVisto[] = m.sitios.map((st, i) => {
@@ -836,6 +924,60 @@ function estado(m: Mesa, yo: Asiento): EstadoDeMesa {
     premio: final ? m.premio : null,
     aspecto: m.sitios.map((st) => (esMaquina(st) ? equipoDeLaMaquina(st.maquina) : (eq[st.persona] ?? equipoValido(null, { nivel: 1, logros: new Set() })))),
     niveles: m.sitios.map((st) => (esMaquina(st) ? NIVEL_DE_LA_MAQUINA[st.maquina] : (p.nivel[st.persona]?.n ?? 1))),
+    sala: esMontada(m.clave)
+      ? {
+          plazas: m.plazas,
+          ...asientosDe(m.juego),
+          abierta: m.abierta,
+          anfitrion: m.anfitrion,
+          invitados: m.invitados,
+          cambiable: sitiosCambiables(m),
+          gente: s.personas.flatMap((x, n) => (x?.activo ? [{ n, nombre: x.nombre, en: dondeEsta(n) }] : [])),
+        }
+      : null,
+  }
+}
+
+/** Se pueden cambiar los sitios: sin partida o con una acabada (o una que aún no ha empezado de verdad) */
+const sitiosCambiables = (m: Mesa) => !m.partida || Boolean(finalDe(m)) || Boolean(REGLAS[m.juego].descartable?.(m.partida))
+/** Quien no está sentado puede ver (y unirse a) una sala abierta o a la que le han invitado */
+const puedeVer = (m: Mesa, p: Persona) => esMontada(m.clave) && (m.abierta || m.invitados.includes(p))
+
+/** Cambia los sitios de una mesa montada (sin partida en curso): la partida acabada se quita (era de otros sitios) y lo de cada sitio se rehace */
+function cambiarSitios(m: Mesa, sitios: Sitio[]) {
+  const antes = m.sitios
+  m.sitios = sitios
+  m.plazas = Math.min(asientosDe(m.juego).max, Math.max(m.plazas, sitios.length))
+  m.avisado = sitios.map((x) => {
+    const k = antes.findIndex((y) => esPersona(y) && esPersona(x) && y.persona === x.persona)
+    return k >= 0 ? Boolean(m.avisado[k]) : false
+  })
+  m.bancaPractica = sitios.map(() => BANCA_INICIAL)
+  m.partida = null
+  m.forzado = null
+  m.tablas = null
+  m.apuntada = false
+  m.premio = null
+  m.turnoDe = null
+  m.turnoDesde = null
+  if (m.temporizador) clearTimeout(m.temporizador)
+  if (m.temporizadorMaquina) clearTimeout(m.temporizadorMaquina)
+  m.temporizador = null
+  m.temporizadorMaquina = null
+}
+
+/** Lo que ve de una sala quien no está sentado (para unirse) */
+function paraUnirse(m: Mesa, p: Persona): Unirse {
+  const enCurso = !sitiosCambiables(m)
+  return {
+    clave: m.clave,
+    juego: m.juego,
+    nombres: nombresDe(m),
+    plazas: m.plazas,
+    libres: Math.max(0, m.plazas - m.sitios.length),
+    enCurso,
+    invitado: m.invitados.includes(p),
+    anfitrion: m.anfitrion === null ? null : nombreDePersona(m.anfitrion),
   }
 }
 
@@ -870,7 +1012,7 @@ export interface Opciones {
   mesa?: string | null
 }
 
-type Encontrada = { ok: true; m: Mesa; yo: Asiento } | { ok: false; error: string; codigo: number }
+type Encontrada = { ok: true; m: Mesa; yo: Asiento } | { ok: false; error: string; codigo: number; unirse?: Unirse }
 
 /** La mesa a la que se refiere quien llama, y su sitio en ella */
 function encontrar(juego: JuegoId, p: Persona, op: Opciones): Encontrada {
@@ -882,11 +1024,14 @@ function encontrar(juego: JuegoId, p: Persona, op: Opciones): Encontrada {
   const m = esMontada(clave) ? s.mesas[clave] : mesaDeSiempre(clave)
   if (!m) return { ok: false, error: 'Esa mesa ya no existe.', codigo: 404 }
   const yo = asientoDe(m, p)
-  if (yo === null) return { ok: false, error: clave === juego ? 'Esta mesa es la de Raúl y Mario: monta una nueva desde la sala.' : 'No estás sentado en esta mesa.', codigo: 403 }
+  if (yo === null) {
+    if (puedeVer(m, p)) return { ok: false, error: 'No estás sentado en esta mesa: únete si hay sitio.', codigo: 403, unirse: paraUnirse(m, p) }
+    return { ok: false, error: clave === juego ? 'Esta mesa es la de Raúl y Mario: monta una nueva desde la sala.' : 'No estás sentado en esta mesa.', codigo: 403 }
+  }
   return { ok: true, m, yo }
 }
 
-export type Respuesta = { ok: true; estado: EstadoDeMesa } | { ok: false; error: string; codigo?: number }
+export type Respuesta = { ok: true; estado: EstadoDeMesa } | { ok: false; error: string; codigo?: number; unirse?: Unirse }
 
 /** El estado de la mesa para la persona `p`. Si ya tiene la versión `version`, espera a que cambie algo (como mucho `esperaMs`) */
 export async function esperarCambio(juego: JuegoId, p: Persona, version: number, esperaMs = 20_000, op: Opciones = {}): Promise<Respuesta> {
@@ -947,14 +1092,20 @@ function jugar(m: Mesa, yo: Asiento, cuerpo: Record<string, unknown>): Respuesta
     if (delta && mueve && !moverBanca(m, delta)) return { ok: false, error: 'No hay fichas suficientes en la banca.' }
     m.partida = nueva
     m.tablas = null
+    // Ya han acabado todas las personas y solo quedan máquinas por los últimos puestos: se acaba ya (por las cartas de cada una)
+    const vivos = r.vivos?.(nueva)
+    if (r.acabarYa && r.puestos?.(nueva).length && vivos?.length && vivos.every((a) => esMaquina(m.sitios[a]))) m.partida = r.acabarYa(nueva)
     tras(m, yo, { banca: mueve && !enPractica })
     return listo()
   }
 
   const final = finalDe(m)
   const n = m.sitios.length
+  if (cuerpo.accion === 'sala') return cambiarLaSala(m, yo, cuerpo)
   if (cuerpo.accion === 'nueva') {
     if (m.partida && !final && !r.descartable?.(m.partida)) return { ok: false, error: 'Hay una partida a medias: acabadla o ríndete.' }
+    const minimo = asientosDe(m.juego).min
+    if (n < minimo) return { ok: false, error: `Faltan ${minimo - n} para empezar: espera a que se una alguien, invita o pon una máquina.` }
     // La mesa de practicar de cada uno: se elige la dificultad de la máquina
     if (esDePractica(m.clave) && esDificultad(cuerpo.dificultad)) {
       const d = cuerpo.dificultad
@@ -986,8 +1137,8 @@ function jugar(m: Mesa, yo: Asiento, cuerpo: Record<string, unknown>): Respuesta
     const vivos = r.vivos?.(m.partida)
     if (vivos && !vivos.includes(yo)) return { ok: false, error: 'Ya lo has dejado: esta partida la siguen los demás.' }
     const quedan = vivos ? vivos.filter((a) => a !== yo) : m.sitios.map((_, i) => i).filter((a) => a !== yo)
-    // Con más de dos en juego, el que lo deja se queda fuera y los demás siguen
-    if (r.rendirse && (!vivos || quedan.length >= 2)) {
+    // Con más de dos en juego, el que lo deja se queda fuera y los demás siguen. Si ya ha acabado alguien (puestos), lo resuelve el juego aunque solo quede otro
+    if (r.rendirse && (!vivos || quedan.length >= 2 || (r.puestos?.(m.partida).length ?? 0) > 0)) {
       const h = r.rendirse(m.partida, yo)
       return h.ok ? aplicar(h.partida) : h
     }
@@ -1013,14 +1164,133 @@ function jugar(m: Mesa, yo: Asiento, cuerpo: Record<string, unknown>): Respuesta
     tras(m, yo)
     return listo()
   }
-  const h = r.actuar(m.partida, yo, cuerpo, { azar: Math.random, banca: bancaDe(m) })
+  const h = r.actuar(m.partida, yo, cuerpo, { azar: Math.random, banca: bancaDe(m), ahora: Date.now() })
   return h.ok ? aplicar(h.partida) : h
+}
+
+const LIMITE_DE_INVITADOS = 40
+
+/** Lo de la sala desde dentro (cualquiera sentado): invitar, levantarse, poner o quitar máquinas, las plazas y si es abierta */
+function cambiarLaSala(m: Mesa, yo: Asiento, cuerpo: Record<string, unknown>): Respuesta {
+  if (!esMontada(m.clave)) return { ok: false, error: 'Esta mesa no es una sala.' }
+  const p = personaEn(m.sitios, yo)
+  const { min, max } = asientosDe(m.juego)
+  const listo = (): Respuesta => {
+    tras(m, null)
+    return { ok: true, estado: estado(m, asientoDe(m, p ?? -1) ?? yo) }
+  }
+  const que = cuerpo.que
+  if (que === 'invitar') {
+    const lista = Array.isArray(cuerpo.personas) ? cuerpo.personas : [cuerpo.persona]
+    const nuevas = lista.filter((x): x is number => Number.isInteger(x) && Boolean(fichaDePersona(x as number)?.activo) && asientoDe(m, x as number) === null)
+    if (!nuevas.length) return { ok: false, error: 'Elige a quién invitar.' }
+    const nombres = nombresDe(m)
+    for (const x of nuevas) {
+      if (!m.invitados.includes(x)) m.invitados = [...m.invitados, x].slice(-LIMITE_DE_INVITADOS)
+      mandarAviso({
+        juego: m.juego,
+        mesa: m.clave,
+        para: x,
+        titulo: `${nombres[yo]} te invita a una mesa ${fichaDe(m.juego).en}`,
+        mensaje: `${m.sitios.length} de ${m.plazas} sentados. Entra y únete.`,
+        clave: `juego:${m.clave}:invita:${x}:${Date.now()}`,
+      })
+    }
+    // Sin sitio para los invitados, se abre una plaza más (si el juego lo admite)
+    if (m.sitios.length + nuevas.length > m.plazas) m.plazas = Math.min(max, m.sitios.length + nuevas.length)
+    return listo()
+  }
+  if (que === 'abierta') {
+    m.abierta = cuerpo.si === true
+    return listo()
+  }
+  // Lo demás cambia los sitios: solo sin partida en curso
+  if (!sitiosCambiables(m)) return { ok: false, error: 'Hay una partida en curso: espera a que acabe.' }
+  if (que === 'plazas') {
+    const n = Math.round(Number(cuerpo.n))
+    if (!Number.isFinite(n) || n < Math.max(min, m.sitios.length) || n > max) return { ok: false, error: `Entre ${Math.max(min, m.sitios.length)} y ${max}.` }
+    m.plazas = n
+    return listo()
+  }
+  if (que === 'maquina') {
+    if (cuerpo.quitar !== undefined) {
+      const i = Number(cuerpo.quitar)
+      if (!esMaquina(m.sitios[i])) return { ok: false, error: 'Ahí no hay una máquina.' }
+      cambiarSitios(m, m.sitios.filter((_, k) => k !== i))
+      return listo()
+    }
+    if (m.sitios.length >= max) return { ok: false, error: `${fichaDe(m.juego).nombre} es como mucho de ${max}.` }
+    const d = esDificultad(cuerpo.dificultad) ? cuerpo.dificultad : 'normal'
+    cambiarSitios(m, [...m.sitios, { maquina: d }])
+    return listo()
+  }
+  if (que === 'levantarse') {
+    if (p === null) return { ok: false, error: 'Ese sitio no es de una persona.' }
+    const quedan = m.sitios.filter((_, k) => k !== yo)
+    // Si no queda nadie (solo máquinas), la mesa se quita
+    if (!quedan.some(esPersona)) {
+      borrarMesa(m)
+      return { ok: false, error: 'Te has levantado y la mesa se ha quitado (no quedaba nadie).', codigo: 410 }
+    }
+    cambiarSitios(m, quedan)
+    if (m.anfitrion === p) m.anfitrion = personaEn(quedan, quedan.findIndex(esPersona))
+    tras(m, null)
+    return { ok: false, error: 'Te has levantado.', codigo: 403, unirse: paraUnirse(m, p) }
+  }
+  if (que === 'espera') {
+    // Tras una partida, volver a la espera (para cambiar sitios antes de la siguiente)
+    if (m.partida && finalDe(m)) cambiarSitios(m, m.sitios)
+    return listo()
+  }
+  return { ok: false, error: 'No se entiende qué cambiar de la sala.' }
+}
+
+function borrarMesa(m: Mesa) {
+  const s = salon()
+  if (m.temporizador) clearTimeout(m.temporizador)
+  if (m.temporizadorMaquina) clearTimeout(m.temporizadorMaquina)
+  delete s.mesas[m.clave]
+  s.sucias.delete(m.clave)
+  despertar(m)
+  s.almacen.borrarMesa(m.clave).catch((e) => console.error('[juegos] no se ha podido quitar la mesa', e))
+}
+
+/** Unirse a una sala (abierta o invitado) con sitio y sin partida en curso */
+export async function unirseAMesa(p: Persona, clave: unknown): Promise<{ ok: true; clave: string } | { ok: false; error: string }> {
+  await cargar()
+  const s = salon()
+  if (!fichaDePersona(p)?.activo) return { ok: false, error: 'Tu usuario de juegos está desactivado.' }
+  if (typeof clave !== 'string' || !esMontada(clave)) return { ok: false, error: 'Esa sala no existe.' }
+  const m = s.mesas[clave]
+  if (!m) return { ok: false, error: 'Esa sala ya no existe.' }
+  if (asientoDe(m, p) !== null) return { ok: true, clave }
+  if (!puedeVer(m, p)) return { ok: false, error: 'Esa sala es solo para invitados.' }
+  if (!sitiosCambiables(m)) return { ok: false, error: 'Están en mitad de una partida: espera a que acabe.' }
+  const { max } = asientosDe(m.juego)
+  if (m.sitios.length >= Math.min(max, m.plazas)) {
+    // Si hay una máquina ocupando sitio, se le quita a ella (las personas primero)
+    const maq = m.sitios.findIndex(esMaquina)
+    if (maq < 0) return { ok: false, error: 'La sala está llena.' }
+    cambiarSitios(m, m.sitios.filter((_, k) => k !== maq))
+  }
+  const mias = Object.values(s.mesas).filter((x) => esMontada(x.clave) && asientoDe(x, p) !== null).length
+  if (mias >= MAXIMO_DE_MESAS) return { ok: false, error: `Tienes ${mias} mesas abiertas: quita alguna antes de unirte a otra.` }
+  cambiarSitios(m, [...m.sitios, { persona: p }])
+  m.invitados = m.invitados.filter((x) => x !== p)
+  pasarLista(p, m)
+  tras(m, null)
+  return { ok: true, clave }
 }
 
 // ─── Montar y quitar mesas ──────────────────────────────────────────────────────────────────────────────────────────
 
 /** Una mesa nueva: quién se sienta en cada sitio (personas activas, sin repetir, y quien la monta entre ellas) y máquinas */
-export async function crearMesa(p: Persona, juego: unknown, sitiosPedidos: unknown): Promise<{ ok: true; clave: string; sala: EstadoDeLaSala } | { ok: false; error: string }> {
+export async function crearMesa(
+  p: Persona,
+  juego: unknown,
+  sitiosPedidos: unknown,
+  op: { plazas?: unknown; abierta?: unknown; invitar?: unknown } = {},
+): Promise<{ ok: true; clave: string; sala: EstadoDeLaSala } | { ok: false; error: string }> {
   await cargar()
   const s = salon()
   if (!esJuego(juego)) return { ok: false, error: 'Ese juego no existe.' }
@@ -1028,7 +1298,10 @@ export async function crearMesa(p: Persona, juego: unknown, sitiosPedidos: unkno
   const sitios = sitiosPedidos.flatMap(leerSitio)
   const { min, max } = asientosDe(juego)
   if (sitios.length !== sitiosPedidos.length) return { ok: false, error: 'Hay un sitio que no se entiende.' }
-  if (sitios.length < min || sitios.length > max) return { ok: false, error: min === max ? `${fichaDe(juego).nombre} es de ${min}.` : `${fichaDe(juego).nombre} es de ${min} a ${max}.` }
+  // Las plazas: los que se sientan ya y las libres para que se una más gente (como poco el mínimo del juego)
+  const plazas = Math.round(Number(op.plazas ?? sitios.length)) || sitios.length
+  if (sitios.length < 1 || sitios.length > max || plazas < Math.max(min, sitios.length) || plazas > max)
+    return { ok: false, error: min === max ? `${fichaDe(juego).nombre} es de ${min}.` : `${fichaDe(juego).nombre} es de ${min} a ${max}.` }
   const personas = sitios.flatMap((x) => (esPersona(x) ? [x.persona] : []))
   if (new Set(personas).size !== personas.length) return { ok: false, error: 'Hay alguien sentado dos veces.' }
   if (!personas.includes(p)) return { ok: false, error: 'Tienes que sentarte tú también.' }
@@ -1038,6 +1311,9 @@ export async function crearMesa(p: Persona, juego: unknown, sitiosPedidos: unkno
   const clave = `mesa:${juego}:${idAlAzar()}`
   const m = nuevaMesa(clave, juego, sitios)
   m.creada = Date.now()
+  m.plazas = plazas
+  m.abierta = op.abierta === true
+  m.anfitrion = p
   s.mesas[clave] = m
   guardar(clave)
   // A los demás les llega que les han sentado (si tienen campana)
@@ -1055,6 +1331,9 @@ export async function crearMesa(p: Persona, juego: unknown, sitiosPedidos: unkno
       clave: `juego:${clave}:invita:${x.persona}`,
     })
   })
+  // Los invitados a las plazas libres (no se sientan hasta que se unen)
+  const invitar = Array.isArray(op.invitar) ? op.invitar.filter((x): x is number => Number.isInteger(x) && x !== p && !personas.includes(x as number) && Boolean(fichaDePersona(x as number)?.activo)) : []
+  if (invitar.length) cambiarLaSala(m, yo, { accion: 'sala', que: 'invitar', personas: invitar })
   return { ok: true, clave, sala: await estadoDeLaSala(p) }
 }
 
@@ -1067,12 +1346,7 @@ export async function quitarMesa(p: Persona, clave: unknown): Promise<{ ok: true
   if (!m) return { ok: true, sala: await estadoDeLaSala(p) }
   if (asientoDe(m, p) === null) return { ok: false, error: 'No estás sentado en esa mesa.' }
   if (m.partida && !finalDe(m) && !REGLAS[m.juego].descartable?.(m.partida)) return { ok: false, error: 'Hay una partida a medias: acabadla antes de quitar la mesa.' }
-  if (m.temporizador) clearTimeout(m.temporizador)
-  if (m.temporizadorMaquina) clearTimeout(m.temporizadorMaquina)
-  delete s.mesas[clave]
-  s.sucias.delete(clave)
-  despertar(m)
-  await s.almacen.borrarMesa(clave).catch((e) => console.error('[juegos] no se ha podido quitar la mesa', e))
+  borrarMesa(m)
   return { ok: true, sala: await estadoDeLaSala(p) }
 }
 
@@ -1120,6 +1394,9 @@ function resumen(m: Mesa, p: Persona): ResumenDeMesa {
     aqui: m.sitios.flatMap((x, i) => (i !== yo && esPersona(x) && ahora - (s.visto[x.persona]?.[m.clave] ?? 0) < AUSENTE_MS ? [i] : [])),
     quitable: esMontada(m.clave) && (!enCurso || descartable),
     creada: iso(m.creada),
+    plazas: m.plazas,
+    libres: Math.max(0, m.plazas - m.sitios.length),
+    abierta: m.abierta,
   }
 }
 
@@ -1130,7 +1407,7 @@ export async function estadoDeLaSala(p: Persona): Promise<EstadoDeLaSala> {
   const filas = s.resultados ?? []
   pasarLista(p, null)
   const n = s.personas.length
-  const q = puntuar(filas, n)
+  const q = clasificacion()
   const humanas = filas.filter(entrePersonas)
   const porJuego = Object.fromEntries(JUEGOS.map((j) => [j.id, marcadorDeLaSala(filas, n, j.id)])) as Record<JuegoId, Marcador>
   let racha: EstadoDeLaSala['racha'] = null
@@ -1146,6 +1423,11 @@ export async function estadoDeLaSala(p: Persona): Promise<EstadoDeLaSala> {
   const montadas = Object.values(s.mesas).filter((m) => esMontada(m.clave) && asientoDe(m, p) !== null)
   montadas.sort((a, b) => (b.ultimaJugada ?? b.creada ?? 0) - (a.ultimaJugada ?? a.creada ?? 0))
   const mesas = [...montadas, ...deSiempre].map((m) => resumen(m, p))
+  // Las salas a las que me puedo unir: invitado primero, luego las abiertas con sitio (la más reciente antes)
+  const salas: SalaParaUnirse[] = Object.values(s.mesas)
+    .filter((m) => asientoDe(m, p) === null && puedeVer(m, p) && (m.invitados.includes(p) || m.sitios.length < m.plazas))
+    .sort((a, b) => Number(b.invitados.includes(p)) - Number(a.invitados.includes(p)) || (b.ultimaJugada ?? b.creada ?? 0) - (a.ultimaJugada ?? a.creada ?? 0))
+    .map((m) => ({ ...paraUnirse(m, p), creada: iso(m.creada), ultimaJugada: iso(m.ultimaJugada) }))
   const contraLaMaquina = Object.fromEntries(
     JUEGOS.map((j) => {
       const m = s.mesas[claveDePractica(j.id, p)]
@@ -1176,6 +1458,7 @@ export async function estadoDeLaSala(p: Persona): Promise<EstadoDeLaSala> {
       xp: q.porPartida[k] ?? [],
     })),
     mesas,
+    salas,
     contraLaMaquina,
     victoriasContraLaMaquina: q.contraLaMaquina,
     puntos: q.puntos,
@@ -1210,7 +1493,7 @@ export async function equipar(p: Persona, categoria: unknown, id: unknown): Prom
   if (!esCategoria(categoria) || typeof id !== 'string') return { ok: false, error: 'Eso no está en la colección.' }
   const o = objetoDe(categoria, id)
   if (!o) return { ok: false, error: 'Eso no está en la colección.' }
-  const q = puntuar(s.resultados ?? [], cuantas())
+  const q = clasificacion()
   if (!desbloqueado(o, progresoDe(q, p))) return { ok: false, error: 'Aún no lo tienes: sigue jugando.' }
   const actual = equipoValido(s.equipo[p], progresoDe(q, p))
   s.equipo[p] = { ...actual, [categoria]: id }

@@ -1781,9 +1781,11 @@ function Linterna({ activa, sigueAlRaton }: { activa: boolean; sigueAlRaton: boo
     const padre = capa?.parentElement
     if (!capa || !padre) return
     const mover = (ev: PointerEvent) => {
+      // La mesa puede ir escalada (en el ordenador llena la pantalla): de píxeles de la ventana a píxeles de la mesa
       const r = padre.getBoundingClientRect()
-      capa.style.setProperty('--x', `${ev.clientX - r.left}px`)
-      capa.style.setProperty('--y', `${ev.clientY - r.top}px`)
+      const k = padre.offsetWidth ? r.width / padre.offsetWidth : 1
+      capa.style.setProperty('--x', `${(ev.clientX - r.left) / k}px`)
+      capa.style.setProperty('--y', `${(ev.clientY - r.top) / k}px`)
     }
     padre.addEventListener('pointermove', mover)
     return () => padre.removeEventListener('pointermove', mover)

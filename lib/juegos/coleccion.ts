@@ -34,7 +34,10 @@ export const CATEGORIAS: readonly { id: Categoria; nombre: string; texto: string
 const n = (nivel: number): Requisito => ({ nivel })
 const l = (logro: string): Requisito => ({ logro })
 
-/** Todo lo que hay, en el orden en que se enseña. Un premio por nivel, del 2 al 30 (el 30, dos) */
+/**
+ * Todo lo que hay, en el orden en que se enseña. Un premio por nivel, del 2 al 30 (el 30, dos), y desde el 16 dic 2026 premios de más en muchos
+ * niveles: dorsos y tapetes vivos (que se mueven: cromo, fuego, hielo, rayos, agua, viento, estrellas…; ver `efecto`)
+ */
 export const OBJETOS: readonly Objeto[] = [
   // Avatares
   { id: 'inicial', categoria: 'avatar', nombre: 'Tu inicial', rareza: 'comun', requisito: n(1) },
@@ -66,6 +69,14 @@ export const OBJETOS: readonly Objeto[] = [
   { id: 'holografico', categoria: 'reverso', nombre: 'Holográfico', rareza: 'legendaria', requisito: n(27) },
   { id: 'oro', categoria: 'reverso', nombre: 'Oro macizo', rareza: 'legendaria', requisito: l('manoDeOro') },
   { id: 'circuito', categoria: 'reverso', nombre: 'Circuito', rareza: 'epica', requisito: l('sinPiedad') },
+  // Dorsos vivos (16 dic 2026)
+  { id: 'cromo', categoria: 'reverso', nombre: 'Cromo', rareza: 'rara', requisito: n(5) },
+  { id: 'hielo', categoria: 'reverso', nombre: 'Hielo', rareza: 'rara', requisito: n(8) },
+  { id: 'neon', categoria: 'reverso', nombre: 'Neón', rareza: 'rara', requisito: n(11) },
+  { id: 'fuego', categoria: 'reverso', nombre: 'Llamarada', rareza: 'epica', requisito: n(14) },
+  { id: 'tormenta', categoria: 'reverso', nombre: 'Rayos', rareza: 'epica', requisito: n(18) },
+  { id: 'galaxia', categoria: 'reverso', nombre: 'Galaxia', rareza: 'epica', requisito: n(22) },
+  { id: 'camaleon', categoria: 'reverso', nombre: 'Camaleón', rareza: 'legendaria', requisito: n(25) },
   // Fichas de póker
   { id: 'naranja', categoria: 'fichas', nombre: 'Naranja', rareza: 'comun', requisito: n(1) },
   { id: 'azul', categoria: 'fichas', nombre: 'Azul casino', rareza: 'comun', requisito: n(6) },
@@ -79,6 +90,14 @@ export const OBJETOS: readonly Objeto[] = [
   { id: 'oceano', categoria: 'tapete', nombre: 'Océano', rareza: 'rara', requisito: n(19) },
   { id: 'aurora', categoria: 'tapete', nombre: 'Aurora', rareza: 'legendaria', requisito: n(26) },
   { id: 'terciopelo', categoria: 'tapete', nombre: 'Terciopelo', rareza: 'epica', requisito: l('veterano') },
+  // Tapetes vivos (16 dic 2026)
+  { id: 'viento', categoria: 'tapete', nombre: 'Viento', rareza: 'rara', requisito: n(3) },
+  { id: 'nieve', categoria: 'tapete', nombre: 'Nevada', rareza: 'rara', requisito: n(6) },
+  { id: 'agua', categoria: 'tapete', nombre: 'Agua viva', rareza: 'epica', requisito: n(10) },
+  { id: 'estrellas', categoria: 'tapete', nombre: 'Noche estrellada', rareza: 'epica', requisito: n(15) },
+  { id: 'nebulosa', categoria: 'tapete', nombre: 'Nebulosa', rareza: 'epica', requisito: n(20) },
+  { id: 'brasas', categoria: 'tapete', nombre: 'Brasas', rareza: 'legendaria', requisito: n(24) },
+  { id: 'tormenta', categoria: 'tapete', nombre: 'Tormenta', rareza: 'legendaria', requisito: n(28) },
   // Tableros
   { id: 'madera', categoria: 'tablero', nombre: 'Madera', rareza: 'comun', requisito: n(1) },
   { id: 'marmol', categoria: 'tablero', nombre: 'Mármol', rareza: 'comun', requisito: n(8) },
@@ -176,9 +195,16 @@ export const MARCOS: Record<string, { aro: string | null; gira?: boolean; brillo
   rayo: { aro: 'conic-gradient(from 0deg, #FDE047, #60A5FA, #FDE047, #60A5FA, #FDE047)', gira: true, brillo: 'rgba(96, 165, 250, .5)' },
 }
 
-/** El dorso: el panel de dentro, su filete y el emblema del centro. `mueve`: el fondo se desplaza (brillo) */
+/**
+ * Lo que se mueve encima de un dorso o de un tapete (components/juegos/vivos.tsx): capas que solo se desplazan, giran o se encienden (transform y
+ * opacidad, que hace la tarjeta gráfica, también en el móvil)
+ */
+export type Efecto = 'brillo' | 'escarcha' | 'neon' | 'llamas' | 'rayos' | 'estrellas' | 'arcoiris' | 'viento' | 'nieve' | 'agua' | 'brasas' | 'tormenta'
+export type EmblemaDelDorso = 'rombo' | 'estrella' | 'corona' | 'chip' | 'llama' | 'copo' | 'rayo' | 'luna'
+
+/** El dorso: el panel de dentro, su filete y el emblema del centro. `mueve`: el fondo se desplaza (brillo); `efecto`: lo que se mueve encima */
 /** `papel`: el borde de la carta (por defecto, marfil); `liso`: el color de fondo para lo pequeño (el dorso de las fichas de dominó) */
-export const REVERSOS: Record<string, { panel: string; filete: string; emblema: 'rombo' | 'estrella' | 'corona' | 'chip'; color: string; liso: string; mueve?: boolean; papel?: string }> = {
+export const REVERSOS: Record<string, { panel: string; filete: string; emblema: EmblemaDelDorso; color: string; liso: string; mueve?: boolean; papel?: string; efecto?: Efecto }> = {
   clasico: { panel: 'repeating-linear-gradient(45deg, #1B2744 0 5px, #16203A 5px 10px)', filete: '#F26212', emblema: 'rombo', color: '#F26212', liso: '#1B2A4A' },
   rojo: { panel: 'repeating-linear-gradient(45deg, #6B1420 0 5px, #55101A 5px 10px)', filete: '#E8B84A', emblema: 'rombo', color: '#E8B84A', liso: '#5E1220' },
   carbono: {
@@ -217,6 +243,61 @@ export const REVERSOS: Record<string, { panel: string; filete: string; emblema: 
     liso: '#0B1F1A',
     papel: '#12302A',
   },
+  cromo: {
+    panel: 'linear-gradient(135deg, #5B616B 0%, #E5E7EB 28%, #8E959F 46%, #F9FAFB 64%, #6B7280 100%)',
+    filete: '#FFFFFF',
+    emblema: 'rombo',
+    color: '#1F2937',
+    liso: '#9CA3AF',
+    papel: '#C9CDD3',
+    efecto: 'brillo',
+  },
+  hielo: {
+    panel: 'repeating-linear-gradient(60deg, rgba(255,255,255,.22) 0 1px, transparent 1px 9px), repeating-linear-gradient(-60deg, rgba(255,255,255,.14) 0 1px, transparent 1px 11px), linear-gradient(160deg, #E0F7FF 0%, #9ED8F5 38%, #4F9FD0 74%, #255E8A 100%)',
+    filete: '#FFFFFF',
+    emblema: 'copo',
+    color: '#FFFFFF',
+    liso: '#6FB6DE',
+    papel: '#EAF8FF',
+    efecto: 'escarcha',
+  },
+  neon: {
+    panel: 'repeating-linear-gradient(0deg, rgba(240,171,252,.10) 0 1px, transparent 1px 8px), repeating-linear-gradient(90deg, rgba(34,211,238,.10) 0 1px, transparent 1px 8px), #07070D',
+    filete: '#F0ABFC',
+    emblema: 'rombo',
+    color: '#22D3EE',
+    liso: '#0B0B14',
+    papel: '#15151F',
+    efecto: 'neon',
+  },
+  fuego: {
+    panel: 'radial-gradient(120% 85% at 50% 105%, #FDE047 0%, #F97316 28%, #B91C1C 58%, #3B0A0A 100%)',
+    filete: '#FDBA74',
+    emblema: 'llama',
+    color: '#FFF7ED',
+    liso: '#9A1F0E',
+    papel: '#2A0A06',
+    efecto: 'llamas',
+  },
+  tormenta: {
+    panel: 'radial-gradient(circle at 50% 40%, #1E3A8A 0%, #0F1B45 55%, #060A1C 100%)',
+    filete: '#93C5FD',
+    emblema: 'rayo',
+    color: '#FDE047',
+    liso: '#0F1B45',
+    papel: '#0B1230',
+    efecto: 'rayos',
+  },
+  galaxia: {
+    panel: 'radial-gradient(circle at 28% 30%, rgba(124,58,237,.55) 0%, transparent 46%), radial-gradient(circle at 72% 72%, rgba(219,39,119,.45) 0%, transparent 46%), #0A0620',
+    filete: '#C4B5FD',
+    emblema: 'luna',
+    color: '#E9D5FF',
+    liso: '#1A1040',
+    papel: '#120A2E',
+    efecto: 'estrellas',
+  },
+  camaleon: { panel: '#1A1A22', filete: '#FFFFFF', emblema: 'estrella', color: '#FFFFFF', liso: '#7873F5', papel: '#FAFAFA', efecto: 'arcoiris' },
 }
 
 export const FICHAS: Record<string, { cara: string; canto: string; centro: string; brillo?: string }> = {
@@ -227,14 +308,21 @@ export const FICHAS: Record<string, { cara: string; canto: string; centro: strin
   oro: { cara: 'linear-gradient(135deg, #8A6212, #F5D97A, #8A6212)', canto: '#FFF7D6', centro: '#FFF7D6', brillo: 'rgba(250, 204, 21, .55)' },
 }
 
-/** null: el tapete propio de cada juego */
-export const TAPETES: Record<string, { fondo: string | null; mueve?: boolean }> = {
+/** null: el tapete propio de cada juego. `fondo` es lo de debajo (lo único que se ve en lo pequeño); `efecto`, lo que se mueve encima */
+export const TAPETES: Record<string, { fondo: string | null; mueve?: boolean; efecto?: Efecto }> = {
   clasico: { fondo: null },
   noche: { fondo: 'radial-gradient(120% 90% at 50% 30%, #23365E 0%, #172645 50%, #0B1428 100%)' },
   burdeos: { fondo: 'radial-gradient(120% 90% at 50% 30%, #6A1B2E 0%, #4A1220 50%, #24080F 100%)' },
   oceano: { fondo: 'radial-gradient(120% 90% at 50% 30%, #146C74 0%, #0D4E55 50%, #062A2F 100%)' },
   terciopelo: { fondo: 'radial-gradient(120% 90% at 50% 30%, #5E1A4A 0%, #3D0F30 50%, #1A0514 100%)' },
   aurora: { fondo: 'linear-gradient(120deg, #0B3D2E, #123B6B, #4B1F6F, #0E4A4A, #0B3D2E) 0 0 / 400% 400%', mueve: true },
+  viento: { fondo: 'radial-gradient(120% 90% at 50% 30%, #2F5163 0%, #1C3442 50%, #0B1820 100%)', efecto: 'viento' },
+  nieve: { fondo: 'radial-gradient(120% 90% at 50% 15%, #2E4670 0%, #19294C 55%, #0A1226 100%)', efecto: 'nieve' },
+  agua: { fondo: 'radial-gradient(120% 90% at 50% 25%, #0F8A93 0%, #0A5E6C 50%, #04303B 100%)', efecto: 'agua' },
+  estrellas: { fondo: 'radial-gradient(120% 100% at 50% 0%, #1D2152 0%, #0D0F2B 55%, #05060F 100%)', efecto: 'estrellas' },
+  nebulosa: { fondo: 'radial-gradient(120% 90% at 50% 40%, #2A1550 0%, #160C2E 55%, #08050F 100%)', efecto: 'arcoiris' },
+  brasas: { fondo: 'radial-gradient(120% 80% at 50% 110%, #A2300C 0%, #4A0F06 45%, #140303 100%)', efecto: 'brasas' },
+  tormenta: { fondo: 'radial-gradient(120% 90% at 50% 15%, #2A3650 0%, #141C2E 55%, #070A12 100%)', efecto: 'tormenta' },
 }
 
 /** null: el de cada juego (madera) */

@@ -1,5 +1,23 @@
 import { azarFijo, type Jugador } from '@/lib/juegos/comun'
-import { actuarPumba, baraja, dejarElPumba, nuevaPartidaDePumba, pumbaAlDia, REGLAS_PUMBA, vale, vistaPumba, type Carta, type Color, type Pumba, type Valor } from '@/lib/juegos/pumba'
+import {
+  acabarElPumba,
+  actuarPumba,
+  baraja,
+  CARRERA_MS,
+  dejarElPumba,
+  nuevaPartidaDePumba,
+  pasoSoloPumba,
+  pumbaAlDia,
+  REACCION_MINIMA_MS,
+  REGLAS_PUMBA,
+  vale,
+  VENTANA_CARRERA_MS,
+  vistaPumba,
+  type Carta,
+  type Color,
+  type Pumba,
+  type Valor,
+} from '@/lib/juegos/pumba'
 
 let fallos = 0
 let comprobaciones = 0
@@ -52,10 +70,16 @@ function preparadaN(encima: Carta, manos: Carta[][], turno = 0): Pumba {
     color: (encima.color ?? 'rojo') as Color,
   }
 }
-const hacer = (p: Pumba, j: number, cuerpo: Record<string, unknown>) => {
-  const r = actuarPumba(p, j, cuerpo, ctx)
+const hacer = (p: Pumba, j: number, cuerpo: Record<string, unknown>, ahora = 1_000_000) => {
+  const r = actuarPumba(p, j, cuerpo, { ...ctx, ahora })
   if (!r.ok) throw new Error(r.error)
   return r.partida
+}
+/** Cierra la carrera como lo haría la mesa al pasar su rato */
+const cerrar = (p: Pumba, ahora = 1_000_000 + CARRERA_MS + 1) => {
+  const x = pasoSoloPumba(p, ahora)
+  if (!x) throw new Error('no hay carrera')
+  return x.paso(p, ctx.azar)
 }
 
 function main() {
@@ -149,24 +173,56 @@ function main() {
     ok('sin mazo se baraja el montón menos la de arriba', r.descarte.length === 1 && r.descarte[0].valor === 5 && r.manos[0].length === 2 && total(r) === 5)
   }
 
-  console.log('\n=== ¡Pumba! ===')
+  console.log('\n=== ¡Pumba! (la carrera) ===')
   {
+    const T0 = 1_000_000
     const r6 = c(6, 'rojo')
     let p = preparada(c(5, 'rojo'), [r6, c(7, 'rojo')], [c(3, 'azul'), c(4, 'verde')])
-    p = hacer(p, 0, { accion: 'echar', carta: r6.id })
-    ok('se queda con una sin cantar: Mario le puede pillar', p.sinCantar === 0 && vistaPumba(p, 1).puedoCazar)
-    const pillado = hacer(p, 1, { accion: 'cazar' })
-    ok('pillado: roba dos', pillado.manos[0].length === 3 && pillado.cazadas[1] === 1 && pillado.sinCantar === null)
-    const salvado = hacer(p, 0, { accion: 'pumba' })
-    ok('si canta a tiempo, ya no le pillan', salvado.sinCantar === null && !actuarPumba(salvado, 1, { accion: 'cazar' }, ctx).ok)
-    let q = preparada(c(5, 'rojo'), [c(6, 'rojo'), c(7, 'rojo')], [c(3, 'azul')])
-    q = hacer(q, 0, { accion: 'pumba' })
-    q = hacer(q, 0, { accion: 'echar', carta: q.manos[0][0].id })
-    ok('cantado antes de echar la penúltima: nadie le pilla', q.sinCantar === null)
-    let r = preparada(c(5, 'rojo'), [c(6, 'rojo'), c(7, 'rojo')], [c(3, 'azul'), c(5, 'azul')])
-    r = hacer(r, 0, { accion: 'echar', carta: r.manos[0][0].id })
-    r = hacer(r, 1, { accion: 'robar' })
-    ok('si Mario juega sin pillarle, se le pasa la ocasión', r.sinCantar === null)
+    p = hacer(p, 0, { accion: 'echar', carta: r6.id }, T0)
+    ok('se queda con una sin cantar: se abre la carrera y los dos pueden pulsar', p.carrera?.de === 0 && vistaPumba(p, 1).puedoCantar && vistaPumba(p, 0).puedoCantar && vistaPumba(p, 1).carrera?.n === p.carrera?.n)
+    ok('sin pulsar nadie, se cierra a los CARRERA_MS', pasoSoloPumba(p, T0)?.enMs === CARRERA_MS)
+    const libre = cerrar(p)
+    ok('nadie pulsa: se libra', libre.carrera === null && libre.manos[0].length === 1 && libre.finCarrera?.gana === null)
+    // Mario pulsa primero en llegar (600 ms), pero Raúl reaccionó antes (300 ms) y su red era más lenta: gana Raúl
+    let q = hacer(p, 1, { accion: 'pumba', carrera: p.carrera?.n, t: 450 }, T0 + 600)
+    ok('al llegar la primera, se espera VENTANA_CARRERA_MS a las demás', q.carrera?.cierra === T0 + 600 + VENTANA_CARRERA_MS && pasoSoloPumba(q, T0 + 600)?.enMs === VENTANA_CARRERA_MS)
+    ok('el que ya ha pulsado no puede otra vez', !actuarPumba(q, 1, { accion: 'pumba' }, { ...ctx, ahora: T0 + 650 }).ok && !vistaPumba(q, 1).puedoCantar)
+    q = hacer(q, 0, { accion: 'pumba', carrera: q.carrera?.n, t: 300 }, T0 + 800)
+    ok('han pulsado todos: se resuelve ya y gana el tiempo más bajo (Raúl se salva)', q.carrera === null && q.finCarrera?.gana === 0 && q.manos[0].length === 1 && q.ultima?.que === 'canta')
+    ok('y se ven los tiempos de cada uno', JSON.stringify(q.finCarrera?.pulsos) === JSON.stringify([{ j: 1, t: 450 }, { j: 0, t: 300 }]))
+    // Ahora Mario es más rápido
+    let m = hacer(p, 1, { accion: 'pumba', carrera: p.carrera?.n, t: 280 }, T0 + 400)
+    m = hacer(m, 0, { accion: 'pumba', carrera: m.carrera?.n, t: 390 }, T0 + 500)
+    ok('si es más rápido otro, le pilla: roba dos', m.finCarrera?.gana === 1 && m.manos[0].length === 3 && m.cazadas[1] === 1 && m.ultima?.que === 'caza' && m.ultima.a === 0)
+    // Solo pulsa uno y se cierra la ventana
+    const solo = cerrar(hacer(p, 1, { accion: 'pumba', t: 500 }, T0 + 700))
+    ok('si solo pulsa el otro, le pilla al cerrarse', solo.finCarrera?.gana === 1 && solo.manos[0].length === 3)
+    // Nadie puede decir que tardó menos de lo que se cree ni más de lo que pasó en la mesa
+    const tramposo = hacer(p, 1, { accion: 'pumba', t: 5 }, T0 + 900)
+    const lento = hacer(p, 1, { accion: 'pumba', t: 99999 }, T0 + 900)
+    const sinT = hacer(p, 1, { accion: 'pumba' }, T0 + 700)
+    ok(`el tiempo se cree entre ${REACCION_MINIMA_MS} ms y lo que ha pasado de verdad`, tramposo.carrera?.pulsos[0].t === REACCION_MINIMA_MS && lento.carrera?.pulsos[0].t === 900 && sinT.carrera?.pulsos[0].t === 700)
+    // A igual tiempo, el que llegó antes
+    let e = hacer(p, 1, { accion: 'pumba', t: 400 }, T0 + 500)
+    e = hacer(e, 0, { accion: 'pumba', t: 400 }, T0 + 600)
+    ok('a igual tiempo, gana el que llegó antes', e.finCarrera?.gana === 1)
+    ok('una pulsación de otra carrera no cuenta', !actuarPumba(p, 1, { accion: 'pumba', carrera: 12345 }, ctx).ok)
+    ok('lo de «cazar» de antes vale como pulsar', hacer(p, 1, { accion: 'cazar', t: 300 }, T0 + 400).carrera?.pulsos.length === 1)
+
+    let k = preparada(c(5, 'rojo'), [c(6, 'rojo'), c(7, 'rojo')], [c(3, 'azul')])
+    k = hacer(k, 0, { accion: 'pumba' })
+    k = hacer(k, 0, { accion: 'echar', carta: k.manos[0][0].id })
+    ok('cantado antes de echar la penúltima: no hay carrera', !k.carrera && !vistaPumba(k, 1).puedoCantar)
+    // A dos, con un Salta se vuelve a tirar: si roba con la carrera abierta y sin nadie que haya pulsado, se libra
+    const sa = c('salta', 'rojo')
+    let r = preparada(c(5, 'rojo'), [sa, c(7, 'rojo')], [c(3, 'azul'), c(5, 'azul')])
+    r = hacer(r, 0, { accion: 'echar', carta: sa.id })
+    ok('a dos, con el Salta le vuelve a tocar con la carrera abierta', r.turno === 0 && r.carrera?.de === 0)
+    const rob = hacer(r, 0, { accion: 'robar' })
+    ok('si roba sin que nadie haya pulsado, se cierra y se libra', rob.carrera === null && rob.manos[0].length === 2)
+    const acaba = hacer(r, 0, { accion: 'echar', carta: r.manos[0][0].id })
+    ok('si acaba con la carrera abierta, gana y la carrera da igual', acaba.ganador === 0 && !acaba.carrera)
+    ok('lo de antes («sin cantar») se olvida al leer la partida', pumbaAlDia({ ...r, sinCantar: 1 })?.sinCantar === null)
   }
 
   console.log('\n=== ganar ===')
@@ -216,7 +272,7 @@ function main() {
     ok('la robada sigue siendo la misma carta de la mano', p.robada?.id === p.manos[0][1].id && p.robada?.valor === 'mas2' && p.robada.color === 'amarillo')
     ok('y se sigue jugando', vistaPumba(p, 0).jugables.length === 0 && hacer(p, 0, { accion: 'pasar' }).turno === 1)
     ok('ids únicos', new Set([...p.mazo, ...p.descarte, ...p.manos[0], ...p.manos[1]].map((x) => x.id)).size === 6)
-    ok('una de ahora pasa tal cual', pumbaAlDia(p) === p)
+    ok('una de ahora pasa tal cual', JSON.stringify(pumbaAlDia(p)) === JSON.stringify(p))
     ok('lo que no se entiende, fuera', pumbaAlDia({ hola: 1 }) === null && pumbaAlDia(null) === null)
   }
 
@@ -288,11 +344,11 @@ function main() {
     ok('a tres, después de 0 juega 1', q.turno === 1)
     const v = vistaPumba(q, 0)
     ok('cada uno ve a los demás en el orden en que juegan', v.otros.map((o) => o.a).join() === '1,2' && v.otros.every((o) => o.cartas === 2 && o.mano === null) && v.siguiente === 2)
-    ok('se queda con una sin cantar: le pueden pillar los dos', vistaPumba(q, 1).puedoCazar && vistaPumba(q, 2).puedoCazar)
-    const pillada = hacer(q, 2, { accion: 'cazar' })
+    ok('se queda con una sin cantar: pueden pulsar los tres', vistaPumba(q, 1).puedoCazar && vistaPumba(q, 2).puedoCazar && vistaPumba(q, 0).puedoCantar)
+    const pillada = cerrar(hacer(q, 2, { accion: 'pumba', t: 350 }, 1_000_400))
     ok('le pilla Ana (que no tiene el turno): Laura roba dos', pillada.manos[0].length === 3 && pillada.cazadas[2] === 1 && pillada.ultima?.a === 0)
     const sigue = hacer(q, 1, { accion: 'robar' })
-    ok('en cuanto juega el siguiente, ya no se le puede pillar', sigue.sinCantar === null && !actuarPumba(sigue, 2, { accion: 'cazar' }, ctx).ok)
+    ok('la carrera no depende del turno: sigue abierta aunque juegue el siguiente', sigue.carrera?.de === 0 && vistaPumba(sigue, 2).puedoCazar)
 
     const sa = c('salta', 'rojo')
     let s1 = preparadaN(c(5, 'rojo'), [[sa, c(9, 'azul')], [c(3, 'azul')], [c(2, 'verde')]])
@@ -318,7 +374,7 @@ function main() {
     ok('sus cartas vuelven al mazo: no se pierde ninguna', total(d) === antes)
     ok('ya no puede jugar ni cantar', !actuarPumba(d, 0, { accion: 'robar' }, ctx).ok && !actuarPumba(d, 0, { accion: 'pumba' }, ctx).ok)
     ok('y la mesa sabe quién sigue', REGLAS_PUMBA.vivos?.(d).join() === '1,2')
-    ok('a dos ya no se deja: es rendirse (lo hace la mesa)', !dejarElPumba(d, 1).ok)
+    ok('a dos ya no se deja (sin nadie acabado): es rendirse (lo hace la mesa)', !dejarElPumba(d, 1).ok)
     d = hacer(d, 1, { accion: 'robar' })
     if (d.robada) d = hacer(d, 1, { accion: 'pasar' })
     ok('se salta al que lo ha dejado', d.turno === 2)
@@ -329,6 +385,98 @@ function main() {
     ok('gana Ana; el que lo dejó no cuenta para el motivo y sale en rendidos', d.ganador === 2 && f?.motivo === `Al otro le quedaban ${d.manos[1].length} cartas` && JSON.stringify(f?.detalle?.rendidos) === '[0]', JSON.stringify(f))
     const f4 = REGLAS_PUMBA.final({ ...preparadaN(c(5, 'rojo'), [[], [c(3, 'azul')], [c(2, 'verde'), c(4, 'verde')], [c(1, 'amarillo')]]), ganador: 0 })
     ok('a cuatro: «A los demás les quedaban 1, 2 y 1 cartas»', f4?.motivo === 'A los demás les quedaban 1, 2 y 1 cartas', f4?.motivo)
+  }
+
+  console.log('\n=== puestos: a más de dos se sigue jugando ===')
+  {
+    // Laura (0) acaba primera; siguen Raúl (1), Ana (2) y Luis (3)
+    const r6 = c(6, 'rojo')
+    let p = preparadaN(c(5, 'rojo'), [[r6], [c(3, 'azul'), c(4, 'verde')], [c(2, 'verde'), c(8, 'verde')], [c(1, 'amarillo'), c(6, 'azul'), c(7, 'azul')]])
+    p = hacer(p, 0, { accion: 'echar', carta: r6.id })
+    ok('la primera en quedarse sin cartas no acaba la partida: sigue entre los demás', p.ganador === null && JSON.stringify(p.puestos) === '[0]' && p.turno === 1 && REGLAS_PUMBA.final(p) === null)
+    ok('la que ha acabado ya no juega ni pulsa, y lo ve', !actuarPumba(p, 0, { accion: 'robar' }, ctx).ok && !vistaPumba(p, 0).puedoRobar && vistaPumba(p, 1).otros.find((o) => o.a === 0)?.puesto === 1)
+    ok('y el turno se la salta', REGLAS_PUMBA.vivos?.(p).join() === '1,2,3' && p.turno === 1)
+    // Raúl roba y pasa; Ana echa el 2 verde con 2 cartas sin cantar (carrera) y luego acaba
+    p = hacer(p, 1, { accion: 'robar' })
+    if (p.robada) p = hacer(p, 1, { accion: 'pasar' })
+    if (p.turno === 2) {
+      p = { ...p, color: 'verde' }
+      p = hacer(p, 2, { accion: 'echar', carta: p.manos[2][0].id })
+      ok('la carrera también va con puestos', p.carrera?.de === 2)
+      p = cerrar(p)
+      p = { ...p, color: 'verde', descarte: [...p.descarte, c(3, 'verde')] }
+      p.turno = 2
+      p = hacer(p, 2, { accion: 'echar', carta: p.manos[2][0].id })
+      ok('Ana acaba segunda', JSON.stringify(p.puestos) === '[0,2]' && p.ganador === null)
+      // Quedan Raúl y Luis: si Raúl lo deja, Luis se lleva el 3.º y se acaba
+      const h = dejarElPumba(p, 1)
+      ok('con alguien acabado, dejarlo a dos se puede: el otro se lleva el puesto y se acaba', h.ok && h.partida.ganador === 0 && JSON.stringify(h.partida.puestos) === '[0,2,3]')
+      if (h.ok) {
+        const f = REGLAS_PUMBA.final(h.partida)
+        ok('el final lleva el puesto de cada sitio (el que lo dejó, sin puesto)', JSON.stringify(f?.detalle?.puestos) === '[1,null,2,3]' && JSON.stringify(f?.detalle?.rendidos) === '[1]', JSON.stringify(f))
+      }
+      // Si no lo deja: la mesa la puede acabar ya (solo máquinas): por las cartas de cada uno
+      const ya = acabarElPumba(p)
+      ok('acabarla ya: el que menos cartas tiene, antes', ya.ganador === 0 && ya.puestos?.length === 4 && ya.puestos[2] === (p.manos[1].length <= p.manos[3].length ? 1 : 3))
+    } else ok('Raúl ha podido echar la robada', false, `turno ${p.turno}`)
+    // A tres: al acabar el 2.º queda uno y se acaba
+    const a1 = c(1, 'rojo')
+    const a2 = c(2, 'rojo')
+    let t = preparadaN(c(5, 'rojo'), [[a1], [a2], [c(9, 'verde'), c(8, 'verde')]])
+    t = hacer(t, 0, { accion: 'echar', carta: a1.id })
+    t = hacer(t, 1, { accion: 'echar', carta: a2.id })
+    const ft = REGLAS_PUMBA.final(t)
+    ok('a tres: al acabar el segundo, el que queda es el tercero y se acaba', t.ganador === 0 && JSON.stringify(t.puestos) === '[0,1,2]' && JSON.stringify(ft?.detalle?.puestos) === '[1,2,3]' && ft?.motivo === 'Al último le quedaban 2 cartas', JSON.stringify(ft))
+    // Acabar con un Chúpate 2: se lo chupa el siguiente que sigue
+    const m2 = c('mas2', 'rojo')
+    let u = preparadaN(c(5, 'rojo'), [[m2], [c(9, 'azul')], [c(9, 'verde')]])
+    u = hacer(u, 0, { accion: 'echar', carta: m2.id })
+    ok('acabar con un Chúpate 2: el siguiente se lo chupa', u.ganador === null && u.turno === 1 && u.acumulado === 2)
+    // Partidas al azar a cuatro, hasta el final y con carreras
+    let bien = true
+    let detalle = ''
+    for (let k = 0; k < 300 && bien; k++) {
+      const azar = azarFijo(9000 + k)
+      let q = nuevaPartidaDePumba('x', k % 4, azar, 4)
+      let pasos = 0
+      let ahora = 1_000_000
+      while (q.ganador === null && pasos++ < 8000) {
+        ahora += 500
+        if (q.carrera && azar() < 0.4) {
+          const quien = REGLAS_PUMBA.vivos?.(q).filter((a) => !q.carrera?.pulsos.some((x) => x.j === a)) ?? []
+          if (quien.length) {
+            const r = actuarPumba(q, quien[Math.floor(azar() * quien.length)], { accion: 'pumba', t: 150 + Math.floor(azar() * 600) }, { azar, ahora })
+            if (r.ok) q = r.partida
+            continue
+          }
+        }
+        if (q.carrera && azar() < 0.3) q = pasoSoloPumba(q, ahora + CARRERA_MS)?.paso(q, azar) ?? q
+        const j = q.turno
+        const v = vistaPumba(q, j)
+        let cuerpo: Record<string, unknown>
+        if (!v.carrera && v.puedoCantar && azar() < 0.5) cuerpo = { accion: 'pumba' }
+        else if (v.jugables.length) {
+          const carta = v.miMano[v.jugables[Math.floor(azar() * v.jugables.length)]]
+          cuerpo = { accion: 'echar', carta: carta.id, color: ['rojo', 'azul', 'verde', 'amarillo'][Math.floor(azar() * 4)] }
+        } else cuerpo = { accion: v.puedoPasar ? 'pasar' : 'robar' }
+        const r = actuarPumba(q, j, cuerpo, { azar, ahora })
+        if (!r.ok) {
+          bien = false
+          detalle = `partida ${k}: ${JSON.stringify(cuerpo)} → ${r.error}`
+          break
+        }
+        q = r.partida
+        if (total(q) !== TOTAL) {
+          bien = false
+          detalle = `partida ${k}: ${total(q)} cartas`
+        }
+      }
+      if (bien && (q.ganador === null || q.puestos?.length !== 4 || new Set(q.puestos).size !== 4 || q.puestos[0] !== q.ganador)) {
+        bien = false
+        detalle = `partida ${k}: ${q.ganador === null ? 'sin acabar' : JSON.stringify(q.puestos)}`
+      }
+    }
+    ok('300 partidas a cuatro acaban con los cuatro puestos y sin perder cartas', bien, detalle)
   }
 
   console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS\n`)

@@ -10,6 +10,7 @@ import {
   pedirRescate,
   quitarMesa,
   reiniciarElServidor,
+  unirseAMesa,
   usarAlmacen,
   type EstadoDeMesa,
   type Opciones,
@@ -241,6 +242,47 @@ async function main() {
     const u = sala.ultimas[0]
     ok('se apunta «Laura se rinde» con los tres sitios', u?.mesa === c.clave && u.motivo === 'Laura se rinde' && u.sitios.length === 3)
     ok('las que lo dejan no suman por jugar', u?.xp.join() === '0,0,0', JSON.stringify(u?.xp))
+  }
+
+  console.log('\n=== salas: plazas libres, unirse, invitar y levantarse ===')
+  {
+    const c = await crearMesa(0, 'pumba', [{ persona: 0 }], { plazas: 4, abierta: true, invitar: [1] })
+    ok('Raúl monta una sala de Pumba abierta de 4 sentándose solo e invita a Mario', c.ok, c.ok ? '' : c.error)
+    if (!c.ok) return
+    const mesa: Opciones = { mesa: c.clave }
+    ok('a Mario le llega la invitación a la campana', almacen.avisos.some((a) => a.para === 1 && a.mesa === c.clave && /te invita/.test(a.titulo)))
+    const deMario = (await estadoDeLaSala(1)).salas.find((x) => x.clave === c.clave)
+    ok('Mario la ve en la sala, como invitado y con 3 libres', deMario?.invitado === true && deMario.libres === 3 && deMario.anfitrion === 'Raúl', JSON.stringify(deMario))
+    ok('Laura también la ve (es abierta)', (await estadoDeLaSala(2)).salas.some((x) => x.clave === c.clave && !x.invitado))
+    const fuera = await esperarCambio('pumba', 2, -1, 10, mesa)
+    ok('Laura, sin sentarse, recibe lo necesario para unirse', !fuera.ok && fuera.codigo === 403 && fuera.unirse?.clave === c.clave && fuera.unirse.libres === 3)
+    ok('Raúl solo no puede empezar (el Pumba es de 2 o más)', !(await actuar('pumba', 0, { accion: 'nueva' }, mesa)).ok)
+    ok('Laura se une', (await unirseAMesa(2, c.clave)).ok)
+    let r = await actuar('pumba', 0, { accion: 'sala', que: 'maquina', dificultad: 'facil' }, mesa)
+    ok('Raúl pone una máquina: 3 sentados', r.ok && r.estado.sitios.length === 3 && r.estado.sala?.plazas === 4, r.ok ? JSON.stringify(r.estado.sitios) : r.error)
+    ok('Mario se une (invitado) y deja de estar en los invitados', (await unirseAMesa(1, c.clave)).ok && (await ver('pumba', 0, -1, 10, mesa)).sala?.invitados.length === 0)
+    ok('sala llena: Ana no cabe… salvo que haya máquina, que se levanta por ella', (await unirseAMesa(3, c.clave)).ok && (await ver('pumba', 3, -1, 10, mesa)).sitios.every((x) => x.persona !== null))
+    r = await actuar('pumba', 3, { accion: 'sala', que: 'levantarse' }, mesa)
+    ok('Ana se levanta: vuelve a ver la sala desde fuera', !r.ok && r.codigo === 403 && Boolean(r.unirse))
+    r = await actuar('pumba', 0, { accion: 'nueva' }, mesa)
+    ok('ya son 3: Raúl empieza', r.ok && (r.estado.partida as VistaPumba).n === 3, r.ok ? '' : r.error)
+    ok('con la partida en curso nadie se une ni se levanta', !(await unirseAMesa(3, c.clave)).ok && !(await actuar('pumba', 2, { accion: 'sala', que: 'levantarse' }, mesa)).ok)
+    ok('pero sí se puede invitar', (await actuar('pumba', 2, { accion: 'sala', que: 'invitar', personas: [3] }, mesa)).ok)
+    const resumen = (await estadoDeLaSala(0)).mesas.find((m) => m.clave === c.clave)
+    ok('en «Tus mesas» sale con sus plazas', resumen?.plazas === 4 && resumen.libres === 1 && resumen.abierta === true, JSON.stringify(resumen))
+
+    // Una privada: solo los invitados la ven
+    const p = await crearMesa(2, 'domino', [{ persona: 2 }], { plazas: 2, abierta: false })
+    ok('Laura monta un dominó privado', p.ok)
+    if (!p.ok) return
+    ok('Ana no la ve ni se puede unir', !(await estadoDeLaSala(3)).salas.some((x) => x.clave === p.clave) && !(await unirseAMesa(3, p.clave)).ok)
+    await actuar('domino', 2, { accion: 'sala', que: 'invitar', personas: [3] }, { mesa: p.clave })
+    ok('invitada, ya sí', (await estadoDeLaSala(3)).salas.some((x) => x.clave === p.clave && x.invitado) && (await unirseAMesa(3, p.clave)).ok)
+    r = await actuar('domino', 2, { accion: 'sala', que: 'plazas', n: 4 }, { mesa: p.clave })
+    ok('se pueden abrir más plazas (hasta lo que admite el juego)', r.ok && r.estado.sala?.plazas === 4 && !(await actuar('domino', 2, { accion: 'sala', que: 'plazas', n: 5 }, { mesa: p.clave })).ok)
+    await actuar('domino', 3, { accion: 'sala', que: 'levantarse' }, { mesa: p.clave })
+    r = await actuar('domino', 2, { accion: 'sala', que: 'levantarse' }, { mesa: p.clave })
+    ok('si se levanta la última persona, la sala se quita', !r.ok && r.codigo === 410 && !(await estadoDeLaSala(2)).mesas.some((m) => m.clave === p.clave))
   }
 
   console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS\n`)

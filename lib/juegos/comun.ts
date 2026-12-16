@@ -42,6 +42,8 @@ export interface Final {
 export interface Contexto {
   azar: () => number
   banca: readonly number[]
+  /** El reloj de la mesa (ms): el Pumba mide con él la carrera del ¡Pumba! */
+  ahora?: number
 }
 
 /** Lo que la mesa le pasa a `nueva`: cuántos se sientan (2 si no se dice) y lo que mande la pantalla (las ciegas del póker) */
@@ -75,6 +77,13 @@ export interface Reglas<P, V> {
   rendirse?(p: P, yo: Asiento): Hecho<P>
   /** Los sitios que siguen en juego (los juegos de más de dos en los que uno puede quedarse fuera) */
   vivos?(p: P): Asiento[]
+  /**
+   * Los que ya han acabado, por orden (el Pumba a más de dos: el primero gana y los demás siguen por los puestos). Con alguno, rendirse cuando solo
+   * queda otro lo resuelve el juego (`rendirse`), no la mesa
+   */
+  puestos?(p: P): Asiento[]
+  /** Acabar la partida ya, como esté (la mesa la cierra cuando ya han acabado todas las personas y solo quedan máquinas por los últimos puestos) */
+  acabarYa?(p: P): P
   /** Lo que entra (+) o sale (−) de la banca de cada sitio con este cambio (el póker: sentarse, recomprar, levantarse) */
   banca?(antes: P, despues: P): number[]
   /** Lo último que ha hecho alguien, para el aviso de «te toca»: «ha jugado Cxe4». Sin el nombre */

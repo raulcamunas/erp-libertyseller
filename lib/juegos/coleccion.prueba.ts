@@ -62,7 +62,15 @@ console.log('\n=== desbloquear y ponerse cosas ===')
   )
   ok('un equipo roto vale lo de serie', JSON.stringify(equipoValido('x', pr(5))) === JSON.stringify(EQUIPO_INICIAL))
   const nuevos = desbloqueosNuevos(pr(8), pr(10, 'mate')).map((o) => `${o.categoria}:${o.id}`)
-  ok('del 8 al 10 con «Jaque mate»: carbono, marco de plata y el caballo', nuevos.join() === 'avatar:caballo,marco:plata,reverso:carbono', nuevos.join())
+  ok(
+    'del 8 al 10 con «Jaque mate»: carbono, marco de plata, el caballo y el tapete de agua (premio de más)',
+    nuevos.join() === 'avatar:caballo,marco:plata,reverso:carbono,tapete:agua',
+    nuevos.join(),
+  )
+  // Los vivos (16 dic 2026): todos con su efecto y en un nivel que ya tenía premio (son premios de más)
+  const vivos = OBJETOS.filter((o) => (o.categoria === 'reverso' ? REVERSOS[o.id]?.efecto : o.categoria === 'tapete' ? TAPETES[o.id]?.efecto : undefined))
+  ok('7 dorsos y 7 tapetes vivos', vivos.filter((o) => o.categoria === 'reverso').length === 7 && vivos.filter((o) => o.categoria === 'tapete').length === 7)
+  ok('todos por nivel (2–30)', vivos.every((o) => 'nivel' in o.requisito && o.requisito.nivel >= 2 && o.requisito.nivel <= 30))
   ok('el siguiente premio del nivel 8 es el del 9', siguientePremio(8)?.id === 'carbono' && siguientePremio(30) === null)
 }
 
