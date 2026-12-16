@@ -28,10 +28,14 @@ export type FiltroBB =
   | 'amazon'
   // Para decidir (8 dic 2026)
   | 'hueco' | 'reparto' | 'perdiendo' | 'ganables_apagados' | 'no_es_precio'
+  // Los tramos del mapa de «Hoy» que no tenían filtro exacto (16 dic 2026): al pulsar un tramo, Productos cuenta lo mismo que la barra
+  | 'mapa_sin_stock' | 'mapa_sin_coste' | 'mapa_sin_precio' | 'sin_ofertas'
 
 export const FILTROS_BASICOS: FiltroBB[] = ['todos', 'nuestra', 'otro', 'ganables', 'sin_remedio', 'dinamicos', 'sin_coste', 'revisar', 'amazon']
 export const FILTROS_DECIDIR: FiltroBB[] = ['ganables_apagados', 'hueco', 'reparto', 'perdiendo', 'no_es_precio']
-export const TODOS_LOS_FILTROS: FiltroBB[] = [...FILTROS_BASICOS, ...FILTROS_DECIDIR]
+/** Solo se ven en Productos cuando se llega desde el mapa de «Hoy» */
+export const FILTROS_MAPA: FiltroBB[] = ['mapa_sin_stock', 'mapa_sin_coste', 'mapa_sin_precio', 'sin_ofertas']
+export const TODOS_LOS_FILTROS: FiltroBB[] = [...FILTROS_BASICOS, ...FILTROS_DECIDIR, ...FILTROS_MAPA]
 export const esFiltro = (x: unknown): x is FiltroBB => typeof x === 'string' && (TODOS_LOS_FILTROS as string[]).includes(x)
 
 export const TEXTO_FILTRO: Record<FiltroBB, string> = {
@@ -49,6 +53,10 @@ export const TEXTO_FILTRO: Record<FiltroBB, string> = {
   reparto: 'Se la reparte',
   perdiendo: 'Con pérdidas',
   no_es_precio: 'No es el precio',
+  mapa_sin_stock: 'Perdidas sin stock',
+  mapa_sin_coste: 'Perdidas sin coste',
+  mapa_sin_precio: 'Sin precio para ganar',
+  sin_ofertas: 'Amazon no dice de quién es',
 }
 
 type F = FilaBB
@@ -376,6 +384,26 @@ export function porPais(filas: readonly F[]): FilaPais[] {
 /* Filtros (Productos y «Qué hacer ahora»)                              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * EL MAPA DEL CATÁLOGO de «Hoy» (16 dic 2026): cada producto en UN tramo. El orden importa: «la tenemos»; las lecturas que no dicen de quién
+ * es la destacada (buybox 'desconocido': sin ofertas o sin destacada; ficha inactiva, suprimida, sin stock allí o Buy Box retirada); y de las que tiene otro, primero lo que se puede
+ * ganar. «Se gana bajando», «No es el precio» y «Bajo nuestro suelo» no se pisan entre sí y son EXACTAMENTE sus filtros de siempre; los
+ * demás tienen su filtro «mapa_…», así al pulsar un tramo Productos enseña los mismos que cuenta la barra (hoy.prueba.ts lo comprueba).
+ */
+export type TramoMapa = 'nuestra' | 'ganable' | 'no_es_precio' | 'sin_remedio' | 'sin_coste' | 'sin_stock' | 'sin_precio' | 'sin_ofertas' | 'sin_leer'
+
+export function tramoDelMapa(f: F): TramoMapa {
+  if (f.buybox == null) return 'sin_leer'
+  if (f.buybox === 'nuestra') return 'nuestra'
+  if (!sinLaBuyBox(f)) return 'sin_ofertas'
+  if (esGanable(f)) return 'ganable'
+  if (noEsElPrecio(f) && f.stock > 0) return 'no_es_precio'
+  if (esSinRemedio(f)) return 'sin_remedio'
+  if (f.stock <= 0) return 'sin_stock'
+  if (f.coste == null) return 'sin_coste'
+  return 'sin_precio'
+}
+
 export function pasaFiltro(f: F, filtro: FiltroBB): boolean {
   switch (filtro) {
     case 'nuestra': return f.buybox === 'nuestra'
@@ -391,6 +419,10 @@ export function pasaFiltro(f: F, filtro: FiltroBB): boolean {
     case 'reparto': return enReparto(f)
     case 'perdiendo': return conPerdidas(f)
     case 'no_es_precio': return noEsElPrecio(f) && f.stock > 0
+    case 'mapa_sin_stock': return tramoDelMapa(f) === 'sin_stock'
+    case 'mapa_sin_coste': return tramoDelMapa(f) === 'sin_coste'
+    case 'mapa_sin_precio': return tramoDelMapa(f) === 'sin_precio'
+    case 'sin_ofertas': return tramoDelMapa(f) === 'sin_ofertas'
     default: return true
   }
 }

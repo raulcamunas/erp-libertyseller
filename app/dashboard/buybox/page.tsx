@@ -6,10 +6,10 @@ import { clientesGrowth } from '@/lib/growth/clientes'
 import { entraEnApp } from '@/lib/cuentas/acceso'
 import { createServiceClient } from '@/lib/supabase/service'
 import { Vacio } from '@/components/plataforma/comun'
-import { PanelDeClientes, VolverATodos } from '@/components/plataforma/PanelDeClientes'
-import { panelBuyBox } from '@/lib/buybox/panel-clientes'
+import { VolverATodos } from '@/components/plataforma/PanelDeClientes'
+import { cuentasBuyBox } from '@/lib/buybox/panel-clientes'
+import { TodasLasCuentas } from '@/components/buybox/TodasLasCuentas'
 import { BuyBoxApp, type ClienteBB, type PestanaBB } from '@/components/buybox/BuyBoxApp'
-import { GuiaBuyBox } from '@/components/buybox/GuiaBuyBox'
 
 /**
  * /dashboard/buybox — BUY BOX: el motor de precios dinámicos propio. Mismo acceso que el resto de apps de llevar cuentas (lib/cuentas/acceso.ts).
@@ -39,18 +39,8 @@ export default async function BuyBoxPage({ searchParams }: { searchParams: Recor
   const uno = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)
   // SIN CLIENTE EN LA URL: todos los clientes a vista de pájaro (como PPC, SEO y Cumplimiento)
   if (!uno(searchParams.c)) {
-    const { clientes: tarjetas, resumen } = await panelBuyBox(clientes.map((x) => ({ slug: x.slug, nombre: x.nombre, amazonClientId: x.amazonClientId })))
-    return (
-      <PanelDeClientes
-        titulo="Buy Box"
-        subtitulo="Todos los clientes: cuánta Buy Box tiene cada uno, cuántas le quitan, cuántas se pueden ganar con margen y cómo va el motor. Pulsa uno para entrar."
-        icono="buybox"
-        yoId={user.id}
-        clientes={tarjetas}
-        resumen={resumen}
-        acciones={<GuiaBuyBox />}
-      />
-    )
+    const datos = await cuentasBuyBox(clientes.map((x) => ({ slug: x.slug, nombre: x.nombre, amazonClientId: x.amazonClientId })))
+    return <TodasLasCuentas datos={datos} />
   }
   const c = clientes.find((x) => x.slug === uno(searchParams.c)) ?? clientes[0]
   const t = uno(searchParams.t) as PestanaBB | undefined

@@ -15,6 +15,12 @@ export interface BsrDelProducto {
   rank: number
   /** El de la lectura anterior (para la flecha), si la hay */
   antes: number | null
+  /** La media de los últimos 7 y 30 días (amazon_bsr_serie, migración 400): null si aún no hay días suficientes (3 y 10) */
+  media7?: number | null
+  media30?: number | null
+  /** Con cuántos días de lectura se ha hecho cada media */
+  dias7?: number
+  dias30?: number
   /** La categoría principal, como la nombra Amazon: «Juguetes y juegos». Solo en la del SKU y cuando el país la cambia */
   categoria?: string | null
 }
@@ -27,6 +33,31 @@ export interface FilaBsr {
   categoria: string | null
 }
 
+/** Una fila de amazon_bsr_serie: ranks[0] es `ultimo_dia`, ranks[1] el día anterior… (null = ese día no se leyó) */
+export interface FilaSerieBsr {
+  sku: string
+  marketplace_id: string
+  ultimo_dia: string
+  ranks: ReadonlyArray<number | null>
+}
+
+/** Días con lectura que hacen falta para enseñar cada media: con menos, la media de «30 días» sería la de tres y engañaría */
+export const MINIMO_DIAS_MEDIA = { 7: 3, 30: 10 } as const
+
+const diaUtc = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`)
+
+/** Las medias de 7 y 30 días de una serie, contadas hacia atrás desde `hoy` (no desde su último día: una serie parada no se estira) */
+export function mediasDeSerie(ranks: ReadonlyArray<number | null>, ultimoDia: string, hoy: string): Pick<BsrDelProducto, 'media7' | 'media30' | 'dias7' | 'dias30'> {
+  const desfase = Math.max(0, Math.round((diaUtc(hoy) - diaUtc(ultimoDia)) / 86_400_000))
+  const ventana = (dias: 7 | 30) => {
+    const v = ranks.filter((r, i): r is number => typeof r === 'number' && r > 0 && desfase + i < dias)
+    return { media: v.length >= MINIMO_DIAS_MEDIA[dias] ? Math.round(v.reduce((a, r) => a + r, 0) / v.length) : null, dias: v.length }
+  }
+  const s = ventana(7)
+  const t = ventana(30)
+  return { media7: s.media, dias7: s.dias, media30: t.media, dias30: t.dias }
+}
+
 /** Dos lecturas son la misma pasada si están a menos de 20 horas: la medición es diaria */
 const MISMA_PASADA_MS = 20 * 3_600_000
 
@@ -37,7 +68,9 @@ export const ESPANA = 'A1RKKUPIHCS9HS'
  * puesto), y por `${mercado}|${sku}` SOLO los demás países, sin repetir la categoría si es la misma. Es lo que viaja al navegador: ShoesF son
  * ~20.000 (SKU × país) y repetirlo todo dos veces engordaba la respuesta sin enseñar nada más. Se lee con `bsrDeFila`.
  */
-export function bsrDeFilas(filas: readonly FilaBsr[]): Record<string, BsrDelProducto> {
+export function bsrDeFilas(filas: readonly FilaBsr[], series?: readonly FilaSerieBsr[], hoy?: string): Record<string, BsrDelProducto> {
+  const serie = new Map<string, FilaSerieBsr>()
+  for (const x of series ?? []) serie.set(`${x.marketplace_id}|${x.sku}`, x)
   // Por SKU y país, de la más reciente a la más antigua
   const grupos = new Map<string, FilaBsr[]>()
   for (const f of filas) {
@@ -62,7 +95,8 @@ export function bsrDeFilas(filas: readonly FilaBsr[]): Record<string, BsrDelProd
       const t1 = Date.parse(anteriores[0].fecha)
       antes = anteriores.filter((f) => t1 - Date.parse(f.fecha) < MISMA_PASADA_MS).reduce((m, f) => Math.min(m, f.rank), Infinity)
     }
-    porPais.set(k, { rank: mejor.rank, antes: Number.isFinite(antes) ? antes : null, categoria: mejor.categoria ?? null })
+    const x = serie.get(k)
+    porPais.set(k, { rank: mejor.rank, antes: Number.isFinite(antes) ? antes : null, categoria: mejor.categoria ?? null, ...(x && hoy ? mediasDeSerie(x.ranks, x.ultimo_dia, hoy) : {}) })
   }
   // El país principal de cada SKU: España si lo hay; si no, el de mejor puesto
   const principal = new Map<string, { mercado: string; b: BsrDelProducto }>()
@@ -77,7 +111,7 @@ export function bsrDeFilas(filas: readonly FilaBsr[]): Record<string, BsrDelProd
     const [mercado, ...resto] = k.split('|')
     const p = principal.get(resto.join('|'))
     if (!p || p.mercado === mercado) continue
-    salida[k] = b.categoria && b.categoria !== p.b.categoria ? b : { rank: b.rank, antes: b.antes }
+    salida[k] = b.categoria && b.categoria !== p.b.categoria ? b : { ...b, categoria: undefined }
   }
   return salida
 }

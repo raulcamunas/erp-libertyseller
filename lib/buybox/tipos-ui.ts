@@ -189,7 +189,50 @@ export interface CompetidorBB {
   valoraciones: number | null
 }
 
-export interface PuntoEvolucion { dia: string; lecturas: number; ganadas: number; pct: number }
+/**
+ * Un día de la curva del % de Buy Box (lib/buybox/hoy.ts, serieDeBuyBox). Con `productos` (migración 401) el % es la media por producto y
+ * lecturas = productos, ganadas = productos «enteros» con la Buy Box; sin él, lecturas y ganadas son las del motor (lo de antes).
+ */
+export interface PuntoEvolucion { dia: string; lecturas: number; ganadas: number; pct: number; productos?: number }
+
+/** BUY BOX · TODAS LAS CUENTAS (la pantalla de inicio del módulo, lib/buybox/panel-clientes.ts): una por cliente */
+export interface CuentaDelPanelBB {
+  slug: string
+  nombre: string
+  emoji: string | null
+  responsable: { id: string; nombre: string } | null
+  /** sin_conexion: sin cuenta de Amazon · sin_vigilar: el motor no la lee · esperando: vigila y aún no hay lecturas · vivo */
+  estado: 'sin_conexion' | 'sin_vigilar' | 'esperando' | 'vivo'
+  modo: 'activo' | 'simulacion' | null
+  /** El freno de emergencia está echado ahora */
+  frenado: boolean
+  /** Códigos de país (ES, DE…) */
+  paises: string[]
+  ultima: string | null
+  leidas: number
+  nuestras: number
+  perdidas: number
+  ganables: number
+  dinamicos: number
+  margen: number | null
+  gana24: number
+  pierde24: number
+  cambios24: number
+  /** Los precios que habría cambiado en simulación (no se mandan a Amazon) */
+  simulados24: number
+  fallos24: number
+  /** El % de Buy Box de cada día (30 días; media por producto con la migración 401) */
+  serie: PuntoEvolucion[]
+  avisos: Array<{ texto: string; tono: 'rojo' | 'ambar' }>
+}
+
+export interface PanelCuentasBB {
+  cuentas: CuentaDelPanelBB[]
+  /** La suma de las cuentas vivas */
+  total: { leidas: number; nuestras: number; perdidas: number; ganables: number; dinamicos: number; gana24: number; pierde24: number; cambios24: number; fallos24: number }
+  /** El % de Buy Box de cada día sumando todas las cuentas */
+  serie: PuntoEvolucion[]
+}
 
 export interface VendedorInfo { nombre: string | null; valoracion: number | null; valoraciones: number | null }
 

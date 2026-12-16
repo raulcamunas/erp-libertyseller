@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Activity, BarChart3, Crown, Lightbulb, ListChecks, OctagonAlert, RefreshCcw, ScrollText, Settings2, Swords, Truck } from 'lucide-react'
+import { Activity, Crown, Gauge, Lightbulb, ListChecks, OctagonAlert, RefreshCcw, ScrollText, Settings2, Swords, Truck } from 'lucide-react'
 import { toast } from 'sonner'
 import { CabeceraDeModulo, EstadoVacio, Boton, Pestanas, PanelDePestana, Segmentado, type Opcion } from '@/components/ui-ls'
 import { EsqueletoTabla, EsqueletoTarjeta } from '@/components/ui-ls/Esqueleto'
 import { deTabla, type FilaBB, type RespuestaBB, type TablaFilas } from '@/lib/buybox/tipos-ui'
 import { hace, Pastilla, VendedoresCtx } from './piezas'
-import { PestanaPanel } from './PestanaPanel'
+import { PestanaHoy } from './PestanaHoy'
 import { PestanaProductos } from './PestanaProductos'
 import { PestanaCanales } from './PestanaCanales'
 import { PestanaCompetencia } from './PestanaCompetencia'
@@ -22,7 +22,7 @@ import type { FiltroBB } from '@/lib/buybox/decisiones'
 /**
  * BUY BOX · LA APP (/dashboard/buybox?c=<slug>&t=<pestaña>). El motor de precios dinámicos propio para dejar los de Amazon.
  *
- *   Panel        cómo va: % de Buy Box, dónde se gana y dónde se pierde, oportunidades y la evolución
+ *   Hoy          cómo va: % de Buy Box y su curva, dónde está cada producto, qué hacer hoy, lo que ha hecho el motor y dónde ganar
  *   Decisiones   qué hacer ahora (por urgencia), la curva del margen mínimo, distancia a la Buy Box, a quién se la perdemos y cada país
  *   Productos    cada producto y país: Buy Box, precio para ganar, márgenes, suelo, techo, estrategia y el dinámico (uno, por marca o todos)
  *   FBA o FBM    «Mándalo a FBA»: qué productos FBM mandar, por qué y cuánto se ganaría al mes; y la comparación por unidad de los dos canales
@@ -35,7 +35,7 @@ export interface ClienteBB { slug: string; nombre: string; amazonClientId: strin
 export type PestanaBB = 'panel' | 'decisiones' | 'productos' | 'canales' | 'competencia' | 'registro' | 'ajustes'
 
 const PESTANAS: Array<Opcion<PestanaBB>> = [
-  { id: 'panel', texto: 'Panel', icono: BarChart3 },
+  { id: 'panel', texto: 'Hoy', icono: Gauge },
   { id: 'decisiones', texto: 'Decisiones', icono: Lightbulb },
   { id: 'productos', texto: 'Productos', icono: ListChecks },
   { id: 'canales', texto: 'FBA o FBM', icono: Truck },
@@ -240,7 +240,7 @@ export function BuyBoxApp({ clientes, clienteInicial, pestanaInicial }: { client
             {cuentasVisibles.map((c) => <PuestaEnMarcha key={c.connectionId} cliente={cliente.amazonClientId} cuenta={c} filas={filasDe(c.connectionId)} alCambiar={() => void cargar(true)} onIr={cambiarPestana} mostrarNombre={cuentasVisibles.length > 1} />)}
           </div>
         ) : pestana === 'panel' ? (
-          <PestanaPanel filas={filas} evolucion={datos.evolucion} cliente={cliente.amazonClientId} onIr={cambiarPestana}
+          <PestanaHoy filas={filas} evolucion={datos.evolucion} cliente={cliente.amazonClientId} cuentas={cuentasVisibles} porEuro={datos.porEuro} onIr={cambiarPestana}
             puestaEnMarcha={cuentasVisibles.filter((c) => c.config.vigilar).map((c) => <PuestaEnMarcha key={c.connectionId} cliente={cliente.amazonClientId} cuenta={c} filas={filasDe(c.connectionId)} alCambiar={() => void cargar(true)} onIr={cambiarPestana} mostrarNombre={cuentasVisibles.length > 1} />)} />
         ) : pestana === 'decisiones' ? (
           <PestanaDecisiones filas={filas} porEuro={datos.porEuro} cliente={cliente.amazonClientId} cuentas={cuentasVisibles} onIr={cambiarPestana} />

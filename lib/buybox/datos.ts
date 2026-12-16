@@ -1,4 +1,6 @@
 import 'server-only'
+import { leerEvolucion } from './evolucion-servidor'
+import { serieDeBuyBox } from './hoy'
 import { createServiceClient } from '@/lib/supabase/service'
 import { tiposDeCambio } from '@/lib/divisas/servidor'
 import { marketplaceById } from '@/lib/types/amazon'
@@ -113,7 +115,7 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
     porSkus<Record<string, unknown>>((t, d) => { const q = s.from('amazon_listings').select('connection_id, marketplace_id, sku, title, marca, quantity, fba_fulfillable_quantity, fulfillment_channel_code').in('connection_id', ids).or('quantity.gt.0,fba_fulfillable_quantity.gt.0'); return (t ? q.in('sku', t) : q).order('id').range(d, d + 999) }),
     s.from('ventas_cuentas').select('connection_id, iva_pct').in('connection_id', ids),
     tiposDeCambio(),
-    desde ? Promise.resolve({ data: [] as unknown[] }) : s.rpc('bb_evolucion', { p_conexiones: ids, p_dias: 30 }),
+    desde ? Promise.resolve({ filas: [], porProducto: true }) : leerEvolucion(s, ids, 30),
   ])
   const k = (c: unknown, m: unknown, sku: unknown) => `${c}|${m}|${sku}`
   const prodDe = new Map(prods.map((p) => [k(p.connection_id, p.marketplace_id, p.sku), p]))
@@ -194,18 +196,10 @@ async function leerDatosDeCliente(amazonClientId: string, desde?: string): Promi
     }
   })
 
-  const porDia = new Map<string, { lecturas: number; ganadas: number }>()
-  for (const r of ((evo.data ?? []) as Array<{ dia: string; lecturas: number; ganadas: number }>)) {
-    const a = porDia.get(r.dia) ?? { lecturas: 0, ganadas: 0 }
-    a.lecturas += Number(r.lecturas)
-    a.ganadas += Number(r.ganadas)
-    porDia.set(r.dia, a)
-  }
-  // Hoy, de lo que llevan las filas
+  // La curva del % de Buy Box: la media por producto (cuadra con «la tenemos en X de Y»); hoy, de lo que llevan las filas
   const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
-  const deHoy = estados.filter((e) => e.dia === hoy).reduce<{ lecturas: number; ganadas: number }>((a, e) => ({ lecturas: a.lecturas + Number(e.dia_lecturas ?? 0), ganadas: a.ganadas + Number(e.dia_ganadas ?? 0) }), { lecturas: 0, ganadas: 0 })
-  if (deHoy.lecturas > 0) porDia.set(hoy, deHoy)
-  const evolucion: PuntoEvolucion[] = [...porDia.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dia, x]) => ({ dia, ...x, pct: x.lecturas ? Math.round((x.ganadas / x.lecturas) * 1000) / 10 : 0 }))
+  const deHoy = estados.filter((e) => e.dia === hoy).map((e) => ({ lecturas: Number(e.dia_lecturas ?? 0), ganadas: Number(e.dia_ganadas ?? 0) }))
+  const evolucion: PuntoEvolucion[] = serieDeBuyBox(evo.filas, evo.porProducto, hoy, deHoy)
 
   const hasta = estados.reduce<string | null>((m, e) => (e.leido_at && (!m || String(e.leido_at) > m) ? String(e.leido_at) : m), null)
   if (desde) return { cuentas, filas, evolucion: [], parcial: true, hasta: hasta ?? desde, porEuro: tipos.porEuro }

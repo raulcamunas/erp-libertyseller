@@ -537,12 +537,19 @@ export function TablaProductos({ filas, ivaPct, costes, titulos, buscar, agrupar
                 <td className="px-2 text-right tabular-nums text-[var(--ls-t2)]">{pct(p.t.margen, 0)}</td>
                 <td className="whitespace-nowrap px-2 text-right tabular-nums text-[var(--ls-t2)]" title={p.coste == null ? 'Sin coste puesto' : undefined}>{p.t.roi == null ? <span className="text-[var(--ls-t4)]">sin coste</span> : pct(p.t.roi, 0)}</td>
                 {conBsr && (
-                  <td className="whitespace-nowrap px-2 text-right tabular-nums" style={{ color: sube ? VERDE : baja ? ROJO : 'var(--ls-t3)' }} title={p.bsr ? [p.bsr.categoria ? `En ${p.bsr.categoria}` : 'Categoría principal', p.bsr.antes != null ? `Ayer: ${entero(p.bsr.antes)}${p.bsr.antes !== p.bsr.rank ? ` (${p.bsr.rank < p.bsr.antes ? 'mejora' : 'empeora'} un ${Math.round((Math.abs(p.bsr.rank - p.bsr.antes) / p.bsr.antes) * 100)} %)` : ''}` : null].filter(Boolean).join(' · ') : undefined}>
+                  <td className="whitespace-nowrap px-2 text-right tabular-nums" style={{ color: sube ? VERDE : baja ? ROJO : 'var(--ls-t3)' }} title={p.bsr ? [p.bsr.categoria ? `En ${p.bsr.categoria}` : 'Categoría principal', p.bsr.antes != null ? `Ayer: ${entero(p.bsr.antes)}${p.bsr.antes !== p.bsr.rank ? ` (${p.bsr.rank < p.bsr.antes ? 'mejora' : 'empeora'} un ${Math.round((Math.abs(p.bsr.rank - p.bsr.antes) / p.bsr.antes) * 100)} %)` : ''}` : null, p.bsr.media7 != null ? `Media de 7 días: ${entero(p.bsr.media7)} (${p.bsr.dias7} días medidos)` : null, p.bsr.media30 != null ? `Media de 30 días: ${entero(p.bsr.media30)} (${p.bsr.dias30} días medidos)` : p.bsr.dias30 != null ? `La media de 30 días sale con 10 días medidos (van ${p.bsr.dias30})` : null].filter(Boolean).join(' · ') : undefined}>
                     {p.bsr ? (
-                      <span className="inline-flex items-center gap-1">
-                        {sube && <TrendingUp className="h-[12px] w-[12px]" />}
-                        {baja && <TrendingDown className="h-[12px] w-[12px]" />}
-                        {entero(p.bsr.rank)}
+                      <span className="inline-flex flex-col items-end leading-tight">
+                        <span className="inline-flex items-center gap-1">
+                          {sube && <TrendingUp className="h-[12px] w-[12px]" />}
+                          {baja && <TrendingDown className="h-[12px] w-[12px]" />}
+                          {entero(p.bsr.rank)}
+                        </span>
+                        {(p.bsr.media7 != null || p.bsr.media30 != null) && (
+                          <span className="text-[10.5px] font-normal text-[var(--ls-t4)]">
+                            {[p.bsr.media7 != null ? `7d ${entero(p.bsr.media7)}` : null, p.bsr.media30 != null ? `30d ${entero(p.bsr.media30)}` : null].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
                       </span>
                     ) : (
                       '—'

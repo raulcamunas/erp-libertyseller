@@ -15,11 +15,15 @@ import { bandera, cx, dinero, EstadoBuyBox, hace, Interruptor, MargenTexto, Nomb
 import { FilaEvento } from './PestanaRegistro'
 import { HistorialProducto } from './HistorialProducto'
 import { nombreRegla } from '@/lib/buybox/regla-amazon-puro'
-import { cortoEnLinea, cuotaDia, distanciaPct, enReparto, FILTROS_DECIDIR, huecoSubida, noEsElPrecio, pasaFiltro, porQueNoEsPrecio, TEXTO_FILTRO, TEXTO_POR_QUE, TODOS_LOS_FILTROS, type FiltroBB, type Hueco } from '@/lib/buybox/decisiones'
+import { cortoEnLinea, cuotaDia, distanciaPct, enReparto, FILTROS_DECIDIR, FILTROS_MAPA, huecoSubida, noEsElPrecio, pasaFiltro, porQueNoEsPrecio, TEXTO_FILTRO, TEXTO_POR_QUE, TODOS_LOS_FILTROS, type FiltroBB, type Hueco } from '@/lib/buybox/decisiones'
 
 type Filtro = FiltroBB
 /** Lo que significa cada filtro «para decidir», debajo de los filtros cuando está puesto */
 const EXPLICA: Partial<Record<Filtro, string>> = {
+  mapa_sin_stock: 'La tiene otro y no tenemos unidades en ese país. Sin stock Amazon no enseña nuestra oferta: no hay precio que la gane hasta que se reponga.',
+  mapa_sin_coste: 'La tiene otro y no sabemos lo que nos cuesta: sin coste no hay suelo y el motor no los toca. Ponlo en la ficha o en Ventas › Productos.',
+  mapa_sin_precio: 'La tiene otro, pero la lectura no trae a qué precio se gana (Amazon no da el precio de la oferta destacada). Suele arreglarse en las siguientes lecturas.',
+  sin_ofertas: 'La lectura de Amazon no dice de quién es la oferta destacada (no trae ofertas, o trae ofertas sin destacada): suele ser una ficha inactiva o suprimida, sin stock en ese país o con la Buy Box retirada por precio. Míralo en Seller Central.',
   ganables_apagados: 'La tiene otro, se gana bajando a «Para ganar» sin pasar del margen mínimo y el dinámico está apagado. Márcalos («Marcar los … de esta vista») y pulsa «Activar».',
   hueco: 'Son nuestras (no compartidas) y el rival más barato va por encima: «Para ganar» dice hasta dónde se puede subir sin dejar de ser los más baratos (o hasta el FOEP de Amazon), sin pasar del techo. Con «Ganar y subir» en dinámico, el motor ya sube solo.',
   reparto: 'Hoy la Buy Box ha sido nuestra entre el 20 y el 80 % de las lecturas: Amazon la turna. Pequeños cambios de precio mueven mucho, y el motor no baja si el otro va casi igual.',
@@ -205,6 +209,8 @@ export function PestanaProductos({ filas, cuentas, cliente, alCambiar, inicial }
             { id: 'sin_coste', texto: 'Sin coste', cuenta: cuentasFiltro.sin_coste },
             ...(cuentasFiltro.revisar > 0 || filtro === 'revisar' ? [{ id: 'revisar' as const, texto: 'Dato raro', cuenta: cuentasFiltro.revisar }] : []),
             ...(cuentasFiltro.amazon > 0 || filtro === 'amazon' ? [{ id: 'amazon' as const, texto: 'Precio de Amazon', cuenta: cuentasFiltro.amazon }] : []),
+            // Desde el mapa de «Hoy»: el tramo pulsado, con la misma cuenta que la barra
+            ...(FILTROS_MAPA.includes(filtro) ? [{ id: filtro, texto: TEXTO_FILTRO[filtro], cuenta: cuentasFiltro[filtro] }] : []),
           ]}
           valor={filtro}
           onCambio={(v) => { setFiltro(v); setPagina(1) }}

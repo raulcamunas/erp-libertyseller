@@ -6,7 +6,7 @@
  */
 
 import { createServiceClient } from '@/lib/supabase/service'
-import { bsrDeFilas, type BsrDelProducto, type FilaBsr } from './bsr'
+import { bsrDeFilas, type BsrDelProducto, type FilaBsr, type FilaSerieBsr } from './bsr'
 import { marketplaceById } from '@/lib/types/amazon'
 import { costePickPack, normalizarAjustes, type AjustesCuenta } from './ajustes'
 import { costeDelDia, costesFifo, historialPorSku, moverTarifasMensuales, rangoDeMensuales } from './ajustes-filas'
@@ -737,10 +737,16 @@ async function leerProductosDelPanel(connectionId: string): Promise<{ titulos: R
  */
 async function bsrDelPanel(connectionId: string): Promise<Record<string, BsrDelProducto>> {
   const desde = new Date(Date.now() - 3 * 86_400_000).toISOString()
-  const data = await todasLasPaginas<FilaBsr>((d) =>
-    createServiceClient().from('amazon_snapshots_bsr').select('sku, marketplace_id, fecha, rank, categoria').eq('connection_id', connectionId).eq('tipo', 'grupo').gte('fecha', desde).order('fecha', { ascending: false }).order('sku').order('marketplace_id').order('rank').range(d, d + 999),
-  ).catch(() => null)
-  return data ? bsrDeFilas(data) : {}
+  const [data, series] = await Promise.all([
+    todasLasPaginas<FilaBsr>((d) =>
+      createServiceClient().from('amazon_snapshots_bsr').select('sku, marketplace_id, fecha, rank, categoria').eq('connection_id', connectionId).eq('tipo', 'grupo').gte('fecha', desde).order('fecha', { ascending: false }).order('sku').order('marketplace_id').order('rank').range(d, d + 999),
+    ).catch(() => null),
+    // Las medias de 7 y 30 días (migración 400). Sin la tabla, sin medias: el BSR sale igual
+    todasLasPaginas<FilaSerieBsr>((d) =>
+      createServiceClient().from('amazon_bsr_serie').select('sku, marketplace_id, ultimo_dia, ranks').eq('connection_id', connectionId).order('marketplace_id').order('sku').range(d, d + 999),
+    ).catch(() => [] as FilaSerieBsr[]),
+  ])
+  return data ? bsrDeFilas(data, series, new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })) : {}
 }
 
 /** Las sesiones por ASIN y país del periodo (del informe de tráfico, si el cliente lo tiene) */

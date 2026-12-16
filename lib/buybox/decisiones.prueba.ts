@@ -125,7 +125,7 @@ console.log('\n=== filtros ===')
   ok('con la Buy Box nuestra, no aplica', !noEsElPrecio(F({ foepEstado: 'OFFER_NOT_ELIGIBLE' })))
   ok('la tarjeta lo cuenta aparte', acciones([noDest]).find((x) => x.id === 'no_es_precio')?.cifra === '1 que Amazon dice que no pueden ser la destacada')
   const muestra = [F(), ganable, sinRem, perdida, F({ coste: null }), F({ dinamico: true }), F({ diaLecturas: 10, diaGanadas: 5 }), F({ buybox: 'nadie' }), F({ buybox: null }), arriba]
-  const esperado: Record<FiltroBB, number> = { todos: 10, nuestra: 5, otro: 4, ganables: 2, sin_remedio: 1, dinamicos: 1, sin_coste: 1, revisar: 0, amazon: 0, ganables_apagados: 2, hueco: 5, reparto: 1, perdiendo: 1, no_es_precio: 1 }
+  const esperado: Record<FiltroBB, number> = { todos: 10, nuestra: 5, otro: 4, ganables: 2, sin_remedio: 1, dinamicos: 1, sin_coste: 1, revisar: 0, amazon: 0, ganables_apagados: 2, hueco: 5, reparto: 1, perdiendo: 1, no_es_precio: 1, mapa_sin_stock: 0, mapa_sin_coste: 0, mapa_sin_precio: 0, sin_ofertas: 0 }
   const real = Object.fromEntries(TODOS_LOS_FILTROS.map((k) => [k, muestra.filter((f) => pasaFiltro(f, k)).length]))
   ok('los contadores de la muestra', TODOS_LOS_FILTROS.every((k) => real[k] === esperado[k]), real)
   // El precio automático de Amazon (9 dic 2026): los que Amazon mueve y los que se le están quitando

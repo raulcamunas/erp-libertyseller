@@ -33,7 +33,9 @@ export function PuestaEnMarcha({ cliente, cuenta, filas, alCambiar, onIr, mostra
   const [enviando, setEnviando] = useState<null | string>(null)
   const [confirmar, setConfirmar] = useState(false)
   const frenado = c.frenadoHasta != null && Date.parse(c.frenadoHasta) > Date.now()
-  const enMarcha = c.vigilar && c.modo === 'activo' && rev.dinamicos > 0 && rev.porEncender === 0 && !frenado
+  // En marcha = activo con productos en dinámico y sin freno. Antes también pedía 0 «por encender», y en una cuenta grande (Shoplamp: 802 listos
+  // sin encender a propósito) el bloque entero ocupaba media pantalla cada día. Ahora se pliega igual y la línea avisa de los que quedan (16 dic 2026).
+  const enMarcha = c.vigilar && c.modo === 'activo' && rev.dinamicos > 0 && !frenado
   const [abierta, setAbierta] = useState(!enMarcha)
   const hechos = rev.pasos.filter((p) => p.estado === 'hecho').length
 
@@ -66,6 +68,11 @@ export function PuestaEnMarcha({ cliente, cuenta, filas, alCambiar, onIr, mostra
           {c.autoDinamico && <> · enciende solo lo que vaya teniendo coste</>}
           {rev.apagadosAMano > 0 && <span className="text-[var(--ls-t4)]"> · {entero(rev.apagadosAMano)} apagados a mano</span>}
         </span>
+        {rev.porEncender > 0 && (
+          <span className="shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-medium" style={{ color: 'var(--ls-e-ambar)', background: mezcla('var(--ls-e-ambar)', 12) }} title="Tienen coste y comisiones pero no están en dinámico. Abre para encenderlos.">
+            {entero(rev.porEncender)} listos por encender
+          </span>
+        )}
         <ChevronDown className="h-4 w-4 shrink-0 text-[var(--ls-t4)]" />
       </button>
     )

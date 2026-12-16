@@ -1,4 +1,4 @@
-import { bsrDeFila, bsrDeFilas, ESPANA, type FilaBsr } from './bsr'
+import { bsrDeFila, bsrDeFilas, ESPANA, mediasDeSerie, type FilaBsr } from './bsr'
 
 let fallos = 0
 let comprobaciones = 0
@@ -25,6 +25,26 @@ console.log('\n=== el puesto y la flecha ===')
   const dos = bsrDeFilas([f('A', '2026-12-15T23:36:00Z', 900, ESPANA, 'Hogar'), f('A', '2026-12-15T23:36:00Z', 300, ESPANA, 'Juguetes')])
   ok('dos grupos en la misma pasada: el mejor', dos.A?.rank === 300 && dos.A?.categoria === 'Juguetes')
   ok('un puesto 0 es un dato roto', bsrDeFilas([f('A', '2026-12-15T23:36:00Z', 0)]).A === undefined)
+}
+
+console.log('\n=== las medias de 7 y 30 días (amazon_bsr_serie) ===')
+{
+  const m = mediasDeSerie([2400, 2700, null, 2600, 2800, 3000], '2026-12-19', '2026-12-19')
+  ok('7 días: la media de los días medidos (sin el hueco)', m.media7 === 2700 && m.dias7 === 5, JSON.stringify(m))
+  ok('30 días: con 5 días aún no sale (hacen falta 10)', m.media30 === null && m.dias30 === 5)
+  const dos = mediasDeSerie([100, 120], '2026-12-19', '2026-12-19')
+  ok('con 2 días tampoco la de 7', dos.media7 === null && dos.dias7 === 2)
+  const vieja = mediasDeSerie([10, 10, 10, 10, 10, 10, 10, 10], '2026-12-10', '2026-12-19')
+  ok('se cuenta desde hoy: una serie que acabó hace 9 días no da media de 7', vieja.media7 === null && vieja.dias7 === 0, JSON.stringify(vieja))
+  const larga = mediasDeSerie(Array.from({ length: 31 }, (_, i) => 1000 + i * 10), '2026-12-19', '2026-12-19')
+  ok('30 días: solo los 30 primeros', larga.media30 === Math.round((Array.from({ length: 30 }, (_, i) => 1000 + i * 10).reduce((a, b) => a + b, 0)) / 30) && larga.dias30 === 30, JSON.stringify(larga))
+  ok('y 7 días: los 7 primeros', larga.media7 === 1030 && larga.dias7 === 7)
+  const b = bsrDeFilas([f('X3', '2026-12-19T05:00:00Z', 2400), f('X3', '2026-12-19T05:00:00Z', 500, ALEMANIA)], [
+    { sku: 'X3', marketplace_id: ESPANA, ultimo_dia: '2026-12-19', ranks: [2400, 2700, 2600] },
+    { sku: 'X3', marketplace_id: ALEMANIA, ultimo_dia: '2026-12-19', ranks: [500, 600, 700] },
+  ], '2026-12-19')
+  ok('el tablero lleva la media del país de la fila', b.X3?.media7 === 2567 && bsrDeFila(b, ALEMANIA, 'X3')?.media7 === 600, JSON.stringify(b))
+  ok('sin serie, sin media (y el BSR sale igual)', bsrDeFilas([f('A', '2026-12-19T05:00:00Z', 10)]).A?.media7 === undefined && bsrDeFilas([f('A', '2026-12-19T05:00:00Z', 10)]).A?.rank === 10)
 }
 
 console.log('\n=== el país ===')

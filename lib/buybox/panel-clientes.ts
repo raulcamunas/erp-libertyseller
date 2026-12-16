@@ -1,19 +1,20 @@
 import 'server-only'
 import { createServiceClient } from '@/lib/supabase/service'
 import { emojisDeClientes } from '@/lib/ventas/emoji-servidor'
-import type { ClienteDelPanel, ResumenDelPanel } from '@/components/plataforma/PanelDeClientes'
 import { conMemoria } from '@/lib/plataforma/memoria'
-import { repartirAvisos } from '@/lib/plataforma/avisos-del-panel'
 import { responsablesDeClientes } from '@/lib/cuentas/datos'
-import { marketplaceById, paisesEnTexto } from '@/lib/types/amazon'
+import { marketplaceById } from '@/lib/types/amazon'
 import { esGanable } from './decisiones'
+import { serieDeBuyBox } from './hoy'
+import { leerEvolucion } from './evolucion-servidor'
 import { FOEP_VIGENCIA } from './motor'
-import type { FilaBB } from './tipos-ui'
+import type { CuentaDelPanelBB, FilaBB, PanelCuentasBB, PuntoEvolucion } from './tipos-ui'
 
 /**
- * BUY BOX · TODOS LOS CLIENTES A VISTA DE PÁJARO (la pantalla de inicio del módulo, sin cliente en la URL). Una tarjeta por cliente con su % de
- * Buy Box, cuántas le quitan, cuántas se pueden ganar con margen, los productos en dinámico y el margen medio; y los avisos (fallos al cambiar
- * precios, simulación, sin lecturas, muchas pérdidas en 24 h). Cada cliente se calcula por su lado. Memoria de 2 minutos.
+ * BUY BOX · TODAS LAS CUENTAS (la pantalla de inicio del módulo, sin cliente en la URL; components/buybox/TodasLasCuentas.tsx).
+ * Por cliente: su % de Buy Box y la serie de 30 días, cuántas le quitan, cuántas se pueden ganar con margen, los dinámicos, el margen medio, lo
+ * de las últimas 24 h (ganadas, perdidas, precios cambiados, fallos), el estado del motor (activo, simulación, freno) y los avisos.
+ * Cada cliente se calcula por su lado. Memoria de 2 minutos.
  */
 
 type Servicio = ReturnType<typeof createServiceClient>
@@ -32,20 +33,19 @@ async function todas<T>(f: (d: number) => PromiseLike<{ data: unknown; error: { 
 }
 
 async function cifrasDeCliente(s: Servicio, amazonClientId: string) {
-  const { data: con } = await s.from('amazon_connections').select('id, marketplace_ids, marketplaces_activos').eq('client_id', amazonClientId).eq('is_active', true)
-  const conexiones = (con ?? []) as Array<{ id: string; marketplace_ids: string[] | null; marketplaces_activos: string[] | null }>
-  const ids = conexiones.map((c) => c.id)
+  const { data: con } = await s.from('amazon_connections').select('id').eq('client_id', amazonClientId).eq('is_active', true)
+  const ids = ((con ?? []) as Array<{ id: string }>).map((c) => c.id)
   if (ids.length === 0) return null
-  const [{ data: cfgs }, estados, { count: dinamicos }, eventos] = await Promise.all([
-    s.from('bb_config').select('connection_id, vigilar, modo, mercados').in('connection_id', ids),
-    todas<{ buybox: string | null; leido_at: string | null; precio_ganar: number | null; suelo_calc: number | null; margen_ganar: number | null; margen_actual_pct: number | null; marketplace_id: string; stock: number | null; precio_nuestro: number | null; foep_estado: string | null; foep_at: string | null }>((d) =>
-      s.from('bb_estado').select('buybox, leido_at, precio_ganar, suelo_calc, margen_ganar, margen_actual_pct, marketplace_id, stock, precio_nuestro, foep_estado, foep_at').in('connection_id', ids).not('leido_at', 'is', null).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999)),
+  const [{ data: cfgs }, estados, { count: dinamicos }, eventos, evolucion] = await Promise.all([
+    s.from('bb_config').select('connection_id, vigilar, modo, frenado_hasta').in('connection_id', ids),
+    todas<{ buybox: string | null; leido_at: string | null; dia: string | null; dia_lecturas: number | null; dia_ganadas: number | null; precio_ganar: number | null; suelo_calc: number | null; margen_ganar: number | null; margen_actual_pct: number | null; marketplace_id: string; stock: number | null; precio_nuestro: number | null; foep_estado: string | null; foep_at: string | null }>((d) =>
+      s.from('bb_estado').select('buybox, leido_at, dia, dia_lecturas, dia_ganadas, precio_ganar, suelo_calc, margen_ganar, margen_actual_pct, marketplace_id, stock, precio_nuestro, foep_estado, foep_at').in('connection_id', ids).not('leido_at', 'is', null).order('connection_id').order('marketplace_id').order('sku').range(d, d + 999)),
     s.from('bb_productos').select('sku', { count: 'exact', head: true }).in('connection_id', ids).eq('dinamico', true),
-    todas<{ tipo: string }>((d) => s.from('bb_eventos').select('tipo').in('connection_id', ids).in('tipo', ['gana', 'pierde', 'precio', 'fallo']).gte('at', new Date(Date.now() - 86_400_000).toISOString()).order('id').range(d, d + 999), 10_000),
+    todas<{ tipo: string }>((d) => s.from('bb_eventos').select('tipo').in('connection_id', ids).in('tipo', ['gana', 'pierde', 'precio', 'simulado', 'fallo']).gte('at', new Date(Date.now() - 86_400_000).toISOString()).order('id').range(d, d + 999), 20_000),
+    leerEvolucion(s, ids, 30),
   ])
-  const config = (cfgs ?? []) as Array<{ vigilar: boolean; modo: string; mercados: string[] | null }>
-  const vigilada = config.some((c) => c.vigilar)
-  const simulando = config.some((c) => c.vigilar && c.modo === 'simulacion')
+  const config = (cfgs ?? []) as Array<{ vigilar: boolean; modo: string; frenado_hasta: string | null }>
+  const vivas = config.filter((c) => c.vigilar)
   const nuestras = estados.filter((e) => e.buybox === 'nuestra').length
   const perdidas = estados.filter((e) => e.buybox === 'de_otro' || e.buybox === 'nadie')
   // El mismo criterio que dentro del cliente (lib/buybox/decisiones.ts): con stock y ganándola BAJANDO, no subiendo
@@ -56,72 +56,88 @@ async function cifrasDeCliente(s: Servicio, amazonClientId: string) {
     foepEstado: e.foep_estado && e.foep_at && e.leido_at && Date.parse(String(e.leido_at)) - Date.parse(String(e.foep_at)) <= FOEP_VIGENCIA.restoMs ? String(e.foep_estado) : null,
   })).length
   const margenes = estados.map((e) => num(e.margen_actual_pct)).filter((x): x is number => x != null)
-  const ultima = estados.reduce<string | null>((m, e) => (e.leido_at && (!m || e.leido_at > m) ? e.leido_at : m), null)
-  const paises = [...new Set(estados.map((e) => e.marketplace_id))].map((m) => marketplaceById(m)?.countryCode ?? m.slice(0, 2))
   const cuenta = (t: string) => eventos.filter((e) => e.tipo === t).length
+  const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
   return {
-    vigilada, simulando, leidas: estados.length, nuestras, perdidas: perdidas.length, ganables, dinamicos: dinamicos ?? 0,
-    margen: margenes.length ? margenes.reduce((a, b) => a + b, 0) / margenes.length : null, ultima, paises,
-    gana24: cuenta('gana'), pierde24: cuenta('pierde'), cambios24: cuenta('precio'), fallos24: cuenta('fallo'),
+    vigilada: vivas.length > 0,
+    modo: vivas.length === 0 ? null : vivas.some((c) => c.modo === 'simulacion') ? ('simulacion' as const) : ('activo' as const),
+    frenado: config.some((c) => c.frenado_hasta != null && Date.parse(c.frenado_hasta) > Date.now()),
+    leidas: estados.length,
+    nuestras,
+    perdidas: perdidas.length,
+    ganables,
+    dinamicos: dinamicos ?? 0,
+    margen: margenes.length ? margenes.reduce((a, b) => a + b, 0) / margenes.length : null,
+    ultima: estados.reduce<string | null>((m, e) => (e.leido_at && (!m || e.leido_at > m) ? e.leido_at : m), null),
+    paises: [...new Set(estados.map((e) => e.marketplace_id))].map((m) => marketplaceById(m)?.countryCode ?? m.slice(0, 2)),
+    gana24: cuenta('gana'),
+    pierde24: cuenta('pierde'),
+    cambios24: cuenta('precio'),
+    simulados24: cuenta('simulado'),
+    fallos24: cuenta('fallo'),
+    serie: serieDeBuyBox(evolucion.filas, evolucion.porProducto, hoy, estados.filter((e) => e.dia === hoy).map((e) => ({ lecturas: Number(e.dia_lecturas ?? 0), ganadas: Number(e.dia_ganadas ?? 0) }))),
   }
 }
 
-const hace = (iso: string | null) => {
-  if (!iso) return 'sin lecturas'
+const ent = (x: number) => x.toLocaleString('es-ES').replace(/^(\d+)/, (m) => m.replace(/\B(?=(\d{3})+(?!\d))/g, '.'))
+const haceTexto = (iso: string) => {
   const m = Math.round((Date.now() - Date.parse(iso)) / 60_000)
-  return m < 60 ? `leído hace ${m} min` : `leído hace ${Math.round(m / 60)} h`
+  return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`
 }
-const pct = (x: number) => `${Math.round(x)} %`
-const ent = (x: number) => x.toLocaleString('es-ES')
 
-async function calculo(clientes: Array<{ slug: string; nombre: string; amazonClientId: string }>): Promise<{ clientes: ClienteDelPanel[]; resumen: ResumenDelPanel[] }> {
+async function calculo(clientes: Array<{ slug: string; nombre: string; amazonClientId: string }>): Promise<PanelCuentasBB> {
   const s = createServiceClient()
   const [cifras, emojis, responsables] = await Promise.all([
     Promise.all(clientes.map((c) => cifrasDeCliente(s, c.amazonClientId).catch(() => null))),
     emojisDeClientes(clientes.map((c) => c.nombre)).catch(() => new Map<string, string | null>()),
     responsablesDeClientes(),
   ])
-  const tarjetas: ClienteDelPanel[] = clientes.map((c, i) => {
+  const cuentas: CuentaDelPanelBB[] = clientes.map((c, i) => {
     const x = cifras[i]
-    const base = { id: c.slug, nombre: c.nombre, emoji: emojis.get(c.nombre) ?? null, href: `/dashboard/buybox?c=${encodeURIComponent(c.slug)}`, responsable: responsables.get(c.amazonClientId) ?? null }
-    if (!x) return { ...base, cifras: [], sinDatos: 'Sin cuenta de Amazon conectada' }
-    if (!x.vigilada) return { ...base, sub: 'Sin vigilar', cifras: [], sinDatos: 'Buy Box sin vigilar: se enciende en Ajustes' }
-    if (x.leidas === 0) return { ...base, sub: 'Vigilando', cifras: [], sinDatos: 'Esperando la primera lectura (unos minutos)' }
-    const p = (x.nuestras / x.leidas) * 100
-    const avisos: Array<{ texto: string; tono: 'rojo' | 'ambar' }> = []
+    const base = { slug: c.slug, nombre: c.nombre, emoji: emojis.get(c.nombre) ?? null, responsable: responsables.get(c.amazonClientId) ?? null }
+    const vacia = { leidas: 0, nuestras: 0, perdidas: 0, ganables: 0, dinamicos: 0, margen: null, gana24: 0, pierde24: 0, cambios24: 0, simulados24: 0, fallos24: 0, serie: [], avisos: [], paises: [], ultima: null, modo: null, frenado: false }
+    if (!x) return { ...base, ...vacia, estado: 'sin_conexion' }
+    if (!x.vigilada) return { ...base, ...vacia, estado: 'sin_vigilar' }
+    const avisos: CuentaDelPanelBB['avisos'] = []
+    if (x.frenado) avisos.push({ texto: 'Freno de emergencia: no escribe precios', tono: 'rojo' })
     if (x.fallos24 > 0) avisos.push({ texto: `${ent(x.fallos24)} fallos al cambiar precios en 24 h`, tono: 'rojo' })
-    if (x.pierde24 >= 10 && x.pierde24 > x.gana24) avisos.push({ texto: `Pierde la Buy Box en ${ent(x.pierde24)} productos en 24 h`, tono: 'rojo' })
-    if (x.ganables > 0 && x.dinamicos === 0) avisos.push({ texto: `${ent(x.ganables)} ganables con margen y ningún producto en dinámico`, tono: 'ambar' })
-    if (x.simulando) avisos.push({ texto: 'En simulación: no cambia precios', tono: 'ambar' })
-    if (x.ultima && Date.now() - Date.parse(x.ultima) > 3 * 3_600_000) avisos.push({ texto: `Sin lecturas desde ${hace(x.ultima).replace('leído ', '')}`, tono: 'ambar' })
-    const { aviso, masAvisos } = repartirAvisos(avisos)
+    // Solo si la diferencia pesa: ShoesF gana y pierde ~1.000 al día y la resta va y viene (16 dic: 1.049 frente a 987, nada raro)
+    const neto = x.pierde24 - x.gana24
+    if (neto >= Math.max(10, x.nuestras * 0.05)) avisos.push({ texto: `Ha perdido ${ent(neto)} más de las que ha ganado en 24 h`, tono: 'rojo' })
+    if (x.ganables > 0 && x.dinamicos === 0) avisos.push({ texto: `${ent(x.ganables)} ganables y ningún producto en dinámico`, tono: 'ambar' })
+    if (x.ultima && Date.now() - Date.parse(x.ultima) > 3 * 3_600_000) avisos.push({ texto: `Sin lecturas desde hace ${haceTexto(x.ultima)}`, tono: 'ambar' })
     return {
       ...base,
-      sub: `${paisesEnTexto(x.paises, 5)} · ${hace(x.ultima)}`,
-      principal: { texto: 'Buy Box', valor: pct(p), tono: p >= 70 ? 'verde' : p >= 40 ? 'ambar' : 'rojo', orden: p, ayuda: `${ent(x.nuestras)} de ${ent(x.leidas)} productos leídos` },
-      cifras: [
-        { texto: 'Se la quitan', valor: ent(x.perdidas), tono: x.perdidas ? 'rojo' : 'verde', orden: x.perdidas, ayuda: 'Productos donde la Buy Box la tiene otro o nadie' },
-        { texto: 'Ganables', valor: ent(x.ganables), tono: x.ganables ? 'verde' : undefined, orden: x.ganables, ayuda: 'Se podrían ganar sin bajar del suelo' },
-        { texto: 'Dinámicos', valor: ent(x.dinamicos), orden: x.dinamicos, ayuda: 'Productos con el precio dinámico encendido' },
-        { texto: 'Margen', valor: x.margen != null ? `${x.margen.toFixed(1).replace('.', ',')} %` : '—', tono: x.margen == null ? undefined : x.margen >= 15 ? 'verde' : x.margen >= 8 ? 'ambar' : 'rojo', orden: x.margen ?? undefined, ayuda: 'Margen medio al precio de hoy' },
-      ],
-      aviso,
-      masAvisos,
+      estado: x.leidas === 0 ? 'esperando' : 'vivo',
+      modo: x.modo, frenado: x.frenado, paises: x.paises, ultima: x.ultima,
+      leidas: x.leidas, nuestras: x.nuestras, perdidas: x.perdidas, ganables: x.ganables, dinamicos: x.dinamicos, margen: x.margen,
+      gana24: x.gana24, pierde24: x.pierde24, cambios24: x.cambios24, simulados24: x.simulados24, fallos24: x.fallos24,
+      serie: x.serie, avisos,
     }
   })
-  const vivas = cifras.filter((x): x is NonNullable<typeof x> => Boolean(x?.vigilada && x.leidas))
-  const leidas = vivas.reduce((a, x) => a + x.leidas, 0)
-  const nuestras = vivas.reduce((a, x) => a + x.nuestras, 0)
-  const resumen: ResumenDelPanel[] = [
-    { texto: 'Clientes vigilados', valor: `${vivas.length} de ${clientes.length}` },
-    { texto: 'Buy Box', valor: leidas ? pct((nuestras / leidas) * 100) : '—', tono: !leidas ? undefined : nuestras / leidas >= 0.7 ? 'verde' : 'ambar' },
-    { texto: 'Nos la quitan', valor: ent(vivas.reduce((a, x) => a + x.perdidas, 0)), tono: 'rojo' },
-    { texto: 'Ganables con margen', valor: ent(vivas.reduce((a, x) => a + x.ganables, 0)), tono: 'verde' },
-    { texto: 'Cambios de precio · 24 h', valor: ent(vivas.reduce((a, x) => a + x.cambios24, 0)) },
-  ]
-  return { clientes: tarjetas, resumen }
+  const vivas = cuentas.filter((c) => c.estado === 'vivo')
+  const suma = (k: keyof PanelCuentasBB['total']) => vivas.reduce((a, c) => a + c[k], 0)
+  const total: PanelCuentasBB['total'] = {
+    leidas: suma('leidas'), nuestras: suma('nuestras'), perdidas: suma('perdidas'), ganables: suma('ganables'), dinamicos: suma('dinamicos'),
+    gana24: suma('gana24'), pierde24: suma('pierde24'), cambios24: suma('cambios24'), fallos24: suma('fallos24'),
+  }
+  // La serie de todas las cuentas: se suman lecturas y ganadas de cada día (no se promedian los %)
+  // (con la media por producto, lecturas = productos y pct × lecturas = la suma de las partes de cada uno: la media de todas sale igual)
+  const dias = new Map<string, { lecturas: number; suma: number; productos: boolean }>()
+  for (const c of vivas) {
+    for (const p of c.serie) {
+      const a = dias.get(p.dia) ?? { lecturas: 0, suma: 0, productos: p.productos != null }
+      a.lecturas += p.lecturas
+      a.suma += (p.pct / 100) * p.lecturas
+      dias.set(p.dia, a)
+    }
+  }
+  const serie: PuntoEvolucion[] = [...dias.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dia, a]) => ({
+    dia, lecturas: a.lecturas, ganadas: Math.round(a.suma), pct: a.lecturas ? Math.round((a.suma / a.lecturas) * 1000) / 10 : 0, ...(a.productos ? { productos: a.lecturas } : {}),
+  }))
+  return { cuentas, total, serie }
 }
 
-export async function panelBuyBox(clientes: Array<{ slug: string; nombre: string; amazonClientId: string }>) {
-  return conMemoria(`panelBuyBox:${JSON.stringify(clientes)}`, 120_000, () => calculo(clientes))
+export async function cuentasBuyBox(clientes: Array<{ slug: string; nombre: string; amazonClientId: string }>): Promise<PanelCuentasBB> {
+  return conMemoria(`cuentasBuyBox:${JSON.stringify(clientes)}`, 120_000, () => calculo(clientes))
 }

@@ -10,12 +10,14 @@ import type { FilaBB, VendedorInfo } from '@/lib/buybox/tipos-ui'
 export const cx = (...xs: Array<string | false | null | undefined>) => xs.filter(Boolean).join(' ')
 
 const SIMBOLO: Record<string, string> = { EUR: '€', GBP: '£', USD: '$', SEK: 'kr', PLN: 'zł', TRY: '₺', MXN: '$', CAD: '$' }
+/** es-ES no agrupa los números de 4 cifras («4513» al lado de «12.894»): aquí siempre con punto (16 dic 2026) */
+export const conMiles = (s: string) => s.replace(/^(-?\d+)/, (m) => m.replace(/\B(?=(\d{3})+(?!\d))/g, '.'))
 export function dinero(n: number | null | undefined, moneda = 'EUR', dec = 2): string {
   if (n == null || !Number.isFinite(n)) return '—'
-  return `${n.toLocaleString('es-ES', { minimumFractionDigits: dec, maximumFractionDigits: dec })} ${SIMBOLO[moneda] ?? moneda}`
+  return `${conMiles(n.toLocaleString('es-ES', { minimumFractionDigits: dec, maximumFractionDigits: dec }))} ${SIMBOLO[moneda] ?? moneda}`
 }
 export const pct = (n: number | null | undefined, dec = 1) => (n == null || !Number.isFinite(n) ? '—' : `${n.toLocaleString('es-ES', { maximumFractionDigits: dec })} %`)
-export const entero = (n: number | null | undefined) => (n == null ? '—' : Math.round(n).toLocaleString('es-ES'))
+export const entero = (n: number | null | undefined) => (n == null ? '—' : conMiles(Math.round(n).toLocaleString('es-ES')))
 
 export function hace(iso: string | null | undefined): string {
   if (!iso) return 'nunca'
