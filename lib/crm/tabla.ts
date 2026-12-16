@@ -48,7 +48,7 @@ export const ESTADO_EN_LA_TABLA: Record<CrmStage, string> = {
   perdido: 'Perdido',
 }
 
-export type ColumnaOrdenable = 'nombre' | 'estado' | 'accion' | 'fecha' | 'documentos' | 'reuniones' | 'responsable' | 'contacto' | 'alta'
+export type ColumnaOrdenable = 'nombre' | 'estado' | 'accion' | 'fecha' | 'documentos' | 'reuniones' | 'responsable' | 'comercial' | 'contacto' | 'alta'
 
 export interface OrdenDeLaTabla {
   columna: ColumnaOrdenable
@@ -61,7 +61,7 @@ export interface DatosDeLaFila {
   reuniones: ReadonlyMap<string, number>
   /** La toma de contacto más reciente (ISO) */
   ultimoContacto: ReadonlyMap<string, string>
-  /** El nombre del responsable de cada persona del equipo */
+  /** El nombre de cada persona (dirección y comerciales), para ordenar por quién lo lleva */
   nombres: ReadonlyMap<string, string>
 }
 
@@ -91,6 +91,9 @@ function valorDe(c: CrmClientWithDetails, columna: ColumnaOrdenable, datos: Dato
       return datos.reuniones.get(c.id) ?? 0
     case 'responsable':
       return c.owner_id ? (datos.nombres.get(c.owner_id)?.toLocaleLowerCase('es') ?? null) : null
+    case 'comercial':
+      // El comercial que trajo al cliente: el de su cita (los dados de alta a mano no tienen)
+      return c.appointment?.comercial?.full_name?.toLocaleLowerCase('es') ?? null
     case 'contacto':
       return datos.ultimoContacto.get(c.id) ?? null
     case 'alta':

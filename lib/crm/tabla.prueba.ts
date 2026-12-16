@@ -76,6 +76,10 @@ console.log('\n=== ordenar ===')
   const d: DatosDeLaFila = { ...vacios, documentos: new Map([['b', 2], ['c', 1]]) }
   ok('documentos', ids(ordenarTabla(cs, { columna: 'documentos', sentido: 'desc' }, d)) === 'b,c,a')
   ok('no cambia la lista de entrada', ids(cs) === 'b,a,c')
+  // «Comercial que lo trajo»: el de la cita; los dados de alta a mano (sin cita) van al final
+  const conComercial = (id: string, nombre: string | null) => ({ ...cliente(id), appointment: nombre ? ({ comercial: { full_name: nombre } } as unknown as CrmClientWithDetails['appointment']) : null }) as CrmClientWithDetails
+  const com = [conComercial('m', null), conComercial('z', 'Sharon'), conComercial('a', 'alejandro')]
+  ok('comercial que lo trajo, sin mirar mayúsculas y los manuales al final', ids(ordenarTabla(com, { columna: 'comercial', sentido: 'asc' }, vacios)) === 'a,z,m', ids(ordenarTabla(com, { columna: 'comercial', sentido: 'asc' }, vacios)))
 }
 
 console.log('\n=== clic en la cabecera ===')

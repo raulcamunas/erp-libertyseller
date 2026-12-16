@@ -2,7 +2,7 @@
 
 import { TusCuentasHoy } from './TusCuentasHoy'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { AlertCircle, AtSign, CheckCircle2, ChevronLeft, ChevronRight, Eye, ListChecks, Loader2, Lock, MessageSquare, NotebookPen, Plus, Sun, Trash2, UserPlus, X } from 'lucide-react'
+import { AlertCircle, AtSign, CheckCircle2, ChevronLeft, ChevronRight, Eye, ListChecks, Loader2, Lock, MessageSquare, NotebookPen, Plus, Sun, Trash2, UserPlus, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Avatar } from './AvatarTC'
 import { hoyEnEspana } from '@/lib/tareas-clientes/filtros'
@@ -344,6 +344,45 @@ export function MiDia({ miId, esAdmin, personas, tareas, mapa, abierta, onAbrir 
               </div>
             )}
           </section>
+
+          {/* Administradores: debajo de su plan, el de cada uno del equipo ese día (solo leer; un clic en el nombre abre su día entero) */}
+          {!soloLectura && datos?.planesDelEquipo && datos.planesDelEquipo.length > 0 && (
+            <section className="tc-dia-tarjeta" aria-label="Plan del equipo">
+              <h2 className="tc-seccion-titulo"><Users className="h-3.5 w-3.5" /> Plan del equipo
+                <span className="ml-auto hidden text-[11px] font-normal normal-case tracking-normal text-[var(--ls-t4)] sm:inline">{esHoy ? 'Lo que lleva cada uno hoy' : 'Lo que llevó cada uno ese día'}</span>
+              </h2>
+              <div className="flex flex-col gap-3">
+                {datos.planesDelEquipo.map((c) => {
+                  const pr = progresoDelPlan(c.plan)
+                  return (
+                    <div key={c.id} className="flex flex-col gap-0.5">
+                      <button type="button" onClick={() => setUsuario(c.id)} className="group/p flex items-center gap-2 rounded-[6px] px-1 py-1 text-left hover:bg-[var(--ls-sup2)]" title={`Abrir el día de ${c.nombre}`}>
+                        <Avatar id={c.id} nombre={c.nombre} tamano={20} />
+                        <span className="truncate text-[13px] font-semibold text-[var(--ls-t1)]">{c.nombre}</span>
+                        {c.plan.length > 0 && !c.sinAbrir && <span className="tc-contador">{pr.hechos}/{pr.total}</span>}
+                        {c.sinAbrir && <span className="text-[11.5px] text-[var(--ls-t4)]">{c.plan.length > 0 ? 'aún no ha abierto su día · lo pendiente de su último día' : esHoy || dia > hoy ? 'aún no ha abierto su día' : 'sin plan ese día'}</span>}
+                        <span className="ml-auto text-[11.5px] text-[var(--ls-t4)] opacity-0 transition-opacity group-hover/p:opacity-100">Ver su día →</span>
+                      </button>
+                      {c.plan.length > 0 && (
+                        <ul className="ml-[30px] flex flex-col">
+                          {c.plan.map((p) => {
+                            const t = p.tarea_id ? tareas.find((x) => x.id === p.tarea_id) : undefined
+                            return (
+                              <li key={p.id} className="flex min-h-[26px] items-center gap-2">
+                                <input type="checkbox" className="tc-casilla" checked={p.hecho} disabled readOnly aria-label={`${c.nombre}: ${p.texto}${p.hecho ? ' (hecho)' : ''}`} />
+                                <span className={`min-w-0 flex-1 text-[13px] ${p.hecho ? 'tc-hecha text-[var(--ls-t3)]' : c.sinAbrir ? 'text-[var(--ls-t3)]' : 'text-[var(--ls-t1)]'}`}>{p.texto}</span>
+                                {t && <button type="button" onClick={() => onAbrir(t.id)} className="tc-dia-enlace" title="Abrir la tarea">{(p.cliente_id ? mapa.get(p.cliente_id)?.icono : null) ?? '↗'} Abrir</button>}
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+          )}
 
           <section className="tc-dia-tarjeta" aria-label="Anotaciones del día">
             <h2 className="tc-seccion-titulo"><NotebookPen className="h-3.5 w-3.5" /> Anotaciones del día

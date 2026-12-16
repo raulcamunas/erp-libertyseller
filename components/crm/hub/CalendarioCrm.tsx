@@ -6,11 +6,13 @@ import { es } from 'date-fns/locale'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { BOTON } from '@/lib/estilo/denso'
 import { toMadrid } from '@/lib/timezone'
-import { CRM_STAGE_DOTS, type CrmClient, type CrmClientWithDetails } from '@/lib/types/crm'
+import type { CrmClient, CrmClientWithDetails } from '@/lib/types/crm'
 import { eventosDelCalendario, semanasDelMes, type EventoDelCalendario } from '@/lib/crm/tabla'
+import { coloresDeFase } from './TablaCrm'
+import { IconoDePagina } from './notion'
 
 /**
- * EL CALENDARIO DEL CRM: cada próximo paso en su día (con su color de estado). Un clic abre la ficha. Quien puede mover
+ * EL CALENDARIO DEL CRM, COMO EL DE NOTION: cada cliente en su «fecha de llamar», como una tarjetita con su icono de página y el filo del color de su estado. Un clic abre la ficha. Quien puede mover
  * un cliente arrastra su próximo paso a otro día y se guarda la fecha nueva (como en Notion).
  */
 
@@ -55,9 +57,9 @@ export function CalendarioCrm({
   const prefijoMes = `${mes.anio}-${String(mes.mes0 + 1).padStart(2, '0')}`
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]">
-      <div className="flex shrink-0 items-center gap-2 border-b border-[var(--ls-linea)] px-3 py-1.5">
-        <h2 className="text-[13.5px] font-semibold capitalize text-[var(--ls-t1)]">{format(new Date(Date.UTC(mes.anio, mes.mes0, 15)), 'MMMM yyyy', { locale: es })}</h2>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center gap-2 px-1 py-2">
+        <h2 className="text-[16px] font-semibold capitalize text-[var(--ls-t1)]">{format(new Date(Date.UTC(mes.anio, mes.mes0, 15)), 'MMMM yyyy', { locale: es })}</h2>
         <span className="flex-1" />
         {sinFecha > 0 && <span className="hidden text-[11px] text-[var(--ls-t4)] sm:inline">{sinFecha === 1 ? '1 abierto sin fecha' : `${sinFecha} abiertos sin fecha`}</span>}
         <button type="button" className={BOTON.icono} onClick={() => mover(-1)} aria-label="Mes anterior">
@@ -71,9 +73,9 @@ export function CalendarioCrm({
         </button>
       </div>
 
-      <div className="grid shrink-0 grid-cols-7 border-b border-[var(--ls-linea)] bg-[var(--ls-sup2)]">
+      <div className="grid shrink-0 grid-cols-7 border-b border-t border-[var(--ls-linea)]">
         {DIAS.map((d) => (
-          <span key={d} className="px-2 py-1 text-[11px] font-semibold text-[var(--ls-t4)]">
+          <span key={d} className="px-2 py-1.5 text-right text-[12px] text-[var(--ls-t3)]">
             {d}
           </span>
         ))}
@@ -104,11 +106,12 @@ export function CalendarioCrm({
                     const c = porId.get(id)
                     if (c && c.next_action_date?.slice(0, 10) !== dia) void onGuardar(c, { next_action_date: dia })
                   }}
-                  className={`min-w-0 border-b border-r border-[var(--ls-linea)] p-1 ${fuera ? 'bg-[var(--ls-fondo)]' : ''} ${sobre === dia ? 'bg-[var(--ls-acc-suave)]' : ''}`}
+                  className={`min-w-0 border-b border-r border-[var(--ls-linea)] p-1 ${fuera ? 'bg-[var(--ls-sup)] opacity-70' : ''} ${sobre === dia ? '!bg-[var(--ls-acc-suave)]' : ''}`}
                 >
-                  <div className="mb-0.5 flex items-center justify-between px-0.5">
+                  <div className="mb-1 flex items-center justify-end px-0.5">
                     <span
-                      className={`inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] tabular-nums ${dia === hoy ? 'bg-[var(--ls-acc-relleno)] font-bold text-[var(--ls-acc-tinta)]' : fuera ? 'text-[var(--ls-t4)]' : 'text-[var(--ls-t3)]'}`}
+                      className={`inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-1 text-[12.5px] tabular-nums ${dia === hoy ? 'font-semibold text-white' : fuera ? 'text-[var(--ls-t4)]' : 'text-[var(--ls-t2)]'}`}
+                      style={dia === hoy ? { backgroundColor: '#EB5757' } : undefined}
                     >
                       {Number(dia.slice(8, 10))}
                     </span>
@@ -125,9 +128,10 @@ export function CalendarioCrm({
                         }}
                         onClick={() => onAbrir(e.clientId)}
                         title={`${e.titulo}${e.detalle ? ` · ${e.detalle}` : ''}`}
-                        className="flex w-full min-w-0 items-center gap-1 rounded-[4px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-1 py-[2px] text-left text-[11px] text-[var(--ls-t2)] hover:border-[var(--ls-linea2)] hover:text-[var(--ls-t1)]"
+                        className="flex w-full min-w-0 items-center gap-1 rounded-[5px] bg-[var(--ls-sup2)] px-1.5 py-[3px] text-left text-[12px] text-[var(--ls-t1)] shadow-[0_0_0_1px_var(--ls-linea),0_1px_2px_rgba(0,0,0,0.2)] hover:bg-[var(--ls-sup3)]"
+                        style={{ boxShadow: `inset 2px 0 0 ${coloresDeFase(e.stage).punto}, 0 0 0 1px var(--ls-linea)` }}
                       >
-                        <span className="h-[6px] w-[6px] shrink-0 rounded-full" style={{ backgroundColor: CRM_STAGE_DOTS[e.stage] }} />
+                        <IconoDePagina className="!h-3 !w-3" />
                         <span className="truncate font-medium">{e.titulo}</span>
                       </button>
                     ))}

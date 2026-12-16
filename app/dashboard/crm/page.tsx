@@ -73,7 +73,7 @@ export default async function CrmClientsPage({ searchParams }: { searchParams?: 
   // `.order()`. Y como supabase-js no lanza cuando una consulta falla —devuelve
   // `{ error }`— Promise.all tampoco altera el manejo de errores: ninguna de
   // estas seis puede rechazar la promesa.
-  const [clientsRes, teamRes, workHoursRes, payrollRatesRes, qualified, fxRes, historialRes, notasRes, contactos, descartes, documentos] =
+  const [clientsRes, teamRes, workHoursRes, payrollRatesRes, qualified, fxRes, historialRes, notasRes, contactos, descartes, documentos, direccionRes] =
     await Promise.all([
       (async () => {
         const consulta = (soloDelCrm: boolean) => {
@@ -155,8 +155,12 @@ export default async function CrmClientsPage({ searchParams }: { searchParams?: 
       // Los documentos (las propuestas en PDF), EN LIGERO: solo de qué cliente es cada uno, para la columna «Propuesta» de la tabla. Son de dirección (la tabla quedó fuera del
       // permiso de los managers en la 212): a los demás no se les piden
       esDireccion
-        ? fetchAllTolerante<{ id: string; client_id: string }>('documentos (crm)', (desde, hasta) => supabase.from('crm_documents').select('id, client_id').order('id', { ascending: true }).range(desde, hasta))
-        : Promise.resolve([] as { id: string; client_id: string }[]),
+        ? fetchAllTolerante<{ id: string; client_id: string; filename: string | null }>('documentos (crm)', (desde, hasta) => supabase.from('crm_documents').select('id, client_id, filename').order('id', { ascending: true }).range(desde, hasta))
+        : Promise.resolve([] as { id: string; client_id: string; filename: string | null }[]),
+      // Dirección (Raúl y Mario), que también llevan clientes («Persona», como en Notion) sin ser comerciales. El autónomo solo se ve a sí mismo
+      alcance.veTodos
+        ? supabase.from('profiles').select('id, full_name, email, role, calendar_color').eq('role', 'admin').order('full_name', { ascending: true })
+        : Promise.resolve({ data: [] as CalendarPerson[] }),
     ])
 
   const clients = clientsRes.data
@@ -192,6 +196,7 @@ export default async function CrmClientsPage({ searchParams }: { searchParams?: 
         contactosIniciales={contactos}
         motivosDeDescarte={motivosDeDescarte}
         documentosIniciales={documentos}
+        direccion={((direccionRes.data as CalendarPerson[] | null) ?? [])}
         migracionFalta={migracionFalta}
         clienteInicial={clienteInicial}
       />

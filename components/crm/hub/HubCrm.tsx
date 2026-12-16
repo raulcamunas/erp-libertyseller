@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { BarChart3, CalendarRange, Check, Columns3, Handshake, MailSearch, Pencil, Plus, Search, Table2, Trophy } from 'lucide-react'
+import { ArrowUpDown, BarChart3, CalendarRange, Check, ChevronDown, Columns3, Handshake, MailSearch, Pencil, Plus, Rows3, Search, Table2, Trophy, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { fetchAll } from '@/lib/supabase/paginacion'
-import { BOTON, CIFRAS, COLOR_ESTADO, INSIGNIA, TITULO } from '@/lib/estilo/denso'
+import { BOTON, INSIGNIA } from '@/lib/estilo/denso'
 import { toMadrid } from '@/lib/timezone'
 import { toast } from 'sonner'
 import { crmContact, type CrmClient, type CrmClientWithDetails, type CrmStage } from '@/lib/types/crm'
@@ -15,7 +15,7 @@ import type { CalendarPerson } from '@/lib/types/appointments'
 import type { UserProfile } from '@/lib/supabase/get-user-profile'
 import type { EntradaDeFase } from '@/lib/crm/fases'
 import type { AlcanceDelCrm } from '@/lib/crm/acceso'
-import { agruparPorCliente, cifrasDelPipeline, ETIQUETA_CORTA, FILTRO_INICIAL, filtrarClientes, resumenDeFila, type NotaLigera } from '@/lib/crm/lista'
+import { agruparPorCliente, cifrasDelPipeline, FILTRO_INICIAL, filtrarClientes, resumenDeFila, type NotaLigera } from '@/lib/crm/lista'
 import {
   cuentaDeCerrados,
   ordenarCerrados,
@@ -25,7 +25,7 @@ import {
   type ContactoLigero,
   type FiltroDeCerrado,
 } from '@/lib/crm/pestanas'
-import { contarPorGrupo, enElGrupo, FASES_ABIERTAS, GRUPOS_DE_LA_TABLA, nombreDeLaFila, ordenarTabla, siguienteOrden, type ColumnaOrdenable, type DatosDeLaFila, type GrupoDeLaTabla, type OrdenDeLaTabla } from '@/lib/crm/tabla'
+import { contarPorGrupo, enElGrupo, ESTADO_EN_LA_TABLA, FASES_ABIERTAS, GRUPOS_DE_LA_TABLA, nombreDeLaFila, ordenarTabla, siguienteOrden, type ColumnaOrdenable, type DatosDeLaFila, type GrupoDeLaTabla, type OrdenDeLaTabla } from '@/lib/crm/tabla'
 import { esTablaInexistente } from '@/lib/crm/migracion'
 import { NewLeadDialog } from '../NewLeadDialog'
 import { MonthBreakdown } from '../MonthBreakdown'
@@ -34,7 +34,7 @@ import { CalendarioCrm } from './CalendarioCrm'
 import { FichaHub } from './FichaHub'
 import { SelectorDeMotivo, SinFilas } from './filas'
 import { Boton } from './piezas'
-import { TablaCrm } from './TablaCrm'
+import { MenuDeColumnas, OpcionesDePersona, TablaCrm } from './TablaCrm'
 import { TableroCrm } from './TableroCrm'
 import type { Pestana } from './tipos'
 import { useEdicionRapida } from './useEdicionRapida'
@@ -84,18 +84,41 @@ export interface HubCrmProps {
   migracionFalta: boolean
   /** Si se llega con ?cliente=<id>, esa ficha abierta */
   clienteInicial: string | null
-  /** Los documentos, en ligero (de qué cliente es cada uno), para la columna «Propuesta». Solo dirección; vacío para los demás */
-  documentosIniciales: { id: string; client_id: string }[]
+  /** Los documentos, en ligero (de qué cliente es cada uno y su nombre), para la columna «Propuesta». Solo dirección; vacío para los demás */
+  documentosIniciales: { id: string; client_id: string; filename?: string | null }[]
+  /** Dirección (Raúl y Mario): pueden llevar un cliente («Persona») aunque no sean comerciales */
+  direccion: CalendarPerson[]
 }
 
 type Vista = 'tabla' | 'calendario' | 'tablero'
 
 const VISTAS: ReadonlyArray<{ id: Vista; nombre: string; icono: React.ReactNode }> = [
-  { id: 'tabla', nombre: 'Tabla', icono: <Table2 className="h-3.5 w-3.5" /> },
-  { id: 'calendario', nombre: 'Calendario', icono: <CalendarRange className="h-3.5 w-3.5" /> },
-  { id: 'tablero', nombre: 'Tablero', icono: <Columns3 className="h-3.5 w-3.5" /> },
+  { id: 'tabla', nombre: 'Tabla', icono: <Table2 className="h-4 w-4" strokeWidth={1.7} /> },
+  { id: 'calendario', nombre: 'Calendario', icono: <CalendarRange className="h-4 w-4" strokeWidth={1.7} /> },
+  { id: 'tablero', nombre: 'Tablero', icono: <Columns3 className="h-4 w-4" strokeWidth={1.7} /> },
 ]
 const CLAVE_DE_VISTA = 'crm.vista'
+const CLAVE_DE_AGRUPAR = 'crm.agrupar'
+const CLAVE_DE_COLUMNAS = 'crm.columnasOcultas'
+
+/* Los botones y las pastillas de la barra, como los de Notion: sin caja hasta que se pasa por encima */
+const BOTON_SUAVE = 'inline-flex h-[28px] shrink-0 items-center gap-1.5 rounded-[6px] px-2 text-[13px] text-[var(--ls-t3)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]'
+const BOTON_ICONO = 'inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[6px] text-[var(--ls-t3)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]'
+const pildora = (activa: boolean) =>
+  `inline-flex h-[26px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[12.5px] ${activa ? 'border-[var(--ls-acc-borde)] bg-[var(--ls-acc-suave)] text-[var(--ls-acc)]' : 'border-[var(--ls-linea2)] text-[var(--ls-t2)] hover:bg-[var(--ls-sup)] hover:text-[var(--ls-t1)]'}`
+
+/** Un filtro de Notion: «Estado: Propuesta enviada ▾», con el desplegable nativo encima */
+function SelectorEnPildora({ etiqueta, value, onChange, activo, children }: { etiqueta: string; value: string; onChange: (v: string) => void; activo: boolean; children: React.ReactNode }) {
+  return (
+    <label className={`${pildora(activo)} relative cursor-pointer pr-2`}>
+      <span className="opacity-75">{etiqueta}:</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="max-w-[170px] cursor-pointer appearance-none truncate bg-transparent pr-3.5 font-medium outline-none [&>optgroup]:bg-[var(--ls-sup)] [&>option]:bg-[var(--ls-sup)] [&_option]:text-[var(--ls-t1)]">
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-2 h-3 w-3 opacity-70" />
+    </label>
+  )
+}
 
 const CLIENT_SELECT = `
   *,
@@ -109,9 +132,6 @@ const CLIENT_SELECT = `
 const euros = (n: number | null | undefined) => (n == null ? null : `${Number(n).toLocaleString('es-ES')} €`)
 const dolares = (n: number) => `${Math.round(n).toLocaleString('es-ES')} $`
 const pad = (n: number) => String(n).padStart(2, '0')
-
-const SELECT_SENCILLO =
-  'h-6 shrink-0 cursor-pointer rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-1.5 text-[11.5px] text-[var(--ls-t3)] outline-none hover:border-[var(--ls-linea2)]'
 
 export function HubCrm({
   initialClients,
@@ -129,6 +149,7 @@ export function HubCrm({
   migracionFalta,
   clienteInicial,
   documentosIniciales,
+  direccion,
 }: HubCrmProps) {
   const supabase = createClient()
   // Lo que cuesta el equipo, las notas de Gemini y el desglose del mes son de dirección; dar de alta, de dirección y del autónomo (para sí mismo)
@@ -165,6 +186,35 @@ export function HubCrm({
     setVista(v)
     window.localStorage.setItem(CLAVE_DE_VISTA, v)
   }
+  // Agrupar por estado (el «Agrupar» de Notion), recordado en este navegador; de entrada, en lista como el LEADS de Notion
+  const [agrupar, setAgrupar] = useState(false)
+  useEffect(() => {
+    if (window.localStorage.getItem(CLAVE_DE_AGRUPAR) === '1') setAgrupar(true)
+  }, [])
+  const elegirAgrupar = (a: boolean) => {
+    setAgrupar(a)
+    window.localStorage.setItem(CLAVE_DE_AGRUPAR, a ? '1' : '0')
+  }
+  const [buscando, setBuscando] = useState(false)
+  // Las columnas quitadas con «Propiedades», recordadas en este navegador
+  const [ocultas, setOcultas] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    try {
+      const guardado = JSON.parse(window.localStorage.getItem(CLAVE_DE_COLUMNAS) ?? '[]')
+      if (Array.isArray(guardado)) setOcultas(new Set(guardado.filter((x): x is string => typeof x === 'string')))
+    } catch {
+      /* nada guardado */
+    }
+  }, [])
+  const elegirOcultas = (n: ReadonlySet<string>) => {
+    setOcultas(n)
+    window.localStorage.setItem(CLAVE_DE_COLUMNAS, JSON.stringify([...n]))
+  }
+  // Quién puede llevar un cliente («Persona»): dirección y los comerciales, sin repetir
+  const personas = useMemo(() => {
+    const vistos = new Set<string>()
+    return [...direccion, ...team].filter((p) => (vistos.has(p.id) ? false : (vistos.add(p.id), true)))
+  }, [direccion, team])
 
   // «Ahora» se refresca cada minuto: los días en la fase y las acciones vencidas no pueden quedarse en el momento de cargar la página
   const [ahora, setAhora] = useState(() => Date.now())
@@ -313,7 +363,7 @@ export function HubCrm({
   const vencidas = useMemo(() => delGrupo.filter((c) => resumenes.get(c.id)?.accion?.estado === 'vencida').length, [delGrupo, resumenes])
 
   // Lo que la tabla sabe de cada fila además de la ficha: cuántos documentos y reuniones tiene, la última actividad y el nombre del responsable
-  const datosDeFila = useMemo<DatosDeLaFila>(() => {
+  const datosDeFila = useMemo<DatosDeLaFila & { ficheros: ReadonlyMap<string, string[]>; comentarios: ReadonlyMap<string, number> }>(() => {
     const docs = new Map<string, number>()
     for (const d of documentos) docs.set(d.client_id, (docs.get(d.client_id) ?? 0) + 1)
     const reus = new Map<string, number>()
@@ -323,9 +373,15 @@ export function HubCrm({
       const prev = ultimo.get(k.client_id)
       if (!prev || Date.parse(k.occurred_at) > Date.parse(prev)) ultimo.set(k.client_id, k.occurred_at)
     }
-    const nombres = new Map(team.map((p) => [p.id, p.full_name || p.email || '']))
-    return { documentos: docs, reuniones: reus, ultimoContacto: ultimo, nombres }
-  }, [documentos, notas, contactos, team])
+    const nombres = new Map(personas.map((p) => [p.id, p.full_name || p.email || '']))
+    // Como la columna «Propuesta» de Notion: el nombre de cada fichero
+    const ficheros = new Map<string, string[]>()
+    for (const d of documentos) ficheros.set(d.client_id, [...(ficheros.get(d.client_id) ?? []), d.filename || 'Documento'])
+    // Como el contador de comentarios de Notion junto al nombre: las tomas de contacto y notas de cada cliente
+    const comentarios = new Map<string, number>()
+    for (const k of contactos) comentarios.set(k.client_id, (comentarios.get(k.client_id) ?? 0) + 1)
+    return { documentos: docs, reuniones: reus, ultimoContacto: ultimo, nombres, ficheros, comentarios }
+  }, [documentos, notas, contactos, personas])
 
   const filasVisibles = useMemo(() => {
     const filtradas = delGrupo.filter((c) => {
@@ -412,6 +468,12 @@ export function HubCrm({
     setSoloVencidas(false)
     setOrden(null)
   }
+  /** «4 con la fecha pasada» de arriba: los abiertos con la fecha de llamar ya pasada */
+  function verVencidas() {
+    if (grupo === 'cerrado') setGrupo('abiertos')
+    setFiltroFase('todas')
+    setSoloVencidas(true)
+  }
 
   const abrir = useCallback((id: string, p: Pestana = 'seguimiento') => {
     setPestanaDeFicha(p)
@@ -432,8 +494,6 @@ export function HubCrm({
     return () => window.removeEventListener('keydown', alPulsar)
   }, [selectedId])
 
-  const chip = (activo: boolean) => `${BOTON.chip} ${activo ? BOTON.chipEncendido : ''}`
-  const contador = (n: number) => <span className="tabular-nums text-[var(--ls-t4)]">{n}</span>
 
   const sinNada = (
     <SinFilas icono={grupo === 'cerrado' ? <Trophy /> : <Handshake />}>
@@ -452,136 +512,60 @@ export function HubCrm({
   )
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col gap-2">
-      {/* ---------------- Título y acciones ---------------- */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <h1 className={TITULO.pantalla}>CRM de clientes</h1>
-          <p className={`${TITULO.entradilla} hidden sm:block`}>
-            {alcance.veTodos ? 'Vuestros clientes y leads en seguimiento: los que añadís a mano o pasáis desde una cita de la Agenda con «Mover a CRM clientes». Las citas agendadas no entran solas.' : 'Tus clientes: los que das de alta o pasas desde una cita, lo que sigues trabajando y lo que ya has cerrado. Solo ves los tuyos.'}
-          </p>
-        </div>
+    <div className="relative flex h-full min-h-0 flex-col">
+      {/* ---------------- El título, como una página de Notion ---------------- */}
+      <div className="flex shrink-0 items-end gap-1.5 pt-1">
+        <h1 className="min-w-0 flex-1 truncate text-[28px] font-bold leading-[1.2] tracking-[-0.01em] text-[var(--ls-t1)] sm:text-[32px]">CRM de clientes</h1>
         {alcance.puedeVerLoDeDireccion && !migracionFalta && (
-          <Boton onClick={() => setBandeja(true)} alto icono={<MailSearch />} titulo="Notas de las reuniones: las que no se han podido enlazar con un cliente y la sincronización con Gmail">
-            Notas de reunión
+          <button type="button" onClick={() => setBandeja(true)} className={BOTON_SUAVE} title="Notas de las reuniones: las que no se han podido enlazar con un cliente y la sincronización con Gmail">
+            <MailSearch className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Notas de reunión</span>
             {sinCliente > 0 && <span className={INSIGNIA.contador}>{sinCliente}</span>}
-          </Boton>
+          </button>
         )}
         {puedeVerCosteEquipo && (
-          <Boton onClick={() => setShowBreakdown(true)} alto icono={<BarChart3 />}>
-            Desglose mes
-          </Boton>
-        )}
-        {/* Dar de alta un cliente: dirección (con cualquier responsable) y el comercial autónomo (solo a su nombre). La RLS de la 261 lo dice igual */}
-        {alcance.puedeAlta && (
-          <Boton tono="primario" alto onClick={() => setShowNewLead(true)} icono={<Plus />}>
-            Nuevo cliente
-          </Boton>
+          <button type="button" onClick={() => setShowBreakdown(true)} className={BOTON_SUAVE}>
+            <BarChart3 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Desglose mes</span>
+          </button>
         )}
       </div>
 
-      {/* ---------------- Grupos, vistas, responsable y búsqueda ---------------- */}
-      <div className="flex shrink-0 flex-wrap items-center gap-[6px]">
-        <div className="flex items-center gap-[3px] overflow-x-auto rounded-[8px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-[3px]" role="tablist" aria-label="Grupo">
-          {GRUPOS_DE_LA_TABLA.map((g) => {
-            const activo = grupo === g.id
-            return (
-              <button
-                key={g.id}
-                type="button"
-                role="tab"
-                aria-selected={activo}
-                onClick={() => elegirGrupo(g.id)}
-                className={`inline-flex h-[24px] items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-[12px] font-medium ${activo ? 'bg-[var(--ls-sup3)] text-[var(--ls-t1)] shadow-[inset_0_0_0_1px_var(--ls-linea2)]' : 'text-[var(--ls-t3)] hover:text-[var(--ls-t1)]'}`}
-              >
-                {g.nombre}
-                <span className="tabular-nums text-[var(--ls-t4)]">{porGrupo[g.id]}</span>
-              </button>
-            )
-          })}
-        </div>
-        <div className="flex items-center gap-[3px] rounded-[8px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-[3px]" role="tablist" aria-label="Vista">
-          {VISTAS.map((v) => {
-            const activa = vista === v.id
-            return (
-              <button
-                key={v.id}
-                type="button"
-                role="tab"
-                aria-selected={activa}
-                onClick={() => elegirVista(v.id)}
-                title={v.nombre}
-                className={`inline-flex h-[24px] items-center gap-1.5 rounded-[6px] px-2 text-[12px] font-medium ${activa ? 'bg-[var(--ls-sup3)] text-[var(--ls-t1)] shadow-[inset_0_0_0_1px_var(--ls-linea2)]' : 'text-[var(--ls-t3)] hover:text-[var(--ls-t1)]'}`}
-              >
-                {v.icono}
-                <span className="hidden sm:inline">{v.nombre}</span>
-              </button>
-            )
-          })}
-        </div>
-        <span className="flex-1" />
-        {alcance.veTodos && (
-          <select value={responsable} onChange={(e) => setResponsable(e.target.value)} className={`${SELECT_SENCILLO} !h-[30px] !rounded-[8px] !px-2 !text-[12px]`} aria-label="Responsable">
-            <option value="todos">Todos los responsables</option>
-            <option value="sin">Sin asignar</option>
-            {team.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.full_name || p.email}
-              </option>
-            ))}
-          </select>
+      {/* ---------------- Las cifras, como la descripción de la página ---------------- */}
+      <p className="flex shrink-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 pb-3 pt-1 text-[13px] text-[var(--ls-t3)]">
+        <span>
+          <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{cifras.abiertos}</b> abiertos
+        </span>
+        <span aria-hidden>·</span>
+        <span>
+          <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{cifras.ganados}</b> cerrados{cifras.conversion !== null ? ` (${Math.round(cifras.conversion * 100)} % de los decididos)` : ''}
+        </span>
+        {cifras.accionesVencidas > 0 && (
+          <>
+            <span aria-hidden>·</span>
+            <button type="button" onClick={verVencidas} className="rounded-[4px] px-0.5 hover:bg-[var(--ls-sup2)]" style={{ color: 'var(--nt-rojo-punto)' }} title="Ver solo los que tienen la fecha de llamar pasada">
+              <b className="font-semibold tabular-nums">{cifras.accionesVencidas}</b> con la fecha pasada
+            </button>
+          </>
         )}
-        <div className="relative w-[230px] max-w-full shrink">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ls-t4)]" />
-          <input
-            value={texto}
-            onChange={(e) => setTexto(e.target.value)}
-            placeholder="Buscar cliente, empresa, email…"
-            aria-label="Buscar"
-            className="h-[30px] w-full rounded-[8px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] pl-8 pr-2 text-[12.5px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)] hover:border-[var(--ls-linea2)] focus:border-[var(--ls-acc-graf)] focus:shadow-[inset_0_0_0_1px_var(--ls-acc-graf)]"
-          />
-        </div>
-      </div>
-
-      {/* ---------------- Cifras del embudo ---------------- */}
-      <div className="shrink-0 overflow-x-auto">
-        <div className={`${CIFRAS.tira} w-max min-w-full`}>
-          <div className={CIFRAS.celda}>
-            <span className={CIFRAS.valor}>{cifras.total}</span>
-            <span className={CIFRAS.rotulo}>clientes</span>
-          </div>
-          <div className={CIFRAS.celda}>
-            <span className={CIFRAS.valor}>{cifras.abiertos}</span>
-            <span className={CIFRAS.rotulo}>abiertos</span>
-          </div>
-          <div className={CIFRAS.celda}>
-            <span className={CIFRAS.valor}>{cifras.ganados}</span>
-            <span className={CIFRAS.rotulo}>cerrados{cifras.conversion !== null ? ` · ${Math.round(cifras.conversion * 100)} % de los decididos` : ''}</span>
-          </div>
-          {cifras.cicloMedio !== null && (
-            <div className={CIFRAS.celda} title="Días medios desde el primer contacto hasta el cierre, de los clientes cerrados con fechas exactas">
-              <span className={CIFRAS.valor}>{cifras.cicloMedio} d</span>
-              <span className={CIFRAS.rotulo}>de media hasta cerrar</span>
-            </div>
-          )}
-          <div className={CIFRAS.celda}>
-            <span className={`${CIFRAS.valor} ${cifras.accionesVencidas > 0 ? CIFRAS.urgente : ''}`}>{cifras.accionesVencidas}</span>
-            <span className={CIFRAS.rotulo}>{cifras.accionesVencidas === 1 ? 'acción vencida' : 'acciones vencidas'}</span>
-          </div>
-          {/* Los importes: dirección y los managers los ven; el comercial autónomo no */}
-          {alcance.puedeVerImportes && (
-            <div className={CIFRAS.celda} title="El set up se cobra el mes que se cierra el cliente; el mantenimiento, todos los meses">
-              <span className={CIFRAS.valor}>{euros(stats.setupsThisMonth) ?? '0 €'}</span>
-              <span className={CIFRAS.rotulo}>de set up este mes · {euros(stats.mrr) ?? '0 €'}/mes de mantenimiento</span>
-            </div>
-          )}
-          {/* El coste del equipo comercial es sueldo de empleados: SOLO DIRECCIÓN */}
-          {puedeVerCosteEquipo && (
-            <div className={CIFRAS.celda} title={`Salarios ${dolares(teamCost.salaries)} + comisiones ${dolares(teamCost.commissions)}`}>
-              <span className={CIFRAS.valor} style={{ color: profitable ? COLOR_ESTADO.verde : COLOR_ESTADO.rojo }}>
+        {/* Los importes: dirección y los managers los ven; el comercial autónomo no */}
+        {alcance.puedeVerImportes && (
+          <>
+            <span aria-hidden className="hidden sm:inline">·</span>
+            <span className="hidden sm:inline" title="El set up se cobra el mes que se cierra el cliente; el mantenimiento, todos los meses">
+              <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{euros(stats.mrr) ?? '0 €'}</b>/mes de mantenimiento{stats.setupsThisMonth > 0 ? ` · ${euros(stats.setupsThisMonth)} de set up este mes` : ''}
+            </span>
+          </>
+        )}
+        {/* El coste del equipo comercial es sueldo de empleados: SOLO DIRECCIÓN */}
+        {puedeVerCosteEquipo && (
+          <>
+            <span aria-hidden className="hidden sm:inline">·</span>
+            <span className="hidden items-center gap-1 sm:inline-flex" title={`Salarios ${dolares(teamCost.salaries)} + comisiones ${dolares(teamCost.commissions)}`}>
+              coste comerciales
+              <b className="font-semibold tabular-nums" style={{ color: profitable ? 'var(--nt-verde-punto)' : 'var(--nt-rojo-punto)' }}>
                 {dolares(teamCost.total)}
-              </span>
-              <span className={CIFRAS.rotulo}>coste comerciales</span>
+              </b>
               {editingFx ? (
                 <span className="inline-flex items-center gap-1">
                   <input
@@ -609,59 +593,124 @@ export function HubCrm({
                     setFxDraft(String(usdEur))
                     setEditingFx(true)
                   }}
-                  className="group inline-flex items-center gap-1 text-[11px] text-[var(--ls-t4)] hover:text-[var(--ls-t1)]"
+                  className="group inline-flex items-center gap-1 rounded-[4px] px-0.5 hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]"
                   title="Cambiar el tipo de cambio USD → EUR"
                 >
                   ≈ {euros(Math.round(costInEuros))}
                   <Pencil className="h-2.5 w-2.5 opacity-0 transition-opacity group-hover:opacity-100" />
                 </button>
               )}
-            </div>
-          )}
+            </span>
+          </>
+        )}
+      </p>
+
+      {/* ---------------- Las vistas y las acciones (la barra de una base de Notion) ---------------- */}
+      <div className="flex shrink-0 items-center gap-0.5 border-b border-[var(--ls-linea)] pb-1.5">
+        <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto" role="tablist" aria-label="Vista">
+          {VISTAS.map((v) => {
+            const activa = vista === v.id
+            return (
+              <button
+                key={v.id}
+                type="button"
+                role="tab"
+                aria-selected={activa}
+                onClick={() => elegirVista(v.id)}
+                className={`inline-flex h-[28px] shrink-0 items-center gap-1.5 rounded-[6px] px-2 text-[14px] ${activa ? 'bg-[var(--ls-sup2)] font-medium text-[var(--ls-t1)]' : 'text-[var(--ls-t3)] hover:bg-[var(--ls-sup)] hover:text-[var(--ls-t1)]'}`}
+              >
+                {v.icono}
+                <span className={activa ? '' : 'hidden sm:inline'}>{v.nombre}</span>
+              </button>
+            )
+          })}
         </div>
+        <span className="flex-1" />
+        {vista === 'tabla' && orden && (
+          <button type="button" onClick={() => setOrden(null)} className={BOTON_ICONO} title="Quitar el orden (vuelve al de siempre: por fecha de llamar)">
+            <ArrowUpDown className="h-4 w-4 text-[var(--ls-acc)]" />
+          </button>
+        )}
+        {vista === 'tabla' && <MenuDeColumnas esDireccion={alcance.esDireccion} ocultas={ocultas} onCambiar={elegirOcultas} />}
+        {vista === 'tabla' && (
+          <button type="button" onClick={() => elegirAgrupar(!agrupar)} aria-pressed={agrupar} className={BOTON_ICONO} title={agrupar ? 'Quitar los bloques por estado' : 'Agrupar por estado'}>
+            <Rows3 className={`h-4 w-4 ${agrupar ? 'text-[var(--ls-acc)]' : ''}`} />
+          </button>
+        )}
+        {buscando || texto ? (
+          <span className="relative flex items-center">
+            <Search className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-[var(--ls-t4)]" />
+            <input
+              autoFocus={buscando}
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              onBlur={() => setBuscando(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setTexto('')
+                  setBuscando(false)
+                }
+              }}
+              placeholder="Escribe para buscar…"
+              aria-label="Buscar"
+              className="h-[28px] w-[min(220px,52vw)] rounded-[6px] bg-[var(--ls-sup)] pl-7 pr-2 text-[13px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)] focus:shadow-[0_0_0_1.5px_var(--ls-acc-graf)]"
+            />
+          </span>
+        ) : (
+          <button type="button" onClick={() => setBuscando(true)} className={BOTON_ICONO} title="Buscar cliente, empresa, email…">
+            <Search className="h-4 w-4" />
+          </button>
+        )}
+        {/* Dar de alta un cliente: dirección (con cualquier responsable) y el comercial autónomo (solo a su nombre). La RLS de la 261 lo dice igual */}
+        {alcance.puedeAlta && (
+          <Boton tono="primario" alto onClick={() => setShowNewLead(true)} icono={<Plus />}>
+            Nuevo
+          </Boton>
+        )}
       </div>
 
-      {/* ---------------- Los filtros del grupo ---------------- */}
-      {(grupo === 'abiertos' || grupo === 'cerrado' || vencidas > 0 || orden) && (
-        <div className="flex shrink-0 items-center gap-[6px] overflow-x-auto pb-px lg:flex-wrap lg:overflow-visible">
-          {grupo === 'abiertos' && (
-            <>
-              <button type="button" onClick={() => setFiltroFase('todas')} className={chip(filtroFase === 'todas')}>
-                Todos {contador(delGrupo.length)}
-              </button>
-              {FASES_ABIERTAS.filter((f) => f !== 'nuevo' || filtroFase === 'nuevo' || delGrupo.some((c) => c.stage === 'nuevo')).map((f) => (
-                <button key={f} type="button" onClick={() => setFiltroFase(filtroFase === f ? 'todas' : f)} className={chip(filtroFase === f)}>
-                  {ETIQUETA_CORTA[f]} {contador(delGrupo.filter((c) => c.stage === f).length)}
-                </button>
-              ))}
-            </>
-          )}
-          {grupo === 'cerrado' && (
-            <>
-              <button type="button" onClick={() => setFiltroCerrado('ganados')} className={chip(filtroCerrado === 'ganados')}>
-                Ganados {contador(cuentaCerrados.ganados)}
-              </button>
-              <button type="button" onClick={() => setFiltroCerrado('perdidos')} className={chip(filtroCerrado === 'perdidos')}>
-                Perdidos y descartados {contador(cuentaCerrados.perdidos)}
-              </button>
-            </>
-          )}
-          {vencidas > 0 && grupo !== 'cerrado' && (
-            <>
-              {grupo === 'abiertos' && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-[var(--ls-linea2)]" />}
-              <button type="button" onClick={() => setSoloVencidas((v) => !v)} className={chip(soloVencidas)}>
-                Próximo paso vencido <span className="tabular-nums text-[var(--ls-acc)]">{vencidas}</span>
-              </button>
-            </>
-          )}
-          <span className="flex-1" />
-          {orden && vista === 'tabla' && (
-            <button type="button" onClick={() => setOrden(null)} className={`${BOTON.chip} text-[var(--ls-t4)]`}>
-              Quitar el orden
-            </button>
-          )}
-        </div>
-      )}
+      {/* ---------------- Los filtros, en pastillas (el «+ Filtrar» de Notion) ---------------- */}
+      <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto py-2">
+        {GRUPOS_DE_LA_TABLA.map((g) => (
+          <button key={g.id} type="button" onClick={() => elegirGrupo(g.id)} aria-pressed={grupo === g.id} className={pildora(grupo === g.id)}>
+            {g.nombre}
+            <span className="tabular-nums opacity-70">{porGrupo[g.id]}</span>
+          </button>
+        ))}
+        <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-[var(--ls-linea2)]" />
+        {grupo === 'abiertos' && (
+          <SelectorEnPildora activo={filtroFase !== 'todas'} etiqueta="Estado" value={filtroFase} onChange={(v) => setFiltroFase(v as CrmStage | 'todas')}>
+            <option value="todas">Todos ({delGrupo.length})</option>
+            {FASES_ABIERTAS.map((f) => (
+              <option key={f} value={f}>
+                {ESTADO_EN_LA_TABLA[f]} ({delGrupo.filter((c) => c.stage === f).length})
+              </option>
+            ))}
+          </SelectorEnPildora>
+        )}
+        {grupo === 'cerrado' && (
+          <SelectorEnPildora activo etiqueta="Estado" value={filtroCerrado} onChange={(v) => setFiltroCerrado(v as FiltroDeCerrado)}>
+            <option value="ganados">Cliente cerrado ({cuentaCerrados.ganados})</option>
+            <option value="perdidos">Perdido ({cuentaCerrados.perdidos})</option>
+          </SelectorEnPildora>
+        )}
+        {alcance.veTodos && (
+          <SelectorEnPildora activo={responsable !== 'todos'} etiqueta="Persona" value={responsable} onChange={setResponsable}>
+            <option value="todos">Todas</option>
+            <option value="sin">Sin asignar</option>
+            <OpcionesDePersona personas={personas} />
+          </SelectorEnPildora>
+        )}
+        {vencidas > 0 && grupo !== 'cerrado' && (
+          <button type="button" onClick={() => setSoloVencidas((v) => !v)} aria-pressed={soloVencidas} className={pildora(soloVencidas)}>
+            Fecha pasada
+            <span className="tabular-nums" style={{ color: soloVencidas ? undefined : 'var(--nt-rojo-punto)' }}>
+              {vencidas}
+            </span>
+            {soloVencidas && <X className="h-3 w-3" />}
+          </button>
+        )}
+      </div>
 
       {/* ---------------- La tabla, el calendario o el tablero ---------------- */}
       <div className="flex min-h-0 flex-1 flex-col">
@@ -669,10 +718,11 @@ export function HubCrm({
           <TablaCrm
             filas={filasVisibles}
             alcance={alcance}
-            team={team}
+            personas={personas}
             orden={orden}
             onOrden={(col: ColumnaOrdenable) => setOrden((o) => siguienteOrden(o, col))}
-            documentos={datosDeFila.documentos}
+            ficheros={datosDeFila.ficheros}
+            comentarios={datosDeFila.comentarios}
             reuniones={datosDeFila.reuniones}
             ultimoContacto={datosDeFila.ultimoContacto}
             seleccionado={selectedId}
@@ -682,6 +732,9 @@ export function HubCrm({
             onNuevo={alcance.puedeAlta ? () => setShowNewLead(true) : null}
             vacio={sinNada}
             motivos={motivos}
+            agrupar={agrupar}
+            ocultas={ocultas}
+            clave={`${grupo}-${filtroFase}-${filtroCerrado}-${soloVencidas}-${responsable}`}
           />
         )}
         {vista === 'calendario' && <CalendarioCrm clientes={filasVisibles} puedeMover={alcance.puedeMover} onAbrir={(id) => abrir(id)} onGuardar={guardar} />}
@@ -689,7 +742,7 @@ export function HubCrm({
           <TableroCrm
             clientes={filasVisibles}
             grupo={grupo}
-            team={team}
+            team={personas}
             puedeMover={alcance.puedeMover}
             documentos={datosDeFila.documentos}
             reuniones={datosDeFila.reuniones}
@@ -731,7 +784,7 @@ export function HubCrm({
             <FichaHub
               key={selected.id}
               client={selected}
-              team={team}
+              team={personas}
               currentUser={currentUser}
               onPatched={(patch) => handlePatched(selected.id, patch)}
               alcance={alcance}
@@ -741,7 +794,7 @@ export function HubCrm({
               onNotasCambiadas={refrescarNotas}
               pestanaInicial={pestanaDeFicha}
               onCerrar={cerrarFicha}
-              onDocumentos={(lista) => setDocumentos((prev) => [...prev.filter((d) => d.client_id !== selected.id), ...lista.map((d) => ({ id: d.id, client_id: d.client_id }))])}
+              onDocumentos={(lista) => setDocumentos((prev) => [...prev.filter((d) => d.client_id !== selected.id), ...lista.map((d) => ({ id: d.id, client_id: d.client_id, filename: d.filename }))])}
             />
           </motion.aside>
         )}

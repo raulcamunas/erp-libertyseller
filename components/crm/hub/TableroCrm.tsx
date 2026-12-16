@@ -1,18 +1,16 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { format } from 'date-fns'
-import { es } from 'date-fns/locale'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { Paperclip, Video } from 'lucide-react'
-import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import type { CalendarPerson } from '@/lib/types/appointments'
-import { CRM_STAGE_DOTS, type CrmClient, type CrmClientWithDetails, type CrmStage } from '@/lib/types/crm'
+import type { CrmClient, CrmClientWithDetails, CrmStage } from '@/lib/types/crm'
 import { estadoDeLaAccion } from '@/lib/crm/lista'
-import { ESTADO_EN_LA_TABLA, FASES_EN_ORDEN, enElGrupo, nombreDeLaFila, type GrupoDeLaTabla } from '@/lib/crm/tabla'
-import { Persona } from './TablaCrm'
+import { FASES_EN_ORDEN, enElGrupo, nombreDeLaFila, type GrupoDeLaTabla } from '@/lib/crm/tabla'
+import { coloresDeFase } from './TablaCrm'
+import { EtiquetaDeFase, fechaLarga, IconoDePagina, PersonaNotion } from './notion'
 
 /**
- * EL TABLERO: una columna por estado y una tarjeta por cliente, en el orden en que vienen (el de la tabla). Quien puede mover arrastra la tarjeta a otra columna y cambia de estado,
+ * EL TABLERO, COMO EL DE NOTION: una columna por estado (con su etiqueta y su color de fondo) y una tarjeta por cliente, en el orden en que vienen (el de la tabla). Quien puede mover arrastra la tarjeta a otra columna y cambia de estado,
  * con su «Deshacer». Pasar a «Perdido» arrastrando no pide motivo: para apuntarlo, «Descartar» en la ficha.
  */
 export function TableroCrm({
@@ -37,6 +35,7 @@ export function TableroCrm({
   onGuardar: (c: CrmClientWithDetails, campos: Partial<CrmClient>) => Promise<boolean>
 }) {
   const [sobre, setSobre] = useState<CrmStage | null>(null)
+  const [arrastrando, setArrastrando] = useState<string | null>(null)
   // «Nuevo» solo sale si hay alguno: los clientes entran normalmente ya en seguimiento
   const columnas = useMemo(() => FASES_EN_ORDEN.filter((f) => enElGrupo(f, grupo) && (f !== 'nuevo' || clientes.some((c) => c.stage === 'nuevo'))), [grupo, clientes])
   const porFase = useMemo(() => {
@@ -48,9 +47,10 @@ export function TableroCrm({
   const duenos = useMemo(() => new Map(team.map((p) => [p.id, p])), [team])
 
   return (
-    <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto pb-1">
+    <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-1 pt-1">
       {columnas.map((fase) => {
         const lista = porFase.get(fase) ?? []
+        const { fondo } = coloresDeFase(fase)
         return (
           <div
             key={fase}
@@ -63,22 +63,24 @@ export function TableroCrm({
             onDrop={(e) => {
               e.preventDefault()
               setSobre(null)
+              setArrastrando(null)
               const c = porId.get(e.dataTransfer.getData('text/crm-cliente'))
               if (c && c.stage !== fase) void onGuardar(c, { stage: fase })
             }}
-            className={`flex min-h-0 w-[264px] shrink-0 flex-col rounded-[6px] border bg-[var(--ls-sup)] ${sobre === fase ? 'border-[var(--ls-acc-graf)]' : 'border-[var(--ls-linea)]'}`}
+            className="flex min-h-0 w-[272px] shrink-0 flex-col rounded-[10px]"
+            style={{ background: `color-mix(in srgb, ${fondo} ${sobre === fase ? 55 : 28}%, transparent)`, boxShadow: sobre === fase ? `inset 0 0 0 1.5px ${coloresDeFase(fase).punto}` : undefined, transition: 'background .15s, box-shadow .15s' }}
           >
-            <div className="flex shrink-0 items-center gap-1.5 border-b border-[var(--ls-linea)] px-2.5 py-1.5">
-              <span className="h-[7px] w-[7px] rounded-full" style={{ backgroundColor: CRM_STAGE_DOTS[fase] }} />
-              <span className="text-[12px] font-semibold text-[var(--ls-t1)]">{ESTADO_EN_LA_TABLA[fase]}</span>
-              <span className="text-[11px] tabular-nums text-[var(--ls-t4)]">{lista.length}</span>
+            <div className="flex shrink-0 items-center gap-2 px-2.5 pb-1.5 pt-2.5">
+              <EtiquetaDeFase stage={fase} />
+              <span className="text-[13px] tabular-nums text-[var(--ls-t3)]">{lista.length}</span>
             </div>
-            <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1.5">
-              {lista.map((c) => {
+            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
+              {lista.map((c, i) => {
                 const { titulo, persona } = nombreDeLaFila(c)
                 const estado = c.stage === 'ganado' || c.stage === 'perdido' ? null : estadoDeLaAccion(c.next_action_date, ahora)
                 const docs = documentos.get(c.id) ?? 0
                 const reus = reuniones.get(c.id) ?? 0
+                const lleva = c.owner_id ? duenos.get(c.owner_id) : null
                 return (
                   <button
                     key={c.id}
@@ -87,40 +89,48 @@ export function TableroCrm({
                     onDragStart={(e) => {
                       e.dataTransfer.setData('text/crm-cliente', c.id)
                       e.dataTransfer.effectAllowed = 'move'
+                      setArrastrando(c.id)
                     }}
+                    onDragEnd={() => setArrastrando(null)}
                     onClick={() => onAbrir(c.id)}
-                    className="flex flex-col gap-1 rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] p-2 text-left hover:border-[var(--ls-linea2)]"
+                    className="crm-tarjeta flex flex-col gap-1.5 rounded-[8px] bg-[var(--ls-sup2)] px-2.5 py-2 text-left shadow-[0_0_0_1px_var(--ls-linea),0_2px_4px_rgba(0,0,0,0.18)] hover:bg-[var(--ls-sup3)]"
+                    style={{ '--crm-retraso': `${Math.min(i, 14) * 22}ms`, opacity: arrastrando === c.id ? 0.4 : undefined } as CSSProperties}
                   >
-                    <span className="min-w-0">
-                      <span className="block truncate text-[12.5px] font-semibold text-[var(--ls-t1)]">{titulo}</span>
-                      {persona && <span className="block truncate text-[11px] text-[var(--ls-t4)]">{persona}</span>}
+                    <span className="flex min-w-0 items-start gap-1.5">
+                      <IconoDePagina className="mt-[2px]" />
+                      <span className="min-w-0 text-[13.5px] font-medium leading-[1.3] text-[var(--ls-t1)]">
+                        {titulo}
+                        {persona && <span className="font-normal text-[var(--ls-t3)]"> - {persona}</span>}
+                      </span>
                     </span>
-                    {c.next_action && <span className="line-clamp-2 text-[11.5px] leading-[1.35] text-[var(--ls-t2)]">{c.next_action}</span>}
-                    <span className="flex items-center gap-2 text-[11px] text-[var(--ls-t4)]">
-                      {c.next_action_date && (
-                        <span className="tabular-nums" style={{ color: estado === 'vencida' ? COLOR_ESTADO.rojo : estado === 'hoy' ? COLOR_ESTADO.naranja : undefined }}>
-                          {format(new Date(`${c.next_action_date.slice(0, 10)}T12:00:00Z`), 'd MMM', { locale: es })}
-                        </span>
-                      )}
-                      {docs > 0 && (
-                        <span className="inline-flex items-center gap-0.5">
-                          <Paperclip className="h-2.5 w-2.5" />
-                          {docs}
-                        </span>
-                      )}
-                      {reus > 0 && (
-                        <span className="inline-flex items-center gap-0.5">
-                          <Video className="h-2.5 w-2.5" />
-                          {reus}
-                        </span>
-                      )}
-                      <span className="flex-1" />
-                      {c.owner_id && duenos.get(c.owner_id) && <Persona p={duenos.get(c.owner_id)} pequena />}
-                    </span>
+                    {c.next_action && <span className="line-clamp-3 text-[12.5px] leading-[1.4] text-[var(--ls-t2)]">{c.next_action}</span>}
+                    {c.next_action_date && (
+                      <span className="text-[12px] text-[var(--ls-t3)]" style={{ color: estado === 'vencida' ? 'var(--nt-rojo-punto)' : estado === 'hoy' ? 'var(--nt-naranja-punto)' : undefined }}>
+                        {fechaLarga(c.next_action_date)}
+                      </span>
+                    )}
+                    {(lleva || docs > 0 || reus > 0) && (
+                      <span className="flex items-center gap-2 text-[12px] text-[var(--ls-t3)]">
+                        {lleva && <PersonaNotion p={lleva} />}
+                        <span className="flex-1" />
+                        {docs > 0 && (
+                          <span className="inline-flex items-center gap-0.5" title="Documentos">
+                            <Paperclip className="h-3 w-3" />
+                            {docs}
+                          </span>
+                        )}
+                        {reus > 0 && (
+                          <span className="inline-flex items-center gap-0.5" title="Reuniones">
+                            <Video className="h-3 w-3" />
+                            {reus}
+                          </span>
+                        )}
+                      </span>
+                    )}
                   </button>
                 )
               })}
-              {lista.length === 0 && <p className="px-1 py-3 text-center text-[11px] text-[var(--ls-t4)]">Vacío</p>}
+              {lista.length === 0 && <p className="px-1 py-3 text-center text-[12px] text-[var(--ls-t4)]">Sin clientes</p>}
             </div>
           </div>
         )

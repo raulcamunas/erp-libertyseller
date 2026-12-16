@@ -6193,3 +6193,67 @@ html[data-ventas-demo] [data-imagen-producto] > * {
   30% { transform: rotate(-21deg); }
   65% { transform: rotate(-6deg); }
 }
+
+/* =====================================================================
+   COLORES DE NOTION (components/crm/hub/notion.tsx)
+   =====================================================================
+   Los de las etiquetas de Notion, para que el CRM se lea igual que la base
+   LEADS que llevaba el equipo: fondo apagado, texto casi blanco y un punto
+   vivo. En claro, los pasteles de Notion con tinta oscura. */
+:root {
+  --nt-texto: rgba(255, 255, 255, 0.84);
+  --nt-gris: #4b4b4b;      --nt-gris-punto: #9b9a97;
+  --nt-marron: #603b2c;    --nt-marron-punto: #d49a7a;
+  --nt-naranja: #854c1d;   --nt-naranja-punto: #f2a35e;
+  --nt-amarillo: #89632a;  --nt-amarillo-punto: #f0c45c;
+  --nt-verde: #2b593f;     --nt-verde-punto: #5fd08f;
+  --nt-azul: #28456c;      --nt-azul-punto: #5ea8f2;
+  --nt-morado: #492f64;    --nt-morado-punto: #b58ff0;
+  --nt-rosa: #69314c;      --nt-rosa-punto: #ef7fb4;
+  --nt-rojo: #6e3630;      --nt-rojo-punto: #f07a70;
+}
+html.light {
+  --nt-texto: #32302c;
+  --nt-gris: #e3e2e0;      --nt-gris-punto: #91918e;
+  --nt-marron: #eee0da;    --nt-marron-punto: #a27763;
+  --nt-naranja: #fadec9;   --nt-naranja-punto: #d9730d;
+  --nt-amarillo: #fdecc8;  --nt-amarillo-punto: #cb912f;
+  --nt-verde: #dbeddb;     --nt-verde-punto: #448361;
+  --nt-azul: #d3e5ef;      --nt-azul-punto: #337ea9;
+  --nt-morado: #e8deee;    --nt-morado-punto: #9065b0;
+  --nt-rosa: #f5e0e9;      --nt-rosa-punto: #c14c8a;
+  --nt-rojo: #ffe2dd;      --nt-rojo-punto: #d44c47;
+}
+
+/* =====================================================================
+   CRM DE CLIENTES (components/crm/hub)
+   =====================================================================
+   Las filas de la tabla y las tarjetas del tablero entran escalonadas al
+   cambiar de grupo, de fase o de vista: se ve que la lista es otra. Solo
+   opacidad en las filas (una fila de tabla con transform se lleva mal con la
+   columna fija) y un poco de subida en las tarjetas. `backwards` y no `both`:
+   al acabar no deja nada puesto, así el hover de la tarjeta sigue moviéndola. */
+
+@keyframes crm-fila {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.crm-fila {
+  animation: crm-fila 0.32s ease-out backwards;
+  animation-delay: var(--crm-retraso, 0ms);
+}
+
+@keyframes crm-tarjeta {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.crm-tarjeta {
+  animation: crm-tarjeta 0.34s cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+  animation-delay: var(--crm-retraso, 0ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crm-fila, .crm-tarjeta {
+    animation: none !important;
+  }
+}

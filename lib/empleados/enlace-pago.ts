@@ -149,3 +149,14 @@ export async function estadoDelEquipo(): Promise<EstadoDePago[]> {
     }
   })
 }
+
+/**
+ * LOS DATOS ENTEROS de cada persona (cuenta, routing, IBAN, dirección…), para revisarlos en «Datos de pago». Solo se piden al pulsar
+ * «Ver todos los datos» (la ruta es solo de administradores): la lista normal sigue llevando nada más que las 4 últimas cifras.
+ */
+export async function datosCompletosDelEquipo(): Promise<{ employeeId: string; datos: DatosDePago; enviado: string }[]> {
+  const s = createServiceClient()
+  const r = await s.from('employee_payment_details').select('employee_id, datos, enviado_at')
+  if (r.error) throw isMissingSchema(r.error) ? new FaltaMigracion() : r.error
+  return ((r.data ?? []) as { employee_id: string; datos: DatosDePago; enviado_at: string }[]).map((d) => ({ employeeId: d.employee_id, datos: d.datos, enviado: d.enviado_at }))
+}

@@ -55,6 +55,16 @@ export interface PersonaDelEquipo {
   actualizado_en: string | null
 }
 
+/** El plan de otra persona del equipo para el día elegido: lo que ve un administrador debajo del suyo */
+export interface PlanDelCompanero {
+  id: string
+  nombre: string
+  plan: PuntoDelPlan[]
+  actualizado_en: string | null
+  /** No ha abierto «Mi día» ese día todavía: se enseña lo que le quedó pendiente de su último día (lo que le saldrá al abrirlo) */
+  sinAbrir: boolean
+}
+
 export interface DatosDeMiDia {
   disponible: boolean
   hoy: string
@@ -63,6 +73,8 @@ export interface DatosDeMiDia {
   comentarios: ComentarioReciente[]
   nuevas: TareaNueva[]
   equipo: PersonaDelEquipo[] | null
+  /** Solo administradores, mirando su propio día: el plan de cada uno del equipo ese día */
+  planesDelEquipo: PlanDelCompanero[] | null
 }
 
 const faltaLaTabla = (e: { message?: string; code?: string } | null | undefined): boolean => Boolean(e && (e.code === '42P01' || /tc_briefings|tc_notas_personales/.test(e.message ?? '')))
@@ -152,6 +164,27 @@ async function equipoDeHoy(hoy: string): Promise<PersonaDelEquipo[]> {
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
 }
 
+/** El plan de cada uno del equipo (menos uno mismo) un día. Si aún no lo ha abierto, lo pendiente de su último día, SIN crearle nada */
+async function planesDelEquipo(dia: string, hoy: string, yo: string): Promise<PlanDelCompanero[]> {
+  const personas = (await personasConAcceso()).filter((p) => p.id !== yo)
+  if (personas.length === 0) return []
+  const service = createServiceClient()
+  const { data, error } = await service.from('tc_briefings').select('usuario_id, plan, actualizado_en').eq('dia', dia).in('usuario_id', personas.map((p) => p.id))
+  if (error) throw error
+  const porPersona = new Map(((data ?? []) as Array<{ usuario_id: string; plan: unknown; actualizado_en: string }>).map((b) => [b.usuario_id, b]))
+  const faltan = personas.filter((p) => !porPersona.has(p.id)).map((p) => p.id)
+  const ultimo = new Map<string, unknown>()
+  if (dia >= hoy && faltan.length > 0) {
+    const { data: previos } = await service.from('tc_briefings').select('usuario_id, dia, plan').in('usuario_id', faltan).lt('dia', dia).gte('dia', sumarDiasA(dia, -10)).order('dia', { ascending: false })
+    for (const r of (previos ?? []) as Array<{ usuario_id: string; plan: unknown }>) if (!ultimo.has(r.usuario_id)) ultimo.set(r.usuario_id, r.plan)
+  }
+  return personas.map((p) => {
+    const b = porPersona.get(p.id)
+    if (b) return { id: p.id, nombre: p.nombre, plan: limpiarPlan(b.plan) ?? [], actualizado_en: b.actualizado_en, sinAbrir: false }
+    return { id: p.id, nombre: p.nombre, plan: arrastrarPendientes(limpiarPlan(ultimo.get(p.id)) ?? []), actualizado_en: null, sinAbrir: true }
+  })
+}
+
 export async function leerMiDia(quien: Quien, dia: string | null, usuario: string | null): Promise<DatosDeMiDia> {
   const hoy = hoyEnEspana()
   const diaFinal = dia && esDiaValido(dia) ? dia : hoy
@@ -159,14 +192,15 @@ export async function leerMiDia(quien: Quien, dia: string | null, usuario: strin
   if (de !== quien.userId && !quien.esAdmin) throw new ErrorDeTareas('Solo un administrador puede ver el briefing de otra persona.', 403)
 
   const service = createServiceClient()
-  const [lectura, notas, comentarios, nuevas, equipo] = await Promise.all([
+  const [lectura, notas, comentarios, nuevas, equipo, planes] = await Promise.all([
     leerBriefing(de, diaFinal, de === quien.userId, hoy),
     service.from('tc_notas_personales').select('texto').eq('usuario_id', quien.userId).maybeSingle(),
     comentariosRecientes(quien.userId, quien.clientes).catch(() => []),
     tareasNuevas(quien.userId, quien.clientes).catch(() => []),
     quien.esAdmin ? equipoDeHoy(hoy).catch(() => null) : Promise.resolve(null),
+    quien.esAdmin && de === quien.userId ? planesDelEquipo(diaFinal, hoy, quien.userId).catch(() => null) : Promise.resolve(null),
   ])
-  return { disponible: lectura.disponible, hoy, briefing: lectura.briefing, notas: (notas.data as { texto?: string } | null)?.texto ?? '', comentarios, nuevas, equipo }
+  return { disponible: lectura.disponible, hoy, briefing: lectura.briefing, notas: (notas.data as { texto?: string } | null)?.texto ?? '', comentarios, nuevas, equipo, planesDelEquipo: planes }
 }
 
 export async function guardarBriefing(quien: Quien, dia: unknown, cambios: Record<string, unknown>): Promise<BriefingDelDia> {

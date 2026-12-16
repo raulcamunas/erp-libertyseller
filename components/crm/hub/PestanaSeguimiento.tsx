@@ -21,6 +21,7 @@ import {
   Send,
   Upload,
   UserRound,
+  Users,
   Video,
   EyeOff,
 } from 'lucide-react'
@@ -31,7 +32,8 @@ import { colorForAgent } from '@/lib/types/appointments'
 import { CRM_INTERACTION_LABELS, crmContact, type CrmDocument, type CrmDocumentKind, type CrmInteraction, type CrmInteractionKind } from '@/lib/types/crm'
 import { iniciales } from '@/lib/crm/lista'
 import { ESTADO_DE_NOTA } from './etiquetas'
-import { FechaEditable, PastillaDeEstado, Persona } from './TablaCrm'
+import { FechaEditable, OpcionesDePersona, PastillaDeEstado, Persona } from './TablaCrm'
+import { comercialQueLoTrajo, PersonaNotion } from './notion'
 import type { ContextoFicha } from './tipos'
 
 /**
@@ -196,25 +198,28 @@ export function PestanaSeguimiento({ ctx }: { ctx: ContextoFicha }) {
         <Propiedad icono={<CircleDot />} nombre="Estado">
           <PastillaDeEstado stage={client.stage} editable={puedeEditar} onCambiar={(s) => void ctx.cambiarFase(s)} />
         </Propiedad>
-        <Propiedad icono={<UserRound />} nombre="Responsable">
-          <span className="relative inline-flex h-[26px] items-center rounded-[5px] px-1.5 text-[12.5px] text-[var(--ls-t1)] hover:bg-[var(--ls-sup2)]">
+        {/* Persona: quién lo lleva, como en Notion (Raúl, Mario o el comercial al que se le delega) */}
+        <Propiedad icono={<Users />} nombre="Persona">
+          <span className="relative inline-flex h-[26px] items-center gap-1.5 rounded-[5px] px-1.5 text-[12.5px] text-[var(--ls-t1)] hover:bg-[var(--ls-sup2)]">
             <Persona p={dueno} />
+            {dueno && dueno.role !== 'admin' && <span className="rounded-[3px] px-1 text-[10.5px] text-[var(--ls-t3)] shadow-[inset_0_0_0_1px_var(--ls-linea2)]">delegado</span>}
             {ctx.puedeImportes && (
-              <select aria-label="Responsable" value={client.owner_id ?? ''} onChange={(e) => void ctx.patch({ owner_id: e.target.value || null })} className="absolute inset-0 cursor-pointer opacity-0">
+              <select aria-label="Persona" value={client.owner_id ?? ''} onChange={(e) => void ctx.patch({ owner_id: e.target.value || null })} className="absolute inset-0 cursor-pointer opacity-0">
                 <option value="">Sin asignar</option>
-                {ctx.team.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.full_name || p.email}
-                  </option>
-                ))}
+                <OpcionesDePersona personas={ctx.team} />
               </select>
             )}
           </span>
         </Propiedad>
-        <Propiedad icono={<MessageSquareText />} nombre="Próximo paso">
+        <Propiedad icono={<UserRound />} nombre="Comercial que lo trajo">
+          <span className="inline-flex h-[26px] items-center px-1.5 text-[12.5px]">
+            <PersonaNotion p={comercialQueLoTrajo(client)} vacio={client.appointment_id ? 'Sin comercial' : 'Dado de alta a mano'} />
+          </span>
+        </Propiedad>
+        <Propiedad icono={<MessageSquareText />} nombre="Comentario">
           <TextoDeFicha valor={client.next_action} editable={puedeEditar} placeholder="Llamar el jueves para cerrar…" onGuardar={(v) => ctx.commitText('next_action', v)} />
         </Propiedad>
-        <Propiedad icono={<CalendarDays />} nombre="Fecha">
+        <Propiedad icono={<CalendarDays />} nombre="Fecha llamar">
           <span className="w-[160px] text-[12.5px]">
             <FechaEditable dia={client.next_action_date} editable={puedeEditar} abierto={client.stage !== 'ganado' && client.stage !== 'perdido'} ahora={ctx.ahora} onGuardar={(d) => void ctx.patch({ next_action_date: d })} />
           </span>
