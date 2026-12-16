@@ -194,6 +194,20 @@ function Cifra({ color, valor, texto, vivo = false }: { color: string; valor: nu
   )
 }
 
+/** Los camiones que caerían casi en el mismo sitio (p. ej. varios con retraso, todos en «hoy») se juntan en uno con el número encima */
+const PESO_TONO: Record<Tono, number> = { verde: 0, azul: 1, ambar: 2, rojo: 3 }
+function camionesDe(llegadas: Fila['llegadas']) {
+  const grupos: Array<{ clave: string; pos: number; tono: Tono; envios: Fila['llegadas'] }> = []
+  for (const e of [...llegadas].sort((a, b) => a.pos - b.pos)) {
+    const g = grupos[grupos.length - 1]
+    if (g && e.pos - g.pos < 2.2) {
+      g.envios.push(e)
+      if (PESO_TONO[e.tono] > PESO_TONO[g.tono]) g.tono = e.tono
+    } else grupos.push({ clave: e.remesaId, pos: e.pos, tono: e.tono, envios: [e] })
+  }
+  return grupos
+}
+
 const enlaceHoy = (clienteId: string) => `${RUTA}?vista=cliente&cliente=${encodeURIComponent(clienteId)}&seccion=hoy`
 
 function FilaTiempo({ f, i }: { f: Fila; i: number }) {
@@ -233,16 +247,21 @@ function FilaTiempo({ f, i }: { f: Fila; i: number }) {
             transition={{ duration: 0.7, delay: 0.15 + retraso, ease: SUAVE }}
           />
         )}
-        {f.llegadas.map((e) => {
-          const c = COLOR_ESTADO[e.tono]
+        {camionesDe(f.llegadas).map((g) => {
+          const c = COLOR_ESTADO[g.tono]
           return (
             <span
-              key={e.remesaId}
+              key={g.clave}
               className="pointer-events-auto absolute top-1/2 grid h-[26px] w-[26px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full"
-              style={{ left: `${e.pos}%`, background: 'var(--ls-sup)', boxShadow: `inset 0 0 0 1.5px ${mezcla(c, 60)}, 0 0 0 3px ${mezcla(c, 12)}` }}
-              title={`${nombreDeEnvio(e.envio, e.fechaEnvio ?? null).titulo} · ${e.texto} · ${entero(e.recibidas)} de ${entero(e.unidades)} recibidas`}
+              style={{ left: `${g.pos}%`, background: 'var(--ls-sup)', boxShadow: `inset 0 0 0 1.5px ${mezcla(c, 60)}, 0 0 0 3px ${mezcla(c, 12)}` }}
+              title={g.envios.map((e) => `${nombreDeEnvio(e.envio, e.fechaEnvio ?? null).titulo} · ${e.texto} · ${entero(e.recibidas)} de ${entero(e.unidades)} recibidas`).join('\n')}
             >
               <Truck className="h-[13px] w-[13px]" style={{ color: c }} aria-hidden />
+              {g.envios.length > 1 && (
+                <span className="absolute -right-1.5 -top-1.5 grid h-[15px] min-w-[15px] place-items-center rounded-full px-[3px] text-[9.5px] font-bold tabular-nums text-white" style={{ background: c }}>
+                  {g.envios.length}
+                </span>
+              )}
             </span>
           )
         })}

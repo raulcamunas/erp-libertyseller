@@ -276,19 +276,21 @@ function Enlace({ children, onClick }: { children: ReactNode; onClick: () => voi
   )
 }
 
-/** Mide el ancho de un elemento (para las gráficas en píxeles) */
-function useAncho<T extends HTMLElement>(): [React.RefObject<T>, number] {
-  const ref = useRef<T>(null)
+/**
+ * Mide el ancho de un elemento (para las gráficas en píxeles). Con ref de función: el elemento puede aparecer DESPUÉS del primer render
+ * (la gráfica de ventas espera a los datos); con un useRef + useEffect([]) se quedaba sin medir y la gráfica salía vacía (16 dic 2026).
+ */
+function useAncho<T extends HTMLElement>(): [(el: T | null) => void, number] {
+  const [el, setEl] = useState<T | null>(null)
   const [ancho, setAncho] = useState(0)
   useEffect(() => {
-    const el = ref.current
     if (!el) return
     setAncho(el.clientWidth)
     const ro = new ResizeObserver(([e]) => setAncho(Math.round(e.contentRect.width)))
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
-  return [ref, ancho]
+  }, [el])
+  return [setEl, ancho]
 }
 
 let siguienteId = 0
@@ -549,6 +551,15 @@ function Viaje({ salir, aLaVenta, plazo, hoy, onFicha }: { salir: string; aLaVen
   const pos = (d: number) => 3 + ((d - desde) / (hasta - desde)) * 94
   const iSalir = hitos.findIndex((h) => h.clave === 'salir')
   const iLlegar = hitos.findIndex((h) => h.clave === 'llegar')
+  const conHoy = hitos.every((h) => h.dias !== 0)
+  // Los hitos casi en el mismo sitio (p. ej. recepción de 0 días: llega y se vende el mismo día) se pintan como uno: «Llega a Amazon y a la venta»
+  const grupos: Array<{ hitos: typeof hitos; p: number }> = []
+  for (const h of hitos) {
+    const p = pos(h.dias)
+    const g = grupos[grupos.length - 1]
+    if (g && p - g.p < 11) g.hitos.push(h)
+    else grupos.push({ hitos: [h], p })
+  }
 
   return (
     <button type="button" onClick={onFicha} className="group mt-7 block w-full text-left" title="Los tiempos de envío se cambian en la Ficha del cliente">
@@ -589,6 +600,9 @@ function Viaje({ salir, aLaVenta, plazo, hoy, onFicha }: { salir: string; aLaVen
           <div className="absolute inset-x-0 top-[50px] h-[6px] rounded-full bg-[var(--ls-linea)]" />
           {hitos.slice(0, -1).map((h, i) => {
             const sig = hitos[i + 1]
+            // Si la marca de «hoy» cae en medio del tramo, su nombre se aparta para no pisarla
+            const centro = (pos(h.dias) + pos(sig.dias)) / 2
+            const apartar = conHoy && Math.abs(pos(0) - centro) < 8 ? (pos(0) < centro ? '75%' : '25%') : '50%'
             return (
               <motion.div
                 key={h.clave}
@@ -604,8 +618,8 @@ function Viaje({ salir, aLaVenta, plazo, hoy, onFicha }: { salir: string; aLaVen
                 animate={{ scaleX: 1 }}
                 transition={{ duration: 0.7, delay: 0.35 + i * 0.25, ease: SUAVE }}
               >
-                {TRAMO_HITO[h.clave] && (
-                  <span className="absolute left-1/2 top-[12px] -translate-x-1/2 whitespace-nowrap text-[10.5px] text-[var(--ls-t4)]">
+                {TRAMO_HITO[h.clave] && pos(sig.dias) - pos(h.dias) >= 12 && (
+                  <span className="absolute top-[12px] -translate-x-1/2 whitespace-nowrap text-[10.5px] text-[var(--ls-t4)]" style={{ left: apartar }}>
                     {TRAMO_HITO[h.clave]} · {diasEntre(h.fecha, sig.fecha)} d
                   </span>
                 )}
@@ -625,27 +639,31 @@ function Viaje({ salir, aLaVenta, plazo, hoy, onFicha }: { salir: string; aLaVen
               </motion.div>
             </div>
           )}
-          {hitos.map((h, i) => {
+          {grupos.map((g, i) => {
+            const h = g.hitos[0]
+            const fin = g.hitos[g.hitos.length - 1]
+            const texto = g.hitos.map((x, k) => (k === 0 ? x.texto : x.texto.charAt(0).toLowerCase() + x.texto.slice(1))).join(' y ')
             const pasado = h.dias < 0
-            const tarde = pasado && (h.clave === 'avisar' || h.clave === 'salir')
-            const c = tarde ? COLOR_ESTADO.rojo : COLOR_HITO[h.clave]
+            const tarde = pasado && g.hitos.some((x) => x.clave === 'avisar' || x.clave === 'salir')
+            const c = tarde ? COLOR_ESTADO.rojo : COLOR_HITO[fin.clave]
             // El primero se alinea a la izquierda de su punto y el último a la derecha (por `right`), para que no se corten
             const primero = i === 0
-            const ultimo = i === hitos.length - 1
+            const ultimo = i === grupos.length - 1
             // El centrado va en `x` de framer (una clase translate-* la pisaría el transform de la animación)
             const alinear = primero ? 'items-start' : ultimo ? 'items-end' : 'items-center'
             return (
               <motion.div
                 key={h.clave}
                 className={cx('absolute top-0 flex flex-col', alinear)}
-                style={ultimo ? { right: `${100 - pos(h.dias)}%`, x: 9 } : { left: `${pos(h.dias)}%`, x: primero ? -9 : '-50%' }}
+                style={ultimo ? { right: `${100 - g.p}%`, x: 9 } : { left: `${g.p}%`, x: primero ? -9 : '-50%' }}
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.4, delay: 0.3 + i * 0.25 }}
               >
-                <span className="whitespace-nowrap text-[12px] font-semibold text-[var(--ls-t1)]">{h.texto}</span>
+                <span className="whitespace-nowrap text-[12px] font-semibold text-[var(--ls-t1)]">{texto}</span>
                 <span className="whitespace-nowrap text-[11px] tabular-nums" style={{ color: tarde ? COLOR_ESTADO.rojo : 'var(--ls-t3)' }}>
-                  {fechaCorta(h.fecha)} · {h.dias === 0 ? 'hoy' : h.dias > 0 ? `en ${h.dias} d` : `hace ${-h.dias} d`}
+                  {fechaCorta(h.fecha)}
+                  {fin.fecha !== h.fecha && ` → ${fechaCorta(fin.fecha)}`} · {h.dias === 0 ? 'hoy' : h.dias > 0 ? `en ${h.dias} d` : `hace ${-h.dias} d`}
                 </span>
                 <span
                   className="mt-[7px] grid h-[18px] w-[18px] place-items-center rounded-full border-[3px]"
@@ -657,7 +675,7 @@ function Viaje({ salir, aLaVenta, plazo, hoy, onFicha }: { salir: string; aLaVen
             )
           })}
           {/* Hoy (si no coincide con un hito) */}
-          {hitos.every((h) => h.dias !== 0) && (
+          {conHoy && (
             <motion.div
               className="absolute top-[70px] flex flex-col items-center"
               style={{ left: `${pos(0)}%`, x: '-50%' }}
@@ -1235,7 +1253,9 @@ function FilaDePista({ f, i, L, hoy }: { f: FilaPista; i: number; L: number; hoy
             <p className="text-[15px] font-semibold" style={{ color: COLOR_ESTADO.rojo }}>
               Agotado
             </p>
-            <p className="text-[11px] text-[var(--ls-t4)]">{l.agotadoHasta ? `vuelve el ${fechaCorta(l.agotadoHasta)}` : 'y nada de camino'}</p>
+            <p className="text-[11px] text-[var(--ls-t4)]">
+              {!l.agotadoHasta ? 'y nada de camino' : vuelve && vuelve > 0 ? `vuelve el ${fechaCorta(l.agotadoHasta)}` : 'lo de camino va tarde'}
+            </p>
           </>
         ) : sinVentas ? (
           <>
@@ -1553,7 +1573,8 @@ function Almacen({ inv, cargando, moneda, onVer }: { inv: ReturnType<typeof useI
           </div>
           <div className="flex h-[200px] min-w-0 items-end gap-2 sm:gap-3">
             {tramos.map((t, i) => {
-              const alto = t.unidades > 0 ? Math.max(4, (t.unidades / max) * 100) : 2
+              // Raíz cuadrada: cuando casi todo está en el primer tramo, los demás no se quedan en una raya
+              const alto = t.unidades > 0 ? Math.max(5, Math.sqrt(t.unidades / max) * 100) : 2
               const color = colores[i] ?? COLORES_EDAD[6]
               return (
                 <div key={t.texto} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end" title={`${t.texto}: ${entero(t.unidades)} uds.`}>

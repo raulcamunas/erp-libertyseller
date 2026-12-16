@@ -261,6 +261,11 @@ export function llegadaDeEnvio(
   plazo: { transporte: number; recepcion: number },
 ): LlegadaDeEnvio {
   if (e.unidades > 0 && e.recibidas >= e.unidades) return { texto: 'Recibido entero', tono: 'verde', retraso: 0 }
+  // Casi entero (≥ 97 %): lo que queda suele ser un descuadre o algo que reclamar, no un envío que llega tarde
+  if (e.unidades > 0 && e.recibidas >= e.unidades * 0.97) {
+    const faltan = e.unidades - e.recibidas
+    return { texto: `Recibido · faltan ${faltan} ud${faltan === 1 ? '' : 's'}.`, tono: 'ambar', retraso: 0 }
+  }
   const salio = e.fechaEnvio ? entre(e.fechaEnvio.slice(0, 10), hoy) : null
   const normal = Math.max(1, plazo.transporte + plazo.recepcion)
   const d = e.llegadaPrevista ? entre(hoy, e.llegadaPrevista.slice(0, 10)) : null
