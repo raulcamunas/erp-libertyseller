@@ -271,7 +271,7 @@ const FilaDeLaTabla = memo(function FilaDeLaTabla({ c, activa, alcance, personas
   const lleva = personas.find((p) => p.id === c.owner_id) ?? c.owner ?? null
   const trajo = comercialQueLoTrajo(c)
   const abierto = c.stage !== 'ganado' && c.stage !== 'perdido'
-  const celda = `h-[37px] px-2 align-middle whitespace-nowrap border-b border-r ${LINEA} text-[13.5px] text-[var(--ls-t1)]`
+  const celda = `h-[37px] px-2 align-middle whitespace-nowrap border-b border-r ${LINEA} text-[13.5px] font-[450] text-[var(--ls-t1)]`
   // Delegado: lo lleva un comercial y no dirección (en Notion era el estado «Alejandro» o «Daniela»)
   const delegado = !!lleva && lleva.role !== 'admin'
 
@@ -306,9 +306,9 @@ const FilaDeLaTabla = memo(function FilaDeLaTabla({ c, activa, alcance, personas
             ) : (
               <IconoDePagina />
             )}
-            <span className="min-w-0 truncate font-medium" title={persona ? `${titulo} - ${persona}` : titulo}>
+            <span className="min-w-0 truncate font-[560]" title={persona ? `${titulo} - ${persona}` : titulo}>
               {titulo}
-              {persona && <span className="font-normal text-[var(--ls-t3)]"> - {persona}</span>}
+              {persona && <span className="font-[450] text-[var(--ls-t3)]"> - {persona}</span>}
             </span>
             {comentarios > 0 && (
               <span className="inline-flex shrink-0 items-center gap-[3px] text-[12px] text-[var(--ls-t3)]" title={`${comentarios} ${comentarios === 1 ? 'comentario' : 'comentarios'}`}>
@@ -624,7 +624,7 @@ export function TablaCrm({ filas, alcance, personas, orden, onOrden, ficheros, r
               return (
                 <th
                   key={col.id}
-                  className={`sticky top-0 whitespace-nowrap border-b ${i < COLUMNAS_VISIBLES.length - 1 ? 'border-r' : ''} ${LINEA} bg-[var(--crm-fija,var(--ls-fondo))] px-2 text-left text-[13px] font-normal text-[var(--ls-t3)] ${i === 0 ? 'left-0 z-30' : 'z-20'}`}
+                  className={`sticky top-0 whitespace-nowrap border-b ${i < COLUMNAS_VISIBLES.length - 1 ? 'border-r' : ''} ${LINEA} bg-[var(--crm-fija,var(--ls-fondo))] px-2 text-left text-[13px] font-[450] text-[var(--ls-t3)] ${i === 0 ? 'left-0 z-30' : 'z-20'}`}
                   style={{ height: ALTO_DE_CABECERA }}
                   aria-sort={activa ? (orden?.sentido === 'asc' ? 'ascending' : 'descending') : undefined}
                 >
