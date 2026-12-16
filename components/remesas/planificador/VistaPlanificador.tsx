@@ -245,7 +245,7 @@ export function VistaPlanificador({
             <TarjetaBloque i={1} titulo="En Amazon" icono={PackageCheck} color="var(--ls-mod-remesas)" b={resumen.enAmazon} moneda={moneda} pista="Vendible y reservado ahora mismo" />
             <TarjetaBloque i={2} titulo="De camino" icono={Truck} color={COLOR_ESTADO.azul} b={resumen.deCamino} moneda={moneda} pista="Enviado, aún sin poder venderse" />
             <TarjetaBloque i={3} titulo="En preparación" icono={Hourglass} color={COLOR_ESTADO.violeta} b={resumen.enPreparacion} moneda={moneda} pista="En propuestas que aún no han salido" />
-            <TarjetaBloque i={4} titulo="Lo que propone el plan" icono={ClipboardPlus} color={COLOR_ESTADO.naranja} b={resumen.propuesto} moneda={moneda} pista="Todo lo que recomienda mandar" />
+            <TarjetaBloque i={4} titulo="Lo que propone el plan" icono={ClipboardPlus} color={COLOR_ESTADO.naranja} b={resumen.propuesto} moneda={moneda} pista="Todo, también lo que puede esperar más de un mes" />
           </div>
         </div>
         {sinCosteTotal > 0 && (
@@ -580,6 +580,7 @@ function TarjetaActuar({
       <div className="flex items-center gap-2 px-4 py-[10px] text-[13px] font-semibold text-white" style={{ background: `linear-gradient(110deg, ${mezcla(rojo, 95)}, ${mezcla('var(--ls-mod-remesas)', 85)})` }}>
         <AlertTriangle className="h-4 w-4" aria-hidden />
         Hay que mandar
+        <span className="font-normal opacity-80">· este mes</span>
         <span className="ml-auto rounded-full bg-black/25 px-2 py-[2px] text-[11.5px] font-medium">
           {r.ya > 0 ? `${r.ya} urgente${r.ya === 1 ? '' : 's'}` : r.pronto > 0 ? `${r.pronto} pronto` : 'nada'}
         </span>

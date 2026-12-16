@@ -1,6 +1,6 @@
 import type { InventarioCliente, SkuInventario } from '@/lib/fba/inventario'
 import { ESQUEMA_RESPUESTA, INSTRUCCIONES, construirMensajes, eventosProximos, leerRespuesta, sinTotales, type ExtraCatalogo } from '@/lib/fba/ia-prompt'
-import { MAX_CANDIDATAS_IA, PARAMETROS_POR_DEFECTO, calcularBase, seleccionarCandidatas, type ParametrosReposicion } from '@/lib/fba/reposicion'
+import { MAX_CANDIDATAS_IA, PARAMETROS_POR_DEFECTO, calcularBase, seleccionarCandidatas, sinDudoso, type ParametrosReposicion } from '@/lib/fba/reposicion'
 
 let fallos = 0
 const ok = (n: string, bien: boolean, d = '') => {
@@ -312,6 +312,17 @@ console.log('\n=== el plan del ERP y los totales (16 dic 2026) ===')
   ok('y «suman 300 uds»', sinTotales('Subo los superventas. Entre todas suman 300 uds. Bajo lo lento.') === 'Subo los superventas. Bajo lo lento.')
   ok('deja las frases con números que no son totales', sinTotales('Vende 4,9 ud/día y se agota en 2 días.') === 'Vende 4,9 ud/día y se agota en 2 días.')
   ok('deja «total» sin números', sinTotales('Prioridad total a los agotados.') === 'Prioridad total a los agotados.')
+}
+
+console.log('\n=== un envío que no llega no cuenta en la cuenta base (WM40297, 16 dic 2026) ===')
+{
+  const k = { ...cuatro[0], vendibles: 0, entrante: 120, entranteErp: 120, entranteAmazon: 120, ritmoPlan: 1.64, cobertura: 0 }
+  const con = calcularBase(k, P).unidades
+  const sin = sinDudoso(k, 120)
+  ok('sin él: entrante, ERP y Amazon a cero', sin.entrante === 0 && sin.entranteErp === 0 && sin.entranteAmazon === 0)
+  const base = calcularBase(sin, P).unidades
+  ok('y la base pide las 120 que no van a llegar (más o menos)', base - con >= 100, `con ${con}, sin ${base}`)
+  ok('sin entranteAmazon no se inventa', !('entranteAmazon' in sinDudoso({ entrante: 5 }, 3)) && sinDudoso({ entrante: 5 }, 9).entrante === 0)
 }
 
 console.log(fallos === 0 ? '\nTODO BIEN\n' : `\n${fallos} FALLOS\n`)

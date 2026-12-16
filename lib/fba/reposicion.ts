@@ -276,6 +276,17 @@ export interface BaseSku {
 /** Más de lo que sale de la cuenta, hasta aquí: un tope para que nada se dispare */
 const MARGEN_DE_TOPE = 1.6
 
+/** Lo de camino de una referencia sin las unidades de los envíos que no llegan (en las tres formas en que lo lleva el inventario) */
+export function sinDudoso<T extends { entrante: number; entranteErp?: number; entranteAmazon?: number | null }>(k: T, dudoso: number): T {
+  const menos = (v: number) => Math.max(0, v - dudoso)
+  return {
+    ...k,
+    entrante: menos(k.entrante),
+    ...(typeof k.entranteErp === 'number' ? { entranteErp: menos(k.entranteErp) } : {}),
+    ...(typeof k.entranteAmazon === 'number' ? { entranteAmazon: menos(k.entranteAmazon) } : {}),
+  }
+}
+
 export function calcularBase(s: SkuInventario, p: ParametrosReposicion, comprometidoSku = 0, vivoSku = 0): BaseSku {
   const ritmo = s.ritmoPlan
   const comprometido = Number.isFinite(comprometidoSku) && comprometidoSku > 0 ? Math.round(comprometidoSku) : 0

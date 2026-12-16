@@ -20,6 +20,7 @@ import {
   notaDeComprometido,
   plazoDeEnvios,
   seleccionarCandidatas,
+  sinDudoso,
   type DescartadaGenerada,
   type LineaGenerada,
   type ParametrosReposicion,
@@ -120,11 +121,13 @@ export async function generarPropuestaIa(entrada: {
           skus: inventarioBruto.skus.map((k) => {
             // Lo de camino, sin los envíos DUDOSOS del plan (16 dic 2026, Creative Toys: 300 ud de un envío del 20 sep con 87 días
             // sin recibir nada contaban como «de camino» y la IA dejaba fuera tres agotados que el plan sí mandaba)
+            // OJO: la cuenta base (calcularBase) usa entranteErp y entranteAmazon, no `entrante`: se quitan de los tres (con solo `entrante`
+            // la base seguía a 0 en WM40297, con el plan mandando 55)
             const p = ritmoPlan.plan.get(k.sku)
-            const entrante = p && p.dudoso > 0 ? Math.max(0, k.entrante - p.dudoso) : k.entrante
+            const k2 = p && p.dudoso > 0 ? sinDudoso(k, p.dudoso) : k
             const r = ritmoPlan.ritmo.get(k.sku)
-            if (r == null || !(r > 0)) return entrante === k.entrante ? k : { ...k, entrante }
-            return { ...k, entrante, ritmoPlan: r, cobertura: Math.round((k.vendibles / r) * 10) / 10 }
+            if (r == null || !(r > 0)) return k2
+            return { ...k2, ritmoPlan: r, cobertura: Math.round((k.vendibles / r) * 10) / 10 }
           }),
         }
       : inventarioBruto
