@@ -47,7 +47,7 @@ import { CATEGORIAS, EQUIPO_INICIAL, objetoDe, TAPETES, type Categoria } from '@
 import type { EstadoDeMesa, Lugar, Unirse } from '@/lib/juegos/mesa-servidor'
 import { LOGROS, rangoDelNivel } from '@/lib/juegos/puntos'
 import { juegoDeLaClave } from '@/lib/juegos/claves'
-import { AspectoDeMesa, Avatar, Celebracion, MuestraDeObjeto, useAspecto, type Aspecto } from './aspecto'
+import { AspectoDeMesa, Avatar, Celebracion, MuestraDeObjeto, quienEsDe, useAspecto, type Aspecto } from './aspecto'
 import { BotonDeReacciones, haceCuanto, ReaccionesFlotantes } from './efectos'
 import { EscenarioDeEscritorio, PantallaDeJuego, useEsMovil, ZonaApaisada } from './pantalla'
 import { activarSonido, sonar, sonidoActivo } from './sonidos'
@@ -813,11 +813,7 @@ export function MarcoDeJuego<V>({
  * basta `soyYo`; en las de más, `sitio` dice de quién es.
  */
 export function EtiquetaJugador({ nombre, extra, leToca, soyYo, sitio, compacta }: { nombre: string; extra?: ReactNode; leToca: boolean; soyYo?: boolean; sitio?: number; compacta?: boolean }) {
-  const a = useAspecto()
-  const i = sitio ?? (soyYo ? a.yo : undefined)
-  const equipo = i !== undefined && a.sitios?.[i] ? a.sitios[i] : soyYo ? a.mio : a.suyo
-  const esLaMaquina = i !== undefined && a.maquinas ? Boolean(a.maquinas[i]) : !soyYo && Boolean(a.maquinas?.some((m, k) => m && k !== a.yo))
-  const nivel = esLaMaquina ? undefined : i !== undefined && a.nivelesSitios ? a.nivelesSitios[i] : soyYo ? a.niveles[0] : a.niveles[1]
+  const { equipo, esLaMaquina, nivel } = quienEsDe(useAspecto(), sitio, soyYo)
   return (
     <div className={`flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-white/80 ${compacta ? 'text-[11px]' : 'text-xs'}`}>
       <Avatar equipo={equipo} nombre={nombre} tam={compacta ? 22 : 26} nivel={nivel} />

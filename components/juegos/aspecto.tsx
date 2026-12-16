@@ -53,6 +53,18 @@ export const useAspecto = () => useContext(ContextoAspecto)
 export type DeQuien = 'mio' | 'suyo' | number
 export const equipoDe = (a: Aspecto, de: DeQuien): Equipo => (typeof de === 'number' ? (a.sitios?.[de] ?? (de === a.yo ? a.mio : a.suyo)) : a[de])
 
+/**
+ * Quién se sienta en un sitio: su equipo (avatar, marco, fichas…), si es la máquina y su nivel (la máquina no tiene). Sin `sitio`, en una mesa de dos:
+ * lo mío con `soyYo` y si no lo del otro. Lo usan la etiqueta de jugador de todas las mesas y las placas del póker.
+ */
+export function quienEsDe(a: Aspecto, sitio?: number, soyYo?: boolean): { equipo: Equipo; esLaMaquina: boolean; nivel: number | undefined } {
+  const i = sitio ?? (soyYo ? a.yo : undefined)
+  const equipo = i !== undefined && a.sitios?.[i] ? a.sitios[i] : soyYo ? a.mio : a.suyo
+  const esLaMaquina = i !== undefined && a.maquinas ? Boolean(a.maquinas[i]) : !soyYo && Boolean(a.maquinas?.some((m, k) => m && k !== a.yo))
+  const nivel = esLaMaquina ? undefined : i !== undefined && a.nivelesSitios ? a.nivelesSitios[i] : soyYo ? a.niveles[0] : a.niveles[1]
+  return { equipo, esLaMaquina, nivel }
+}
+
 /** El tapete: el elegido o, con «El de cada juego», el del juego */
 export function useTapete(delJuego: string): { fondo: string; mueve: boolean } {
   const { mio } = useAspecto()
@@ -301,6 +313,67 @@ export function MontonDeFichas({ n, tam = 16, max = 4 }: { n: number; tam?: numb
                 key={i}
                 className="absolute left-0 block rounded-[50%] border-2 border-dashed"
                 style={{ bottom: i * paso, width: tam, height: alto, background: f.cara, borderColor: f.canto, boxShadow: '0 1.5px 0 rgba(0,0,0,.4)' }}
+              />
+            ))}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * UN MONTÓN DE FICHAS DE CASINO (16 dic 2026, Raúl: «añade montoncitos de fichas, que se vea visualmente que mole»). Columnas de colores, como las
+ * deja el crupier: se empieza por el valor más gordo que da AL MENOS 4 fichas (con el más gordo de todos saldrían columnas de una ficha, que parecen
+ * sueltas) y lo que sobra baja a los valores pequeños, cada uno con su color. Una columna lleva como mucho `alturaMax`; si sobran, otra del mismo
+ * valor, hasta `columnas` (lo que no cabe no se pinta: es un dibujo, la cifra va al lado). Las fichas nuevas caen encima (solo transform y opacidad).
+ */
+export function columnasDeCasino(n: number, columnas = 5, alturaMax = 10): Array<{ v: number; h: number }> {
+  const cuanto = Math.max(0, Math.floor(n))
+  let d = 0
+  for (let i = 0; i < VALORES_DE_FICHA.length; i++) if (cuanto / VALORES_DE_FICHA[i].v >= 4) d = i
+  const cols: Array<{ v: number; h: number }> = []
+  let resto = cuanto
+  for (; d >= 0 && cols.length < columnas; d--) {
+    const v = VALORES_DE_FICHA[d].v
+    let k = Math.floor(resto / v)
+    resto -= k * v
+    while (k > 0 && cols.length < columnas) {
+      const h = Math.min(alturaMax, k)
+      cols.push({ v, h })
+      k -= h
+    }
+  }
+  return cols
+}
+export function MontonDeCasino({ n, tam = 26, columnas = 5, alturaMax = 10 }: { n: number; tam?: number; columnas?: number; alturaMax?: number }) {
+  const cols = columnasDeCasino(n, columnas, alturaMax)
+  if (!cols.length) return null
+  // De lado: la cara es una elipse y el grosor asoma por debajo (una sombra con la misma forma, del color del canto oscurecido)
+  const cara = Math.round(tam * 0.46)
+  const grosor = Math.max(3, Math.round(tam * 0.17))
+  return (
+    <div className="relative flex items-end" style={{ gap: Math.round(tam * 0.08), paddingBottom: grosor }} aria-hidden>
+      <span className="pointer-events-none absolute inset-x-[-14%] -bottom-[2px] block" style={{ height: tam * 0.55, background: 'radial-gradient(ellipse at 50% 60%, rgba(0,0,0,.55), transparent 70%)' }} />
+      {cols.map((c, ci) => {
+        const f = VALORES_DE_FICHA.find((x) => x.v === c.v) ?? VALORES_DE_FICHA[0]
+        return (
+          <div key={`${c.v}-${ci}`} className="relative" style={{ width: tam, height: cara + (c.h - 1) * grosor }}>
+            {Array.from({ length: c.h }, (_, i) => (
+              <motion.span
+                key={i}
+                initial={{ y: -tam, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 520, damping: 28, delay: Math.min(0.45, ci * 0.05 + i * 0.03) }}
+                className="absolute left-0 block rounded-[50%]"
+                style={{
+                  bottom: i * grosor,
+                  width: tam,
+                  height: cara,
+                  // La cara: el color, un anillo de rayas del canto y el centro
+                  background: `radial-gradient(ellipse at 50% 50%, ${f.cara} 0 38%, transparent 39%), repeating-conic-gradient(from 0deg, ${f.canto} 0 12deg, ${f.cara} 12deg 30deg), ${f.cara}`,
+                  boxShadow: `inset 0 0 0 ${Math.max(1, Math.round(tam * 0.06))}px ${f.cara}, 0 ${grosor}px 0 color-mix(in srgb, ${f.cara} 62%, #000), 0 ${grosor + 1}px 3px rgba(0,0,0,.5)`,
+                }}
               />
             ))}
           </div>

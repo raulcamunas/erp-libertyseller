@@ -3,17 +3,17 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Coins, LifeBuoy } from 'lucide-react'
+import { Coins, Crown, LifeBuoy } from 'lucide-react'
 import { toast } from 'sonner'
 import { COMPRA_MAX, COMPRA_MIN, ESTACA_POR_DEFECTO, ESTACAS, idCartaF, miles, MONTONES_PRACTICA, type CartaF, type VistaPoker } from '@/lib/juegos/poker'
 import type { Asiento } from '@/lib/juegos/comun'
 import { RESCATE, UMBRAL_DE_RESCATE } from '@/lib/juegos/catalogo'
 import { NumeroAnimado, useAncho } from './efectos'
 import { EtiquetaJugador, MarcoDeJuego } from './MarcoDeJuego'
-import { useApaisado } from './pantalla'
+import { useApaisado, useEscenario } from './pantalla'
 import { useManoViva } from './mano'
 import { NaipeFrances } from './NaipeFrances'
-import { FichaDePoker, MontonDeFichas, PilaDeFichasDe, useAspecto, type DeQuien, equipoDe } from './aspecto'
+import { Avatar, FichaDePoker, MontonDeCasino, MontonDeFichas, PilaDeFichasDe, quienEsDe, useAspecto, type DeQuien, equipoDe } from './aspecto'
 import { sonar } from './sonidos'
 import { useMesa } from './useMesa'
 
@@ -244,6 +244,8 @@ function Mesa({
 }) {
   const caja = useRef<HTMLDivElement>(null)
   const ancho = useAncho(caja)
+  const fuera = useRef<HTMLDivElement>(null)
+  const total = useAncho(fuera, 1200)
   const ap = useApaisado()
   useSonidosDePoker(p)
   const yo = p.yo
@@ -306,12 +308,33 @@ function Mesa({
   // En el móvil tumbado no hay columna al lado: lo justo de la banca va dentro del tapete
   if (ap.si) return <div className="h-full w-full">{contenido}</div>
 
+  // EN EL ORDENADOR, LA MESA EN EL CENTRO (16 dic 2026, Raúl: «más centrado»): el marcador a la izquierda y lo que pasa en la mano a la derecha.
+  // Antes los dos iban a la derecha y la mesa se quedaba corrida a la izquierda. Con menos sitio (un portátil), lo de la mano va debajo del marcador
+  // para no quitarle ancho a la mesa; y si no cabe ni eso, todo debajo. Se mide el ancho de verdad: dentro del escenario escalado, los `lg:` de
+  // Tailwind miran la ventana y no lo que se ve
+  const columnas = total >= 1150 ? 3 : total >= 860 ? 2 : 1
+  const marcador = <Marcador p={p} nombres={nombres} banca={banca} />
+  const registro = <Registro p={p} nombres={nombres} />
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_220px] lg:gap-4">
-      <div ref={caja} className="min-w-0">
+    <div
+      ref={fuera}
+      className="grid gap-3"
+      style={{ gridTemplateColumns: columnas === 3 ? '228px minmax(0,1fr) 228px' : columnas === 2 ? '220px minmax(0,1fr)' : 'minmax(0,1fr)', columnGap: columnas > 1 ? 20 : 12 }}
+    >
+      <div ref={caja} className="min-w-0" style={{ order: columnas === 1 ? 1 : 2 }}>
         {contenido}
       </div>
-      <Lateral p={p} nombres={nombres} banca={banca} />
+      {columnas === 2 ? (
+        <div className="flex flex-col gap-3" style={{ order: 1 }}>
+          {marcador}
+          {registro}
+        </div>
+      ) : (
+        <>
+          <div style={{ order: columnas === 1 ? 2 : 1 }}>{marcador}</div>
+          <div style={{ order: 3 }}>{registro}</div>
+        </>
+      )}
     </div>
   )
 }
@@ -590,12 +613,18 @@ function Tapete({
     if (op) setCuanto(op.subirMin)
   }, [op?.subirMin, op?.subirMax, p.mano, p.fase]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Las cartas a la medida de la pantalla
-  const comun = ap.si ? q(54) : Math.max(44, Math.min(74, Math.floor((ancho - 4 * 8) / 5)))
-  const mia = ap.si ? q(60) : Math.max(58, Math.min(88, Math.floor(ancho * 0.22)))
-  const suya = ap.si ? q(42) : Math.max(44, Math.min(64, Math.floor(ancho * 0.15)))
+  // LAS CARTAS A LA MEDIDA DE LA MESA. En el móvil tumbado, con el alto. En el ordenador (16 dic 2026, Raúl: «hazlo más grande»), con el alto Y el
+  // ancho del escenario: antes tenían un tope fijo (74/88 px) y la mitad de abajo del tapete se quedaba vacía en una pantalla grande
+  const esc = useEscenario()
+  const k = Math.max(0.7, Math.min(1.35, Math.min((esc?.alto ?? 640) / 800, ancho / 740)))
+  const comun = ap.si ? q(54) : Math.max(52, Math.min(Math.floor((ancho - 4 * 10) / 5), Math.round(112 * k)))
+  const mia = ap.si ? q(60) : Math.max(64, Math.round(128 * k))
+  const suya = ap.si ? q(42) : Math.max(50, Math.round(90 * k))
   // Las de los asientos a más de dos, pequeñas
-  const mini = ap.si ? q(p.n > 4 ? 24 : 28) : Math.max(28, Math.min(44, Math.floor(ancho / (p.n * 2.6))))
+  const mini = ap.si ? q(p.n > 4 ? 24 : 28) : Math.max(30, Math.min(Math.round(58 * k), Math.floor(ancho / (p.n * 2.5))))
+  const altoDeLaMesa = esc?.alto ? Math.max(520, esc.alto) : undefined
+  // Las fichas de todos en la mesa (delante, apostadas y en el bote): de ahí sale la barra de cada placa
+  const enLaMesa = p.fichas.reduce((t, x, j) => t + (p.sentado[j] ? x : 0), 0) + p.apuestas.reduce((t, x) => t + x, 0) + p.bote
 
   const r = p.resultado
   const ganadoras = useMemo(() => {
@@ -725,6 +754,8 @@ function Tapete({
                   ))
                 : null}
           </div>
+          {/* En el ordenador, su montón al lado (16 dic 2026) */}
+          {!ap.si && p.sentado[j] && p.fichas[j] > 0 && <MontonDeCasino n={p.fichas[j]} tam={Math.max(14, Math.round(mini * 0.36))} columnas={3} alturaMax={7} />}
         </div>
         <EtiquetaJugador compacta sitio={j} nombre={nombres[j] ?? ''} extra={se} leToca={toca} />
         <div className="flex min-h-[22px] items-center gap-1">
@@ -864,50 +895,86 @@ function Tapete({
     )
   }
 
+  const subir = (v: number) => void hacer(v >= (op?.subirMax ?? 0) ? { accion: 'todo' } : { accion: 'subir', hasta: v })
+  const gana = (j: Asiento) => Boolean(r && (r.ganador === j || cobran.includes(j)))
+  // Una fila de jugador: con sitio, la placa a un lado de las cartas y el montón al otro; en una mesa estrecha (un portátil de 1.024 px deja ~500 px
+  // en el centro), la placa y el montón juntos encima (el otro) o debajo (tú) de las cartas
+  const ancha = ancho >= 700
+  const fila = (placa: ReactNode, cartas: ReactNode, monton: ReactNode, arriba: boolean) =>
+    ancha ? (
+      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-5">
+        <div className="flex justify-end">{arriba ? placa : monton}</div>
+        <div className="flex items-center gap-3">{cartas}</div>
+        <div className="flex justify-start">{arriba ? monton : placa}</div>
+      </div>
+    ) : (
+      <div className="flex flex-col items-center gap-2.5">
+        {!arriba && <div className="flex items-center gap-3">{cartas}</div>}
+        <div className="flex items-center justify-center gap-4">
+          {placa}
+          {monton}
+        </div>
+        {arriba && <div className="flex items-center gap-3">{cartas}</div>}
+      </div>
+    )
+
   return (
-    <div className="flex min-h-[520px] flex-col justify-between gap-3 sm:min-h-[560px]">
-      {/* El otro (a más de dos, los demás) */}
+    <div className="flex flex-col justify-between gap-4" style={{ minHeight: altoDeLaMesa ?? 560 }}>
+      {/* El otro (a más de dos, los demás): su placa, sus cartas en el centro y su montón */}
       {aDos ? (
-        <div className="flex flex-col items-center gap-2">
-          <EtiquetaJugador nombre={suNombre} extra={`${miles(p.fichas[el])} fichas`} leToca={p.turno === el} />
-          <div className="flex items-center gap-3">
-            {p.boton === el && <BotonD />}
-            {susCartas}
-            <MontonDeFichas n={p.fichas[el]} tam={18} />
-          </div>
-          <Fichas n={p.apuestas[el]} de="suyo" />
+        <div className="flex flex-col items-center gap-3">
+          {fila(
+            <Placa nombre={suNombre} fichas={p.fichas[el]} enLaMesa={enLaMesa} leToca={p.turno === el && enJuego} gana={gana(el)} />,
+            <>
+              {p.boton === el && <BotonD />}
+              {susCartas}
+            </>,
+            <MontonDeCasino n={p.fichas[el]} tam={Math.round(30 * k)} columnas={4} />,
+            true,
+          )}
+          <Apuesta n={p.apuestas[el]} de="suyo" k={k} />
         </div>
       ) : (
         filaDeAsientos
       )}
 
       {/* La mesa: las comunes y el bote */}
-      <div className="flex flex-col items-center gap-2.5 sm:gap-3">
+      <div className="flex flex-col items-center gap-3">
         {comunes}
-        <div className="flex items-center gap-3 text-sm text-white/80">
-          <span>Bote</span>
-          {!r && <MontonDeFichas n={bote} tam={18} max={3} />}
-          <Fichas n={r ? r.bote : bote} grande hacia={r && r.ganador !== null ? (r.ganador === yo ? 'abajo' : 'arriba') : null} />
+        <div className="flex min-h-[64px] items-end justify-center gap-4">
+          {!r && <MontonDeCasino n={bote} tam={Math.round(30 * k)} columnas={5} />}
+          <div className="flex flex-col items-center gap-1">
+            <span className="text-[10.5px] font-semibold uppercase tracking-[0.24em] text-white/55">Bote</span>
+            <Apuesta n={r ? r.bote : bote} grande sinMonton k={k} hacia={r && r.ganador !== null ? (r.ganador === yo ? 'abajo' : 'arriba') : null} />
+          </div>
         </div>
         {estadoJSX}
         {jugadasJSX}
       </div>
 
-      {/* Tú */}
-      <div className={`flex flex-col items-center gap-2 ${p.misCartas.length || !enJuego ? '' : 'opacity-60'}`}>
-        <Fichas n={p.apuestas[yo]} />
-        <div className="flex items-center gap-3">
-          {p.boton === yo && <BotonD />}
-          {misCartas}
-          <MontonDeFichas n={p.fichas[yo]} tam={18} />
-        </div>
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <EtiquetaJugador nombre={`${nombres[yo]} (tú)`} extra={`${miles(p.fichas[yo])} fichas`} leToca={meToca} soyYo />
-          {p.miJugada && <span className="rounded-md bg-black/25 px-2 py-0.5 text-xs text-amber-100">Llevas: {p.miJugada}</span>}
-        </div>
+      {/* Tú: tu montón, tus cartas en el centro y tu placa */}
+      <div className={`flex flex-col items-center gap-3 ${p.misCartas.length || !enJuego ? '' : 'opacity-60'}`}>
+        <Apuesta n={p.apuestas[yo]} k={k} />
+        {fila(
+          <Placa
+            nombre={`${nombres[yo]} (tú)`}
+            fichas={p.fichas[yo]}
+            enLaMesa={enLaMesa}
+            leToca={meToca}
+            soyYo
+            gana={gana(yo)}
+            debajo={p.miJugada ? <span className="mt-2 inline-block rounded-md bg-amber-300/10 px-2 py-0.5 text-[11.5px] font-medium text-amber-100 ring-1 ring-amber-300/25">Llevas: {p.miJugada}</span> : null}
+          />,
+          <>
+            {p.boton === yo && <BotonD />}
+            {misCartas}
+          </>,
+          <MontonDeCasino n={p.fichas[yo]} tam={Math.round(30 * k)} columnas={4} />,
+          false,
+        )}
 
         {/* Lo que puedo hacer */}
-        <div className="mt-1 flex min-h-[44px] w-full flex-wrap items-center justify-center gap-2">
+        <div className="mt-1 flex min-h-[52px] w-full flex-wrap items-center justify-center gap-2">
           <AnimatePresence>
             {op && (
               <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="flex w-full flex-wrap items-center justify-center gap-2">
@@ -920,7 +987,7 @@ function Tapete({
                   {op.pasar ? 'Pasar' : `Igualar ${miles(op.igualar)}`}
                 </BotonDeJugada>
                 {op.puedeSubir && (
-                  <div className="flex w-full flex-wrap items-center justify-center gap-2 rounded-xl bg-black/25 px-2 py-1.5 sm:w-auto">
+                  <div className="flex w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-white/10 bg-black/35 px-2.5 py-2 shadow-[0_10px_26px_rgba(0,0,0,.35)] sm:w-auto">
                     {op.subirMax > op.subirMin && (
                       <>
                         <input
@@ -930,19 +997,20 @@ function Tapete({
                           step={1}
                           value={cuanto}
                           onChange={(ev) => setCuanto(Number(ev.target.value))}
-                          className="w-full min-w-[120px] flex-1 accent-[#F26212] sm:w-36 sm:flex-none"
+                          className="w-full min-w-[120px] flex-1 accent-[#F26212] sm:w-40 sm:flex-none"
                           aria-label="Cuánto subir"
                         />
+                        <CasillaDeCantidad valor={cuanto} min={op.subirMin} max={op.subirMax} onCambio={setCuanto} onApostar={subir} disabled={enviando} />
                         <div className="flex gap-1">
                           {atajos.map((a) => (
-                            <button key={a.t} type="button" onClick={() => setCuanto(a.v)} className="rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] text-white/80 hover:bg-white/20">
+                            <button key={a.t} type="button" onClick={() => setCuanto(a.v)} className="rounded-md bg-white/10 px-2 py-1 text-[11.5px] text-white/80 hover:bg-white/20">
                               {a.t}
                             </button>
                           ))}
                         </div>
                       </>
                     )}
-                    <BotonDeJugada disabled={enviando} tono="naranja" onClick={() => void hacer(cuanto >= op.subirMax ? { accion: 'todo' } : { accion: 'subir', hasta: cuanto })}>
+                    <BotonDeJugada disabled={enviando} tono="naranja" onClick={() => subir(cuanto)}>
                       {cuanto >= op.subirMax ? `Con todo (${miles(op.subirMax)})` : `${op.apuestaRival === 0 ? 'Apostar' : 'Subir a'} ${miles(cuanto)}`}
                     </BotonDeJugada>
                   </div>
@@ -956,56 +1024,295 @@ function Tapete({
   )
 }
 
-/** Al lado (debajo en el móvil): la banca, cómo vais, la gráfica y lo que ha pasado en la mano */
-function Lateral({ p, nombres, banca }: { p: VistaPoker; nombres: readonly string[]; banca: readonly number[] }) {
-  const yo = p.yo
+/**
+ * LA PLACA DE UN JUGADOR EN EL ORDENADOR (16 dic 2026, Raúl: «que el score de cuántas fichas tiene cada uno tenga otro diseño mucho más guapo»): su
+ * avatar, el nombre, las fichas que tiene delante en grande con su ficha y una barra con su parte de todas las fichas de la mesa (quién va ganando
+ * de un vistazo). Se enciende en ámbar cuando le toca y en dorado si se ha llevado la mano.
+ */
+function Placa({
+  nombre,
+  fichas,
+  enLaMesa,
+  leToca,
+  soyYo,
+  sitio,
+  gana,
+  debajo,
+}: {
+  nombre: string
+  fichas: number
+  enLaMesa: number
+  leToca: boolean
+  soyYo?: boolean
+  sitio?: number
+  gana?: boolean
+  debajo?: ReactNode
+}) {
+  const { equipo, esLaMaquina, nivel } = quienEsDe(useAspecto(), sitio, soyYo)
+  const parte = enLaMesa > 0 ? Math.max(0, Math.min(1, fichas / enLaMesa)) : 0
+  const color = soyYo ? '#F26212' : esLaMaquina ? '#34D399' : '#38BDF8'
   return (
-    <div className="grid grid-cols-2 gap-2 text-xs text-white/75 lg:flex lg:flex-col lg:gap-3">
-      <div className="rounded-xl bg-black/20 p-3">
-        <div className="flex items-center gap-1.5 text-white">
-          <Coins className="h-3.5 w-3.5 text-amber-300" /> Banca
-        </div>
-        <div className="mt-1.5 space-y-0.5 tabular-nums">
-          <div className="flex justify-between gap-2">
-            <span>Tú</span>
-            <NumeroAnimado valor={banca[yo] ?? 0} className="font-semibold text-white" />
+    <div
+      className="relative w-[236px] rounded-2xl border px-3.5 py-3 transition-[border-color,box-shadow] duration-300"
+      style={{
+        background: 'linear-gradient(160deg, rgba(24,28,38,.94), rgba(8,10,14,.92))',
+        borderColor: leToca ? 'rgba(252,211,77,.75)' : gana ? 'rgba(253,230,138,.6)' : 'rgba(255,255,255,.12)',
+        boxShadow: leToca
+          ? '0 0 0 3px rgba(252,211,77,.14), 0 0 28px rgba(252,211,77,.18), 0 14px 32px rgba(0,0,0,.5)'
+          : gana
+            ? '0 0 26px rgba(253,230,138,.22), 0 14px 32px rgba(0,0,0,.5)'
+            : '0 14px 32px rgba(0,0,0,.45)',
+      }}
+    >
+      <div className="flex items-center gap-3">
+        <Avatar equipo={equipo} nombre={nombre} tam={44} nivel={nivel} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-[13px] font-semibold text-white">{nombre}</span>
+            <AnimatePresence>
+              {leToca && (
+                <motion.span key="toca" initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0, transition: { duration: 0.15 } }}>
+                  <motion.span
+                    animate={{ scale: [1, 1.08, 1] }}
+                    transition={{ repeat: Infinity, duration: 1.4 }}
+                    className={`block whitespace-nowrap rounded-full px-2 py-[3px] text-[9.5px] font-bold uppercase tracking-wide text-black ${esLaMaquina ? 'bg-emerald-300/90' : 'bg-amber-300/90'}`}
+                  >
+                    {soyYo ? 'Te toca' : esLaMaquina ? 'Pensando…' : 'Le toca'}
+                  </motion.span>
+                </motion.span>
+              )}
+            </AnimatePresence>
           </div>
-          {p.otros.map((j) => (
-            <div key={j} className="flex justify-between gap-2">
-              <span className="truncate">{nombres[j]}</span>
-              <NumeroAnimado valor={banca[j] ?? 0} />
-            </div>
-          ))}
+          <div className="mt-1 flex items-center gap-1.5">
+            <FichaDePoker tam={18} id={equipo.fichas} />
+            <NumeroAnimado valor={fichas} className="text-[24px] font-bold leading-none tracking-[-0.02em] text-amber-50 tabular-nums" />
+            <span className="self-end pb-[2px] text-[10.5px] text-white/45">fichas</span>
+          </div>
         </div>
       </div>
-      <div className="rounded-xl bg-black/20 p-3">
-        <div className="text-white">
-          Mano <b className="tabular-nums">{p.mano}</b> · {p.ciegas[0]}/{p.ciegas[1]}
+      <div className="mt-2.5 h-[5px] overflow-hidden rounded-full bg-white/10" title={`${Math.round(parte * 100)} % de las fichas de la mesa`}>
+        <motion.div
+          className="h-full w-full origin-left rounded-full"
+          style={{ background: `linear-gradient(90deg, ${color}, color-mix(in srgb, ${color} 50%, #fff))` }}
+          initial={false}
+          animate={{ scaleX: parte }}
+          transition={{ duration: 0.6, ease: 'easeOut' }}
+        />
+      </div>
+      {debajo}
+    </div>
+  )
+}
+
+/** Lo apostado delante de un jugador (o el bote): un montoncito de fichas de casino y la cifra. `hacia`: al acabar, las fichas viajan al que gana */
+function Apuesta({ n, grande, hacia, de, k = 1, sinMonton }: { n: number; grande?: boolean; hacia?: 'arriba' | 'abajo' | null; de?: DeQuien; k?: number; sinMonton?: boolean }) {
+  if (n <= 0) return <div style={{ height: grande ? 46 : 34 }} />
+  return (
+    <motion.div
+      key={hacia ? 'cobro' : 'apuesta'}
+      initial={{ scale: 0.6, opacity: 0 }}
+      animate={hacia ? { scale: [1, 1.15, 0.6], opacity: [1, 1, 0], y: hacia === 'abajo' ? [0, -8, 320] : [0, 8, -320] } : { scale: 1, opacity: 1 }}
+      transition={hacia ? { duration: 1.1, delay: 1.4, times: [0, 0.25, 1], ease: 'easeIn' } : { type: 'spring', stiffness: 380, damping: 16 }}
+      className="flex items-end gap-2"
+    >
+      {!sinMonton && <MontonDeCasino n={n} tam={Math.round(22 * k)} columnas={3} alturaMax={8} />}
+      <span
+        className={`flex items-center gap-1.5 rounded-full border border-white/10 bg-black/50 font-semibold tabular-nums text-white shadow-[0_6px_18px_rgba(0,0,0,.4)] ${
+          grande ? 'py-1 pl-1 pr-3.5 text-[24px]' : 'py-0.5 pl-0.5 pr-2.5 text-sm'
+        }`}
+      >
+        <Ficha tam={grande ? 28 : 18} de={de} />
+        <NumeroAnimado valor={n} />
+      </span>
+    </motion.div>
+  )
+}
+
+/**
+ * ESCRIBIR LA APUESTA (16 dic 2026, Raúl: «que pueda escribir lo que quiera apostar»). Al lado de la barra: se escribe la cifra, la barra la sigue en
+ * cuanto vale (entre el mínimo y todo lo que tienes) e Intro apuesta. Al salir de la casilla, lo que no vale se ajusta al mínimo o al máximo.
+ */
+function CasillaDeCantidad({ valor, min, max, onCambio, onApostar, disabled, ancho = 76 }: { valor: number; min: number; max: number; onCambio: (v: number) => void; onApostar: (v: number) => void; disabled?: boolean; ancho?: number }) {
+  // null = no se está escribiendo: se enseña lo de la barra
+  const [texto, setTexto] = useState<string | null>(null)
+  const ajustar = (t: string | null) => Math.max(min, Math.min(max, t ? Number(t) : valor))
+  return (
+    <label className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/45 pl-2 pr-1 focus-within:border-amber-300/70" title={`Escribe cuánto: de ${miles(min)} a ${miles(max)}. Intro para apostar`}>
+      <Ficha tam={14} />
+      <input
+        type="text"
+        inputMode="numeric"
+        aria-label="Cuánto apostar"
+        disabled={disabled}
+        value={texto ?? miles(valor)}
+        onFocus={(ev) => {
+          setTexto(String(valor))
+          const el = ev.currentTarget
+          requestAnimationFrame(() => el.select())
+        }}
+        onChange={(ev) => {
+          const t = ev.target.value.replace(/\D/g, '').slice(0, 12)
+          setTexto(t)
+          const v = Number(t)
+          if (t && v >= min && v <= max) onCambio(v)
+        }}
+        onBlur={() => {
+          if (texto !== null) onCambio(ajustar(texto))
+          setTexto(null)
+        }}
+        onKeyDown={(ev) => {
+          if (ev.key === 'Escape') {
+            setTexto(null)
+            ev.currentTarget.blur()
+          }
+          if (ev.key !== 'Enter') return
+          const v = ajustar(texto)
+          onCambio(v)
+          setTexto(null)
+          ev.currentTarget.blur()
+          if (!texto || (Number(texto) >= min && Number(texto) <= max)) onApostar(v)
+        }}
+        className="bg-transparent py-1.5 text-right text-sm font-semibold tabular-nums text-white outline-none placeholder:text-white/30"
+        style={{ width: ancho }}
+      />
+    </label>
+  )
+}
+
+/** Una caja de los lados de la mesa */
+function Caja({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div
+      className={`overflow-hidden rounded-2xl border border-white/10 text-white shadow-[0_14px_32px_rgba(0,0,0,.35)] ${className ?? ''}`}
+      style={{ background: 'linear-gradient(180deg, rgba(12,15,21,.82), rgba(12,15,21,.62))' }}
+    >
+      {children}
+    </div>
+  )
+}
+
+/**
+ * EL MARCADOR (16 dic 2026, rediseño): cada jugador con su avatar, las fichas que tiene delante en grande, cuánto va ganando o perdiendo en la sesión y
+ * una barra con su parte de la mesa; la corona, para el que más tiene. Debajo, cómo vas mano a mano y la banca (lo que no está en la mesa).
+ */
+function Marcador({ p, nombres, banca }: { p: VistaPoker; nombres: readonly string[]; banca: readonly number[] }) {
+  const a = useAspecto()
+  const yo = p.yo
+  const js = [yo, ...p.otros]
+  const tiene = (j: number) => p.fichas[j] + p.apuestas[j]
+  const enLaMesa = js.reduce((t, j) => t + (p.sentado[j] ? tiene(j) : 0), 0) + p.bote
+  // La corona, solo si uno tiene MÁS que todos los demás (con empate, nadie)
+  const lider = js.find((j) => js.every((o) => o === j || tiene(j) > tiene(o)))
+  // Lo que se va ganando en la sesión, al acabar cada mano: a mitad de mano, lo que está en el bote todavía no es de nadie (antes salía −20 a los dos)
+  const ultimo = p.evolucion[p.evolucion.length - 1]
+  const netoDe = (j: number) => (p.resultado ? p.neto[j] : (ultimo?.[j] ?? 0))
+  const neto = netoDe(yo)
+  return (
+    <div className="flex flex-col gap-3">
+      <Caja>
+        <div className="flex items-center justify-between gap-2 px-3.5 pb-1 pt-3">
+          <span className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-white/50">En la mesa</span>
+          <span className="rounded-full bg-white/[0.08] px-2 py-[3px] text-[10.5px] font-medium tabular-nums text-white/75">
+            Mano {p.mano} · {p.ciegas[0]}/{p.ciegas[1]}
+          </span>
         </div>
-        <div className="mt-1.5 space-y-0.5 tabular-nums">
-          {[yo, ...p.otros].map((j) => (
-            <div key={j} className="flex justify-between gap-2">
-              <span className="truncate">{j === yo ? 'Tú vas' : `${nombres[j]} va`}</span>
-              <span className={p.neto[j] > 0 ? 'font-semibold text-emerald-300' : p.neto[j] < 0 ? 'text-red-300' : ''}>
-                {p.neto[j] > 0 ? '+' : ''}
-                {miles(p.neto[j])}
+        <ul>
+          {js.map((j) => {
+            const q = quienEsDe(a, j, j === yo)
+            const parte = enLaMesa > 0 ? Math.min(1, tiene(j) / enLaMesa) : 0
+            const color = j === yo ? '#F26212' : q.esLaMaquina ? '#34D399' : '#38BDF8'
+            const n = netoDe(j)
+            return (
+              <li key={j} className={`border-t border-white/[0.06] px-3.5 py-2.5 first:border-t-0 ${p.sentado[j] ? '' : 'opacity-50'}`}>
+                <div className="flex items-center gap-2.5">
+                  <Avatar equipo={q.equipo} nombre={nombres[j] ?? ''} tam={34} nivel={q.nivel} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1 text-[12.5px] font-semibold">
+                      <span className="truncate">{j === yo ? 'Tú' : nombres[j]}</span>
+                      {lider === j && tiene(j) > 0 && <Crown className="h-3 w-3 shrink-0 text-amber-300" aria-label="El que más tiene" />}
+                    </div>
+                    <div className={`text-[11px] tabular-nums ${n > 0 ? 'text-emerald-300' : n < 0 ? 'text-red-300' : 'text-white/45'}`}>
+                      {n > 0 ? '+' : ''}
+                      {miles(n)} en la sesión
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <NumeroAnimado valor={p.fichas[j]} className="block text-[18px] font-bold leading-none text-amber-50 tabular-nums" />
+                    <span className="text-[9.5px] uppercase tracking-[0.14em] text-white/40">fichas</span>
+                  </div>
+                </div>
+                <div className="mt-2 h-[5px] overflow-hidden rounded-full bg-white/[0.08]">
+                  <motion.div
+                    className="h-full w-full origin-left rounded-full"
+                    style={{ background: `linear-gradient(90deg, ${color}, color-mix(in srgb, ${color} 50%, #fff))` }}
+                    initial={false}
+                    animate={{ scaleX: parte }}
+                    transition={{ duration: 0.6, ease: 'easeOut' }}
+                  />
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+        {p.evolucion.length > 1 && (
+          <div className="border-t border-white/[0.06] px-3.5 pb-3 pt-2.5">
+            <div className="flex items-baseline justify-between text-[11px] text-white/55">
+              <span>Cómo vas</span>
+              <span className={`text-[13px] font-semibold tabular-nums ${neto > 0 ? 'text-emerald-300' : neto < 0 ? 'text-red-300' : 'text-white/70'}`}>
+                {neto > 0 ? '+' : ''}
+                {miles(neto)}
               </span>
             </div>
+            <Grafica puntos={p.evolucion.map((x) => x[yo])} />
+          </div>
+        )}
+      </Caja>
+      <Caja className="px-3.5 py-3">
+        <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.18em] text-white/50">
+          <Coins className="h-3.5 w-3.5 text-amber-300" /> En la banca
+        </div>
+        <div className="mt-2 space-y-1 text-[12px] tabular-nums">
+          {js.map((j) => (
+            <div key={j} className="flex justify-between gap-2">
+              <span className="truncate text-white/65">{j === yo ? 'Tú' : nombres[j]}</span>
+              <NumeroAnimado valor={banca[j] ?? 0} className={j === yo ? 'font-semibold text-white' : 'text-white/80'} />
+            </div>
           ))}
         </div>
-        {p.evolucion.length > 1 && <Grafica puntos={p.evolucion.map((x) => x[yo])} />}
-      </div>
-      <div className="col-span-2 rounded-xl bg-black/20 p-3">
-        <div className="mb-1.5 text-white">En esta mano</div>
-        <ul className="max-h-[220px] space-y-1 overflow-y-auto">
-          {p.registro.map((a, i) => (
-            <motion.li key={`${p.mano}-${i}`} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} className={a.j === null ? 'text-white/45' : ''}>
-              {a.j === null ? a.t : `${a.j === yo ? 'Tú' : nombres[a.j]}: ${a.t}`}
-            </motion.li>
-          ))}
-        </ul>
-      </div>
+      </Caja>
     </div>
+  )
+}
+
+/** Lo que ha pasado en la mano, como una línea de tiempo: cada jugada con el color de quien la hace */
+function Registro({ p, nombres }: { p: VistaPoker; nombres: readonly string[] }) {
+  const a = useAspecto()
+  const yo = p.yo
+  return (
+    <Caja className="px-3.5 py-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-white/50">En esta mano</span>
+        {p.mano > 0 && <span className="text-[10.5px] tabular-nums text-white/40">#{p.mano}</span>}
+      </div>
+      <ul className="relative mt-2.5 max-h-[420px] space-y-2 overflow-y-auto pl-4 text-[12px]">
+        <span className="absolute bottom-1 left-[4px] top-1 w-px bg-white/10" aria-hidden />
+        {p.registro.map((x, i) => {
+          const color = x.j === null ? 'rgba(255,255,255,.3)' : x.j === yo ? '#F26212' : quienEsDe(a, x.j, false).esLaMaquina ? '#34D399' : '#38BDF8'
+          return (
+            <motion.li key={`${p.mano}-${i}`} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} className="relative leading-snug">
+              <span className="absolute -left-4 top-[5px] block h-[9px] w-[9px] rounded-full ring-2 ring-black/40" style={{ background: color }} aria-hidden />
+              {x.j === null ? (
+                <span className="text-white/45">{x.t}</span>
+              ) : (
+                <span className="text-white/75">
+                  <b className="font-semibold text-white">{x.j === yo ? 'Tú' : nombres[x.j]}</b> {x.t}
+                </span>
+              )}
+            </motion.li>
+          )
+        })}
+      </ul>
+    </Caja>
   )
 }
 
