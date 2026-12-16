@@ -21,8 +21,10 @@ import type { EstadoRemesa } from './flujo'
  *   ?vista=hoy | plan | alertas     → cliente: esas tres vistas se QUITARON el 16 dic 2026 (Raúl). La campana, el push y el chat siguen
  *                                     mandando `?vista=plan&envio=…`: abren el envío propuesto encima, como antes
  *   sin nada                        → cliente: el panel de todos (agencia) o cliente · resumen (cliente externo: «Mi stock»)
+ *   ?vista=cliente&cliente=X (agencia) → cliente · hoy (antes, el planificador)
  *
- * El cliente externo no puede pedir la sección reposicion: se le lleva a su resumen.
+ * El cliente externo no puede pedir hoy, planificador, reposicion, fba ni ficha: se le lleva a su resumen. La agencia ya no tiene
+ * «resumen» (16 dic 2026): `seccion=resumen` le abre «Hoy», que es su entrada.
  * Sí conserva un tablero reducido de sus cuentas (D39), pero solo en modo envíos (sin fases).
  *
  * Lo que esta función NO comprueba: que el cliente de la URL exista y esté permitido, ni que tenga catálogo para «base».
@@ -42,7 +44,7 @@ export interface VistaPedida {
 type Params = Record<string, string | string[] | undefined>
 
 const VISTAS: readonly VistaRemesas[] = ['cliente', 'tablero']
-const SECCIONES: readonly SeccionCliente[] = ['planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'fba', 'envios', 'lotes', 'propuestas', 'base']
+const SECCIONES: readonly SeccionCliente[] = ['hoy', 'planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'fba', 'envios', 'lotes', 'propuestas', 'base', 'ficha']
 
 /** Los valores viejos de `?vista=` que eran secciones de un cliente */
 const VISTAS_VIEJAS: Readonly<Record<string, SeccionCliente>> = {
@@ -56,7 +58,7 @@ const VISTAS_VIEJAS: Readonly<Record<string, SeccionCliente>> = {
 const VISTAS_QUITADAS: readonly string[] = ['hoy', 'plan', 'alertas']
 
 /** Lo que el cliente externo no puede abrir */
-const SECCIONES_SOLO_AGENCIA: readonly SeccionCliente[] = ['planificador', 'reposicion', 'fba']
+const SECCIONES_SOLO_AGENCIA: readonly SeccionCliente[] = ['hoy', 'planificador', 'reposicion', 'fba', 'ficha']
 
 /** El primer valor de un parámetro, recortado; vacío = no está */
 function uno(v: string | string[] | undefined): string | undefined {
@@ -103,7 +105,9 @@ export function vistaDesdeUrl(
   /** La sección pedida si es válida para quien mira; si no, la de por defecto */
   const seccionPara = (porDefecto: SeccionCliente): SeccionCliente => {
     const s = esSeccion(seccionTxt) ? seccionTxt : porDefecto
-    return esCliente && SECCIONES_SOLO_AGENCIA.includes(s) ? 'resumen' : s
+    if (esCliente) return SECCIONES_SOLO_AGENCIA.includes(s) ? 'resumen' : s
+    // La agencia ya no tiene «Resumen»: lo sustituye «Hoy» (16 dic 2026). Los enlaces viejos a `seccion=resumen` abren Hoy
+    return s === 'resumen' ? 'hoy' : s
   }
   const aCliente = (porDefecto: SeccionCliente, abrirIa = false): VistaPedida => ({
     vista: 'cliente',
@@ -112,8 +116,8 @@ export function vistaDesdeUrl(
     abrirIa,
   })
 
-  /** La pantalla de entrada de cada uno: la agencia, el planificador del cliente (o, sin cliente, el panel de todos); el de fuera, su resumen */
-  const entrada: SeccionCliente = esCliente ? 'resumen' : 'planificador'
+  /** La pantalla de entrada de cada uno: la agencia, «Hoy» del cliente (o, sin cliente, el panel de todos); el de fuera, su resumen */
+  const entrada: SeccionCliente = esCliente ? 'resumen' : 'hoy'
 
   // 1. Un envío propuesto (la campana, el chat, el push): su panel abierto encima del cliente. Solo agencia.
   if (envioId && !esCliente) {
@@ -139,7 +143,7 @@ export function vistaDesdeUrl(
 
   // 5. Las vistas de ahora
   if (esVista(vistaTxt)) {
-    // La agencia entra a un cliente por su Planificador; el cliente externo, por su resumen
+    // La agencia entra a un cliente por «Hoy»; el cliente externo, por su resumen
     if (vistaTxt === 'cliente') return aCliente(remesaId ? seccionDeRemesa(estadoRemesa) : entrada)
     return !esCliente && modoTxt === 'fases' ? { vista: 'tablero', ...base, abrirIa: false, modo: 'fases' } : { vista: 'tablero', ...base, abrirIa: false }
   }

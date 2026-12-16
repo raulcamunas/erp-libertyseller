@@ -175,7 +175,7 @@ export function ResumenCliente({ sesion, cliente, hoy, callbacks }: ResumenClien
         leyendo={lector.leyendo}
         onConfirmarPlazos={puedeEditar ? plazos.confirmar : undefined}
         confirmando={plazos.confirmando}
-        onPonerPlazos={puedeEditar ? () => callbacks.onIrA('cliente', 'reposicion') : undefined}
+        onPonerPlazos={puedeEditar ? () => callbacks.onIrA('cliente', 'ficha') : undefined}
         extra={
           planR.error && !plan
             ? [{ id: 'plan_error', tono: 'gris', texto: `El plan no se ha podido leer (${planR.error}): las cifras salen del inventario` }]

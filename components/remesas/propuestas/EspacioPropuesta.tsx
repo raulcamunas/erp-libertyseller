@@ -1,7 +1,7 @@
 'use client'
 
 import { Producto } from '../comun/Producto'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, Calendar, Check, ChevronDown, ClipboardList, History, Pencil, StickyNote, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -14,11 +14,9 @@ import { diasEntre, leToca, turnoDe } from '@/lib/fba/vista'
 import type { ClienteRemesas, SesionRemesas } from '../comun/tipos-ui'
 import { invalidarRemesas } from '../comun/useAgencia'
 import { cx } from '../comun/ui'
-import { DireccionOrigen } from '../DireccionOrigen'
 import { EditorBoceto } from '../EditorBoceto'
 import { EditorCajas } from '../EditorCajas'
 import { fecha } from '../formato'
-import { EnviarAAmazon } from '../amazon/EnviarAAmazon'
 import { BarraAcciones } from './BarraAcciones'
 import { BotonExcel } from './BotonExcel'
 import { EnlaceParaElCliente } from './EnlaceParaElCliente'
@@ -85,10 +83,11 @@ export function EspacioPropuesta({
   const [confirmarBorrado, setConfirmarBorrado] = useState(false)
   const [enlazando, setEnlazando] = useState(false)
   const [pestana, setPestana] = useState<'trabajo' | 'historial'>('trabajo')
-  // El modo del envío a Amazon (lo dice EnviarAAmazon): con la API en marcha no se enseña el manifiesto ni la dirección repetida, ni «Marcar como enviada» en la barra
-  const [modoEnvio, setModoEnvio] = useState<{ modo: 'manual' | 'api'; enMarcha: boolean } | null>(null)
-  const alModo = useCallback((modo: 'manual' | 'api', enMarcha: boolean) => setModoEnvio({ modo, enMarcha }), [])
-  const porApi = modoEnvio?.modo === 'api'
+  /**
+   * FBA A MANO (16 dic 2026, Raúl: «volvemos a lo de FBA manual: los pedidos se hacen desde Seller Central y el ERP solo nos apoya con los dos
+   * Excel»). Ya no se crea el envío desde el ERP (EnviarAAmazon): en «Lista» salen los dos Excel (manifiesto y embalaje) y, cuando el envío
+   * está creado en Seller Central, «Marcar como enviada» lo enlaza. El seguimiento de los envíos ya creados por la API sigue en Envíos.
+   */
   // A1.9: mientras llegan las cajas guardadas se enseña un esqueleto; si en 8 s no han llegado, se monta el editor igual (no se queda cargando para siempre)
   const [esperaCajasAgotada, setEsperaCajasAgotada] = useState(false)
   useEffect(() => {
@@ -97,8 +96,6 @@ export function EspacioPropuesta({
     const t = window.setTimeout(() => setEsperaCajasAgotada(true), 8000)
     return () => window.clearTimeout(t)
   }, [cajas, remesa.id])
-  // «Enviar a Amazon» desde el ERP: solo administradores, y desde que se encaja (en «Lista» se manda)
-  const conEnvioAmazon = esAdmin && (remesa.estado === 'encajando' || remesa.estado === 'lista')
   const pestanaVista = pestana
   const [form, setForm] = useState({ nombre: remesa.nombre ?? '', fechaEnvio: remesa.fechaEnvio, nota: remesa.nota ?? '' })
 
@@ -352,17 +349,14 @@ export function EspacioPropuesta({
               )}
               {puedeImprimirEtiquetas(remesa.estado) && <ImprimirEtiquetas remesa={remesa} agencia={sesion.esAgencia} />}
               {/* «Qué se manda» ya no se repite aquí: el cuadre del editor de cajas dice lo mismo, referencia a referencia */}
-              {conEnvioAmazon && <EnviarAAmazon key={`a-${remesa.id}`} remesaId={remesa.id} onModo={alModo} />}
             </>
           )}
 
           {remesa.estado === 'lista' && (
             <>
-              {/* El envío a Amazon, aquí mismo (antes era otra pestaña con su propio paso a paso, su dirección y su «Marcar como enviada»). El modo se elige una
-                  vez arriba: a mano (manifiesto + dirección de aquí debajo) o desde el ERP (el paso a paso de seis fases, con su dirección) */}
-              {conEnvioAmazon && <EnviarAAmazon key={`a-${remesa.id}`} remesaId={remesa.id} onModo={alModo} />}
-              {agenciaEdita && !porApi && <PlantillasAmazon remesaId={remesa.id} referencias={remesa.lineas.length} unidades={unidades} />}
-              {agenciaEdita && !porApi && <DireccionOrigen clienteId={cliente.id} clienteNombre={cliente.nombre} puedeEditar={puedeEditar} />}
+              {/* El envío se crea en Seller Central con los dos Excel; aquí, los pasos y las descargas */}
+              {agenciaEdita && <PasosSellerCentral />}
+              {agenciaEdita && <PlantillasAmazon remesaId={remesa.id} referencias={remesa.lineas.length} unidades={unidades} />}
               <ImprimirEtiquetas remesa={remesa} agencia={sesion.esAgencia} />
               {actor === 'agencia' && puedeEditar && <EnlaceParaElCliente remesaId={remesa.id} estado="lista" />}
             </>
@@ -371,7 +365,7 @@ export function EspacioPropuesta({
       )}
 
       {/* ================= EL SIGUIENTE PASO ================= */}
-      <BarraAcciones remesa={remesa} actor={actor} cajas={cajas} clienteId={cliente.id} onMarcarEnviada={() => setEnlazando(true)} envioPorApi={porApi && !!modoEnvio?.enMarcha} />
+      <BarraAcciones remesa={remesa} actor={actor} cajas={cajas} clienteId={cliente.id} onMarcarEnviada={() => setEnlazando(true)} />
 
       {enlazando && (
         <EnlazarEnvioDialog
@@ -431,6 +425,37 @@ function ResumenLineas({ remesa, abierto = false }: { remesa: RemesaDePanel; abi
           </ul>
         </div>
       )}
+    </section>
+  )
+}
+
+/**
+ * LOS PASOS EN SELLER CENTRAL (FBA a mano, 16 dic 2026). El envío se crea allí; el ERP da los dos Excel y, al final, lo enlaza. Va encima de
+ * los Excel para que quien prepara el envío no tenga que acordarse del orden.
+ */
+const PASOS_SELLER_CENTRAL = [
+  { t: 'Manifiesto', d: 'Descárgalo aquí y súbelo en Seller Central → Enviar a Amazon → «Subir un archivo».' },
+  { t: 'Embalaje', d: 'Amazon da su plantilla de cajas: súbela aquí, descarga la rellena y súbela allí.' },
+  { t: 'Crear el envío', d: 'Confirma el envío en Seller Central e imprime allí las etiquetas de caja.' },
+  { t: 'Marcar como enviada', d: 'Con el botón de abajo: se enlaza con el envío de Amazon y pasa a Enviados.' },
+]
+
+function PasosSellerCentral() {
+  return (
+    <section aria-label="Pasos para crear el envío en Seller Central" className="overflow-hidden rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]">
+      <ol className="grid divide-y divide-[var(--ls-linea)] sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4">
+        {PASOS_SELLER_CENTRAL.map((p, i) => (
+          <li key={p.t} className="flex min-w-0 gap-2.5 px-4 py-3 sm:[&:nth-child(n+3)]:border-t sm:[&:nth-child(n+3)]:border-[var(--ls-linea)] xl:[&:nth-child(n+3)]:border-t-0 xl:[&:not(:first-child)]:border-l xl:[&:not(:first-child)]:border-[var(--ls-linea)]">
+            <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[12px] font-semibold text-[var(--ls-mod-remesas)]" style={{ background: 'color-mix(in srgb, var(--ls-mod-remesas) 14%, transparent)' }}>
+              {i + 1}
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[13px] font-semibold text-[var(--ls-t1)]">{p.t}</span>
+              <span className="mt-0.5 block text-[12px] leading-[1.45] text-[var(--ls-t3)]">{p.d}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
     </section>
   )
 }

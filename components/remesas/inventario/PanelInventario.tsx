@@ -745,7 +745,7 @@ function Contenido({
         leyendo={lector.leyendo}
         onConfirmarPlazos={puedeEditar ? plazos.confirmar : undefined}
         confirmando={plazos.confirmando}
-        onPonerPlazos={puedeEditar && callbacks?.onIrA ? () => callbacks.onIrA?.('cliente', 'reposicion') : undefined}
+        onPonerPlazos={puedeEditar && callbacks?.onIrA ? () => callbacks.onIrA?.('cliente', 'ficha') : undefined}
         extra={extraBanda}
       />
 

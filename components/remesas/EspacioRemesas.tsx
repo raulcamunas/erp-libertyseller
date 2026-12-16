@@ -20,6 +20,8 @@ import { PropuestaIaDialog } from './propuestas/PropuestaIaDialog'
 import { TableroClientes, type ModoTablero } from './tablero/TableroClientes'
 import { MercadoDeImagenes } from '@/components/productos/ImagenDeProducto'
 import { PanelDeClientes, VolverATodos, type ClienteDelPanel, type ResumenDelPanel } from '@/components/plataforma/PanelDeClientes'
+import type { AgendaRemesas } from '@/lib/fba/hoy-cliente'
+import { AgendaDeEnvios } from './hoy/AgendaDeEnvios'
 
 /**
  * REMESAS A FBA · LA CARCASA (spec remesas-pro §1.2-§1.4 y §11 D25, D37, D38, D39, D41).
@@ -67,7 +69,7 @@ export interface EspacioRemesasProps {
   /** La conexión de Amazon de cada cliente: solo llega a un admin («Leer de Amazon») */
   conexiones: Record<string, string>
   /** «Cliente» sin cliente en la URL (agencia con varios): el panel de todos. null = no toca */
-  todos?: { clientes: ClienteDelPanel[]; resumen: ResumenDelPanel[] } | null
+  todos?: { clientes: ClienteDelPanel[]; resumen: ResumenDelPanel[]; agenda?: AgendaRemesas } | null
 }
 
 interface Pantalla {
@@ -114,7 +116,7 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
     const estado = idRemesa ? (panel?.remesas.find((r) => r.id === idRemesa)?.estado ?? (remesa?.id === idRemesa ? remesa.estado : null)) : null
     const pedida: VistaPedida = vistaDesdeUrl(params, sesion.actor, estado)
     let vista = pedida.vista
-    const entrada: SeccionCliente = sesion.actor === 'agencia' ? 'planificador' : 'resumen'
+    const entrada: SeccionCliente = sesion.actor === 'agencia' ? 'hoy' : 'resumen'
     let seccion: SeccionCliente = pedida.seccion ?? entrada
     if (!vistas.includes(vista)) {
       vista = 'cliente'
@@ -142,7 +144,7 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
       p.set('vista', v)
       if (v === 'cliente') {
         p.set('cliente', extra.cliente ?? cliente.id)
-        const conSeccion = s ?? (extra.remesa ? undefined : vista === 'cliente' ? seccion : sesion.actor === 'agencia' ? 'planificador' : 'resumen')
+        const conSeccion = s ?? (extra.remesa ? undefined : vista === 'cliente' ? seccion : sesion.actor === 'agencia' ? 'hoy' : 'resumen')
         if (conSeccion) p.set('seccion', conSeccion)
       }
       for (const [k, val] of Object.entries(extra)) if (val && !(v === 'cliente' && k === 'cliente')) p.set(k, val)
@@ -335,7 +337,10 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
             )}
 
             {vista === 'cliente' && verTodos && todos && (
-              <PanelDeClientes titulo="Clientes" icono="remesas" incrustado yoId={sesion.usuarioId} clientes={todos.clientes} resumen={todos.resumen} />
+              <div className="flex min-w-0 flex-col gap-5">
+                {todos.agenda && <AgendaDeEnvios agenda={todos.agenda} hoy={hoy} />}
+                <PanelDeClientes titulo="Clientes" icono="remesas" incrustado yoId={sesion.usuarioId} clientes={todos.clientes} resumen={todos.resumen} />
+              </div>
             )}
 
             {vista === 'cliente' && verTodos && !todos && (

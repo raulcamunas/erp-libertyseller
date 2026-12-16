@@ -210,7 +210,7 @@ export function VistaPlanificador({
           hoy={hoy}
           onLeerAmazon={sesion.esAdmin ? onLeerAmazon : undefined}
           leyendo={leyendo}
-          onPonerPlazos={cliente.puedeEditar ? () => callbacks.onIrA('cliente', 'reposicion', { cliente: cliente.id }) : undefined}
+          onPonerPlazos={cliente.puedeEditar ? () => callbacks.onIrA('cliente', 'ficha', { cliente: cliente.id }) : undefined}
         />
 
         {/* ---------------- cabecera ---------------- */}

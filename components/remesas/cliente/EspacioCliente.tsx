@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
-  BarChart3, Boxes, ClipboardList, Database, GanttChartSquare, LayoutDashboard, Loader2, Package, Info, Plus, RefreshCcw, Sparkles, Target, Truck,
+  BarChart3, Boxes, ClipboardList, Database, GanttChartSquare, Gauge, LayoutDashboard, Loader2, NotebookPen, Package, PackageCheck, Info, Plus, RefreshCcw, Sparkles, Target, Truck,
 } from 'lucide-react'
-import { Boton, EstadoVacio, Pestanas, type Opcion } from '@/components/ui-ls'
+import { Boton, EstadoVacio, Pestanas, Segmentado, type Opcion } from '@/components/ui-ls'
 import type { PanelRemesas, RemesaDePanel } from '@/lib/fba/datos'
 import { esEnvio, esPropuesta } from '@/lib/fba/vista'
 import { VistaBaseDeDatos } from '../catalogo/VistaBaseDeDatos'
@@ -24,15 +24,23 @@ import { VistaPlanificador } from '../planificador/VistaPlanificador'
 import { VistaReposicion } from '../reposicion/VistaReposicion'
 import { VistaVentas } from '../ventas/VistaVentas'
 import { EstudioFbaRemesas } from '../fba/EstudioFbaRemesas'
+import { FichaCliente } from '../ficha/FichaCliente'
+import { HoyCliente } from '../hoy/HoyCliente'
 import { ResumenCliente } from './ResumenCliente'
 
 /**
  * LA VISTA «CLIENTE» DE REMESAS A FBA (`?vista=cliente&cliente=<id>&seccion=<s>`). Spec remesas-pro §1.2, §1.3, §8 y §11 D25, D38, D39, D41.
  *
- * Arriba, el selector de cliente (fila de clientes en el escritorio, hoja con buscador en el móvil) y las acciones del cliente (Importar
- * pedidos, Nueva propuesta, Propuesta a medida (IA)); debajo, las secciones en una segunda fila de `Pestanas`:
+ * Arriba, el selector de cliente (fila de clientes en el escritorio, hoja con buscador en el móvil) y las acciones del cliente (Nueva
+ * propuesta, Propuesta a medida (IA)); debajo, las pestañas (16 dic 2026, Raúl: «simple y efectivo, quita lo que sobre»):
  *
- *   resumen · stock · ventas · reposicion (solo agencia) · envios · lotes · propuestas · base (si tiene catálogo, D40)
+ *   agencia   Hoy · Reponer · Pedidos · Stock · Ficha · Mandar a FBA (si la Buy Box vigila la cuenta) · Base de datos (si tiene catálogo, D40)
+ *   cliente   Resumen · Stock · Ventas · Pedidos · Base de datos          (el que solo mira: Mi stock · Ventas)
+ *
+ * «Pedidos» junta Propuestas y Envíos (las dos siguen siendo `seccion=propuestas|envios` en la URL, con el selector «En preparación ·
+ * Enviados» arriba). Las secciones que ya no tienen pestaña siguen abriéndose desde dentro y encienden la pestaña de su sitio:
+ * «Plan detallado» (reposicion) desde Reponer, «Ventas por producto» desde Hoy/Stock y «Lotes» desde Pedidos. El «Resumen» de la agencia lo
+ * sustituye «Hoy» (vista-url lleva allí `seccion=resumen`).
  *
  * Cada sección pide sus datos ella misma (useAgencia, memoria de 5 min), salvo Envíos y Propuestas, que usan el panel que sirve la página
  * (D25: la página solo lo calcula cuando estás en una de las dos o hay `?remesa=`). Mientras llega, una línea de carga.
@@ -76,29 +84,33 @@ export interface EspacioClienteProps {
 }
 
 const SECCION: Record<SeccionCliente, { texto: string; icono: typeof Package }> = {
-  planificador: { texto: 'Planificador', icono: Target },
+  hoy: { texto: 'Hoy', icono: Gauge },
+  planificador: { texto: 'Reponer', icono: Target },
   resumen: { texto: 'Resumen', icono: LayoutDashboard },
   stock: { texto: 'Stock', icono: Boxes },
   ventas: { texto: 'Ventas', icono: BarChart3 },
-  reposicion: { texto: 'Reponer', icono: RefreshCcw },
+  reposicion: { texto: 'Plan detallado', icono: RefreshCcw },
   fba: { texto: 'Mandar a FBA', icono: Truck },
-  envios: { texto: 'Envíos', icono: Package },
+  envios: { texto: 'Enviados', icono: Package },
   lotes: { texto: 'Lotes', icono: GanttChartSquare },
-  propuestas: { texto: 'Propuestas', icono: ClipboardList },
+  propuestas: { texto: 'Pedidos', icono: ClipboardList },
   base: { texto: 'Base de datos', icono: Database },
+  ficha: { texto: 'Ficha', icono: NotebookPen },
 }
 
 /** Qué hay en cada sección, en una frase: va debajo de las pestañas para que nadie tenga que adivinarlo */
 const AYUDA: Record<SeccionCliente, { agencia: string; cliente?: string }> = {
+  hoy: { agencia: 'Cuándo tiene que salir el próximo envío, qué se agota primero, qué va de camino y cuánto tiempo lleva el stock en Amazon.' },
+  ficha: { agencia: 'Los tiempos de envío del cliente (de aquí salen todas las fechas) y las anotaciones del equipo.' },
   planificador: { agencia: 'Qué mandar a Amazon, cuándo y cuánto dinero hace falta. Marca los productos y crea la propuesta en un clic.' },
   resumen: { agencia: 'Cómo está el cliente hoy: stock, ventas, envíos en marcha y lo que pide atención.', cliente: 'Cómo está tu cuenta hoy: stock, ventas y envíos en marcha.' },
   stock: { agencia: 'Lo que hay en Amazon y cuánto tiempo lleva allí (antigüedad y coste de almacenaje).', cliente: 'Lo que tienes en Amazon y cuánto tiempo lleva allí.' },
   ventas: { agencia: 'A qué ritmo se vende cada producto y qué productos tiran más.', cliente: 'A qué ritmo se vende cada producto.' },
   reposicion: { agencia: 'El plan con todo detalle: plazos, cobertura, ajustes por producto y la revisión de la IA.' },
   fba: { agencia: 'Qué productos que hoy van por FBM convendría mandar a FBA: visitas, Buy Box, precio de compra, tarifas y lo que ganarías. Marca y crea la propuesta.' },
-  envios: { agencia: 'Lo que ya ha salido hacia Amazon: seguimiento, lo recibido y lo vendido de cada envío.', cliente: 'Tus envíos a Amazon: seguimiento, lo recibido y lo vendido.' },
+  envios: { agencia: 'Lo que ya ha salido hacia Amazon: seguimiento, lo recibido y lo vendido de cada envío. Entran solos desde Seller Central cada media hora.', cliente: 'Tus envíos a Amazon: seguimiento, lo recibido y lo vendido.' },
   lotes: { agencia: 'Cómo se va vaciando cada envío con el tiempo (lo primero que entra es lo primero que se vende).' },
-  propuestas: { agencia: 'Los envíos que se están preparando: borrador → aprobada → encajando → lista para enviar.', cliente: 'Los envíos que estamos preparando contigo: revisar, aprobar y encajar.' },
+  propuestas: { agencia: 'Los envíos que se están preparando: borrador → aprobada → encajando → lista. Con la lista se descargan los dos Excel para Seller Central.', cliente: 'Los envíos que estamos preparando contigo: revisar, aprobar y encajar.' },
   base: { agencia: 'El catálogo del cliente: referencia, color y talla de cada SKU.' },
 }
 
@@ -109,13 +121,30 @@ const AYUDA: Record<SeccionCliente, { agencia: string; cliente?: string }> = {
  */
 export function seccionesDe(sesion: Pick<SesionRemesas, 'actor'>, cliente: Pick<ClienteRemesas, 'tieneCatalogo' | 'estudioFba' | 'puedeEditar'>): SeccionCliente[] {
   if (sesion.actor !== 'agencia' && !cliente.puedeEditar) return ['stock', 'ventas']
-  const todas: SeccionCliente[] = ['planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'fba', 'envios', 'lotes', 'propuestas', 'base']
-  return todas.filter(
-    (s) =>
-      ((s !== 'reposicion' && s !== 'planificador' && s !== 'fba') || sesion.actor === 'agencia') &&
-      (s !== 'base' || cliente.tieneCatalogo) &&
-      (s !== 'fba' || cliente.estudioFba === true)
-  )
+  // La agencia ya no tiene «Resumen» (lo sustituye «Hoy»); conserva ventas, reposicion y lotes, que se abren desde dentro
+  const todas: SeccionCliente[] =
+    sesion.actor === 'agencia'
+      ? ['hoy', 'planificador', 'propuestas', 'envios', 'stock', 'ficha', 'fba', 'base', 'ventas', 'reposicion', 'lotes']
+      : ['resumen', 'stock', 'ventas', 'propuestas', 'envios', 'lotes', 'base']
+  return todas.filter((s) => (s !== 'base' || cliente.tieneCatalogo) && (s !== 'fba' || cliente.estudioFba === true))
+}
+
+/** Las secciones SIN pestaña propia y la pestaña que encienden (la de su sitio) */
+const PESTANA_DE: Partial<Record<SeccionCliente, SeccionCliente>> = { envios: 'propuestas', lotes: 'propuestas', reposicion: 'planificador' }
+
+/** Las pestañas que se ven, en orden. «Pedidos» (propuestas) junta propuestas y envíos; la agencia ve las ventas desde Hoy y Stock */
+export function pestanasDe(sesion: Pick<SesionRemesas, 'actor'>, cliente: Pick<ClienteRemesas, 'tieneCatalogo' | 'estudioFba' | 'puedeEditar'>): SeccionCliente[] {
+  const posibles = seccionesDe(sesion, cliente)
+  const sinPestana = (s: SeccionCliente) => (PESTANA_DE[s] !== undefined && posibles.includes(PESTANA_DE[s]!)) || (s === 'ventas' && sesion.actor === 'agencia')
+  return posibles.filter((s) => !sinPestana(s))
+}
+
+/** La pestaña que se enciende con una sección */
+export function pestanaDe(seccion: SeccionCliente, pestanas: readonly SeccionCliente[]): SeccionCliente {
+  if (pestanas.includes(seccion)) return seccion
+  if (seccion === 'ventas' && pestanas.includes('stock')) return 'stock'
+  const padre = PESTANA_DE[seccion]
+  return padre && pestanas.includes(padre) ? padre : seccion
 }
 
 /** ¿Esta sección usa el panel que calcula la página? (D25) */
@@ -153,13 +182,16 @@ export function EspacioCliente({
     return { envios: panelDeEste.remesas.filter(esEnvio).length, propuestas: panelDeEste.remesas.filter(esPropuesta).length }
   }, [panelDeEste, cliente.contadores])
 
-  const opciones: Array<Opcion<SeccionCliente>> = seccionesDe(sesion, cliente).map((s) => ({
+  const pestanas = pestanasDe(sesion, cliente)
+  const opciones: Array<Opcion<SeccionCliente>> = pestanas.map((s) => ({
     id: s,
     texto: s === 'stock' && !esAgencia ? 'Mi stock' : SECCION[s].texto,
     icono: SECCION[s].icono,
-    ...(s === 'envios' && cuentas.envios > 0 ? { cuenta: cuentas.envios } : {}),
     ...(s === 'propuestas' && cuentas.propuestas > 0 ? { cuenta: cuentas.propuestas } : {}),
   }))
+  const activa = pestanaDe(seccion, pestanas)
+  /** Dentro de «Pedidos»: en preparación (propuestas) o enviados (envíos) */
+  const enPedidos = activa === 'propuestas' && (seccion === 'propuestas' || seccion === 'envios' || seccion === 'lotes')
 
   /**
    * «VOLVER ATRÁS» DESDE ENVÍOS (enviada → lista, D19): la remesa deja de ser un envío y pasa a Propuestas. Tras el `router.refresh()` de la
@@ -236,11 +268,37 @@ export function EspacioCliente({
       )}
 
       {/* ================= SECCIONES ================= */}
-      <Pestanas etiqueta={`Secciones de ${cliente.nombre}`} opciones={opciones} valor={seccion} onCambio={onSeccion} acento="remesas" idPanel="panel-seccion-cliente" />
-      <p className="-mt-1 flex min-w-0 items-start gap-2 text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">
-        <Info className="mt-[3px] h-3.5 w-3.5 shrink-0 text-[var(--ls-mod-remesas)]" aria-hidden />
-        <span className="min-w-0">{(!esAgencia && AYUDA[seccion].cliente) || AYUDA[seccion].agencia}</span>
-      </p>
+      <Pestanas
+        etiqueta={`Secciones de ${cliente.nombre}`}
+        opciones={opciones}
+        valor={activa}
+        onCambio={(s) => {
+          // Pulsar «Pedidos» estando ya dentro (en Enviados o en Lotes) no cambia nada; desde fuera, a lo que se está preparando
+          if (s === 'propuestas' && enPedidos) return
+          onSeccion(s)
+        }}
+        acento="remesas"
+        idPanel="panel-seccion-cliente"
+      />
+      <div className="-mt-1 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="flex min-w-0 items-start gap-2 text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">
+          <Info className="mt-[3px] h-3.5 w-3.5 shrink-0 text-[var(--ls-mod-remesas)]" aria-hidden />
+          <span className="min-w-0">{(!esAgencia && AYUDA[seccion].cliente) || AYUDA[seccion].agencia}</span>
+        </p>
+        {enPedidos && seccionesDe(sesion, cliente).includes('envios') && (
+          <Segmentado<SeccionCliente>
+            etiqueta="Qué pedidos ver"
+            tamano="sm"
+            className="shrink-0 self-start sm:self-auto"
+            valor={seccion === 'lotes' ? 'envios' : seccion}
+            onCambio={onSeccion}
+            opciones={[
+              { id: 'propuestas', texto: 'En preparación', icono: ClipboardList, ...(cuentas.propuestas > 0 ? { cuenta: cuentas.propuestas } : {}) },
+              { id: 'envios', texto: 'Enviados', icono: PackageCheck, ...(cuentas.envios > 0 ? { cuenta: cuentas.envios } : {}) },
+            ]}
+          />
+        )}
+      </div>
 
       <motion.div
         key={`${cliente.id}:${seccion}`}
@@ -251,6 +309,8 @@ export function EspacioCliente({
         transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
         className={cx('min-w-0', cambiando && cambiando !== cliente.id && 'opacity-70 transition-opacity')}
       >
+        {seccion === 'hoy' && esAgencia && <HoyCliente sesion={sesion} cliente={cliente} callbacks={callbacks} />}
+        {seccion === 'ficha' && esAgencia && <FichaCliente sesion={sesion} cliente={cliente} />}
         {seccion === 'planificador' && esAgencia && <VistaPlanificador sesion={sesion} cliente={cliente} callbacks={callbacks} onLeerAmazon={leerAmazon} leyendo={lector.leyendo} />}
         {seccion === 'resumen' && <ResumenCliente sesion={sesion} cliente={cliente} hoy={hoy} callbacks={callbacks} />}
         {seccion === 'stock' && <PanelInventario sesion={sesion} cliente={cliente} hoy={hoy} callbacks={callbacks} />}
