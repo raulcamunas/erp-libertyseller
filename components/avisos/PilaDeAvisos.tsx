@@ -76,7 +76,7 @@ function Tarjeta({ aviso }: { aviso: Aviso }) {
           <Icono className="h-4 w-4" aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[12.5px] font-semibold leading-tight text-[var(--ls-t1)]">{aviso.titulo}</p>
+          <p className="line-clamp-2 break-words text-[12.5px] font-semibold leading-tight text-[var(--ls-t1)]">{aviso.titulo}</p>
           {aviso.detalle && <p className="mt-0.5 truncate text-[12px] leading-snug text-[var(--ls-t2)]">{aviso.detalle}</p>}
           {aviso.texto && <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-[var(--ls-t4)]">{aviso.texto}</p>}
           {aviso.accion && (

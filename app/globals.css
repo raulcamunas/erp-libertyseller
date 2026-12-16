@@ -5507,8 +5507,10 @@ html.chat-abierto .chat-lista, html.chat-abierto .chat-barra-lista, html.chat-ab
   transition: bottom .42s cubic-bezier(.2, .9, .3, 1), right .42s cubic-bezier(.2, .9, .3, 1), max-height .42s cubic-bezier(.2, .9, .3, 1);
 }
 html[data-junta-capsula] .pila-de-avisos { --avisos-min: 76px; }
-.pila-hueco { display: grid; grid-template-rows: 1fr; }
-.pila-hueco-dentro { min-height: 0; padding-top: 8px; }
+/* `minmax(0, 1fr)` y `min-width: 0`: sin esto la columna de la rejilla crece hasta el ancho del texto más largo (un título sin cortes) y la tarjeta se sale por la
+   derecha, cortada y sin la X (16 dic 2026, «Cheeeequeee, pago recibido de: ZAPATERIAS BASOC…»). Mientras entra no pasaba porque el `overflow: hidden` lo tapaba */
+.pila-hueco { display: grid; grid-template-rows: 1fr; grid-template-columns: minmax(0, 1fr); }
+.pila-hueco-dentro { min-width: 0; min-height: 0; padding-top: 8px; }
 .pila-hueco[data-entrando] .pila-hueco-dentro, .pila-hueco[data-saliendo] .pila-hueco-dentro { overflow: hidden; }
 .pila-hueco[data-saliendo] { pointer-events: none; }
 @keyframes pila-abre { from { grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
