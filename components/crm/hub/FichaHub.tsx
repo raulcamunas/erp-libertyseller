@@ -275,7 +275,7 @@ export function FichaHub({ client, team, currentUser, onPatched, alcance, histor
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* ---------------- Cabecera: quién es (como el panel de una tarea de Tareas Clientes: barra de iconos, etiquetas, título grande) ---------------- */}
-      <div className="shrink-0 bg-[var(--crm-ficha-cabecera,var(--ls-sup))] px-5 pb-1 pt-3 sm:px-7">
+      <div className="shrink-0 bg-[var(--crm-ficha-cabecera,var(--ls-sup))] px-5 pb-0.5 pt-2.5 sm:px-6">
         <div className="flex items-center gap-1">
           <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-[var(--ls-t4)]">
             <IconoDePagina className="!text-[var(--ls-t4)]" />
@@ -310,14 +310,14 @@ export function FichaHub({ client, team, currentUser, onPatched, alcance, histor
         </div>
 
         {/* Las etiquetas de arriba: la empresa, el estado y quién lo lleva */}
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          <span className="inline-flex h-[28px] max-w-full items-center gap-1.5 rounded-full border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-3 text-[13px] text-[var(--ls-t2)]">
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex h-[26px] max-w-full items-center gap-1.5 rounded-full border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-2.5 text-[12.5px] text-[var(--ls-t2)]">
             <Building2 className="h-3.5 w-3.5 shrink-0 text-[var(--ls-t4)]" />
             <span className="truncate">{contacto.company || 'Sin empresa'}</span>
           </span>
           <EtiquetaDeFase stage={client.stage} grande />
           {dueno && (
-            <span className="inline-flex h-[28px] items-center gap-1.5 rounded-full border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] pl-1 pr-3 text-[13px] text-[var(--ls-t2)]" title={`Persona: ${dueno.full_name || dueno.email || ''}`}>
+            <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] pl-1 pr-2.5 text-[12.5px] text-[var(--ls-t2)]" title={`Persona: ${dueno.full_name || dueno.email || ''}`}>
               <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white" style={{ backgroundColor: colorForAgent(dueno.id, dueno.calendar_color) }}>
                 {iniciales(dueno.full_name || dueno.email || '?')}
               </span>
@@ -327,15 +327,15 @@ export function FichaHub({ client, team, currentUser, onPatched, alcance, histor
           )}
         </div>
 
-        <h2 className="mt-3 break-words text-[26px] font-bold leading-[1.15] tracking-[-0.022em] text-[var(--ls-t1)] sm:text-[30px]">{contacto.name || 'Cliente'}</h2>
-        <p className="mt-1.5 flex items-center gap-1.5 text-[14px] text-[var(--ls-t3)]">
-          <CalendarDays className="h-4 w-4 shrink-0 text-[var(--ls-t4)]" />
+        <h2 className="mt-2 break-words text-[23px] font-bold leading-[1.15] tracking-[-0.022em] text-[var(--ls-t1)] sm:text-[26px]">{contacto.name || 'Cliente'}</h2>
+        <p className="mt-1 flex items-center gap-1.5 text-[13px] text-[var(--ls-t3)]">
+          <CalendarDays className="h-[15px] w-[15px] shrink-0 text-[var(--ls-t4)]" />
           {fecha ? `Reunión el ${fecha}` : 'Dado de alta a mano'}
         </p>
         {/* La línea de fases de arriba se quitó el 16 dic 2026 (Raúl: «quítame esta parte de aquí arriba»): el estado se cambia en «Estado», en Seguimiento */}
 
         {/* ---------------- Pestañas (subrayadas, como las de Notion) ---------------- */}
-        <div className="-mx-1 mt-4 flex items-center gap-1 overflow-x-auto" role="tablist">
+        <div className="-mx-1 mt-2.5 flex items-center gap-0.5 overflow-x-auto" role="tablist">
           {PESTANAS.filter((p) => p.id !== 'documentos' || alcance.esDireccion).map((p) => {
             const encendida = pestana === p.id
             const insignia = insigniaDe(p.id)
@@ -346,7 +346,7 @@ export function FichaHub({ client, team, currentUser, onPatched, alcance, histor
                 role="tab"
                 aria-selected={encendida}
                 onClick={() => setPestana(p.id)}
-                className={`relative inline-flex h-10 shrink-0 items-center gap-1.5 rounded-t-[8px] px-3 text-[13.5px] font-medium transition-colors ${encendida ? 'text-[var(--ls-t1)] after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[var(--ls-acc)]' : 'text-[var(--ls-t3)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]'}`}
+                className={`relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-t-[8px] px-2.5 text-[13px] font-medium transition-colors ${encendida ? 'text-[var(--ls-t1)] after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[var(--ls-acc)]' : 'text-[var(--ls-t3)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]'}`}
               >
                 {p.nombre}
                 {insignia && <span className={`rounded-full px-1.5 text-[11.5px] tabular-nums ${encendida ? 'bg-[var(--ls-acc-suave)] text-[var(--ls-acc)]' : 'bg-[var(--ls-sup3)] text-[var(--ls-t3)]'}`}>{insignia}</span>}
@@ -358,7 +358,7 @@ export function FichaHub({ client, team, currentUser, onPatched, alcance, histor
       <div className="h-px shrink-0 bg-[var(--ls-linea)]" />
 
       {/* ---------------- Cuerpo ---------------- */}
-      <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--crm-ficha-cuerpo,var(--ls-fondo))] px-4 py-5 sm:px-7">
+      <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--crm-ficha-cuerpo,var(--ls-fondo))] px-4 py-4 sm:px-6">
         {!puedeEditar && (
           <Aviso tono="naranja" icono={<AlertTriangle />} className="mb-3">
             Ficha de solo lectura. Puedes repasarla; cambiarla no está entre tus permisos.
