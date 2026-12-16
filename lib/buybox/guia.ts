@@ -38,6 +38,18 @@ export interface Novedad {
 /** De lo más nuevo a lo más viejo */
 export const NOVEDADES: Novedad[] = [
   {
+    id: 'rediseno-hoy-y-cuentas', fecha: '2026-12-16', hora: '22:35', tipo: 'nuevo',
+    titulo: 'Rediseño: todas las cuentas de un vistazo y la pestaña «Hoy»',
+    resumen: 'El inicio de Buy Box enseña cada cuenta vigilada con su % de Buy Box, su curva de 30 días, el estado del motor y lo de las últimas 24 horas. Dentro de cada cliente, «Panel» pasa a llamarse «Hoy».',
+    puntos: [
+      '«Dónde está cada producto»: una barra de colores con cada producto en un tramo (la tenemos, se gana bajando, no es el precio, bajo nuestro suelo, sin coste, sin stock…). Al pulsar un tramo, Productos enseña justo esos.',
+      '«El motor»: lo que ha hecho hora a hora en 24 horas (precios, ganadas, perdidas y fallos) y lo que necesita a una persona.',
+      'La curva del % de Buy Box es ahora la media por producto, la misma cuenta que el anillo. Antes pesaban más los productos que más se leen y salía más alta de lo real.',
+      '«Puesta en marcha» se queda plegada en cuanto el motor está activo, con los que quedan por encender en la misma línea.',
+    ],
+    commit: '9de826e4',
+  },
+  {
     id: 'sin-freno-de-stock', fecha: '2026-12-09', hora: '19:50', tipo: 'mejora',
     titulo: 'El precio dinámico sigue aunque quede poco stock',
     resumen: 'El freno «Quedan 1 unidad: con tan poco stock no se baja» venía puesto a 2 unidades y dejaba quietos los productos con 1 o 2 unidades. Ahora está apagado de partida (0) y se ha quitado en las tres cuentas que vigilan la Buy Box.',
