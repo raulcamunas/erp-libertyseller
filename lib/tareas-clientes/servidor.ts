@@ -725,6 +725,8 @@ export interface CambiosDeCliente {
   grupo?: unknown
   visible_cliente?: unknown
   activo?: unknown
+  /** Quién gestiona el cliente (un id del equipo con acceso a él, o null): solo administradores */
+  gestor_id?: unknown
 }
 
 /** Un valor de portada o fondo: solo la forma que entiende fondoCss, nada más */
@@ -766,6 +768,15 @@ export async function actualizarCliente(actor: Actor & { esAdmin: boolean }, id:
     if (!actor.esAdmin) throw new ErrorDeTareas('Solo un administrador puede activar o desactivar un cliente.', 403)
     l.activo = cambios.activo !== false
   }
+  if ('gestor_id' in cambios) {
+    if (!actor.esAdmin) throw new ErrorDeTareas('Solo un administrador decide quién gestiona un cliente.', 403)
+    const gestor = cambios.gestor_id
+    if (gestor === null || gestor === '') l.gestor_id = null
+    else {
+      if (typeof gestor !== 'string' || !(await personasConAcceso(id)).some((p) => p.id === gestor)) throw new ErrorDeTareas('Esa persona no ve este cliente: dale acceso antes de ponerla de responsable.', 400)
+      l.gestor_id = gestor
+    }
+  }
   if ('orden_columnas' in cambios) {
     const lista = Array.isArray(cambios.orden_columnas) ? [...new Set(cambios.orden_columnas.filter((x): x is string => typeof x === 'string').map((x) => x.trim().slice(0, 80)).filter(Boolean))].slice(0, 40) : []
     const { data: actual } = await createServiceClient().from('tc_clientes').select('opciones').eq('id', id).maybeSingle()
@@ -773,6 +784,7 @@ export async function actualizarCliente(actor: Actor & { esAdmin: boolean }, id:
   }
   if (Object.keys(l).length === 0) throw new ErrorDeTareas('No hay nada que cambiar.')
   const { data, error } = await createServiceClient().from('tc_clientes').update(l).eq('id', id).select('*').single()
+  if (error && 'gestor_id' in l && (error.code === 'PGRST204' || error.code === '42703')) throw new ErrorDeTareas('Falta lanzar la migración 398 (el responsable de cada cliente).', 500)
   if (error || !data) throw new ErrorDeTareas(`No se ha podido guardar el cliente: ${error?.message ?? 'no existe'}`, error ? 500 : 404)
   return data as ClienteTC
 }

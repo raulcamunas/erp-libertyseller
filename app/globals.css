@@ -4467,6 +4467,22 @@ body.tc-agarrando .tc-fa, body.tc-agarrando .tc-fa *, body.tc-agarrando .tc-fa::
 .tc-ini-estrella:active { scale: 0.85; }
 .tc-ini-cliente-flecha { position: absolute; right: 14px; top: 14px; color: #fff; opacity: 0; translate: -4px 4px; transition: opacity 0.2s ease, translate 0.2s ease; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5)); }
 .tc-ini-cliente:hover .tc-ini-cliente-flecha { opacity: 0.95; translate: 0 0; }
+/* Quién gestiona el cliente (components/tareas-clientes/GestorDelCliente.tsx): arriba a la derecha de la tarjeta, su cara con un halo suave de su color (--persona) y su
+   nombre. Ocupa el sitio de la flecha. El cristal solo en escritorio (en móvil, nada de backdrop-filter) */
+.tc-gestor { position: absolute; right: 12px; top: 12px; z-index: 3; display: inline-flex; max-width: calc(100% - 140px); align-items: center; gap: 8px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.09); background: rgba(10, 12, 16, 0.6); padding: 3px 12px 3px 3px; color: #fff; text-align: left; transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.18s ease; }
+button.tc-gestor:hover { border-color: color-mix(in srgb, var(--persona, #fff) 55%, transparent); background: rgba(10, 12, 16, 0.74); }
+button.tc-gestor:focus-visible { outline: 2px solid var(--ls-acc-graf); outline-offset: 2px; }
+.tc-gestor-cara { display: grid; height: 28px; width: 28px; flex-shrink: 0; place-items: center; border-radius: 999px; background: #15171c; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--persona) 80%, transparent), 0 0 14px 3px color-mix(in srgb, var(--persona) 62%, transparent), 0 0 30px 9px color-mix(in srgb, var(--persona) 26%, transparent); }
+.tc-gestor-cara-vacia { background: transparent; color: rgba(255, 255, 255, 0.8); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35); }
+.tc-gestor-texto { display: flex; min-width: 0; flex-direction: column; line-height: 1.1; }
+.tc-gestor-texto small { font-size: 9.5px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: rgba(255, 255, 255, 0.62); }
+.tc-gestor-texto b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 620; }
+.tc-gestor[data-vacia='true'] { padding: 3px 11px 3px 3px; opacity: 0; }
+.tc-gestor[data-vacia='true'] .tc-gestor-texto b { font-size: 12px; font-weight: 560; color: rgba(255, 255, 255, 0.88); }
+.tc-ini-cliente:hover .tc-gestor[data-vacia='true'], .tc-gestor[data-vacia='true']:focus-visible, .tc-gestor[data-vacia='true'][data-state='open'] { opacity: 1; }
+@media (hover: none) { .tc-gestor[data-vacia='true'] { opacity: 0.85; } }
+@media (min-width: 1024px) and (hover: hover) { .tc-gestor { background: rgba(10, 12, 16, 0.46); backdrop-filter: blur(10px) saturate(140%); -webkit-backdrop-filter: blur(10px) saturate(140%); } }
+.tc-ini-cliente:has(.tc-gestor) .tc-ini-cliente-flecha { display: none; }
 .tc-ini-barra { display: flex; height: 8px; margin-top: 16px; overflow: hidden; border-radius: 999px; background: var(--ls-sup3); }
 .tc-ini-barra span { width: var(--w); background: var(--c); }
 .tc-ini-dato { display: inline-flex; align-items: center; gap: 6px; color: var(--ls-t3); }

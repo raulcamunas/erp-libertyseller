@@ -18,6 +18,7 @@ import { AccesosDeClientes } from './AccesosDeClientes'
 import { SalidaDeNotion } from './SalidaDeNotion'
 import { NuevoCliente } from './NuevoCliente'
 import { TareasAutomaticas } from './TareasAutomaticas'
+import { GestorDelCliente } from './GestorDelCliente'
 import { PilaDeAvatares } from './ui'
 import { usePresencia } from './PresenciaProvider'
 import { EnLinea, Presentes } from './PresenciaVisual'
@@ -108,6 +109,19 @@ export function Inicio({ esAdmin, inicial = null }: { esAdmin: boolean; inicial?
       await pedir(`${BASE}/preferencias`, { metodo: 'PUT', cuerpo: cambios })
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se ha podido guardar')
+    }
+  }
+
+  // Quién gestiona cada cliente (migración 398): se ve al momento y, si no se guarda, vuelve como estaba
+  const cambiarGestor = async (clienteId: string, gestorId: string | null) => {
+    const antes = datos?.clientes.find((c) => c.id === clienteId)?.gestor_id ?? null
+    const poner = (valor: string | null) => setDatos((d) => (d ? { ...d, clientes: d.clientes.map((c) => (c.id === clienteId ? { ...c, gestor_id: valor } : c)) } : d))
+    poner(gestorId)
+    try {
+      await pedir(`${BASE}/clientes/${clienteId}`, { metodo: 'PATCH', cuerpo: { gestor_id: gestorId } })
+    } catch (e) {
+      poner(antes)
+      toast.error(e instanceof Error ? e.message : 'No se ha podido guardar el responsable')
     }
   }
 
@@ -232,6 +246,8 @@ export function Inicio({ esAdmin, inicial = null }: { esAdmin: boolean; inicial?
             estadisticas={datos.estadisticas}
             casos={casos}
             personas={datos.personas}
+            esAdmin={esAdmin}
+            onGestor={(id, gestor) => void cambiarGestor(id, gestor)}
             favoritos={prefs.favoritos}
             onAbrir={(id) => router.push(`/dashboard/tareas-clientes/${id}`)}
             onFavorito={(id) => void guardarPrefs({ favoritos: prefs.favoritos.includes(id) ? prefs.favoritos.filter((x) => x !== id) : [...prefs.favoritos, id] })}
@@ -267,7 +283,7 @@ function Atajo({ icono, titulo, detalle, onClick, color, alerta, grande, i = 0 }
   )
 }
 
-function GrupoDeTarjetas({ viendoPorCliente, grupo, clientes, ordenable, estadisticas, casos, personas, favoritos, onAbrir, onFavorito, onOrden, onReordenado }: { viendoPorCliente: ReadonlyMap<string, Conectado[]>; grupo: GrupoDeCliente; clientes: ClienteTC[]; ordenable: boolean; estadisticas: Record<string, EstadisticasDeCliente>; casos: Record<string, number>; personas: DatosDeInicio['personas']; favoritos: string[]; onAbrir: (id: string) => void; onFavorito: (id: string) => void; onOrden: (ids: string[]) => void; onReordenado: (ids: string[]) => void }) {
+function GrupoDeTarjetas({ viendoPorCliente, grupo, clientes, ordenable, estadisticas, casos, personas, esAdmin, onGestor, favoritos, onAbrir, onFavorito, onOrden, onReordenado }: { viendoPorCliente: ReadonlyMap<string, Conectado[]>; grupo: GrupoDeCliente; clientes: ClienteTC[]; ordenable: boolean; estadisticas: Record<string, EstadisticasDeCliente>; casos: Record<string, number>; personas: DatosDeInicio['personas']; esAdmin: boolean; onGestor: (clienteId: string, gestorId: string | null) => void; favoritos: string[]; onAbrir: (id: string) => void; onFavorito: (id: string) => void; onOrden: (ids: string[]) => void; onReordenado: (ids: string[]) => void }) {
   const sensores = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }))
   const alSoltar = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return
@@ -276,7 +292,7 @@ function GrupoDeTarjetas({ viendoPorCliente, grupo, clientes, ordenable, estadis
     onReordenado(nuevo)
     onOrden(nuevo)
   }
-  const tarjetas = clientes.map((c, i) => <Tarjeta key={c.id} cliente={c} e={estadisticas[c.id]} casos={casos[c.id] ?? 0} personas={personas} viendo={viendoPorCliente.get(c.id) ?? []} favorito={favoritos.includes(c.id)} indice={i} ordenable={ordenable} onAbrir={onAbrir} onFavorito={onFavorito} />)
+  const tarjetas = clientes.map((c, i) => <Tarjeta key={c.id} cliente={c} e={estadisticas[c.id]} casos={casos[c.id] ?? 0} personas={personas} esAdmin={esAdmin} onGestor={onGestor} viendo={viendoPorCliente.get(c.id) ?? []} favorito={favoritos.includes(c.id)} indice={i} ordenable={ordenable} onAbrir={onAbrir} onFavorito={onFavorito} />)
   return (
     <section className="tc-ini-grupo" aria-label={ETIQUETA_DE_GRUPO[grupo]}>
       <h2 className="tc-grupo-titulo" style={{ '--tono': `var(--tc-${COLOR_DE_GRUPO[grupo]})` } as CSSProperties}><span className="tc-punto" />{ETIQUETA_DE_GRUPO[grupo]}<span className="font-normal tracking-normal text-[var(--ls-t4)]">{clientes.length}</span><span className="tc-ini-linea" /></h2>
@@ -293,7 +309,7 @@ function GrupoDeTarjetas({ viendoPorCliente, grupo, clientes, ordenable, estadis
   )
 }
 
-function Tarjeta({ viendo, cliente: c, e, casos, personas, favorito, indice, ordenable, onAbrir, onFavorito }: { viendo: Conectado[]; cliente: ClienteTC; e: EstadisticasDeCliente | undefined; casos: number; personas: DatosDeInicio['personas']; favorito: boolean; indice: number; ordenable: boolean; onAbrir: (id: string) => void; onFavorito: (id: string) => void }) {
+function Tarjeta({ viendo, cliente: c, e, casos, personas, esAdmin, onGestor, favorito, indice, ordenable, onAbrir, onFavorito }: { viendo: Conectado[]; cliente: ClienteTC; e: EstadisticasDeCliente | undefined; casos: number; personas: DatosDeInicio['personas']; esAdmin: boolean; onGestor: (clienteId: string, gestorId: string | null) => void; favorito: boolean; indice: number; ordenable: boolean; onAbrir: (id: string) => void; onFavorito: (id: string) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: c.id, disabled: !ordenable })
   const total = e?.total ?? 0
   // El %, la barra y los números (en curso, pendientes, vencidas) son de QUIEN MIRA (sus tareas en este cliente), no del equipo: lo pidió Raúl el 7 dic 2026. Sin tareas suyas, «—»
@@ -319,6 +335,7 @@ function Tarjeta({ viendo, cliente: c, e, casos, personas, favorito, indice, ord
       className="tc-ini-cliente"
     >
       <div className="tc-ini-cliente-banda" style={portada} data-vacia={portada ? undefined : 'true'} />
+      <GestorDelCliente clienteId={c.id} clienteNombre={c.nombre} gestorId={c.gestor_id ?? null} personas={personas} editable={esAdmin} onCambio={(g) => onGestor(c.id, g)} />
       <div className="tc-ini-cliente-cuerpo">
         <div className="flex items-start gap-3">
           <span className="tc-ini-emoji">{c.icono ?? '📋'}</span>

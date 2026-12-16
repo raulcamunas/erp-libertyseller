@@ -88,6 +88,8 @@ export interface ClienteTC {
   vinculos: Record<string, string>
   visible_cliente: boolean
   activo: boolean
+  /** Quién gestiona el cliente (migración 398): sale con su cara en la tarjeta del inicio. Solo del ERP */
+  gestor_id?: string | null
   sync_ultima: string | null
   sync_error: string | null
 }
