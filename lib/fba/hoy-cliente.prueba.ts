@@ -1,6 +1,6 @@
 /* Pruebas de lib/fba/hoy-cliente.ts y lib/fba/notas-cliente.ts (puras) */
 import {
-  nombreDeEnvio, llegadaDeEnvio, hitosDelEnvio, mediaMovilDias, ventasFrenteAntes, curvaSuave, columnaDeSalida, diasDeStock, mapaDeRoturas, proximoEnvio, seAcabanPrimero, ventasPorSemana, zonaDeDias, type LineaParaHoy } from './hoy-cliente'
+  nombreDeEnvio, llegadaDeEnvio, hitosDelEnvio, mediaMovilDias, ventasFrenteAntes, curvaSuave, columnaDeSalida, diasDeStock, enviosQueNoLlegan, mapaDeRoturas, proximoEnvio, repartoDelPlan, seAcabanPrimero, ventasPorSemana, zonaDeDias, type LineaParaHoy } from './hoy-cliente'
 import { limpiarNota, ordenarNotas, puedeTocarNota } from './notas-cliente'
 
 let fallos = 0
@@ -166,6 +166,31 @@ ok('su autor puede', puedeTocarNota({ autorId: 'u1' }, 'u1', false))
 ok('otro no', !puedeTocarNota({ autorId: 'u1' }, 'u2', false))
 ok('un admin sí', puedeTocarNota({ autorId: 'u1' }, 'u2', true))
 ok('sin autor, solo admin', !puedeTocarNota({ autorId: null }, 'u2', false))
+
+console.log('\n=== el reparto del plan y los envíos que no llegan (16 dic 2026) ===')
+{
+  const l = (...skus: string[]) => skus.map((sku) => ({ sku }))
+  const r = repartoDelPlan([
+    { salirAntesDe: '2026-12-30', unidades: 732, lineas: l('A', 'B', 'C') },
+    { salirAntesDe: '2026-12-23', unidades: 852, lineas: l('A', 'D') },
+    { salirAntesDe: '2027-01-18', unidades: 366, lineas: l('E') },
+    { salirAntesDe: '2027-02-01', unidades: 0, lineas: l('F') },
+  ])
+  ok('suma todo lo que manda el plan: 1.950', r?.unidades === 1950, r)
+  ok('cada producto una vez aunque vaya en dos envíos (A): 5', r?.productos === 5, r)
+  ok('los envíos en orden de salida y sin los vacíos', r?.envios.map((e) => e.salirAntesDe).join() === '2026-12-23,2026-12-30,2027-01-18', r)
+  ok('sin nada que mandar, null', repartoDelPlan([]) === null)
+  const n = enviosQueNoLlegan(
+    [
+      { remesaId: '1', nombre: 'Dic', referenciaEnvio: 'FBA1', fechaEnvio: '2026-12-11', unidades: 500, recibidas: 0, dudoso: false },
+      { remesaId: '2', nombre: 'Oct', referenciaEnvio: 'FBA2', fechaEnvio: '2026-10-20', unidades: 50, recibidas: 10, dudoso: true },
+      { remesaId: '3', nombre: 'Sep', referenciaEnvio: 'FBA15MH74MQB', fechaEnvio: '2026-09-20', unidades: 300, recibidas: 0, dudoso: true },
+    ],
+    '2026-12-16'
+  )
+  ok('solo los dudosos, el más viejo primero', n.map((e) => e.remesaId).join() === '3,2', n)
+  ok('con sus días y lo que falta', n[0].dias === 87 && n[0].faltan === 300 && n[1].faltan === 40, n)
+}
 
 console.log(fallos === 0 ? '\nTODO BIEN\n' : `\n${fallos} FALLOS\n`)
 if (fallos) process.exit(1)

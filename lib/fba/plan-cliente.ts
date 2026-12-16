@@ -1063,7 +1063,8 @@ export function calcularAcierto(
     }
   }
   if (real <= 0) return null
-  return { errorPct: Math.round((Math.abs(previsto - real) / real) * 100), desde }
+  // previsto y real, para saber hacia qué lado falla (la pestaña «Cómo vamos»: «la previsión se quedó corta»)
+  return { errorPct: Math.round((Math.abs(previsto - real) / real) * 100), desde, previsto: Math.round(previsto), real: Math.round(real) }
 }
 
 /* ------------------------------------------------------------------ */

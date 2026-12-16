@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
 import {
-  BarChart3, Boxes, ChevronLeft, ClipboardList, Database, GanttChartSquare, Gauge, LayoutDashboard, Loader2, NotebookPen, Package, PackageCheck, Info, Plus, RefreshCcw, Sparkles, Target, Truck,
+  Activity, BarChart3, Boxes, ChevronLeft, ClipboardList, Database, GanttChartSquare, Gauge, LayoutDashboard, Loader2, NotebookPen, Package, PackageCheck, Info, Plus, RefreshCcw, Sparkles, Target, Truck,
 } from 'lucide-react'
 import { Boton, EstadoVacio, Pestanas, Segmentado, type Opcion } from '@/components/ui-ls'
 import type { PanelRemesas, RemesaDePanel } from '@/lib/fba/datos'
@@ -26,6 +26,7 @@ import { VistaReposicion } from '../reposicion/VistaReposicion'
 import { VistaVentas } from '../ventas/VistaVentas'
 import { EstudioFbaRemesas } from '../fba/EstudioFbaRemesas'
 import { FichaCliente } from '../ficha/FichaCliente'
+import { ComoVamosCliente } from '../hoy/ComoVamos'
 import { HoyCliente } from '../hoy/HoyCliente'
 import { ResumenCliente } from './ResumenCliente'
 
@@ -88,6 +89,7 @@ export interface EspacioClienteProps {
 
 const SECCION: Record<SeccionCliente, { texto: string; icono: typeof Package }> = {
   hoy: { texto: 'Hoy', icono: Gauge },
+  como_vamos: { texto: 'Cómo vamos', icono: Activity },
   planificador: { texto: 'Reponer', icono: Target },
   resumen: { texto: 'Resumen', icono: LayoutDashboard },
   stock: { texto: 'Stock', icono: Boxes },
@@ -104,6 +106,7 @@ const SECCION: Record<SeccionCliente, { texto: string; icono: typeof Package }> 
 /** Qué hay en cada sección, en una frase: va debajo de las pestañas para que nadie tenga que adivinarlo */
 const AYUDA: Record<SeccionCliente, { agencia: string; cliente?: string }> = {
   hoy: { agencia: 'Cuándo tiene que salir el próximo envío, qué se agota primero, qué va de camino y cuánto tiempo lleva el stock en Amazon.' },
+  como_vamos: { agencia: '¿Estamos reponiendo bien? Días con stock, ventas perdidas, si acierta la previsión, si llegan los envíos y si mejora o empeora.' },
   ficha: { agencia: 'Los tiempos de envío del cliente (de aquí salen todas las fechas) y las anotaciones del equipo.' },
   planificador: { agencia: 'Qué mandar a Amazon, cuándo y cuánto dinero hace falta. Marca los productos y crea la propuesta en un clic.' },
   resumen: { agencia: 'Cómo está el cliente hoy: stock, ventas, envíos en marcha y lo que pide atención.', cliente: 'Cómo está tu cuenta hoy: stock, ventas y envíos en marcha.' },
@@ -127,7 +130,7 @@ export function seccionesDe(sesion: Pick<SesionRemesas, 'actor'>, cliente: Pick<
   // La agencia ya no tiene «Resumen» (lo sustituye «Hoy»); conserva ventas, reposicion y lotes, que se abren desde dentro
   const todas: SeccionCliente[] =
     sesion.actor === 'agencia'
-      ? ['hoy', 'planificador', 'propuestas', 'envios', 'stock', 'ficha', 'fba', 'base', 'ventas', 'reposicion', 'lotes']
+      ? ['hoy', 'como_vamos', 'planificador', 'propuestas', 'envios', 'stock', 'ficha', 'fba', 'base', 'ventas', 'reposicion', 'lotes']
       : ['resumen', 'stock', 'ventas', 'propuestas', 'envios', 'lotes', 'base']
   return todas.filter((s) => (s !== 'base' || cliente.tieneCatalogo) && (s !== 'fba' || cliente.estudioFba === true))
 }
@@ -332,6 +335,7 @@ export function EspacioCliente({
         className={cx('min-w-0', cambiando && cambiando !== cliente.id && 'opacity-70 transition-opacity')}
       >
         {seccion === 'hoy' && esAgencia && <HoyCliente sesion={sesion} cliente={cliente} callbacks={callbacks} />}
+        {seccion === 'como_vamos' && esAgencia && <ComoVamosCliente cliente={cliente} callbacks={callbacks} />}
         {seccion === 'ficha' && esAgencia && <FichaCliente sesion={sesion} cliente={cliente} />}
         {seccion === 'planificador' && esAgencia && <VistaPlanificador sesion={sesion} cliente={cliente} callbacks={callbacks} onLeerAmazon={leerAmazon} leyendo={lector.leyendo} />}
         {seccion === 'resumen' && <ResumenCliente sesion={sesion} cliente={cliente} hoy={hoy} callbacks={callbacks} />}

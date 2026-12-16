@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import {
-  AlertTriangle, ArrowRight, BarChart3, Boxes, CalendarClock, Check, ChevronDown, ClipboardList, Hourglass, PackageCheck, Pin, Timer, Truck, Warehouse, X,
+  AlertTriangle, ArrowRight, BarChart3, Boxes, CalendarClock, Check, ChevronDown, ClipboardList, Hourglass, PackageCheck, PackageX, Pin, Timer, Truck, Warehouse, X,
 } from 'lucide-react'
 import { Boton } from '@/components/ui-ls/Boton'
 import { CifraAnimada } from '@/components/ui-ls/Kpi'
@@ -12,7 +12,8 @@ import { EstadoVacio } from '@/components/ui-ls/EstadoVacio'
 import { haceCuanto, mezcla } from '@/components/ui-ls/utilidades'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import {
-  curvaSuave, diasDeStock, hitosDelEnvio, llegadaDeEnvio, mediaMovilDias, nombreDeEnvio, proximoEnvio, ritmoDe, ventasFrenteAntes, type ClaveHito,
+  curvaSuave, diasDeStock, enviosQueNoLlegan, hitosDelEnvio, llegadaDeEnvio, mediaMovilDias, nombreDeEnvio, proximoEnvio, repartoDelPlan, ritmoDe, ventasFrenteAntes,
+  type ClaveHito,
 } from '@/lib/fba/hoy-cliente'
 import { TRAMOS_EDAD } from '@/lib/fba/inventario'
 import type { NotaCliente } from '@/lib/fba/notas-cliente'
@@ -46,11 +47,11 @@ import { useInventario } from '../inventario/useInventario'
  * lecturas se recuerdan 5 min. Solo agencia. Las animaciones usan transform/opacity y respetan «reducir movimiento».
  */
 
-const ACENTO = 'var(--ls-mod-remesas)'
+export const ACENTO = 'var(--ls-mod-remesas)'
 const H = 60
 const ORDEN_SALUD: EstadoStock[] = ['agotado', 'urgente', 'bajo', 'ok', 'exceso', 'parado', 'sin_ventas']
 const PARA_REPONER: EstadoStock[] = ['agotado', 'urgente', 'bajo']
-const SUAVE = [0.22, 1, 0.36, 1] as const
+export const SUAVE = [0.22, 1, 0.36, 1] as const
 
 type Filtro = 'reponer' | 'todas' | EstadoStock
 
@@ -64,10 +65,10 @@ interface FilaPista {
 const colorDe = (e: EstadoStock) => COLOR_ESTADO[ESTADO_STOCK[e].tono]
 
 /** Una caja de la pantalla: superficie con velo de luz arriba */
-const CAJA = 'relative min-w-0 overflow-hidden rounded-[22px] border border-[var(--ls-linea)] shadow-[var(--ls-sombra-1)]'
-const FONDO_CAJA = { background: 'var(--ls-velo), var(--ls-sup)' }
+export const CAJA = 'relative min-w-0 overflow-hidden rounded-[22px] border border-[var(--ls-linea)] shadow-[var(--ls-sombra-1)]'
+export const FONDO_CAJA = { background: 'var(--ls-velo), var(--ls-sup)' }
 
-const entra = (i: number) => ({
+export const entra = (i: number) => ({
   initial: { opacity: 0, y: 14 },
   animate: { opacity: 1, y: 0 },
   transition: { duration: 0.5, delay: Math.min(i, 10) * 0.05, ease: SUAVE },
@@ -106,6 +107,8 @@ export function HoyCliente({ sesion, cliente, callbacks }: { sesion: SesionRemes
       filas,
       salud: ORDEN_SALUD.map((e) => ({ e, n: cuenta.get(e) ?? 0 })).filter((x) => x.n > 0),
       proximo: proximoEnvio(datos.envios, plan.envios),
+      reparto: repartoDelPlan(plan.envios),
+      perdidos: enviosQueNoLlegan(plan.enCamino, plan.hoy),
       noLlegan: filas.filter((f) => f.ritmo > 0 && f.dias != null && f.dias < L).length,
       // Lo próximo que se agota (de lo que aún tiene stock)
       proxima: filas.find((f) => f.estado !== 'agotado' && f.ritmo > 0 && f.dias != null) ?? null,
@@ -153,6 +156,7 @@ export function HoyCliente({ sesion, cliente, callbacks }: { sesion: SesionRemes
         <motion.div {...entra(0)}>
           <Hero
             proximo={calc.proximo}
+            reparto={calc.reparto}
             plan={plan}
             noLlegan={calc.noLlegan}
             sesion={sesion}
@@ -162,6 +166,12 @@ export function HoyCliente({ sesion, cliente, callbacks }: { sesion: SesionRemes
             onFicha={() => ir('cliente', 'ficha', { cliente: cliente.id })}
           />
         </motion.div>
+
+        {calc.perdidos.length > 0 && (
+          <motion.div {...entra(1)}>
+            <EnviosQueNoLlegan envios={calc.perdidos} hoy={hoy} onAbrir={(remesa) => ir('cliente', 'envios', { cliente: cliente.id, remesa })} />
+          </motion.div>
+        )}
 
         {/* ================= EL PULSO ================= */}
         <div className="ls-sin-barra -mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3 xl:grid-cols-5">
@@ -246,7 +256,7 @@ function colorDeCobertura(d: number | null, L: number): string {
   return d < L ? COLOR_ESTADO.rojo : d < L + 14 ? COLOR_ESTADO.ambar : COLOR_ESTADO.verde
 }
 
-function Titulo({ icono: Icono, color, children, sub, derecha }: { icono: typeof Truck; color: string; children: ReactNode; sub?: ReactNode; derecha?: ReactNode }) {
+export function Titulo({ icono: Icono, color, children, sub, derecha }: { icono: typeof Truck; color: string; children: ReactNode; sub?: ReactNode; derecha?: ReactNode }) {
   return (
     <header className="flex min-w-0 items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-3">
@@ -263,7 +273,7 @@ function Titulo({ icono: Icono, color, children, sub, derecha }: { icono: typeof
   )
 }
 
-function Enlace({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+export function Enlace({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -280,7 +290,7 @@ function Enlace({ children, onClick }: { children: ReactNode; onClick: () => voi
  * Mide el ancho de un elemento (para las gráficas en píxeles). Con ref de función: el elemento puede aparecer DESPUÉS del primer render
  * (la gráfica de ventas espera a los datos); con un useRef + useEffect([]) se quedaba sin medir y la gráfica salía vacía (16 dic 2026).
  */
-function useAncho<T extends HTMLElement>(): [(el: T | null) => void, number] {
+export function useAncho<T extends HTMLElement>(): [(el: T | null) => void, number] {
   const [el, setEl] = useState<T | null>(null)
   const [ancho, setAncho] = useState(0)
   useEffect(() => {
@@ -295,7 +305,7 @@ function useAncho<T extends HTMLElement>(): [(el: T | null) => void, number] {
 
 let siguienteId = 0
 /** Un id estable para los degradados de cada SVG (useId de React trae «:» y no vale dentro de url(#…)) */
-function useIdSvg(prefijo: string): string {
+export function useIdSvg(prefijo: string): string {
   const id = useRef<string | null>(null)
   if (id.current === null) id.current = `${prefijo}-${++siguienteId}`
   return id.current
@@ -336,6 +346,7 @@ function NotasFijadas({ notas, onAbrir }: { notas: NotaCliente[]; onAbrir: () =>
 
 function Hero({
   proximo,
+  reparto,
   plan,
   noLlegan,
   sesion,
@@ -345,6 +356,7 @@ function Hero({
   onFicha,
 }: {
   proximo: ReturnType<typeof proximoEnvio>
+  reparto: ReturnType<typeof repartoDelPlan>
   plan: PlanCliente
   noLlegan: number
   sesion: SesionRemesas
@@ -457,6 +469,26 @@ function Hero({
                 </button>
               )}
             </div>
+            {reparto && reparto.envios.length > 1 && (
+              // Lo mismo que «Reponer»: el plan entero, no solo el primer envío (antes aquí 852 y allí 1.950 para la misma pregunta)
+              <div className="mt-4 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-[12.5px] text-[var(--ls-t3)]">
+                <span>
+                  El plan reparte <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{entero(reparto.unidades)}</b> uds. de {entero(reparto.productos)} productos en{' '}
+                  {reparto.envios.length} envíos:
+                </span>
+                {reparto.envios.map((e, i) => (
+                  <span
+                    key={e.salirAntesDe}
+                    className="inline-flex items-baseline gap-1.5 rounded-full border px-2.5 py-[3px] tabular-nums"
+                    style={i === 0 ? { borderColor: mezcla(color, 40), background: mezcla(color, 10) } : { borderColor: 'var(--ls-linea)' }}
+                    title={`${entero(e.unidades)} uds. de ${e.productos} producto${e.productos === 1 ? '' : 's'}: salir antes del ${fechaCorta(e.salirAntesDe, hoy)}`}
+                  >
+                    <span>{fechaCorta(e.salirAntesDe, hoy)}</span>
+                    <b className="font-semibold text-[var(--ls-t1)]">{entero(e.unidades)}</b>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex shrink-0 flex-row flex-wrap gap-2 lg:flex-col lg:items-stretch">
@@ -477,13 +509,62 @@ function Hero({
   )
 }
 
+/**
+ * LOS ENVÍOS QUE NO LLEGAN: llevan demasiado de camino sin que Amazon reciba nada. El plan ya no cuenta con ellos (manda como si no
+ * existieran), pero nadie lo veía: el de Creative Toys del 20 sept llevaba 87 días con 300 ud y la propuesta con IA aún contaba con él.
+ */
+function EnviosQueNoLlegan({ envios, hoy, onAbrir }: { envios: ReturnType<typeof enviosQueNoLlegan>; hoy: string; onAbrir: (remesa: string) => void }) {
+  const rojo = COLOR_ESTADO.rojo
+  const faltan = envios.reduce((s, e) => s + e.faltan, 0)
+  return (
+    <section
+      aria-label="Envíos que no llegan"
+      className="relative overflow-hidden rounded-[20px] border px-4 py-3.5 sm:px-5"
+      style={{ borderColor: mezcla(rojo, 30), background: `linear-gradient(90deg, ${mezcla(rojo, 10)}, ${mezcla(rojo, 4)} 60%, transparent), var(--ls-sup)` }}
+    >
+      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[13px]" style={{ background: mezcla(rojo, 16), color: rojo }}>
+          <PackageX className="h-5 w-5" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-semibold text-[var(--ls-t1)]">
+            {envios.length === 1 ? 'Un envío no llega' : `${envios.length} envíos no llegan`}: {entero(faltan)} uds. que Amazon no ha recibido
+          </p>
+          <p className="mt-0.5 text-[12.5px] leading-[1.5] text-[var(--ls-t2)]">
+            El plan ya no cuenta con ellas y manda como si no existieran. Revisa el envío en Seller Central: si se ha perdido, se reclama.
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-1.5">
+          {envios.slice(0, 3).map((e) => (
+            <button
+              key={e.remesaId}
+              type="button"
+              onClick={() => onAbrir(e.remesaId)}
+              className="group inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium tabular-nums transition-colors hover:bg-[var(--ls-sup2)]"
+              style={{ borderColor: mezcla(rojo, 32), color: 'var(--ls-t1)' }}
+              title={`${e.nombre}${e.referencia ? ` · ${e.referencia}` : ''}`}
+            >
+              <span className="font-mono text-[11.5px] text-[var(--ls-t3)]">{e.referencia ?? e.nombre}</span>
+              <span>
+                {e.fechaEnvio ? `${fechaCorta(e.fechaEnvio, hoy)} · ` : ''}
+                <b style={{ color: rojo }}>{e.dias ?? '—'} días</b> · {entero(e.faltan)} uds.
+              </span>
+              <ArrowRight className="h-3.5 w-3.5 text-[var(--ls-t4)] transition-transform group-hover:translate-x-0.5" aria-hidden />
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 const DIAS_SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
-function fechaLarga(iso: string): string {
+export function fechaLarga(iso: string): string {
   const d = new Date(`${iso}T12:00:00Z`)
   return `${DIAS_SEMANA[d.getUTCDay()]} ${fechaCorta(iso)}`
 }
 
-function Chip({ color, icono: Icono, children }: { color: string; icono?: typeof Truck; children: ReactNode }) {
+export function Chip({ color, icono: Icono, children }: { color: string; icono?: typeof Truck; children: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium" style={{ color, background: mezcla(color, 12), boxShadow: `inset 0 0 0 1px ${mezcla(color, 20)}` }}>
       {Icono && <Icono className="h-3.5 w-3.5" aria-hidden />}

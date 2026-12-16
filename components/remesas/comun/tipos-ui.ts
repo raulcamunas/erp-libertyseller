@@ -3,7 +3,7 @@ import type { SaludCliente } from '@/lib/fba/plan-tipos'
 
 /** Hoy, Plan y Alertas se quitaron el 16 dic 2026: sus enlaces viejos los traduce lib/fba/vista-url.ts */
 export type VistaRemesas = 'cliente' | 'tablero'
-export type SeccionCliente = 'hoy' | 'planificador' | 'resumen' | 'stock' | 'ventas' | 'reposicion' | 'fba' | 'envios' | 'lotes' | 'propuestas' | 'base' | 'ficha'
+export type SeccionCliente = 'hoy' | 'como_vamos' | 'planificador' | 'resumen' | 'stock' | 'ventas' | 'reposicion' | 'fba' | 'envios' | 'lotes' | 'propuestas' | 'base' | 'ficha'
 
 export interface SesionRemesas {
   usuarioId: string

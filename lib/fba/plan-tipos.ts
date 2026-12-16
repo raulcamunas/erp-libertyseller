@@ -281,7 +281,7 @@ export interface PlanCliente {
   enCamino: EnCamino[]
   resumen: ResumenPlan
   /** ±% del ritmo previsto hace 30 días frente a las ventas reales; null si no hay pasada de entonces */
-  acierto: { errorPct: number; desde: string } | null
+  acierto: { errorPct: number; desde: string; previsto?: number; real?: number } | null
 }
 
 /** Lo que ve el cliente externo (D26): sin €, prioridades, ajustes, IA ni envíos */

@@ -156,6 +156,42 @@ export function proximoEnvio(
   return { id: null, salirAntesDe: c.salirAntesDe, aLaVenta: c.aLaVenta, unidades: c.unidades, referencias: c.lineas.length, cajas: c.cajasEstimadas, eurosEnRiesgo: c.eurosEnRiesgo, prioridad: c.prioridad, estado: null, porque: c.porque }
 }
 
+/**
+ * CÓMO REPARTE EL PLAN LO QUE HAY QUE MANDAR: todos sus envíos, no solo el primero. «Hoy» enseñaba el primero (852 ud) y «Reponer» el total
+ * (1.950): dos números distintos para la misma pregunta (Creative Toys, 16 dic 2026). Los productos se cuentan una vez aunque vayan en dos envíos.
+ */
+export function repartoDelPlan(
+  calculados: ReadonlyArray<{ salirAntesDe: string; unidades: number; lineas: ReadonlyArray<{ sku: string }> }>
+): { unidades: number; productos: number; envios: Array<{ salirAntesDe: string; unidades: number; productos: number }> } | null {
+  const envios = calculados.filter((e) => e.unidades > 0).sort((a, b) => a.salirAntesDe.localeCompare(b.salirAntesDe))
+  if (envios.length === 0) return null
+  const skus = new Set<string>()
+  for (const e of envios) for (const l of e.lineas) skus.add(l.sku)
+  return {
+    unidades: envios.reduce((s, e) => s + e.unidades, 0),
+    productos: skus.size,
+    envios: envios.map((e) => ({ salirAntesDe: e.salirAntesDe, unidades: e.unidades, productos: e.lineas.length })),
+  }
+}
+
+/** Los envíos que no llegan (el plan los marca dudosos: mucho tiempo de camino sin que Amazon reciba nada), el más viejo primero */
+export function enviosQueNoLlegan(
+  enCamino: ReadonlyArray<{ remesaId: string; nombre: string; referenciaEnvio: string | null; fechaEnvio: string | null; unidades: number; recibidas: number; dudoso: boolean }>,
+  hoy: string
+): Array<{ remesaId: string; nombre: string; referencia: string | null; fechaEnvio: string | null; dias: number | null; faltan: number }> {
+  return enCamino
+    .filter((e) => e.dudoso)
+    .map((e) => ({
+      remesaId: e.remesaId,
+      nombre: e.nombre,
+      referencia: e.referenciaEnvio,
+      fechaEnvio: e.fechaEnvio,
+      dias: e.fechaEnvio ? entre(e.fechaEnvio, hoy) : null,
+      faltan: Math.max(0, e.unidades - e.recibidas),
+    }))
+    .sort((a, b) => (b.dias ?? 0) - (a.dias ?? 0))
+}
+
 /** Ventas por día en semanas (lunes a domingo no: bloques de 7 desde el final, para que la última barra sea la semana que acaba hoy) */
 export function ventasPorSemana(porDia: ReadonlyArray<{ fecha: string; vendidas: number }>, semanas = 12): Array<{ desde: string; hasta: string; vendidas: number }> {
   const out: Array<{ desde: string; hasta: string; vendidas: number }> = []
