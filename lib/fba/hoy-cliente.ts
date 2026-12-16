@@ -188,6 +188,8 @@ export interface LlegadaDeAgenda {
   emoji: string | null
   remesaId: string
   envio: string
+  /** Cuándo salió (para saber si va tarde: el plan deja la llegada en «hoy» cuando ya pasó). Puede faltar en datos viejos */
+  fechaEnvio?: string | null
   llegadaPrevista: string | null
   dias: number | null
   unidades: number
@@ -213,4 +215,157 @@ export function columnaDeSalida(salirAntesDe: string, hoy: string): ColumnaAgend
   if (dias <= hastaDomingo) return 'semana'
   if (dias <= hastaDomingo + 7) return 'siguiente'
   return 'despues'
+}
+
+/* ------------------------------------------------------------------ */
+/* Rediseño del 16 dic 2026 (noche): envíos legibles, retrasos, hitos y curva de ventas                                               */
+/* ------------------------------------------------------------------ */
+
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic']
+const diaMes = (iso: string) => `${Number(iso.slice(8, 10))} ${MESES[Number(iso.slice(5, 7)) - 1] ?? ''}`.trim()
+const entre = (desde: string, hasta: string) => Math.round((aDia(hasta) - aDia(desde)) / 86_400_000)
+const masDias = (iso: string, n: number) => new Date(aDia(iso) + n * 86_400_000).toISOString().slice(0, 10)
+
+/**
+ * EL NOMBRE DE UN ENVÍO, PARA PERSONAS. Los que crea Seller Central llegan como «FBA STA (23/11/2026 18:49)-XVL1»: se lee «Envío del 23 nov»
+ * y el resto («XVL1») queda como código pequeño. Sin nombre, la fecha de salida.
+ */
+export function nombreDeEnvio(nombre: string | null | undefined, fechaEnvio: string | null | undefined): { titulo: string; codigo: string | null } {
+  const n = (nombre ?? '').trim()
+  const sta = n.match(/^FBA\s*STA\s*\((\d{1,2})\/(\d{1,2})\/(\d{4})[^)]*\)\s*-?\s*(.*)$/i)
+  if (sta) {
+    const iso = `${sta[3]}-${sta[2].padStart(2, '0')}-${sta[1].padStart(2, '0')}`
+    return { titulo: `Envío del ${diaMes(iso)}`, codigo: sta[4]?.trim() || null }
+  }
+  if (!n || /^env[ií]o sin nombre$/i.test(n)) {
+    return { titulo: fechaEnvio ? `Envío del ${diaMes(fechaEnvio.slice(0, 10))}` : 'Envío sin nombre', codigo: null }
+  }
+  return { titulo: n, codigo: null }
+}
+
+export interface LlegadaDeEnvio {
+  texto: string
+  tono: 'azul' | 'ambar' | 'rojo' | 'verde'
+  /** Días de retraso sobre lo normal (0 = a tiempo) */
+  retraso: number
+}
+
+/**
+ * CUÁNDO LLEGA (O SI VA TARDE). El plan deja la llegada prevista en «hoy» cuando ya se ha pasado, así que «Llega hoy» salía en envíos que
+ * salieron hace 23 días sin recibir nada. Lo normal es tardar transporte + recepción desde que sale: si se pasa (con 2 días de cortesía) y
+ * todavía no ha llegado todo, va con retraso (rojo con más de una semana).
+ */
+export function llegadaDeEnvio(
+  e: { fechaEnvio: string | null; llegadaPrevista: string | null; unidades: number; recibidas: number },
+  hoy: string,
+  plazo: { transporte: number; recepcion: number },
+): LlegadaDeEnvio {
+  if (e.unidades > 0 && e.recibidas >= e.unidades) return { texto: 'Recibido entero', tono: 'verde', retraso: 0 }
+  const salio = e.fechaEnvio ? entre(e.fechaEnvio.slice(0, 10), hoy) : null
+  const normal = Math.max(1, plazo.transporte + plazo.recepcion)
+  const d = e.llegadaPrevista ? entre(hoy, e.llegadaPrevista.slice(0, 10)) : null
+  const retraso = Math.max(salio != null ? salio - normal : 0, d != null && d < 0 ? -d : 0)
+  if (retraso > 2) {
+    const tono = retraso > 7 ? 'rojo' : 'ambar'
+    if (e.recibidas > 0) return { texto: `Recibiendo con ${retraso} d de retraso`, tono, retraso }
+    return { texto: salio != null ? `Va tarde · salió hace ${salio} d` : `Va ${retraso} d tarde`, tono, retraso }
+  }
+  if (e.recibidas > 0) return { texto: 'Recibiendo', tono: 'azul', retraso: 0 }
+  if (d == null) return { texto: 'Sin fecha de llegada', tono: 'azul', retraso: 0 }
+  if (d <= 0) return { texto: 'Llega hoy', tono: 'azul', retraso: 0 }
+  if (d === 1) return { texto: 'Llega mañana', tono: 'azul', retraso: 0 }
+  return { texto: `Llega en ${d} d`, tono: 'azul', retraso: 0 }
+}
+
+export type ClaveHito = 'avisar' | 'salir' | 'llegar' | 'venta'
+export interface HitoDeEnvio {
+  clave: ClaveHito
+  texto: string
+  fecha: string
+  /** Días desde hoy (negativo = ya pasó) */
+  dias: number
+}
+
+/**
+ * EL VIAJE DEL SIGUIENTE ENVÍO, POR HITOS: avisar al cliente (salir − preparación), salir del almacén, llegar a Amazon (salir + transporte) y
+ * estar a la venta (la del plan, o salir + transporte + recepción). Se pinta como una línea con «hoy» encima.
+ */
+export function hitosDelEnvio(
+  salirAntesDe: string,
+  aLaVenta: string | null,
+  plazo: { preparacion: number; transporte: number; recepcion: number },
+  hoy: string,
+): HitoDeEnvio[] {
+  const llegar = masDias(salirAntesDe, Math.max(0, plazo.transporte))
+  const venta = aLaVenta && aLaVenta >= llegar ? aLaVenta : masDias(llegar, Math.max(0, plazo.recepcion))
+  const hitos: Array<Omit<HitoDeEnvio, 'dias'>> = [
+    ...(plazo.preparacion > 0 ? [{ clave: 'avisar' as const, texto: 'Avisar al cliente', fecha: masDias(salirAntesDe, -plazo.preparacion) }] : []),
+    { clave: 'salir', texto: 'Sale del almacén', fecha: salirAntesDe },
+    { clave: 'llegar', texto: 'Llega a Amazon', fecha: llegar },
+    { clave: 'venta', texto: 'A la venta', fecha: venta },
+  ]
+  return hitos.map((h) => ({ ...h, dias: entre(hoy, h.fecha) }))
+}
+
+/** Media móvil de n días (los primeros días, con los que haya) */
+export function mediaMovilDias(valores: readonly number[], n = 7): number[] {
+  return valores.map((_, i) => {
+    const desde = Math.max(0, i - n + 1)
+    let s = 0
+    for (let j = desde; j <= i; j++) s += valores[j] ?? 0
+    return s / (i - desde + 1)
+  })
+}
+
+/** Ventas de los últimos `dias` frente a los `dias` anteriores (null si no hay nada antes con qué comparar) */
+export function ventasFrenteAntes(porDia: ReadonlyArray<{ fecha: string; vendidas: number }>, dias = 30): { ahora: number; antes: number | null; cambio: number | null } {
+  const orden = [...porDia].sort((a, b) => a.fecha.localeCompare(b.fecha))
+  const ahora = orden.slice(-dias).reduce((s, d) => s + d.vendidas, 0)
+  const previos = orden.slice(-2 * dias, -dias)
+  if (previos.length < Math.ceil(dias * 0.8)) return { ahora, antes: null, cambio: null }
+  const antes = previos.reduce((s, d) => s + d.vendidas, 0)
+  return { ahora, antes, cambio: antes > 0 ? Math.round(((ahora - antes) / antes) * 100) : null }
+}
+
+/**
+ * Una curva suave que no se pasa de los puntos (monótona, Fritsch–Carlson) como `d` de un <path>. Para las gráficas en SVG propio: una curva
+ * de Bézier normal se iba por debajo de cero entre dos días seguidos sin ventas.
+ */
+export function curvaSuave(puntos: ReadonlyArray<readonly [number, number]>): string {
+  const n = puntos.length
+  if (n === 0) return ''
+  if (n === 1) return `M${puntos[0][0]},${puntos[0][1]}`
+  const dx: number[] = []
+  const m: number[] = []
+  for (let i = 0; i < n - 1; i++) {
+    dx.push(puntos[i + 1][0] - puntos[i][0])
+    m.push(dx[i] === 0 ? 0 : (puntos[i + 1][1] - puntos[i][1]) / dx[i])
+  }
+  const t: number[] = [m[0]]
+  for (let i = 1; i < n - 1; i++) t.push(m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2)
+  t.push(m[n - 2])
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) {
+      t[i] = 0
+      t[i + 1] = 0
+      continue
+    }
+    const a = t[i] / m[i]
+    const b = t[i + 1] / m[i]
+    const h = a * a + b * b
+    if (h > 9) {
+      const k = 3 / Math.sqrt(h)
+      t[i] = k * a * m[i]
+      t[i + 1] = k * b * m[i]
+    }
+  }
+  const r = (v: number) => Math.round(v * 100) / 100
+  let d = `M${r(puntos[0][0])},${r(puntos[0][1])}`
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = puntos[i]
+    const [x1, y1] = puntos[i + 1]
+    const h = dx[i] / 3
+    d += ` C${r(x0 + h)},${r(y0 + t[i] * h)} ${r(x1 - h)},${r(y1 - t[i + 1] * h)} ${r(x1)},${r(y1)}`
+  }
+  return d
 }

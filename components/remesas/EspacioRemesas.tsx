@@ -19,7 +19,7 @@ import { NuevaPropuestaDialog } from './propuestas/NuevaPropuestaDialog'
 import { PropuestaIaDialog } from './propuestas/PropuestaIaDialog'
 import { TableroClientes, type ModoTablero } from './tablero/TableroClientes'
 import { MercadoDeImagenes } from '@/components/productos/ImagenDeProducto'
-import { PanelDeClientes, VolverATodos, type ClienteDelPanel, type ResumenDelPanel } from '@/components/plataforma/PanelDeClientes'
+import { PanelDeClientes, type ClienteDelPanel, type ResumenDelPanel } from '@/components/plataforma/PanelDeClientes'
 import type { AgendaRemesas } from '@/lib/fba/hoy-cliente'
 import { AgendaDeEnvios } from './hoy/AgendaDeEnvios'
 
@@ -350,8 +350,6 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
               </p>
             )}
 
-            {vista === 'cliente' && !verTodos && conPanelDeTodos && <VolverATodos href={`${RUTA}?vista=cliente`} />}
-
             {vista === 'cliente' && !verTodos && (
               <EspacioCliente
                 sesion={sesion}
@@ -371,6 +369,7 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
                 onTraer={() => setTrayendoDe(cliente.id)}
                 onPedirCajas={(remesaId) => empezar(() => router.replace(urlDe('cliente', 'propuestas', { cliente: cliente.id, remesa: remesaId }), { scroll: false }))}
                 onEnviada={(remesaId) => irTrasEscribir(cliente.id, 'envios', { remesa: remesaId })}
+                volverATodos={conPanelDeTodos ? `${RUTA}?vista=cliente` : undefined}
               />
             )}
             </SiFalla>

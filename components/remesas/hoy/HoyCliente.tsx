@@ -1,24 +1,25 @@
 'use client'
 
-import { useMemo, useState, type ReactNode } from 'react'
-import { MotionConfig, motion } from 'framer-motion'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import {
-  AlarmClock, ArrowRight, BarChart3, Boxes, CalendarClock, CheckCircle2, ClipboardList, Hourglass, PackageCheck, Pin, Timer, Truck, Warehouse,
+  AlertTriangle, ArrowRight, BarChart3, Boxes, CalendarClock, Check, ChevronDown, ClipboardList, Hourglass, PackageCheck, Pin, Timer, Truck, Warehouse, X,
 } from 'lucide-react'
 import { Boton } from '@/components/ui-ls/Boton'
 import { CifraAnimada } from '@/components/ui-ls/Kpi'
-import { Esqueleto, EsqueletoTarjeta } from '@/components/ui-ls/Esqueleto'
+import { Esqueleto } from '@/components/ui-ls/Esqueleto'
 import { EstadoVacio } from '@/components/ui-ls/EstadoVacio'
 import { haceCuanto, mezcla } from '@/components/ui-ls/utilidades'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
-import { HORIZONTE_MAPA, mapaDeRoturas, proximoEnvio, seAcabanPrimero, ventasPorSemana, zonaDeDias, type PuntoDeRotura, type ZonaRotura } from '@/lib/fba/hoy-cliente'
-import { ESTADO_INBOUND_TEXTO } from '@/lib/fba/inbound-estados'
+import {
+  curvaSuave, diasDeStock, hitosDelEnvio, llegadaDeEnvio, mediaMovilDias, nombreDeEnvio, proximoEnvio, ritmoDe, ventasFrenteAntes, type ClaveHito,
+} from '@/lib/fba/hoy-cliente'
 import { TRAMOS_EDAD } from '@/lib/fba/inventario'
 import type { NotaCliente } from '@/lib/fba/notas-cliente'
 import type { LineaPlan, PlanCliente } from '@/lib/fba/plan-tipos'
 import { decimal, diasEntre, dinero, entero, fechaCorta, sumarDias } from '../formato'
 import { BandaDeCalidad } from '../comun/BandaDeCalidad'
-import { ESTADO_STOCK, PRIORIDAD, estadoDeStock, type EstadoStock } from '../comun/estilo-plan'
+import { ESTADO_STOCK, avisosDeBanda, estadoDeStock, type EstadoStock } from '../comun/estilo-plan'
 import { Producto } from '../comun/Producto'
 import type { CallbacksRemesas, ClienteRemesas, SesionRemesas } from '../comun/tipos-ui'
 import { cx } from '../comun/ui'
@@ -27,39 +28,58 @@ import { usePlan } from '../comun/usePlan'
 import { useInventario } from '../inventario/useInventario'
 
 /**
- * «HOY» DE UN CLIENTE (`?vista=cliente&seccion=hoy`): la pantalla de entrada de la agencia en cada cliente (16 dic 2026, Raúl: «que el
- * empleado sepa cómo está su stock en FBA, roturas, tiempo en almacén… visualmente potente y que dé gusto trabajar ahí»).
+ * «HOY» DE UN CLIENTE (`?vista=cliente&seccion=hoy`): la pantalla de entrada de la agencia en cada cliente.
  *
- * De arriba abajo:
- *   1. Notas fijadas de la Ficha (lo que no se puede olvidar de este cliente).
- *   2. El siguiente envío: cuenta atrás hasta el día que tiene que salir, unidades, referencias y lo que se pierde si no sale. Al lado, la salud
- *      del stock (cuántas referencias están agotadas, rompen pronto, bien, de sobra…).
- *   3. Cinco cifras: vendibles, de camino, cobertura, ventas de 30 días y pedidos en marcha.
- *   4. El MAPA DE ROTURAS: cada referencia en el día que se queda sin stock (60 días), con la línea «si sale hoy, a la venta el…». Lo que queda a
- *      su izquierda se agota antes de que llegue nada nuevo.
- *   5. Lo que se acaba primero y lo que va de camino a Amazon.
- *   6. Tiempo en almacén (antigüedad de Amazon y su coste) y ventas de las últimas 12 semanas.
+ * 16 dic 2026, Raúl: «que el empleado sepa cómo está su stock en FBA, roturas, tiempo en almacén… visualmente potente y que dé gusto trabajar
+ * ahí». Rehecha esa misma noche («se ve como el ojete»): menos cajas iguales, más jerarquía, gráficas propias en SVG y movimiento suave.
+ *
+ *   1. Notas fijadas de la Ficha.
+ *   2. EL SIGUIENTE ENVÍO, a lo grande: cuenta atrás, el viaje por hitos (avisar → sale → llega a Amazon → a la venta) con «hoy» encima,
+ *      cuántos productos se agotan antes de que llegue y los avisos de los datos plegados en un botón.
+ *   3. El pulso: vendibles, de camino, cobertura, ventas de 30 días (con su curva) y pedidos en marcha.
+ *   4. Cómo está el stock (dónut) junto a LA PISTA: cada producto con una barra de los días que le quedan sobre la misma regla de 60 días y la
+ *      línea de «si sale hoy». El dónut filtra la pista (por defecto, lo que hay que reponer).
+ *   5. Ventas de 90 días (curva de la media de 7 días sobre las barras de cada día) y lo que va de camino (con retrasos de verdad).
+ *   6. Tiempo en almacén: histograma de antigüedad y lo que cuesta.
  *
  * Todo sale de lo que ya calculan el plan (usePlan, el mismo que «Reponer») y el inventario (useInventario, el mismo que «Stock»): las dos
- * lecturas se recuerdan 5 min, así que saltar entre pestañas no vuelve a pedir nada. Solo agencia.
+ * lecturas se recuerdan 5 min. Solo agencia. Las animaciones usan transform/opacity y respetan «reducir movimiento».
  */
 
-const ZONA: Record<ZonaRotura, { color: string; texto: string }> = {
-  tarde: { color: COLOR_ESTADO.rojo, texto: 'No llega a tiempo' },
-  pedir: { color: COLOR_ESTADO.ambar, texto: 'Hay que mandar ya' },
-  bien: { color: COLOR_ESTADO.verde, texto: 'Con margen' },
+const ACENTO = 'var(--ls-mod-remesas)'
+const H = 60
+const ORDEN_SALUD: EstadoStock[] = ['agotado', 'urgente', 'bajo', 'ok', 'exceso', 'parado', 'sin_ventas']
+const PARA_REPONER: EstadoStock[] = ['agotado', 'urgente', 'bajo']
+const SUAVE = [0.22, 1, 0.36, 1] as const
+
+type Filtro = 'reponer' | 'todas' | EstadoStock
+
+interface FilaPista {
+  l: LineaPlan
+  estado: EstadoStock
+  dias: number | null
+  ritmo: number
 }
 
-const ORDEN_SALUD: EstadoStock[] = ['agotado', 'urgente', 'bajo', 'ok', 'exceso', 'parado', 'sin_ventas']
+const colorDe = (e: EstadoStock) => COLOR_ESTADO[ESTADO_STOCK[e].tono]
 
-const TARJETA = 'relative min-w-0 overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]'
-const ACENTO = 'var(--ls-mod-remesas)'
+/** Una caja de la pantalla: superficie con velo de luz arriba */
+const CAJA = 'relative min-w-0 overflow-hidden rounded-[22px] border border-[var(--ls-linea)] shadow-[var(--ls-sombra-1)]'
+const FONDO_CAJA = { background: 'var(--ls-velo), var(--ls-sup)' }
 
-const aparecer = (i: number) => ({
-  initial: { opacity: 0, y: 10 },
+const entra = (i: number) => ({
+  initial: { opacity: 0, y: 14 },
   animate: { opacity: 1, y: 0 },
-  transition: { duration: 0.35, delay: 0.04 * i, ease: [0.22, 1, 0.36, 1] as const },
+  transition: { duration: 0.5, delay: Math.min(i, 10) * 0.05, ease: SUAVE },
 })
+
+function ordenDePista(a: FilaPista, b: FilaPista): number {
+  const pa = a.estado === 'agotado' ? 0 : a.dias == null ? 2 : 1
+  const pb = b.estado === 'agotado' ? 0 : b.dias == null ? 2 : 1
+  if (pa !== pb) return pa - pb
+  if (pa === 1 && a.dias !== b.dias) return (a.dias ?? 0) - (b.dias ?? 0)
+  return b.ritmo - a.ritmo
+}
 
 export function HoyCliente({ sesion, cliente, callbacks }: { sesion: SesionRemesas; cliente: ClienteRemesas; callbacks: CallbacksRemesas }) {
   const datos = usePlan(cliente.id, { todas: true })
@@ -67,36 +87,41 @@ export function HoyCliente({ sesion, cliente, callbacks }: { sesion: SesionRemes
   const notas = useAgencia<{ notas: NotaCliente[]; migracion399: boolean }>(`/api/fba/notas?cliente=${cliente.id}`, { que: 'No se han podido leer las anotaciones' })
   const plan = datos.plan && datos.deAgencia ? (datos.plan as PlanCliente) : null
   const ir = callbacks.onIrA
+  const [filtro, setFiltro] = useState<Filtro>('reponer')
 
   const calc = useMemo(() => {
     if (!plan) return null
     const L = plan.plazo.hastaLaVenta
-    const lineas = plan.lineas
-    const salud = new Map<EstadoStock, number>()
-    for (const l of lineas) {
-      const e = estadoDeStock(l, plan.ajustes.coberturaMaxima)
-      if (e === 'sin_datos') continue
-      salud.set(e, (salud.get(e) ?? 0) + 1)
+    const filas: FilaPista[] = []
+    const cuenta = new Map<EstadoStock, number>()
+    for (const l of plan.lineas) {
+      const estado = estadoDeStock(l, plan.ajustes.coberturaMaxima)
+      if (estado === 'sin_datos') continue
+      cuenta.set(estado, (cuenta.get(estado) ?? 0) + 1)
+      filas.push({ l, estado, dias: diasDeStock(l), ritmo: ritmoDe(l) })
     }
+    filas.sort(ordenDePista)
     return {
       L,
-      mapa: mapaDeRoturas(lineas, L),
-      primero: seAcabanPrimero(lineas, 7),
+      filas,
+      salud: ORDEN_SALUD.map((e) => ({ e, n: cuenta.get(e) ?? 0 })).filter((x) => x.n > 0),
       proximo: proximoEnvio(datos.envios, plan.envios),
-      salud: ORDEN_SALUD.map((e) => ({ e, n: salud.get(e) ?? 0 })).filter((x) => x.n > 0),
+      noLlegan: filas.filter((f) => f.ritmo > 0 && f.dias != null && f.dias < L).length,
+      // Lo próximo que se agota (de lo que aún tiene stock)
+      proxima: filas.find((f) => f.estado !== 'agotado' && f.ritmo > 0 && f.dias != null) ?? null,
     }
   }, [plan, datos.envios])
 
   if (!plan || !calc) {
     if (datos.cargando) {
       return (
-        <div className="space-y-4" role="status" aria-label="Cargando el día del cliente">
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-            <Esqueleto className="h-[230px] rounded-[16px]" />
-            <Esqueleto className="h-[230px] rounded-[16px]" />
+        <div className="space-y-5" role="status" aria-label="Cargando el día del cliente">
+          <Esqueleto className="h-[300px] rounded-[26px]" />
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">{[0, 1, 2, 3, 4].map((i) => <Esqueleto key={i} className="h-[132px] rounded-[20px]" />)}</div>
+          <div className="grid gap-5 xl:grid-cols-[minmax(300px,0.82fr)_minmax(0,2.18fr)]">
+            <Esqueleto className="h-[420px] rounded-[22px]" />
+            <Esqueleto className="h-[420px] rounded-[22px]" />
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{[0, 1, 2, 3, 4].map((i) => <EsqueletoTarjeta key={i} />)}</div>
-          <Esqueleto className="h-[260px] rounded-[16px]" />
         </div>
       )
     }
@@ -116,104 +141,95 @@ export function HoyCliente({ sesion, cliente, callbacks }: { sesion: SesionRemes
   const r = plan.resumen
   const fijadas = (notas.datos?.notas ?? []).filter((n) => n.fijada).slice(0, 3)
   const invR = inv.datos?.resumen ?? null
+  const porDia = inv.datos?.porDia ?? null
+  const recibidas = plan.enCamino.reduce((s, e) => s + e.recibidas, 0)
+  const enviadas = plan.enCamino.reduce((s, e) => s + e.unidades, 0)
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-w-0 space-y-4 pb-16">
-        <BandaDeCalidad
-          calidad={plan.calidad}
-          esAdmin={sesion.esAdmin}
-          puedeEditar={cliente.puedeEditar}
-          hoy={hoy}
-          onPonerPlazos={cliente.puedeEditar ? () => ir('cliente', 'ficha', { cliente: cliente.id }) : undefined}
-        />
+      <div className="min-w-0 space-y-5 pb-16">
+        {fijadas.length > 0 && <NotasFijadas notas={fijadas} onAbrir={() => ir('cliente', 'ficha', { cliente: cliente.id })} />}
 
-        {fijadas.length > 0 && (
-          <motion.div {...aparecer(0)} className="flex min-w-0 flex-col gap-2 sm:flex-row">
-            {fijadas.map((n) => (
-              <button
-                key={n.id}
-                type="button"
-                onClick={() => ir('cliente', 'ficha', { cliente: cliente.id })}
-                className="group flex min-w-0 flex-1 items-start gap-2 rounded-[12px] border px-3 py-2 text-left text-[12.5px] leading-[1.45] text-[var(--ls-t2)] transition-colors hover:text-[var(--ls-t1)]"
-                style={{ borderColor: mezcla(COLOR_ESTADO.ambar, 35), background: mezcla(COLOR_ESTADO.ambar, 8) }}
-                title="Nota fijada en la Ficha del cliente"
-              >
-                <Pin className="mt-[2px] h-3.5 w-3.5 shrink-0" style={{ color: COLOR_ESTADO.ambar }} aria-hidden />
-                <span className="line-clamp-2 min-w-0 whitespace-pre-line">{n.texto}</span>
-              </button>
-            ))}
-          </motion.div>
-        )}
+        <motion.div {...entra(0)}>
+          <Hero
+            proximo={calc.proximo}
+            plan={plan}
+            noLlegan={calc.noLlegan}
+            sesion={sesion}
+            cliente={cliente}
+            onPreparar={() => ir('cliente', 'planificador', { cliente: cliente.id })}
+            onAbrir={calc.proximo?.id ? () => callbacks.onAbrirEnvioPropuesto(calc.proximo!.id!) : undefined}
+            onFicha={() => ir('cliente', 'ficha', { cliente: cliente.id })}
+          />
+        </motion.div>
 
-        {/* ================= SIGUIENTE ENVÍO + SALUD ================= */}
-        <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-          <motion.div {...aparecer(1)}>
-            <ProximoEnvio
-              proximo={calc.proximo}
-              hoy={hoy}
-              moneda={moneda}
-              plazo={plan.plazo}
-              primeraRotura={r.primeraRotura}
-              onPreparar={() => ir('cliente', 'planificador', { cliente: cliente.id })}
-              onAbrir={calc.proximo?.id ? () => callbacks.onAbrirEnvioPropuesto(calc.proximo!.id!) : undefined}
-              onFicha={() => ir('cliente', 'ficha', { cliente: cliente.id })}
-            />
-          </motion.div>
-          <motion.div {...aparecer(2)}>
-            <SaludDelStock salud={calc.salud} total={r.referencias} enRiesgo={r.eurosEnRiesgo} moneda={moneda} onVer={() => ir('cliente', 'planificador', { cliente: cliente.id })} />
-          </motion.div>
-        </div>
-
-        {/* ================= CIFRAS ================= */}
-        <div className="ls-sin-barra -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 xl:grid-cols-5">
-          <Cifra i={3} icono={PackageCheck} titulo="Vendibles en Amazon" valor={r.vendibles} pie={`${entero(r.referencias)} referencias`} color={ACENTO} />
-          <Cifra i={4} icono={Truck} titulo="De camino" valor={r.deCamino} pie={plan.enCamino.length ? `${plan.enCamino.length} envío${plan.enCamino.length === 1 ? '' : 's'} hacia Amazon` : 'Nada en tránsito'} color={COLOR_ESTADO.azul} onClick={() => ir('cliente', 'envios', { cliente: cliente.id })} />
-          <Cifra i={5} icono={Hourglass} titulo="Cobertura" valor={r.coberturaMediana} sufijo=" días" pie="La mediana de lo que se vende" color={colorDeDias(r.coberturaMediana, calc.L)} />
-          <Cifra
-            i={6}
+        {/* ================= EL PULSO ================= */}
+        <div className="ls-sin-barra -mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3 xl:grid-cols-5">
+          <Pulso i={1} icono={PackageCheck} color={ACENTO} titulo="Vendibles en Amazon" valor={r.vendibles} pie={`${entero(r.referencias)} productos`}>
+            <MiniSalud salud={calc.salud} />
+          </Pulso>
+          <Pulso
+            i={2}
+            icono={Truck}
+            color={COLOR_ESTADO.azul}
+            titulo="De camino"
+            valor={r.deCamino}
+            pie={plan.enCamino.length ? `${plan.enCamino.length} envío${plan.enCamino.length === 1 ? '' : 's'} · ${enviadas ? Math.round((recibidas / enviadas) * 100) : 0}% recibido` : 'Nada en tránsito'}
+            onClick={() => ir('cliente', 'envios', { cliente: cliente.id })}
+          >
+            <MiniBarra valor={enviadas ? recibidas / enviadas : 0} color={COLOR_ESTADO.azul} />
+          </Pulso>
+          <Pulso i={3} icono={Hourglass} color={colorDeCobertura(r.coberturaMediana, calc.L)} titulo="Cobertura" valor={r.coberturaMediana} sufijo=" días" pie={`Mediana · un envío tarda ${calc.L} d`}>
+            <MiniCobertura dias={r.coberturaMediana} L={calc.L} />
+          </Pulso>
+          <Pulso
+            i={4}
             icono={BarChart3}
+            color={COLOR_ESTADO.verde}
             titulo="Vendidas en 30 días"
             valor={invR ? invR.vendidas30 : null}
             cargando={inv.cargando && !invR}
             pie={invR ? `${decimal(invR.ritmo30)} al día${invR.valorVentas30 > 0 ? ` · ${dinero(invR.valorVentas30, moneda)}` : ''}` : '—'}
-            color={COLOR_ESTADO.verde}
-          />
-          <Cifra
-            i={7}
+            onClick={() => ir('cliente', 'ventas', { cliente: cliente.id })}
+          >
+            {porDia && <Chispa porDia={porDia} color={COLOR_ESTADO.verde} />}
+          </Pulso>
+          <Pulso
+            i={5}
             icono={ClipboardList}
+            color={COLOR_ESTADO.violeta}
             titulo="Pedidos en marcha"
             valor={cliente.contadores.propuestas}
             pie={cliente.contadores.listas ? `${cliente.contadores.listas} listo${cliente.contadores.listas === 1 ? '' : 's'} para enviar` : 'Preparándose con el cliente'}
-            color={COLOR_ESTADO.violeta}
             onClick={() => ir('cliente', 'propuestas', { cliente: cliente.id })}
-          />
+          >
+            <MiniPedidos total={cliente.contadores.propuestas} listos={cliente.contadores.listas ?? 0} />
+          </Pulso>
         </div>
 
-        {/* ================= MAPA DE ROTURAS ================= */}
-        <motion.div {...aparecer(8)}>
-          <MapaDeRoturas mapa={calc.mapa} L={calc.L} hoy={hoy} enCamino={plan.enCamino} onVer={() => ir('cliente', 'planificador', { cliente: cliente.id })} />
+        {/* ================= ESTADO + PISTA ================= */}
+        <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(300px,0.82fr)_minmax(0,2.18fr)]">
+          <motion.div {...entra(6)} className="min-w-0">
+            <EstadoDelStock salud={calc.salud} filtro={filtro} onFiltro={setFiltro} enRiesgo={r.eurosEnRiesgo} moneda={moneda} proxima={calc.proxima} hoy={hoy} />
+          </motion.div>
+          <motion.div {...entra(7)} className="min-w-0">
+            <Pista filas={calc.filas} filtro={filtro} onFiltro={setFiltro} L={calc.L} hoy={hoy} onReponer={() => ir('cliente', 'planificador', { cliente: cliente.id })} />
+          </motion.div>
+        </div>
+
+        {/* ================= VENTAS + DE CAMINO ================= */}
+        <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+          <motion.div {...entra(8)} className="min-w-0">
+            <Ventas porDia={porDia} cargando={inv.cargando} vendidas30={invR?.vendidas30 ?? null} valor30={invR?.valorVentas30 ?? 0} moneda={moneda} onVer={() => ir('cliente', 'ventas', { cliente: cliente.id })} />
+          </motion.div>
+          <motion.div {...entra(9)} className="min-w-0">
+            <DeCamino envios={plan.enCamino} hoy={hoy} plazo={plan.plazo} onAbrir={(remesa) => ir('cliente', 'envios', { cliente: cliente.id, remesa })} onTodos={() => ir('cliente', 'envios', { cliente: cliente.id })} />
+          </motion.div>
+        </div>
+
+        <motion.div {...entra(10)}>
+          <Almacen inv={inv.datos} cargando={inv.cargando} moneda={moneda} onVer={() => ir('cliente', 'stock', { cliente: cliente.id })} />
         </motion.div>
-
-        {/* ================= SE ACABAN + DE CAMINO ================= */}
-        <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-          <motion.div {...aparecer(9)}>
-            <SeAcaban lineas={calc.primero} L={calc.L} hoy={hoy} onVer={() => ir('cliente', 'planificador', { cliente: cliente.id })} />
-          </motion.div>
-          <motion.div {...aparecer(10)}>
-            <DeCamino envios={plan.enCamino} hoy={hoy} onAbrir={(remesa) => ir('cliente', 'envios', { cliente: cliente.id, remesa })} />
-          </motion.div>
-        </div>
-
-        {/* ================= ALMACÉN + VENTAS ================= */}
-        <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-          <motion.div {...aparecer(11)}>
-            <TiempoEnAlmacen inv={inv.datos} cargando={inv.cargando} moneda={moneda} onVer={() => ir('cliente', 'stock', { cliente: cliente.id })} />
-          </motion.div>
-          <motion.div {...aparecer(12)}>
-            <Ventas porDia={inv.datos?.porDia ?? null} cargando={inv.cargando} onVer={() => ir('cliente', 'ventas', { cliente: cliente.id })} />
-          </motion.div>
-        </div>
 
         {datos.pasada?.calculadoAt && <p className="text-center text-[11.5px] text-[var(--ls-t4)]">Plan calculado {haceCuanto(datos.pasada.calculadoAt)} · se recalcula solo cada noche</p>}
       </div>
@@ -221,772 +237,1355 @@ export function HoyCliente({ sesion, cliente, callbacks }: { sesion: SesionRemes
   )
 }
 
-/* ------------------------------------------------------------------ */
-/* Piezas                                                              */
-/* ------------------------------------------------------------------ */
+/* ================================================================== */
+/* Piezas comunes                                                      */
+/* ================================================================== */
 
-function colorDeDias(d: number | null, L: number): string {
+function colorDeCobertura(d: number | null, L: number): string {
   if (d == null) return COLOR_ESTADO.verde
-  return ZONA[zonaDeDias(d, L)].color
+  return d < L ? COLOR_ESTADO.rojo : d < L + 14 ? COLOR_ESTADO.ambar : COLOR_ESTADO.verde
 }
 
-function Cabecera({ icono: Icono, titulo, sub, accion, color = ACENTO }: { icono: typeof Truck; titulo: string; sub?: ReactNode; accion?: ReactNode; color?: string }) {
+function Titulo({ icono: Icono, color, children, sub, derecha }: { icono: typeof Truck; color: string; children: ReactNode; sub?: ReactNode; derecha?: ReactNode }) {
   return (
-    <div className="flex min-w-0 items-start justify-between gap-3 px-4 pt-4 sm:px-5">
-      <div className="flex min-w-0 items-start gap-2.5">
-        <span className="mt-[1px] grid h-7 w-7 shrink-0 place-items-center rounded-[9px]" style={{ background: mezcla(color, 14), color }}>
-          <Icono className="h-[15px] w-[15px]" aria-hidden />
+    <header className="flex min-w-0 items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px]" style={{ background: mezcla(color, 14), color, boxShadow: `inset 0 0 0 1px ${mezcla(color, 22)}` }}>
+          <Icono className="h-[17px] w-[17px]" aria-hidden />
         </span>
         <div className="min-w-0">
-          <h3 className="text-[14px] font-semibold leading-tight text-[var(--ls-t1)]">{titulo}</h3>
-          {sub && <p className="mt-0.5 text-[12px] leading-[1.45] text-[var(--ls-t3)]">{sub}</p>}
+          <h3 className="truncate text-[15.5px] font-semibold tracking-[-0.01em] text-[var(--ls-t1)]">{children}</h3>
+          {sub && <p className="truncate text-[12.5px] text-[var(--ls-t3)]">{sub}</p>}
         </div>
       </div>
-      {accion}
-    </div>
+      {derecha}
+    </header>
   )
 }
 
-function VerMas({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+function Enlace({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] font-medium text-[var(--ls-t3)] transition-colors hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]">
+    <button
+      type="button"
+      onClick={onClick}
+      className="group inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--ls-linea)] px-3 py-1.5 text-[12px] font-medium text-[var(--ls-t2)] transition-colors hover:border-[var(--ls-linea2)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]"
+    >
       {children}
-      <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+      <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden />
     </button>
   )
 }
 
-/* ---------------- Siguiente envío ---------------- */
+/** Mide el ancho de un elemento (para las gráficas en píxeles) */
+function useAncho<T extends HTMLElement>(): [React.RefObject<T>, number] {
+  const ref = useRef<T>(null)
+  const [ancho, setAncho] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    setAncho(el.clientWidth)
+    const ro = new ResizeObserver(([e]) => setAncho(Math.round(e.contentRect.width)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, ancho]
+}
 
-function ProximoEnvio({
+let siguienteId = 0
+/** Un id estable para los degradados de cada SVG (useId de React trae «:» y no vale dentro de url(#…)) */
+function useIdSvg(prefijo: string): string {
+  const id = useRef<string | null>(null)
+  if (id.current === null) id.current = `${prefijo}-${++siguienteId}`
+  return id.current
+}
+
+/* ================================================================== */
+/* Notas fijadas                                                       */
+/* ================================================================== */
+
+function NotasFijadas({ notas, onAbrir }: { notas: NotaCliente[]; onAbrir: () => void }) {
+  return (
+    <div className={cx('grid min-w-0 gap-3', notas.length === 2 && 'sm:grid-cols-2', notas.length >= 3 && 'sm:grid-cols-3')}>
+      {notas.map((n, i) => (
+        <motion.button
+          key={n.id}
+          type="button"
+          onClick={onAbrir}
+          {...entra(i)}
+          className="group relative flex min-w-0 items-start gap-2.5 overflow-hidden rounded-[16px] border py-3 pl-4 pr-3 text-left"
+          style={{ borderColor: mezcla(COLOR_ESTADO.ambar, 28), background: `linear-gradient(135deg, ${mezcla(COLOR_ESTADO.ambar, 12)}, ${mezcla(COLOR_ESTADO.ambar, 4)})` }}
+          title="Nota fijada en la Ficha del cliente"
+        >
+          <span aria-hidden className="absolute inset-y-0 left-0 w-[3px]" style={{ background: COLOR_ESTADO.ambar }} />
+          <Pin className="mt-[2px] h-4 w-4 shrink-0 rotate-[20deg]" style={{ color: COLOR_ESTADO.ambar }} aria-hidden />
+          <span className="min-w-0">
+            <span className="line-clamp-2 whitespace-pre-line text-[13px] leading-[1.45] text-[var(--ls-t1)]">{n.texto}</span>
+            <span className="mt-1 block text-[11px] text-[var(--ls-t4)]">{n.autorNombre ?? 'Alguien del equipo'}</span>
+          </span>
+        </motion.button>
+      ))}
+    </div>
+  )
+}
+
+/* ================================================================== */
+/* El siguiente envío                                                  */
+/* ================================================================== */
+
+function Hero({
   proximo,
-  hoy,
-  moneda,
-  plazo,
-  primeraRotura,
+  plan,
+  noLlegan,
+  sesion,
+  cliente,
   onPreparar,
   onAbrir,
   onFicha,
 }: {
   proximo: ReturnType<typeof proximoEnvio>
-  hoy: string
-  moneda: string
-  plazo: PlanCliente['plazo']
-  primeraRotura: string | null
+  plan: PlanCliente
+  noLlegan: number
+  sesion: SesionRemesas
+  cliente: ClienteRemesas
   onPreparar: () => void
   onAbrir?: () => void
   onFicha: () => void
 }) {
+  const hoy = plan.hoy
   const dias = proximo ? diasEntre(hoy, proximo.salirAntesDe) : null
   const color = dias == null ? COLOR_ESTADO.verde : dias <= 0 ? COLOR_ESTADO.rojo : dias <= 7 ? COLOR_ESTADO.ambar : ACENTO
-  const titulo = dias == null ? 'Nada que mandar por ahora' : dias < 0 ? 'Tenía que haber salido' : dias === 0 ? 'Tiene que salir hoy' : dias === 1 ? 'Tiene que salir mañana' : 'Tiene que salir en'
-  // El anillo se llena según se acerca el día (30 días = vacío)
-  const lleno = dias == null ? 1 : Math.max(0.04, Math.min(1, 1 - dias / 30))
-  const etapas = [
-    { k: 'Preparar', d: plazo.preparacion },
-    { k: 'Transporte', d: plazo.transporte },
-    { k: 'Recepción', d: plazo.recepcion },
-  ]
-  const totalEtapas = Math.max(1, etapas.reduce((s, e) => s + e.d, 0))
+  const titulo =
+    dias == null ? 'Nada que mandar todavía' : dias < 0 ? `Tenía que haber salido hace ${-dias} día${dias === -1 ? '' : 's'}` : dias === 0 ? 'Tiene que salir hoy' : dias === 1 ? 'Sale mañana' : `Sale en ${dias} días`
+  const avisos = avisosDeBanda(plan.calidad, { hoy })
+  const [verAvisos, setVerAvisos] = useState(false)
+  const graves = avisos.some((a) => a.tono === 'rojo')
+  const colorAvisos = graves ? COLOR_ESTADO.rojo : COLOR_ESTADO.ambar
 
   return (
-    <div className={cx(TARJETA, 'h-full')} style={{ background: `radial-gradient(520px circle at 0% 0%, ${mezcla(color, 13)}, transparent 62%), var(--ls-sup)` }}>
-      <div className="flex min-w-0 flex-col gap-5 p-4 sm:flex-row sm:items-center sm:p-5">
-        {/* Anillo con la cuenta atrás */}
-        <div className="relative mx-auto grid h-[132px] w-[132px] shrink-0 place-items-center sm:mx-0">
-          <svg viewBox="0 0 120 120" className="absolute inset-0 h-full w-full -rotate-90" aria-hidden>
-            <circle cx="60" cy="60" r="52" fill="none" stroke="var(--ls-linea)" strokeWidth="9" />
-            <motion.circle
-              cx="60"
-              cy="60"
-              r="52"
-              fill="none"
-              stroke={color}
-              strokeWidth="9"
-              strokeLinecap="round"
-              initial={{ pathLength: 0 }}
-              animate={{ pathLength: lleno }}
-              transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1], delay: 0.15 }}
-            />
-          </svg>
-          <div className="relative text-center">
-            {dias == null ? (
-              <CheckCircle2 className="mx-auto h-10 w-10" style={{ color }} aria-hidden />
-            ) : (
-              <>
-                <CifraAnimada valor={Math.abs(dias)} className="block text-[38px] font-semibold leading-none tabular-nums text-[var(--ls-t1)]" />
-                <span className="mt-1 block text-[11.5px] font-medium uppercase tracking-[0.08em] text-[var(--ls-t3)]">{dias < 0 ? 'días tarde' : dias === 1 ? 'día' : 'días'}</span>
-              </>
-            )}
-          </div>
-        </div>
+    <section
+      aria-label="Siguiente envío a Amazon"
+      className="relative min-w-0 overflow-hidden rounded-[26px] border shadow-[var(--ls-sombra-2)]"
+      style={{
+        borderColor: mezcla(color, 26),
+        background: `radial-gradient(900px 380px at 0% 0%, ${mezcla(color, 17)}, transparent 62%), radial-gradient(700px 320px at 100% 120%, ${mezcla(ACENTO, 10)}, transparent 65%), var(--ls-sup)`,
+      }}
+    >
+      {/* Rejilla de puntos que se desvanece */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0"
+        style={{
+          backgroundImage: 'radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--ls-t1) 8%, transparent) 1px, transparent 0)',
+          backgroundSize: '22px 22px',
+          maskImage: 'linear-gradient(115deg, black 0%, transparent 55%)',
+          WebkitMaskImage: 'linear-gradient(115deg, black 0%, transparent 55%)',
+        }}
+      />
+      <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${mezcla(color, 70)}, transparent)` }} />
 
-        <div className="min-w-0 flex-1">
-          <p className="text-[11.5px] font-semibold uppercase tracking-[0.1em]" style={{ color }}>
+      <div className="relative p-5 sm:p-7">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <p className="inline-flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-[0.14em]" style={{ color }}>
+            <span className="relative flex h-2 w-2">
+              {dias != null && dias <= 7 && <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 motion-reduce:animate-none" style={{ background: color }} />}
+              <span className="relative inline-flex h-2 w-2 rounded-full" style={{ background: color }} />
+            </span>
             Siguiente envío a Amazon
           </p>
-          <h2 className="mt-1 text-[21px] font-semibold leading-tight tracking-[-0.01em] text-[var(--ls-t1)]">
-            {titulo}
-            {dias != null && dias > 1 && <> {dias} días</>}
-          </h2>
-          {proximo ? (
-            <>
-              <p className="mt-1.5 text-[13px] leading-[1.5] text-[var(--ls-t2)]">
-                Salir antes del <b className="font-semibold text-[var(--ls-t1)]">{fechaCorta(proximo.salirAntesDe, hoy)}</b>
-                {proximo.aLaVenta && <> para estar a la venta el {fechaCorta(proximo.aLaVenta, hoy)}</>}.{' '}
-                {entero(proximo.unidades)} unidades de {entero(proximo.referencias)} referencia{proximo.referencias === 1 ? '' : 's'}
-                {proximo.cajas ? <> · ~{entero(proximo.cajas)} cajas</> : null}.
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                {PRIORIDAD[proximo.prioridad as keyof typeof PRIORIDAD] && (
-                  <Etiqueta color={COLOR_ESTADO[PRIORIDAD[proximo.prioridad as keyof typeof PRIORIDAD].tono]}>{PRIORIDAD[proximo.prioridad as keyof typeof PRIORIDAD].texto}</Etiqueta>
-                )}
-                {proximo.eurosEnRiesgo ? <Etiqueta color={COLOR_ESTADO.rojo}>{dinero(proximo.eurosEnRiesgo, moneda)} en ventas si se retrasa</Etiqueta> : null}
-                {!proximo.id && <Etiqueta color="var(--ls-t3)">Calculado por el plan</Etiqueta>}
-              </div>
-            </>
-          ) : (
-            <p className="mt-1.5 text-[13px] leading-[1.5] text-[var(--ls-t2)]">
-              Con lo que hay en Amazon y lo que ya va de camino no hace falta mandar nada todavía.
-              {primeraRotura && <> La primera referencia se agota el {fechaCorta(primeraRotura, hoy)}.</>}
-            </p>
+          {avisos.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setVerAvisos((v) => !v)}
+              aria-expanded={verAvisos}
+              className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium"
+              style={{ borderColor: mezcla(colorAvisos, 35), color: colorAvisos, background: mezcla(colorAvisos, 8) }}
+            >
+              <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+              {avisos.length} aviso{avisos.length === 1 ? '' : 's'} de los datos
+              <ChevronDown className={cx('h-3.5 w-3.5 transition-transform', verAvisos && 'rotate-180')} aria-hidden />
+            </button>
           )}
+        </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Boton variante="primario" tamano="sm" icono={Boxes} onClick={onPreparar}>
+        <AnimatePresence initial={false}>
+          {verAvisos && (
+            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.25, ease: SUAVE }} className="overflow-hidden">
+              <div className="pt-4">
+                <BandaDeCalidad calidad={plan.calidad} esAdmin={sesion.esAdmin} puedeEditar={cliente.puedeEditar} hoy={hoy} onPonerPlazos={cliente.puedeEditar ? onFicha : undefined} />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <div className="mt-5 flex min-w-0 flex-col gap-6 lg:flex-row lg:items-center">
+          <CuentaAtras dias={dias} color={color} />
+
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[28px] font-semibold leading-[1.1] tracking-[-0.025em] text-[var(--ls-t1)] sm:text-[34px]">{titulo}</h2>
+            {proximo ? (
+              <p className="mt-2 text-[14px] leading-[1.6] text-[var(--ls-t2)]">
+                {dias != null && dias >= 0 ? 'Antes del' : 'Era el'} <b className="font-semibold text-[var(--ls-t1)]">{fechaLarga(proximo.salirAntesDe)}</b>
+                <span className="mx-2 text-[var(--ls-t4)]">·</span>
+                <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{entero(proximo.unidades)}</b> unidades de {entero(proximo.referencias)} producto{proximo.referencias === 1 ? '' : 's'}
+                {proximo.cajas ? (
+                  <>
+                    <span className="mx-2 text-[var(--ls-t4)]">·</span>~{entero(proximo.cajas)} cajas
+                  </>
+                ) : null}
+              </p>
+            ) : (
+              <p className="mt-2 text-[14px] leading-[1.6] text-[var(--ls-t2)]">
+                Con lo que hay en Amazon y lo que ya va de camino no hace falta mandar nada.
+                {plan.resumen.primeraRotura && <> Lo primero se agota el {fechaCorta(plan.resumen.primeraRotura, hoy)}.</>}
+              </p>
+            )}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {noLlegan > 0 && (
+                <Chip color={COLOR_ESTADO.rojo} icono={AlertTriangle}>
+                  {noLlegan} producto{noLlegan === 1 ? '' : 's'} se agota{noLlegan === 1 ? '' : 'n'} antes de que llegue nada
+                </Chip>
+              )}
+              {proximo?.eurosEnRiesgo ? <Chip color={COLOR_ESTADO.ambar}>{dinero(proximo.eurosEnRiesgo, plan.moneda)} en juego si se retrasa</Chip> : null}
+              {proximo && !proximo.id && <Chip color="var(--ls-t3)">Calculado por el plan</Chip>}
+              {plan.plazo.sinConfirmar && (
+                <button type="button" onClick={onFicha} className="rounded-full">
+                  <Chip color={COLOR_ESTADO.ambar} icono={Timer}>
+                    Plazos sin confirmar
+                  </Chip>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-row flex-wrap gap-2 lg:flex-col lg:items-stretch">
+            <Boton variante="primario" icono={Boxes} onClick={onPreparar} className="h-11 rounded-[14px] px-5 text-[14px]">
               {proximo ? 'Preparar el envío' : 'Ver qué reponer'}
             </Boton>
             {onAbrir && (
-              <Boton variante="secundario" tamano="sm" iconoDerecha={ArrowRight} onClick={onAbrir}>
-                Ver la propuesta del plan
+              <Boton variante="secundario" iconoDerecha={ArrowRight} onClick={onAbrir} className="h-11 rounded-[14px] px-5 text-[14px]">
+                Ver la propuesta
               </Boton>
             )}
           </div>
         </div>
-      </div>
 
-      {/* El plazo hasta la venta, por etapas */}
-      <button type="button" onClick={onFicha} className="group block w-full border-t border-[var(--ls-linea)] px-4 py-3 text-left sm:px-5" title="Los tiempos de envío se cambian en la Ficha">
-        <div className="flex items-center justify-between gap-3 text-[11.5px] text-[var(--ls-t3)]">
-          <span className="inline-flex items-center gap-1.5">
-            <Timer className="h-3.5 w-3.5" aria-hidden />
-            De que sale a que se vende: <b className="font-semibold text-[var(--ls-t1)]">{plazo.hastaLaVenta} días</b>
-            {plazo.margen > 0 && <> + {plazo.margen} de margen</>}
-            {plazo.sinConfirmar && <span style={{ color: COLOR_ESTADO.ambar }}> · sin confirmar</span>}
-          </span>
-          <span className="hidden items-center gap-1 font-medium group-hover:text-[var(--ls-t1)] sm:inline-flex">
-            Cambiar tiempos <ArrowRight className="h-3 w-3" aria-hidden />
-          </span>
-        </div>
-        <div className="mt-2 flex h-2 w-full gap-[3px] overflow-hidden rounded-full">
-          {etapas.map((e, i) => (
-            <motion.span
-              key={e.k}
-              className="h-full rounded-full"
-              style={{ width: `${(e.d / totalEtapas) * 100}%`, background: [COLOR_ESTADO.violeta, COLOR_ESTADO.azul, ACENTO][i], transformOrigin: 'left' }}
-              initial={{ scaleX: 0 }}
-              animate={{ scaleX: 1 }}
-              transition={{ duration: 0.6, delay: 0.3 + i * 0.12, ease: [0.22, 1, 0.36, 1] }}
-            />
-          ))}
-        </div>
-        <div className="mt-1.5 flex gap-[3px] text-[11px] text-[var(--ls-t4)]">
-          {etapas.map((e) => (
-            <span key={e.k} className="truncate" style={{ width: `${(e.d / totalEtapas) * 100}%` }}>
-              {e.k} {e.d} d
-            </span>
-          ))}
-        </div>
-      </button>
-    </div>
+        {proximo && <Viaje salir={proximo.salirAntesDe} aLaVenta={proximo.aLaVenta} plazo={plan.plazo} hoy={hoy} onFicha={onFicha} />}
+      </div>
+    </section>
   )
 }
 
-function Etiqueta({ color, children }: { color: string; children: ReactNode }) {
+const DIAS_SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
+function fechaLarga(iso: string): string {
+  const d = new Date(`${iso}T12:00:00Z`)
+  return `${DIAS_SEMANA[d.getUTCDay()]} ${fechaCorta(iso)}`
+}
+
+function Chip({ color, icono: Icono, children }: { color: string; icono?: typeof Truck; children: ReactNode }) {
   return (
-    <span className="inline-flex items-center rounded-full px-2 py-[3px] text-[11.5px] font-medium" style={{ color, background: mezcla(color, 13) }}>
+    <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium" style={{ color, background: mezcla(color, 12), boxShadow: `inset 0 0 0 1px ${mezcla(color, 20)}` }}>
+      {Icono && <Icono className="h-3.5 w-3.5" aria-hidden />}
       {children}
     </span>
   )
 }
 
-/* ---------------- Salud del stock ---------------- */
-
-function SaludDelStock({
-  salud,
-  total,
-  enRiesgo,
-  moneda,
-  onVer,
-}: {
-  salud: Array<{ e: EstadoStock; n: number }>
-  total: number
-  enRiesgo: number
-  moneda: string
-  onVer: () => void
-}) {
-  const suma = Math.max(1, salud.reduce((s, x) => s + x.n, 0))
-  const bien = salud.find((x) => x.e === 'ok')?.n ?? 0
-  const pct = Math.round((bien / suma) * 100)
+function CuentaAtras({ dias, color }: { dias: number | null; color: string }) {
+  // El anillo se llena según se acerca el día (30 días = casi vacío)
+  const lleno = dias == null || dias <= 0 ? 1 : Math.max(0.05, Math.min(1, 1 - dias / 30))
+  const id = useIdSvg('cuenta')
   return (
-    <div className={cx(TARJETA, 'flex h-full flex-col')}>
-      <Cabecera icono={Warehouse} titulo="Cómo está el stock" sub={`${entero(total)} referencias en el plan`} accion={<VerMas onClick={onVer}>Reponer</VerMas>} />
-      <div className="flex flex-1 flex-col justify-between gap-4 px-4 pb-4 pt-3 sm:px-5">
-        <div>
-          {salud.length === 0 ? (
-            <p className="text-[13px] text-[var(--ls-t3)]">Todavía no hay referencias con ventas en el plan.</p>
-          ) : (
-            <div className="flex items-end gap-2">
-              <span className="text-[34px] font-semibold leading-none tabular-nums text-[var(--ls-t1)]">
-                <CifraAnimada valor={pct} formato={(n) => `${Math.round(n)} %`} />
-              </span>
-              <span className="pb-1 text-[12.5px] text-[var(--ls-t3)]">de las referencias, bien</span>
-            </div>
-          )}
-          <div className="mt-3 flex h-3 w-full gap-[2px] overflow-hidden rounded-full bg-[var(--ls-sup2)]">
-            {salud.map((x, i) => (
-              <motion.span
-                key={x.e}
-                title={`${ESTADO_STOCK[x.e].texto}: ${x.n}`}
-                className="h-full first:rounded-l-full last:rounded-r-full"
-                style={{ width: `${(x.n / suma) * 100}%`, background: COLOR_ESTADO[ESTADO_STOCK[x.e].tono], transformOrigin: 'left' }}
-                initial={{ scaleX: 0, opacity: 0 }}
-                animate={{ scaleX: 1, opacity: 1 }}
-                transition={{ duration: 0.55, delay: 0.25 + i * 0.07, ease: [0.22, 1, 0.36, 1] }}
-              />
-            ))}
-          </div>
-        </div>
-        <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-          {salud.map((x) => (
-            <li key={x.e} className="flex min-w-0 items-center justify-between gap-2 text-[12.5px]">
-              <span className="flex min-w-0 items-center gap-1.5 text-[var(--ls-t2)]">
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: COLOR_ESTADO[ESTADO_STOCK[x.e].tono] }} />
-                <span className="truncate">{ESTADO_STOCK[x.e].texto}</span>
-              </span>
-              <span className="font-semibold tabular-nums text-[var(--ls-t1)]">{entero(x.n)}</span>
-            </li>
-          ))}
-        </ul>
-        {enRiesgo > 0 && (
-          <p className="rounded-[10px] px-3 py-2 text-[12px] leading-[1.45]" style={{ background: mezcla(COLOR_ESTADO.rojo, 9), color: 'var(--ls-t2)' }}>
-            <b style={{ color: COLOR_ESTADO.rojo }}>{dinero(enRiesgo, moneda)}</b> en ventas se pierden si no se repone a tiempo.
-          </p>
+    <div className="relative mx-auto grid h-[156px] w-[156px] shrink-0 place-items-center lg:mx-0">
+      <span aria-hidden className="absolute inset-3 rounded-full" style={{ background: `radial-gradient(circle, ${mezcla(color, 22)}, transparent 70%)` }} />
+      <svg viewBox="0 0 160 160" className="absolute inset-0 h-full w-full -rotate-90" aria-hidden>
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor={color} />
+            <stop offset="100%" stopColor={color} stopOpacity="0.45" />
+          </linearGradient>
+        </defs>
+        <circle cx="80" cy="80" r="68" fill="none" stroke="var(--ls-linea)" strokeWidth="10" />
+        {Array.from({ length: 30 }, (_, i) => (
+          <line key={i} x1="80" y1="3" x2="80" y2={i % 5 === 0 ? 9 : 6.5} stroke="var(--ls-linea2)" strokeWidth="1.2" transform={`rotate(${i * 12} 80 80)`} />
+        ))}
+        <motion.circle
+          cx="80"
+          cy="80"
+          r="68"
+          fill="none"
+          stroke={`url(#${id})`}
+          strokeWidth="10"
+          strokeLinecap="round"
+          initial={{ pathLength: 0 }}
+          animate={{ pathLength: lleno }}
+          transition={{ duration: 1.3, ease: [0.16, 1, 0.3, 1], delay: 0.2 }}
+        />
+      </svg>
+      <div className="relative text-center">
+        {dias == null ? (
+          <Check className="mx-auto h-14 w-14" style={{ color }} strokeWidth={2.4} aria-hidden />
+        ) : (
+          <>
+            <CifraAnimada valor={Math.abs(dias)} className="block text-[54px] font-semibold leading-none tracking-[-0.04em] tabular-nums text-[var(--ls-t1)]" />
+            <span className="mt-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color }}>
+              {dias < 0 ? 'días tarde' : dias === 1 ? 'día' : 'días'}
+            </span>
+          </>
         )}
       </div>
     </div>
   )
 }
 
-/* ---------------- Cifras ---------------- */
+const COLOR_HITO: Record<ClaveHito, string> = { avisar: COLOR_ESTADO.violeta, salir: COLOR_ESTADO.ambar, llegar: COLOR_ESTADO.azul, venta: COLOR_ESTADO.verde }
+const TRAMO_HITO: Record<ClaveHito, string> = { avisar: 'Preparación', salir: 'Transporte', llegar: 'Recepción', venta: '' }
 
-function Cifra({
+/** El viaje del envío por hitos, con «hoy» encima. Pulsar lleva a la Ficha (los tiempos se cambian allí) */
+function Viaje({ salir, aLaVenta, plazo, hoy, onFicha }: { salir: string; aLaVenta: string | null; plazo: PlanCliente['plazo']; hoy: string; onFicha: () => void }) {
+  const hitos = hitosDelEnvio(salir, aLaVenta, plazo, hoy)
+  const desde = Math.min(0, hitos[0].dias)
+  const hasta = Math.max(hitos[hitos.length - 1].dias, desde + 1)
+  // Aire a los lados para las etiquetas
+  const pos = (d: number) => 3 + ((d - desde) / (hasta - desde)) * 94
+  const iSalir = hitos.findIndex((h) => h.clave === 'salir')
+  const iLlegar = hitos.findIndex((h) => h.clave === 'llegar')
+
+  return (
+    <button type="button" onClick={onFicha} className="group mt-7 block w-full text-left" title="Los tiempos de envío se cambian en la Ficha del cliente">
+      <div className="mb-3 flex items-center justify-between gap-3 text-[11.5px] text-[var(--ls-t3)]">
+        <span className="min-w-0">
+          <Timer className="mr-1.5 inline h-3.5 w-3.5 -translate-y-px" aria-hidden />
+          De que sale a que se vende: <b className="font-semibold text-[var(--ls-t1)]">{plazo.hastaLaVenta} días</b>
+          {plazo.margen > 0 && <span className="text-[var(--ls-t4)]"> (+{plazo.margen} de margen)</span>}
+        </span>
+        <span className="hidden items-center gap-1 font-medium text-[var(--ls-t4)] transition-colors group-hover:text-[var(--ls-t1)] sm:inline-flex">
+          Cambiar tiempos <ArrowRight className="h-3 w-3" aria-hidden />
+        </span>
+      </div>
+      {/* En el móvil, en vertical */}
+      <ol className="relative space-y-3 pl-1 sm:hidden">
+        {hitos.map((h, i) => {
+          const pasado = h.dias < 0
+          const tarde = pasado && (h.clave === 'avisar' || h.clave === 'salir')
+          const c = tarde ? COLOR_ESTADO.rojo : COLOR_HITO[h.clave]
+          const sig = hitos[i + 1]
+          return (
+            <li key={h.clave} className="relative flex items-start gap-3">
+              {sig && <span aria-hidden className="absolute left-[8px] top-[20px] h-[calc(100%+4px)] w-[3px] rounded-full" style={{ background: `linear-gradient(${c}, ${COLOR_HITO[sig.clave]})`, opacity: 0.7 }} />}
+              <span className="relative mt-[1px] h-[18px] w-[18px] shrink-0 rounded-full border-[3px]" style={{ borderColor: c, background: pasado ? c : 'var(--ls-sup)' }} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] font-semibold text-[var(--ls-t1)]">{h.texto}</span>
+                <span className="block text-[11.5px] tabular-nums" style={{ color: tarde ? COLOR_ESTADO.rojo : 'var(--ls-t3)' }}>
+                  {fechaCorta(h.fecha)} · {h.dias === 0 ? 'hoy' : h.dias > 0 ? `en ${h.dias} d` : `hace ${-h.dias} d`}
+                  {sig && TRAMO_HITO[h.clave] && <span className="text-[var(--ls-t4)]"> · luego {TRAMO_HITO[h.clave].toLowerCase()}, {diasEntre(h.fecha, sig.fecha)} d</span>}
+                </span>
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+      <div className="hidden sm:block">
+        <div className="relative h-[100px]">
+          <div className="absolute inset-x-0 top-[50px] h-[6px] rounded-full bg-[var(--ls-linea)]" />
+          {hitos.slice(0, -1).map((h, i) => {
+            const sig = hitos[i + 1]
+            return (
+              <motion.div
+                key={h.clave}
+                className="absolute top-[50px] h-[6px] rounded-full"
+                style={{
+                  left: `${pos(h.dias)}%`,
+                  width: `${pos(sig.dias) - pos(h.dias)}%`,
+                  background: `linear-gradient(90deg, ${COLOR_HITO[h.clave]}, ${COLOR_HITO[sig.clave]})`,
+                  transformOrigin: 'left',
+                  boxShadow: `0 0 14px ${mezcla(COLOR_HITO[h.clave], 40)}`,
+                }}
+                initial={{ scaleX: 0 }}
+                animate={{ scaleX: 1 }}
+                transition={{ duration: 0.7, delay: 0.35 + i * 0.25, ease: SUAVE }}
+              >
+                {TRAMO_HITO[h.clave] && (
+                  <span className="absolute left-1/2 top-[12px] -translate-x-1/2 whitespace-nowrap text-[10.5px] text-[var(--ls-t4)]">
+                    {TRAMO_HITO[h.clave]} · {diasEntre(h.fecha, sig.fecha)} d
+                  </span>
+                )}
+              </motion.div>
+            )
+          })}
+          {/* El camión, por el tramo de transporte */}
+          {iSalir >= 0 && iLlegar > iSalir && (
+            <div className="pointer-events-none absolute top-[33px] h-[24px] overflow-hidden" style={{ left: `${pos(hitos[iSalir].dias)}%`, width: `${pos(hitos[iLlegar].dias) - pos(hitos[iSalir].dias)}%` }}>
+              <motion.div
+                className="flex h-full w-full items-center justify-end"
+                initial={{ x: '-100%', opacity: 0 }}
+                animate={{ x: ['-100%', '0%'], opacity: [0, 1, 1, 0] }}
+                transition={{ duration: 4.2, delay: 1.4, repeat: Infinity, repeatDelay: 2.5, ease: 'easeInOut', times: [0, 0.15, 0.85, 1] }}
+              >
+                <Truck className="mr-4 h-[17px] w-[17px]" style={{ color: COLOR_ESTADO.azul }} aria-hidden />
+              </motion.div>
+            </div>
+          )}
+          {hitos.map((h, i) => {
+            const pasado = h.dias < 0
+            const tarde = pasado && (h.clave === 'avisar' || h.clave === 'salir')
+            const c = tarde ? COLOR_ESTADO.rojo : COLOR_HITO[h.clave]
+            // El primero se alinea a la izquierda de su punto y el último a la derecha (por `right`), para que no se corten
+            const primero = i === 0
+            const ultimo = i === hitos.length - 1
+            // El centrado va en `x` de framer (una clase translate-* la pisaría el transform de la animación)
+            const alinear = primero ? 'items-start' : ultimo ? 'items-end' : 'items-center'
+            return (
+              <motion.div
+                key={h.clave}
+                className={cx('absolute top-0 flex flex-col', alinear)}
+                style={ultimo ? { right: `${100 - pos(h.dias)}%`, x: 9 } : { left: `${pos(h.dias)}%`, x: primero ? -9 : '-50%' }}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: 0.3 + i * 0.25 }}
+              >
+                <span className="whitespace-nowrap text-[12px] font-semibold text-[var(--ls-t1)]">{h.texto}</span>
+                <span className="whitespace-nowrap text-[11px] tabular-nums" style={{ color: tarde ? COLOR_ESTADO.rojo : 'var(--ls-t3)' }}>
+                  {fechaCorta(h.fecha)} · {h.dias === 0 ? 'hoy' : h.dias > 0 ? `en ${h.dias} d` : `hace ${-h.dias} d`}
+                </span>
+                <span
+                  className="mt-[7px] grid h-[18px] w-[18px] place-items-center rounded-full border-[3px]"
+                  style={{ borderColor: c, background: pasado ? c : 'var(--ls-sup)', boxShadow: `0 0 0 4px ${mezcla(c, 16)}` }}
+                >
+                  {pasado && !tarde && <Check className="h-2.5 w-2.5 text-[var(--ls-sup)]" strokeWidth={4} aria-hidden />}
+                </span>
+              </motion.div>
+            )
+          })}
+          {/* Hoy (si no coincide con un hito) */}
+          {hitos.every((h) => h.dias !== 0) && (
+            <motion.div
+              className="absolute top-[70px] flex flex-col items-center"
+              style={{ left: `${pos(0)}%`, x: '-50%' }}
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 1.1, duration: 0.35 }}
+            >
+              <span className="h-[8px] w-[2px] rounded-full bg-[var(--ls-t1)]" />
+              <span className="rounded-full bg-[var(--ls-t1)] px-1.5 py-[1px] text-[9.5px] font-bold uppercase tracking-[0.08em] text-[var(--ls-sup)]">Hoy</span>
+            </motion.div>
+          )}
+        </div>
+      </div>
+    </button>
+  )
+}
+
+/* ================================================================== */
+/* El pulso                                                            */
+/* ================================================================== */
+
+function Pulso({
   i,
   icono: Icono,
+  color,
   titulo,
   valor,
   sufijo = '',
   pie,
-  color,
   cargando = false,
   onClick,
+  children,
 }: {
   i: number
   icono: typeof Truck
+  color: string
   titulo: string
   valor: number | null
   sufijo?: string
   pie: string
-  color: string
   cargando?: boolean
   onClick?: () => void
+  children?: ReactNode
 }) {
   const cuerpo = (
     <>
-      <span aria-hidden className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full opacity-70 blur-2xl max-sm:hidden" style={{ background: mezcla(color, 22) }} />
-      <span className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--ls-t3)]">
-        <Icono className="h-3.5 w-3.5" style={{ color }} aria-hidden />
-        {titulo}
+      <span aria-hidden className="pointer-events-none absolute inset-x-6 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${mezcla(color, 75)}, transparent)` }} />
+      <span aria-hidden className="pointer-events-none absolute -right-10 -top-12 h-32 w-32 rounded-full" style={{ background: `radial-gradient(circle, ${mezcla(color, 16)}, transparent 70%)` }} />
+      <span className="relative flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-[var(--ls-t2)]">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[9px]" style={{ background: mezcla(color, 14), color }}>
+            <Icono className="h-[15px] w-[15px]" aria-hidden />
+          </span>
+          <span className="truncate">{titulo}</span>
+        </span>
+        {onClick && <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--ls-t4)] transition-all group-hover:translate-x-0.5 group-hover:text-[var(--ls-t1)]" aria-hidden />}
       </span>
-      <span className="mt-2 block text-[26px] font-semibold leading-none tabular-nums text-[var(--ls-t1)]">
-        {cargando ? <Esqueleto className="h-[26px] w-20" /> : valor == null ? '—' : <CifraAnimada valor={valor} formato={(n) => `${entero(n)}${sufijo}`} />}
+      <span className="relative mt-3 block text-[32px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-[var(--ls-t1)]">
+        {cargando ? <Esqueleto className="h-[32px] w-24" /> : valor == null ? '—' : <CifraAnimada valor={valor} formato={(n) => `${entero(n)}${sufijo}`} />}
       </span>
-      <span className="mt-1.5 block truncate text-[11.5px] text-[var(--ls-t4)]">{pie}</span>
+      <span className="relative mt-1.5 block truncate text-[12px] text-[var(--ls-t3)]">{pie}</span>
+      <span className="relative mt-3 block h-[30px]">{children}</span>
     </>
   )
-  const clase = cx(TARJETA, 'w-[72vw] max-w-[260px] shrink-0 snap-start px-4 py-3.5 text-left sm:w-auto sm:max-w-none')
+  const clase = cx(CAJA, 'group block w-[74vw] max-w-[280px] shrink-0 snap-start rounded-[20px] p-4 text-left sm:w-auto sm:max-w-none')
   return (
-    <motion.div {...aparecer(i)} className="contents">
+    <motion.div {...entra(i)} className="contents">
       {onClick ? (
-        <button type="button" onClick={onClick} className={cx(clase, 'transition-colors hover:border-[var(--ls-linea2)]')}>
+        <button type="button" onClick={onClick} className={cx(clase, 'ls-elevar hover:border-[var(--ls-linea2)]')} style={FONDO_CAJA}>
           {cuerpo}
         </button>
       ) : (
-        <div className={clase}>{cuerpo}</div>
+        <div className={clase} style={FONDO_CAJA}>
+          {cuerpo}
+        </div>
       )}
     </motion.div>
   )
 }
 
-/* ---------------- Mapa de roturas ---------------- */
-
-const ALTO_CARRIL = 30
-/** Arriba del mapa: la etiqueta «si sale hoy»; dentro, un hueco para los camiones antes del primer carril */
-const CABEZA = 26
-const HUECO_CAMIONES = 16
-
-function MapaDeRoturas({
-  mapa,
-  L,
-  hoy,
-  enCamino,
-  onVer,
-}: {
-  mapa: ReturnType<typeof mapaDeRoturas>
-  L: number
-  hoy: string
-  enCamino: PlanCliente['enCamino']
-  onVer: () => void
-}) {
-  const [activo, setActivo] = useState<PuntoDeRotura | null>(null)
-  const H = HORIZONTE_MAPA
-  const x = (d: number) => `${(Math.max(0, Math.min(H, d)) / H) * 100}%`
-  const carriles = Math.max(3, ...mapa.puntos.map((p) => p.carril + 1))
-  const alto = HUECO_CAMIONES + carriles * ALTO_CARRIL + 10
-  const llegadas = enCamino
-    .filter((e) => e.llegadaPrevista && !e.dudoso)
-    .map((e) => ({ ...e, d: diasEntre(hoy, e.llegadaPrevista!) }))
-    .filter((e) => e.d >= 0 && e.d <= H)
-  const marcas = [0, 7, 14, 21, 30, 45, 60]
-  const tarde = mapa.puntos.filter((p) => p.zona === 'tarde').length + mapa.agotadas.length
-  const radio = (p: PuntoDeRotura) => Math.round(Math.max(9, Math.min(20, 8 + Math.sqrt(p.ritmo) * 4)))
-
+function MiniSalud({ salud }: { salud: Array<{ e: EstadoStock; n: number }> }) {
+  const total = Math.max(1, salud.reduce((s, x) => s + x.n, 0))
+  const malos = salud.filter((x) => x.e === 'agotado' || x.e === 'urgente')
+  const texto = (x: { e: EstadoStock; n: number }) => (x.e === 'agotado' ? `${x.n} agotado${x.n === 1 ? '' : 's'}` : `${x.n} rompe${x.n === 1 ? '' : 'n'} pronto`)
   return (
-    <div className={TARJETA}>
-      <Cabecera
-        icono={AlarmClock}
-        titulo="Mapa de roturas · próximos 60 días"
-        color={tarde ? COLOR_ESTADO.rojo : ACENTO}
-        sub={
-          <>
-            Cada punto es un producto en el día que se queda sin stock (cuenta lo que hay en Amazon y lo que ya va de camino). Más grande = vende más.{' '}
-            {tarde > 0 ? (
-              <b style={{ color: COLOR_ESTADO.rojo }}>
-                {tarde} se agota{tarde === 1 ? '' : 'n'} antes de que pueda llegar un envío nuevo.
-              </b>
-            ) : (
-              'Ninguno se agota antes de que pueda llegar un envío nuevo.'
-            )}
-          </>
-        }
-        accion={<VerMas onClick={onVer}>Reponer</VerMas>}
-      />
-
-      <div className="flex min-w-0 gap-3 px-4 pb-4 pt-4 sm:px-5">
-        {/* Agotadas, aparte */}
-        <div className="flex w-[78px] shrink-0 flex-col items-center justify-center gap-1 rounded-[12px] border border-dashed text-center" style={{ borderColor: mezcla(COLOR_ESTADO.rojo, 40), background: mezcla(COLOR_ESTADO.rojo, 6) }}>
-          <span className="text-[24px] font-semibold leading-none tabular-nums" style={{ color: mapa.agotadas.length ? COLOR_ESTADO.rojo : 'var(--ls-t4)' }}>
-            <CifraAnimada valor={mapa.agotadas.length} />
-          </span>
-          <span className="text-[11px] leading-tight text-[var(--ls-t3)]">agotados ya</span>
-        </div>
-
-        <div className="ls-sin-barra min-w-0 flex-1 overflow-x-auto">
-          <div className="relative min-w-[520px]" style={{ height: CABEZA + alto + 24 }}>
-            {/* La etiqueta de «si sale hoy», encima de su línea */}
-            <span
-              className="absolute top-0 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-[3px] text-[10.5px] font-semibold"
-              style={{ left: `clamp(110px, ${x(L)}, calc(100% - 110px))`, color: COLOR_ESTADO.rojo, background: mezcla(COLOR_ESTADO.rojo, 12) }}
-            >
-              Si sale hoy, a la venta el {fechaCorta(sumarDias(hoy, L), hoy)}
-            </span>
-            <div className="absolute inset-x-0" style={{ top: CABEZA, height: alto }}>
-            {/* Zonas: no llega · hay que mandar · con margen */}
-            <div className="absolute inset-x-0 top-0 rounded-[10px]" style={{ height: alto, background: 'var(--ls-sup2)' }} />
-            <motion.div
-              className="absolute left-0 top-0 rounded-l-[10px]"
-              style={{ width: x(L), height: alto, background: mezcla(COLOR_ESTADO.rojo, 10), transformOrigin: 'left' }}
-              initial={{ scaleX: 0 }}
-              animate={{ scaleX: 1 }}
-              transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-            />
-            <motion.div
-              className="absolute top-0"
-              style={{ left: x(L), width: `calc(${x(L + 14)} - ${x(L)})`, height: alto, background: mezcla(COLOR_ESTADO.ambar, 9), transformOrigin: 'left' }}
-              initial={{ scaleX: 0 }}
-              animate={{ scaleX: 1 }}
-              transition={{ duration: 0.6, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            />
-            {/* La línea de «si sale hoy» */}
-            <div className="absolute top-0 border-l-2 border-dashed" style={{ left: x(L), height: alto, borderColor: COLOR_ESTADO.rojo }} />
-
-            {/* Marcas de días (la primera y la última, pegadas a su borde para que no se corten) */}
-            {marcas.map((d) => (
-              <span key={d} className="absolute top-0 text-[10.5px] tabular-nums text-[var(--ls-t4)]" style={{ left: x(d), height: alto }}>
-                <span className="absolute inset-y-0 border-l border-[var(--ls-linea)]" />
-                <span className={cx('absolute whitespace-nowrap', d === 0 ? 'left-0' : d === H ? 'right-0' : '-translate-x-1/2')} style={{ top: alto + 6 }}>
-                  {d === 0 ? 'hoy' : `${d} d`}
-                </span>
-              </span>
-            ))}
-
-            {/* Lo que llega de camino */}
-            {llegadas.map((e) => (
-              <span key={e.remesaId} className="absolute -translate-x-1/2" style={{ left: x(e.d), top: 2 }} title={`${e.nombre}: llega hacia el ${fechaCorta(e.llegadaPrevista, hoy)} (${entero(e.unidades - e.recibidas)} uds.)`}>
-                <Truck className="h-3.5 w-3.5" style={{ color: COLOR_ESTADO.azul }} aria-hidden />
-              </span>
-            ))}
-
-            {/* Los productos */}
-            {mapa.puntos.map((p) => {
-              const tam = radio(p)
-              const c = ZONA[p.zona].color
-              return (
-                <motion.button
-                  key={p.sku}
-                  type="button"
-                  aria-label={`${p.nombre ?? p.sku}: se agota en ${p.dias} días`}
-                  onMouseEnter={() => setActivo(p)}
-                  onFocus={() => setActivo(p)}
-                  onClick={() => setActivo((a) => (a?.sku === p.sku ? null : p))}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full outline-none ring-offset-2 ring-offset-[var(--ls-sup2)] focus-visible:ring-2"
-                  style={{
-                    left: x(p.dias),
-                    top: HUECO_CAMIONES + p.carril * ALTO_CARRIL + ALTO_CARRIL / 2,
-                    width: tam,
-                    height: tam,
-                    background: c,
-                    boxShadow: `0 0 0 3px ${mezcla(c, 22)}, 0 4px 14px ${mezcla(c, 35)}`,
-                  }}
-                  initial={{ scale: 0, opacity: 0 }}
-                  animate={{ scale: activo?.sku === p.sku ? 1.35 : 1, opacity: 1 }}
-                  transition={{ type: 'spring', stiffness: 380, damping: 22, delay: activo ? 0 : 0.2 + (p.dias / H) * 0.7 }}
-                />
-              )
-            })}
-
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* El producto del punto señalado: en una franja fija (una ficha flotante se cortaba con el desplazamiento del gráfico y no se ve al tocar) */}
-      <div className="mx-4 mb-3 flex min-h-[60px] items-center rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-2 sm:mx-5" aria-live="polite">
-        {activo ? (
-          <motion.div
-            key={activo.sku}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.18 }}
-            className="grid w-full min-w-0 grid-cols-2 items-center gap-x-4 gap-y-2 sm:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))]"
-          >
-            <span className="col-span-2 min-w-0 sm:col-span-1">
-              <Producto asin={activo.asin} sku={activo.sku} nombre={activo.nombre} lado={34} sinCopiar />
-            </span>
-            <Dato texto="Se agota" color={ZONA[activo.zona].color}>
-              {fechaCorta(sumarDias(hoy, activo.dias), hoy)} · {activo.dias} d
-            </Dato>
-            <Dato texto="En Amazon">{entero(activo.vendibles)}</Dato>
-            <Dato texto="De camino">{entero(activo.deCamino)}</Dato>
-            <Dato texto="Vende al día">{decimal(activo.ritmo)}</Dato>
-          </motion.div>
-        ) : (
-          <p className="text-[12px] text-[var(--ls-t4)]">Pasa el ratón (o toca) un punto para ver qué producto es, cuánto queda y cuánto vende.</p>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--ls-linea)] px-4 py-2.5 text-[11.5px] text-[var(--ls-t3)] sm:px-5">
-        {(['tarde', 'pedir', 'bien'] as ZonaRotura[]).map((z) => (
-          <span key={z} className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ background: ZONA[z].color }} />
-            {ZONA[z].texto} ({entero(mapa.puntos.filter((p) => p.zona === z).length)})
-          </span>
+    <span className="flex h-full flex-col justify-end gap-1.5">
+      <span className="flex h-[7px] w-full gap-[2px] overflow-hidden rounded-full">
+        {salud.map((x, i) => (
+          <motion.span
+            key={x.e}
+            className="h-full"
+            style={{ width: `${(x.n / total) * 100}%`, background: colorDe(x.e), transformOrigin: 'left' }}
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={{ duration: 0.5, delay: 0.4 + i * 0.06, ease: SUAVE }}
+          />
         ))}
-        <span className="inline-flex items-center gap-1.5">
-          <Truck className="h-3.5 w-3.5" style={{ color: COLOR_ESTADO.azul }} aria-hidden />
-          Llega un envío
-        </span>
-        {mapa.fuera > 0 && <span className="ml-auto text-[var(--ls-t4)]">{entero(mapa.fuera)} aguantan más de 60 días</span>}
-      </div>
-    </div>
+      </span>
+      <span className="truncate text-[10.5px] text-[var(--ls-t4)]">{malos.length ? malos.map(texto).join(' · ') : 'Nada agotado'}</span>
+    </span>
   )
 }
 
-function Dato({ texto, color, children }: { texto: string; color?: string; children: ReactNode }) {
+function MiniBarra({ valor, color }: { valor: number; color: string }) {
   return (
-    <span className="min-w-0">
-      <span className="block text-[11px] text-[var(--ls-t4)]">{texto}</span>
-      <span className="block truncate text-[13px] font-semibold tabular-nums" style={{ color: color ?? 'var(--ls-t1)' }}>
-        {children}
+    <span className="flex h-full flex-col justify-end">
+      <span className="relative h-[7px] w-full overflow-hidden rounded-full bg-[var(--ls-linea)]">
+        <motion.span
+          className="absolute inset-y-0 left-0 rounded-full"
+          style={{ width: `${Math.max(2, valor * 100)}%`, background: `linear-gradient(90deg, ${mezcla(color, 60)}, ${color})`, transformOrigin: 'left' }}
+          initial={{ scaleX: 0 }}
+          animate={{ scaleX: 1 }}
+          transition={{ duration: 0.8, delay: 0.4, ease: SUAVE }}
+        />
       </span>
     </span>
   )
 }
 
-/* ---------------- Lo que se acaba primero ---------------- */
-
-function SeAcaban({ lineas, L, hoy, onVer }: { lineas: Array<LineaPlan & { dias: number; ritmoDia: number }>; L: number; hoy: string; onVer: () => void }) {
-  const tope = Math.max(L + 14, 30)
+function MiniCobertura({ dias, L }: { dias: number | null; L: number }) {
+  const tope = Math.max(90, L + 30)
+  const p = (d: number) => `${Math.min(100, (d / tope) * 100)}%`
+  const c = colorDeCobertura(dias, L)
   return (
-    <div className={cx(TARJETA, 'h-full')}>
-      <Cabecera icono={Hourglass} titulo="Lo que se acaba primero" sub={`La línea marca los ${L} días que tarda en estar a la venta un envío que salga hoy`} accion={<VerMas onClick={onVer}>Ver todo</VerMas>} />
-      {lineas.length === 0 ? (
-        <p className="px-5 pb-5 pt-3 text-[13px] text-[var(--ls-t3)]">Nada se agota en el horizonte del plan.</p>
-      ) : (
-        <ul className="divide-y divide-[var(--ls-linea)] px-2 pb-2 pt-2 sm:px-3">
-          {lineas.map((l, i) => {
-            const z = zonaDeDias(l.dias, L)
-            const c = l.dias === 0 ? COLOR_ESTADO.rojo : ZONA[z].color
-            return (
-              <motion.li
-                key={l.sku}
-                initial={{ opacity: 0, x: -8 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.3, delay: 0.1 + i * 0.05 }}
-                className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-2 py-2.5 sm:grid-cols-[minmax(0,1.2fr)_minmax(120px,1fr)_auto]"
-              >
-                <Producto asin={l.asin} sku={l.sku} nombre={l.nombre} lado={34} sinCopiar />
-                <div className="order-3 col-span-2 sm:order-none sm:col-span-1">
-                  <div className="relative h-2 w-full overflow-hidden rounded-full bg-[var(--ls-sup2)]">
-                    <motion.span
-                      className="absolute inset-y-0 left-0 rounded-full"
-                      style={{ width: `${Math.max(3, Math.min(100, (l.dias / tope) * 100))}%`, background: c, transformOrigin: 'left' }}
-                      initial={{ scaleX: 0 }}
-                      animate={{ scaleX: 1 }}
-                      transition={{ duration: 0.6, delay: 0.2 + i * 0.05, ease: [0.22, 1, 0.36, 1] }}
-                    />
-                    <span className="absolute inset-y-[-2px] w-[2px] bg-[var(--ls-t2)]" style={{ left: `${Math.min(100, (L / tope) * 100)}%` }} />
-                  </div>
-                  <p className="mt-1 truncate text-[11.5px] text-[var(--ls-t3)]">
-                    {entero(l.vendibles)} en Amazon · vende {decimal(l.ritmoDia)}/día
-                    {l.deCamino > 0 && <> · {entero(l.deCamino)} de camino</>}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-[14px] font-semibold tabular-nums" style={{ color: c }}>
-                    {l.dias === 0 ? 'Agotado' : `${l.dias} d`}
-                  </p>
-                  <p className="text-[11px] text-[var(--ls-t4)]">
-                    {l.dias === 0 ? (l.agotadoHasta ? `vuelve el ${fechaCorta(l.agotadoHasta, hoy)}` : 'sin nada de camino') : `el ${fechaCorta(sumarDias(hoy, l.dias), hoy)}`}
-                  </p>
-                </div>
-              </motion.li>
-            )
-          })}
-        </ul>
-      )}
-    </div>
+    <span className="flex h-full flex-col justify-end">
+      <span
+        className="relative h-[7px] w-full rounded-full"
+        style={{ background: `linear-gradient(90deg, ${mezcla(COLOR_ESTADO.rojo, 35)} 0 ${p(L)}, ${mezcla(COLOR_ESTADO.ambar, 35)} ${p(L)} ${p(L + 14)}, ${mezcla(COLOR_ESTADO.verde, 30)} ${p(L + 14)} 100%)` }}
+      >
+        {dias != null && (
+          <motion.span
+            className="absolute top-1/2 h-[15px] w-[15px] rounded-full border-[3px] border-[var(--ls-sup)]"
+            style={{ left: p(dias), x: '-50%', y: '-50%', background: c, boxShadow: `0 0 10px ${mezcla(c, 60)}` }}
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            transition={{ delay: 0.7, type: 'spring', stiffness: 320, damping: 18 }}
+          />
+        )}
+      </span>
+    </span>
   )
 }
 
-/* ---------------- De camino ---------------- */
-
-function DeCamino({ envios, hoy, onAbrir }: { envios: PlanCliente['enCamino']; hoy: string; onAbrir: (remesaId: string) => void }) {
-  const lista = [...envios].sort((a, b) => (a.llegadaPrevista ?? '9').localeCompare(b.llegadaPrevista ?? '9'))
+function MiniPedidos({ total, listos }: { total: number; listos: number }) {
+  const n = Math.min(total, 12)
   return (
-    <div className={cx(TARJETA, 'h-full')}>
-      <Cabecera icono={Truck} color={COLOR_ESTADO.azul} titulo="De camino a Amazon" sub={lista.length ? `${lista.length} envío${lista.length === 1 ? '' : 's'} sin terminar de recibir` : undefined} />
-      {lista.length === 0 ? (
-        <p className="px-5 pb-5 pt-3 text-[13px] text-[var(--ls-t3)]">Nada en tránsito ahora mismo.</p>
+    <span className="flex h-full items-end gap-1.5">
+      {n === 0 ? (
+        <span className="text-[10.5px] text-[var(--ls-t4)]">Ninguno ahora mismo</span>
       ) : (
-        <ul className="space-y-2 px-3 pb-3 pt-3 sm:px-4">
-          {lista.slice(0, 6).map((e, i) => {
-            const pct = e.unidades > 0 ? Math.min(1, e.recibidas / e.unidades) : 0
-            const estado = e.estadoAmazon ? ESTADO_INBOUND_TEXTO[e.estadoAmazon]?.texto ?? e.estadoAmazon : 'Sin estado de Amazon'
-            const enTransito = e.fechaEnvio ? diasEntre(e.fechaEnvio.slice(0, 10), hoy) : null
-            const llega = e.llegadaPrevista ? diasEntre(hoy, e.llegadaPrevista) : null
-            return (
-              <motion.li key={e.remesaId} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.1 + i * 0.06 }}>
-                <button type="button" onClick={() => onAbrir(e.remesaId)} className="w-full rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-2.5 text-left transition-colors hover:border-[var(--ls-linea2)]">
-                  <div className="flex min-w-0 items-center justify-between gap-2">
-                    <span className="min-w-0 truncate text-[13px] font-medium text-[var(--ls-t1)]">{e.nombre}</span>
-                    <span className="shrink-0 text-[11.5px] font-medium" style={{ color: e.dudoso ? COLOR_ESTADO.ambar : COLOR_ESTADO.azul }}>
-                      {e.dudoso ? 'Revisar' : estado}
-                    </span>
-                  </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--ls-linea)]">
-                    <motion.span
-                      className="block h-full rounded-full"
-                      style={{ width: `${Math.max(4, pct * 100)}%`, background: COLOR_ESTADO.azul, transformOrigin: 'left' }}
-                      initial={{ scaleX: 0 }}
-                      animate={{ scaleX: 1 }}
-                      transition={{ duration: 0.7, delay: 0.2 + i * 0.06, ease: [0.22, 1, 0.36, 1] }}
+        Array.from({ length: n }, (_, i) => (
+          <motion.span
+            key={i}
+            className="h-[18px] flex-1 rounded-[5px]"
+            style={{ maxWidth: 22, background: i < listos ? COLOR_ESTADO.violeta : mezcla(COLOR_ESTADO.violeta, 25), transformOrigin: 'bottom' }}
+            initial={{ scaleY: 0 }}
+            animate={{ scaleY: 1 }}
+            transition={{ delay: 0.4 + i * 0.05, duration: 0.35, ease: SUAVE }}
+          />
+        ))
+      )}
+    </span>
+  )
+}
+
+/** La curva de las ventas de los últimos 30 días (media de 7) */
+function Chispa({ porDia, color }: { porDia: ReadonlyArray<{ fecha: string; vendidas: number }>; color: string }) {
+  const [ref, ancho] = useAncho<HTMLSpanElement>()
+  const id = useIdSvg('chispa')
+  const serie = useMemo(
+    () =>
+      mediaMovilDias(
+        [...porDia]
+          .sort((a, b) => a.fecha.localeCompare(b.fecha))
+          .slice(-37)
+          .map((d) => d.vendidas),
+        7,
+      ).slice(-30),
+    [porDia],
+  )
+  const alto = 30
+  const max = Math.max(1, ...serie)
+  const pts = serie.map((v, i) => [(i / Math.max(1, serie.length - 1)) * ancho, alto - 2 - (v / max) * (alto - 4)] as const)
+  const linea = curvaSuave(pts)
+  return (
+    <span ref={ref} className="block h-full w-full">
+      {ancho > 0 && serie.length > 1 && (
+        <svg width={ancho} height={alto} className="block overflow-visible" aria-hidden>
+          <defs>
+            <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity="0.35" />
+              <stop offset="100%" stopColor={color} stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path d={`${linea} L${ancho},${alto} L0,${alto} Z`} fill={`url(#${id})`} />
+          <motion.path d={linea} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.2, delay: 0.4, ease: SUAVE }} />
+          <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="3" fill={color} />
+        </svg>
+      )}
+    </span>
+  )
+}
+
+/* ================================================================== */
+/* Cómo está el stock (dónut que filtra la pista)                      */
+/* ================================================================== */
+
+function EstadoDelStock({
+  salud,
+  filtro,
+  onFiltro,
+  enRiesgo,
+  moneda,
+  proxima,
+  hoy,
+}: {
+  salud: Array<{ e: EstadoStock; n: number }>
+  filtro: Filtro
+  onFiltro: (f: Filtro) => void
+  enRiesgo: number
+  moneda: string
+  proxima: FilaPista | null
+  hoy: string
+}) {
+  const total = salud.reduce((s, x) => s + x.n, 0)
+  const [sobre, setSobre] = useState<EstadoStock | null>(null)
+  const bien = salud.find((x) => x.e === 'ok')?.n ?? 0
+  const R = 70
+  const C = 2 * Math.PI * R
+  const hueco = salud.length > 1 ? 3 : 0
+  const marcado = sobre ?? (filtro !== 'reponer' && filtro !== 'todas' ? filtro : null)
+  const centro = marcado ? salud.find((x) => x.e === marcado) ?? null : null
+  const tramos = salud.reduce<Array<{ e: EstadoStock; n: number; inicio: number; largo: number }>>((acc, x) => {
+    const inicio = acc.length ? acc[acc.length - 1].inicio + acc[acc.length - 1].largo : 0
+    return [...acc, { ...x, inicio, largo: total ? (x.n / total) * C : 0 }]
+  }, [])
+
+  return (
+    <section className={cx(CAJA, 'flex h-full flex-col p-5 sm:p-6')} style={FONDO_CAJA} aria-label="Cómo está el stock">
+      <Titulo icono={Warehouse} color={ACENTO} sub={`${entero(total)} productos en el plan`}>
+        Cómo está el stock
+      </Titulo>
+
+      {total === 0 ? (
+        <p className="mt-6 text-[13px] text-[var(--ls-t3)]">Todavía no hay productos con ventas en el plan.</p>
+      ) : (
+        <>
+          <div className="relative mx-auto mt-5 h-[196px] w-[196px]" onMouseLeave={() => setSobre(null)}>
+            <svg viewBox="0 0 196 196" className="h-full w-full -rotate-90">
+              <circle cx="98" cy="98" r={R} fill="none" stroke="var(--ls-linea)" strokeWidth="20" />
+              {tramos.map((x, i) => {
+                const activo = marcado === x.e
+                const apagado = marcado != null && !activo
+                return (
+                  <motion.circle
+                    key={x.e}
+                    cx="98"
+                    cy="98"
+                    r={R}
+                    fill="none"
+                    stroke={colorDe(x.e)}
+                    strokeDashoffset={-x.inicio}
+                    initial={{ strokeDasharray: `0 ${C}`, strokeWidth: 20, opacity: 1 }}
+                    animate={{ strokeDasharray: `${Math.max(0.5, x.largo - hueco)} ${C}`, strokeWidth: activo ? 27 : 20, opacity: apagado ? 0.3 : 1 }}
+                    transition={{ strokeDasharray: { duration: 0.9, delay: 0.25 + i * 0.1, ease: SUAVE }, strokeWidth: { duration: 0.2 }, opacity: { duration: 0.2 } }}
+                    className="cursor-pointer"
+                    onMouseEnter={() => setSobre(x.e)}
+                    onClick={() => onFiltro(filtro === x.e ? 'reponer' : x.e)}
+                  />
+                )
+              })}
+            </svg>
+            <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
+              <AnimatePresence mode="wait">
+                <motion.div key={centro?.e ?? 'bien'} initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.92 }} transition={{ duration: 0.16 }}>
+                  {centro ? (
+                    <>
+                      <span className="block text-[40px] font-semibold leading-none tracking-[-0.03em] tabular-nums" style={{ color: colorDe(centro.e) }}>
+                        {entero(centro.n)}
+                      </span>
+                      <span className="mt-1 block text-[12px] text-[var(--ls-t3)]">{ESTADO_STOCK[centro.e].texto.toLowerCase()}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="block text-[40px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-[var(--ls-t1)]">
+                        <CifraAnimada valor={Math.round((bien / total) * 100)} formato={(n) => `${Math.round(n)}%`} />
+                      </span>
+                      <span className="mt-1 block text-[12px] text-[var(--ls-t3)]">están bien</span>
+                    </>
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+
+          <ul className="mt-5 space-y-1">
+            {salud.map((x) => {
+              const activo = filtro === x.e
+              return (
+                <li key={x.e}>
+                  <button
+                    type="button"
+                    onClick={() => onFiltro(activo ? 'reponer' : x.e)}
+                    onMouseEnter={() => setSobre(x.e)}
+                    onMouseLeave={() => setSobre(null)}
+                    aria-pressed={activo}
+                    className={cx('flex w-full min-w-0 items-center gap-3 rounded-[11px] px-2.5 py-[7px] text-left text-[13px] transition-colors hover:bg-[var(--ls-sup2)]', activo && 'bg-[var(--ls-sup2)]')}
+                    style={activo ? { boxShadow: `inset 0 0 0 1px ${mezcla(colorDe(x.e), 45)}` } : undefined}
+                  >
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: colorDe(x.e), boxShadow: `0 0 0 3px ${mezcla(colorDe(x.e), 18)}` }} />
+                    <span className="min-w-0 flex-1 truncate text-[var(--ls-t2)]">{ESTADO_STOCK[x.e].texto}</span>
+                    <span className="w-[42px] text-right text-[11.5px] tabular-nums text-[var(--ls-t4)]">{Math.round((x.n / total) * 100)}%</span>
+                    <span className="w-[34px] text-right font-semibold tabular-nums text-[var(--ls-t1)]">{entero(x.n)}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+
+          <div className="mt-auto space-y-2.5 pt-4">
+            {proxima?.dias != null && (
+              <div className="flex items-center gap-3 rounded-[14px] bg-[var(--ls-sup2)] px-3.5 py-3" style={{ boxShadow: 'inset 0 0 0 1px var(--ls-linea)' }}>
+                <Hourglass className="h-5 w-5 shrink-0" style={{ color: colorDe(proxima.estado) }} aria-hidden />
+                <p className="min-w-0 text-[12.5px] leading-[1.4] text-[var(--ls-t3)]">
+                  Lo próximo que se agota
+                  <b className="block truncate text-[13.5px] font-semibold text-[var(--ls-t1)]">{proxima.l.nombre ?? proxima.l.sku}</b>
+                  <span className="tabular-nums" style={{ color: colorDe(proxima.estado) }}>
+                    {proxima.dias === 0 ? 'hoy' : `en ${proxima.dias} d`} · el {fechaCorta(sumarDias(hoy, proxima.dias))}
+                  </span>
+                </p>
+              </div>
+            )}
+          {enRiesgo > 0 && (
+            <div>
+              <div
+                className="flex items-center gap-3 rounded-[14px] px-3.5 py-3"
+                style={{ background: `linear-gradient(135deg, ${mezcla(COLOR_ESTADO.rojo, 14)}, ${mezcla(COLOR_ESTADO.rojo, 5)})`, boxShadow: `inset 0 0 0 1px ${mezcla(COLOR_ESTADO.rojo, 22)}` }}
+              >
+                <AlertTriangle className="h-5 w-5 shrink-0" style={{ color: COLOR_ESTADO.rojo }} aria-hidden />
+                <p className="min-w-0 text-[12.5px] leading-[1.4] text-[var(--ls-t2)]">
+                  <b className="block text-[17px] font-semibold tabular-nums" style={{ color: COLOR_ESTADO.rojo }}>
+                    {dinero(enRiesgo, moneda)}
+                  </b>
+                  en ventas se pierden si no se repone a tiempo
+                </p>
+              </div>
+            </div>
+          )}
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+/* ================================================================== */
+/* La pista: cuándo se acaba cada producto                             */
+/* ================================================================== */
+
+const VISIBLES = 8
+const MAX_FILAS = 80
+
+function Pista({ filas, filtro, onFiltro, L, hoy, onReponer }: { filas: FilaPista[]; filtro: Filtro; onFiltro: (f: Filtro) => void; L: number; hoy: string; onReponer: () => void }) {
+  const [todas, setTodas] = useState(false)
+  useEffect(() => setTodas(false), [filtro])
+  const lista = useMemo(() => filas.filter((f) => (filtro === 'todas' ? true : filtro === 'reponer' ? PARA_REPONER.includes(f.estado) : f.estado === filtro)), [filas, filtro])
+  const nReponer = filas.filter((f) => PARA_REPONER.includes(f.estado)).length
+  const nAgotadas = filas.filter((f) => f.estado === 'agotado').length
+  const vistas = lista.slice(0, todas ? MAX_FILAS : VISIBLES)
+  const p = (d: number) => `${(Math.min(d, H) / H) * 100}%`
+  const otroFiltro = filtro !== 'reponer' && filtro !== 'todas' && filtro !== 'agotado' ? filtro : null
+
+  return (
+    <section className={cx(CAJA, 'flex h-full flex-col p-5 sm:p-6')} style={FONDO_CAJA} aria-label="Cuándo se acaba cada producto">
+      <Titulo icono={Hourglass} color={COLOR_ESTADO.rojo} sub="Días de stock contando lo que ya va de camino" derecha={<Enlace onClick={onReponer}>Reponer</Enlace>}>
+        Cuándo se acaba cada producto
+      </Titulo>
+
+      <div className="mt-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Qué productos ver">
+        <Filtrito activo={filtro === 'reponer'} onClick={() => onFiltro('reponer')} color={COLOR_ESTADO.rojo}>
+          Para reponer <b className="tabular-nums">{nReponer}</b>
+        </Filtrito>
+        <Filtrito activo={filtro === 'agotado'} onClick={() => onFiltro('agotado')} color={COLOR_ESTADO.rojo}>
+          Agotados <b className="tabular-nums">{nAgotadas}</b>
+        </Filtrito>
+        <Filtrito activo={filtro === 'todas'} onClick={() => onFiltro('todas')} color={ACENTO}>
+          Todos <b className="tabular-nums">{filas.length}</b>
+        </Filtrito>
+        {otroFiltro && (
+          <button
+            type="button"
+            onClick={() => onFiltro('reponer')}
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-[6px] text-[12px] font-medium"
+            style={{ color: colorDe(otroFiltro), background: mezcla(colorDe(otroFiltro), 14), boxShadow: `inset 0 0 0 1px ${mezcla(colorDe(otroFiltro), 40)}` }}
+          >
+            {ESTADO_STOCK[otroFiltro].texto} <b className="tabular-nums">{lista.length}</b>
+            <X className="h-3 w-3" aria-hidden />
+          </button>
+        )}
+      </div>
+
+      {/* La regla de días, común a todas las filas */}
+      <div className="mt-5 hidden grid-cols-[minmax(220px,0.95fr)_minmax(0,1.5fr)_96px] gap-x-5 px-3 md:grid">
+        <span className="self-end text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--ls-t4)]">Producto</span>
+        <div className="relative h-[38px]">
+          <span
+            className="absolute top-0 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-[2px] text-[10.5px] font-semibold"
+            style={{ left: `clamp(80px, ${p(L)}, calc(100% - 80px))`, color: COLOR_ESTADO.rojo, background: mezcla(COLOR_ESTADO.rojo, 13) }}
+          >
+            Si sale hoy → a la venta el {fechaCorta(sumarDias(hoy, L))}
+          </span>
+          {[0, 7, 14, 30, 45, 60].map((d) => (
+            <span
+              key={d}
+              className={cx('absolute bottom-0 text-[10.5px] tabular-nums text-[var(--ls-t4)]', d === 0 ? 'left-0' : d === H ? 'right-0' : '-translate-x-1/2')}
+              style={d === 0 || d === H ? undefined : { left: p(d) }}
+            >
+              {d === 0 ? 'hoy' : d === H ? '60 d+' : `${d} d`}
+            </span>
+          ))}
+        </div>
+        <span className="self-end text-right text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--ls-t4)]">Le quedan</span>
+      </div>
+
+      {lista.length === 0 ? (
+        <div className="my-auto flex flex-col items-center gap-2 py-12 text-center">
+          <span className="grid h-12 w-12 place-items-center rounded-full" style={{ background: mezcla(COLOR_ESTADO.verde, 14), color: COLOR_ESTADO.verde }}>
+            <Check className="h-6 w-6" aria-hidden />
+          </span>
+          <p className="text-[14px] font-medium text-[var(--ls-t1)]">{filtro === 'reponer' ? 'Nada que reponer ahora mismo' : 'Ningún producto aquí'}</p>
+          {filtro === 'reponer' && <p className="text-[12.5px] text-[var(--ls-t3)]">Todo aguanta hasta que llegue un envío que salga hoy.</p>}
+        </div>
+      ) : (
+        <ul className="mt-2 space-y-0.5">
+          <AnimatePresence initial={false}>
+            {vistas.map((f, i) => (
+              <FilaDePista key={f.l.sku} f={f} i={i} L={L} hoy={hoy} />
+            ))}
+          </AnimatePresence>
+        </ul>
+      )}
+
+      {lista.length > VISIBLES && (
+        <button
+          type="button"
+          onClick={() => setTodas((t) => !t)}
+          className="mx-auto mt-3 inline-flex items-center gap-1.5 rounded-full border border-[var(--ls-linea)] px-4 py-2 text-[12.5px] font-medium text-[var(--ls-t2)] transition-colors hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]"
+        >
+          {todas ? 'Ver menos' : `Ver los ${entero(Math.min(lista.length, MAX_FILAS))}`}
+          <ChevronDown className={cx('h-4 w-4 transition-transform', todas && 'rotate-180')} aria-hidden />
+        </button>
+      )}
+    </section>
+  )
+}
+
+function Filtrito({ activo, onClick, color, children }: { activo: boolean; onClick: () => void; color: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={activo}
+      className="relative inline-flex items-center gap-1.5 rounded-full px-3 py-[6px] text-[12px] font-medium transition-colors hover:text-[var(--ls-t1)]"
+      style={{ color: activo ? 'var(--ls-t1)' : 'var(--ls-t3)' }}
+    >
+      {activo && (
+        <motion.span
+          layoutId="filtro-pista"
+          className="absolute inset-0 rounded-full"
+          style={{ background: mezcla(color, 16), boxShadow: `inset 0 0 0 1px ${mezcla(color, 45)}` }}
+          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+        />
+      )}
+      <span className="relative inline-flex items-center gap-1.5">{children}</span>
+    </button>
+  )
+}
+
+function FilaDePista({ f, i, L, hoy }: { f: FilaPista; i: number; L: number; hoy: string }) {
+  const { l, estado, dias, ritmo } = f
+  const c = colorDe(estado)
+  const agotado = estado === 'agotado'
+  const sinVentas = ritmo <= 0 && !agotado
+  const p = (d: number) => `${(Math.min(Math.max(d, 0), H) / H) * 100}%`
+  const vuelve = l.agotadoHasta ? Math.max(0, diasEntre(hoy, l.agotadoHasta)) : null
+
+  return (
+    <motion.li
+      layout="position"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, transition: { duration: 0.12 } }}
+      transition={{ duration: 0.35, delay: Math.min(i, 12) * 0.035, ease: SUAVE }}
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2.5 rounded-[14px] px-3 py-2.5 transition-colors hover:bg-[var(--ls-sup2)] md:grid-cols-[minmax(220px,0.95fr)_minmax(0,1.5fr)_96px]"
+    >
+      <Producto
+        asin={l.asin}
+        sku={l.sku}
+        nombre={l.nombre}
+        lado={40}
+        sinCopiar
+        extra={
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--ls-t3)]">
+            <span className="tabular-nums">{entero(l.vendibles)} en Amazon</span>
+            {ritmo > 0 && <span className="tabular-nums">· {decimal(ritmo)}/día</span>}
+            {l.deCamino > 0 && (
+              <span className="tabular-nums" style={{ color: COLOR_ESTADO.azul }}>
+                · +{entero(l.deCamino)} de camino
+              </span>
+            )}
+            {l.cantidad > 0 && PARA_REPONER.includes(estado) && (
+              <span className="ml-0.5 rounded-full px-1.5 py-[1px] text-[10.5px] font-semibold tabular-nums" style={{ color: ACENTO, background: mezcla(ACENTO, 14) }}>
+                mandar {entero(l.cantidad)}
+              </span>
+            )}
+          </span>
+        }
+      />
+
+      {/* Los días que le quedan, sobre la regla común */}
+      <div className="relative order-3 col-span-2 h-[22px] md:order-none md:col-span-1">
+        <div
+          className="absolute inset-x-0 top-1/2 h-[6px] -translate-y-1/2 rounded-full"
+          style={{ background: `linear-gradient(90deg, ${mezcla(COLOR_ESTADO.rojo, 14)} 0 ${p(L)}, ${mezcla(COLOR_ESTADO.ambar, 12)} ${p(L)} ${p(L + 14)}, var(--ls-linea) ${p(L + 14)} 100%)` }}
+        />
+        <span className="absolute inset-y-0 w-0 border-l border-dashed" style={{ left: p(L), borderColor: mezcla(COLOR_ESTADO.rojo, 55) }} />
+        {!agotado && !sinVentas && (
+          <motion.span
+            className="absolute left-0 top-1/2 h-[10px] rounded-full"
+            style={{
+              y: '-50%',
+              width: dias == null ? '100%' : `max(10px, ${p(dias)})`,
+              background: `linear-gradient(90deg, ${mezcla(c, 45)}, ${c})`,
+              boxShadow: `0 0 12px ${mezcla(c, 40)}`,
+              transformOrigin: 'left',
+            }}
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={{ duration: 0.7, delay: 0.1 + Math.min(i, 12) * 0.04, ease: SUAVE }}
+          />
+        )}
+        {agotado && (
+          <>
+            {/* El hueco sin stock: hasta que llegue lo que va de camino o, si no viene nada, hasta lo que tardaría un envío que saliera hoy */}
+            <motion.span
+              className="absolute left-0 top-1/2 h-[10px] rounded-full"
+              style={{
+                y: '-50%',
+                width: p(vuelve != null && vuelve > 0 ? vuelve : L),
+                background: `repeating-linear-gradient(135deg, ${mezcla(COLOR_ESTADO.rojo, 45)} 0 4px, ${mezcla(COLOR_ESTADO.rojo, 12)} 4px 8px)`,
+                transformOrigin: 'left',
+              }}
+              initial={{ scaleX: 0 }}
+              animate={{ scaleX: 1 }}
+              transition={{ duration: 0.7, delay: 0.1 + Math.min(i, 12) * 0.04, ease: SUAVE }}
+            />
+            {vuelve != null && vuelve > 0 && (
+              <>
+                <span className="absolute top-1/2 grid h-[22px] w-[22px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full" style={{ left: p(vuelve), background: mezcla(COLOR_ESTADO.azul, 24) }}>
+                  <Truck className="h-3 w-3" style={{ color: COLOR_ESTADO.azul }} aria-hidden />
+                </span>
+              </>
+            )}
+            <span className="absolute left-0 top-1/2 flex h-3 w-3 -translate-y-1/2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-50 motion-reduce:animate-none" style={{ background: COLOR_ESTADO.rojo }} />
+              <span className="relative inline-flex h-3 w-3 rounded-full" style={{ background: COLOR_ESTADO.rojo }} />
+            </span>
+          </>
+        )}
+      </div>
+
+      <div className="text-right">
+        {agotado ? (
+          <>
+            <p className="text-[15px] font-semibold" style={{ color: COLOR_ESTADO.rojo }}>
+              Agotado
+            </p>
+            <p className="text-[11px] text-[var(--ls-t4)]">{l.agotadoHasta ? `vuelve el ${fechaCorta(l.agotadoHasta)}` : 'y nada de camino'}</p>
+          </>
+        ) : sinVentas ? (
+          <>
+            <p className="text-[15px] font-semibold text-[var(--ls-t3)]">—</p>
+            <p className="text-[11px] text-[var(--ls-t4)]">sin ventas</p>
+          </>
+        ) : dias == null || dias > H ? (
+          <>
+            <p className="text-[15px] font-semibold tabular-nums" style={{ color: c }}>
+              +{H} d
+            </p>
+            <p className="text-[11px] text-[var(--ls-t4)]">{dias != null ? `${entero(dias)} días` : 'de sobra'}</p>
+          </>
+        ) : (
+          <>
+            <p className="text-[18px] font-semibold leading-tight tabular-nums" style={{ color: c }}>
+              {dias} d
+            </p>
+            <p className="text-[11px] text-[var(--ls-t4)]">el {fechaCorta(sumarDias(hoy, dias))}</p>
+          </>
+        )}
+      </div>
+    </motion.li>
+  )
+}
+
+/* ================================================================== */
+/* Ventas de 90 días                                                   */
+/* ================================================================== */
+
+function Ventas({
+  porDia,
+  cargando,
+  vendidas30,
+  valor30,
+  moneda,
+  onVer,
+}: {
+  porDia: ReadonlyArray<{ fecha: string; vendidas: number }> | null
+  cargando: boolean
+  /** La misma cifra que la tarjeta «Vendidas en 30 días», para que no haya dos números distintos */
+  vendidas30: number | null
+  valor30: number
+  moneda: string
+  onVer: () => void
+}) {
+  const [ref, ancho] = useAncho<HTMLDivElement>()
+  const [sobre, setSobre] = useState<number | null>(null)
+  const id = useIdSvg('ventas')
+  const dias = useMemo(() => (porDia ? [...porDia].sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(-90) : []), [porDia])
+  const media = useMemo(() => mediaMovilDias(dias.map((d) => d.vendidas), 7), [dias])
+  const frente = useMemo(() => (porDia ? ventasFrenteAntes(porDia, 30) : null), [porDia])
+  const alto = 220
+  const arriba = 16
+  const abajo = 22
+  const max = Math.max(1, ...dias.map((d) => d.vendidas), ...media)
+  const paso = dias.length > 0 ? ancho / dias.length : ancho
+  const x = (i: number) => i * paso + paso / 2
+  const y = (v: number) => arriba + (1 - v / max) * (alto - arriba - abajo)
+  const curva = curvaSuave(media.map((v, i) => [x(i), y(v)] as const))
+  const base = alto - abajo
+  const ultimo = dias.length - 1
+  const marcas = [0, Math.round(max / 2), Math.round(max)]
+  const sube = (frente?.cambio ?? 0) >= 0
+
+  return (
+    <section className={cx(CAJA, 'flex h-full flex-col p-5 sm:p-6')} style={FONDO_CAJA} aria-label="Ventas de los últimos 90 días">
+      <Titulo icono={BarChart3} color={COLOR_ESTADO.verde} sub="Cada día y su media de 7 días · últimos 90 días" derecha={<Enlace onClick={onVer}>Por producto</Enlace>}>
+        Ventas
+      </Titulo>
+
+      {cargando && !porDia ? (
+        <Esqueleto className="mt-5 h-[260px] w-full rounded-[14px]" />
+      ) : dias.length === 0 ? (
+        <p className="mt-6 text-[13px] text-[var(--ls-t3)]">Todavía no hay ventas leídas.</p>
+      ) : (
+        <>
+          <div className="mt-4 flex flex-wrap items-end gap-x-4 gap-y-2">
+            <p className="text-[34px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-[var(--ls-t1)]">
+              <CifraAnimada valor={vendidas30 ?? frente?.ahora ?? 0} />
+              <span className="ml-2 text-[13px] font-medium tracking-normal text-[var(--ls-t3)]">uds. en 30 días</span>
+            </p>
+            {frente?.cambio != null && (
+              <span
+                className="mb-1 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums"
+                style={{ color: sube ? COLOR_ESTADO.verde : COLOR_ESTADO.rojo, background: mezcla(sube ? COLOR_ESTADO.verde : COLOR_ESTADO.rojo, 13) }}
+              >
+                {sube ? '▲' : '▼'} {Math.abs(frente.cambio)}% frente a los 30 anteriores
+              </span>
+            )}
+            {valor30 > 0 && <span className="mb-1 text-[13px] text-[var(--ls-t3)]">{dinero(valor30, moneda)} vendidos</span>}
+          </div>
+
+          <div ref={ref} className="relative mt-4 min-w-0" onMouseLeave={() => setSobre(null)}>
+            {ancho > 0 && (
+              <svg
+                width={ancho}
+                height={alto}
+                className="block cursor-crosshair"
+                onMouseMove={(e) => {
+                  const caja = e.currentTarget.getBoundingClientRect()
+                  const i = Math.floor((e.clientX - caja.left) / Math.max(1, paso))
+                  setSobre(Math.max(0, Math.min(ultimo, i)))
+                }}
+                aria-hidden
+              >
+                <defs>
+                  <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={COLOR_ESTADO.verde} stopOpacity="0.32" />
+                    <stop offset="100%" stopColor={COLOR_ESTADO.verde} stopOpacity="0" />
+                  </linearGradient>
+                  <clipPath id={`${id}-recorte`}>
+                    <motion.rect x="0" y="0" height={alto} initial={{ width: 0 }} animate={{ width: ancho }} transition={{ duration: 1.4, ease: SUAVE, delay: 0.2 }} />
+                  </clipPath>
+                </defs>
+                {marcas.map((m) => (
+                  <g key={m}>
+                    <line x1="0" x2={ancho} y1={y(m)} y2={y(m)} stroke="var(--ls-linea)" strokeDasharray={m === 0 ? undefined : '3 5'} />
+                    {m > 0 && (
+                      <text x="0" y={y(m) - 5} fontSize="10.5" fill="var(--ls-t4)">
+                        {entero(m)}
+                      </text>
+                    )}
+                  </g>
+                ))}
+                <g clipPath={`url(#${id}-recorte)`}>
+                  {dias.map((d, i) => (
+                    <rect
+                      key={d.fecha}
+                      x={x(i) - Math.max(1, paso * 0.28)}
+                      width={Math.max(2, paso * 0.56)}
+                      y={y(d.vendidas)}
+                      height={Math.max(0, base - y(d.vendidas))}
+                      rx={Math.min(3, paso * 0.25)}
+                      fill={sobre === i ? COLOR_ESTADO.verde : 'var(--ls-t4)'}
+                      opacity={sobre === i ? 0.95 : 0.26}
                     />
-                  </div>
-                  <p className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-[11.5px] text-[var(--ls-t3)]">
-                    <span>
-                      {entero(e.recibidas)} de {entero(e.unidades)} recibidas
-                      {enTransito != null && enTransito >= 0 && <> · salió hace {enTransito} d</>}
+                  ))}
+                  <path d={`${curva} L${x(ultimo)},${base} L${x(0)},${base} Z`} fill={`url(#${id})`} />
+                  <path d={curva} fill="none" stroke={COLOR_ESTADO.verde} strokeWidth="2.5" strokeLinecap="round" />
+                </g>
+                <circle cx={x(ultimo)} cy={y(media[ultimo])} r="4.5" fill={COLOR_ESTADO.verde} stroke="var(--ls-sup)" strokeWidth="2" />
+                {sobre != null && <line x1={x(sobre)} x2={x(sobre)} y1={arriba} y2={base} stroke="var(--ls-t3)" strokeDasharray="2 3" />}
+                <text x="0" y={alto - 4} fontSize="10.5" fill="var(--ls-t4)">
+                  {fechaCorta(dias[0].fecha)}
+                </text>
+                <text x={ancho / 2} y={alto - 4} fontSize="10.5" fill="var(--ls-t4)" textAnchor="middle">
+                  {fechaCorta(dias[Math.floor(ultimo / 2)].fecha)}
+                </text>
+                <text x={ancho} y={alto - 4} fontSize="10.5" fill="var(--ls-t4)" textAnchor="end">
+                  hoy
+                </text>
+              </svg>
+            )}
+            {sobre != null && ancho > 0 && dias[sobre] && (
+              <div
+                className="pointer-events-none absolute top-0 z-10 min-w-[150px] rounded-[12px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-3 py-2 shadow-[var(--ls-sombra-3)]"
+                style={{ left: Math.min(Math.max(0, x(sobre) - 75), Math.max(0, ancho - 160)) }}
+              >
+                <p className="text-[11px] text-[var(--ls-t3)]">{fechaLarga(dias[sobre].fecha)}</p>
+                <p className="text-[15px] font-semibold tabular-nums text-[var(--ls-t1)]">{entero(dias[sobre].vendidas)} uds.</p>
+                <p className="text-[11px] tabular-nums text-[var(--ls-t3)]">media de 7 días: {decimal(media[sobre])}</p>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+/* ================================================================== */
+/* De camino                                                           */
+/* ================================================================== */
+
+function DeCamino({
+  envios,
+  hoy,
+  plazo,
+  onAbrir,
+  onTodos,
+}: {
+  envios: PlanCliente['enCamino']
+  hoy: string
+  plazo: PlanCliente['plazo']
+  onAbrir: (remesaId: string) => void
+  onTodos: () => void
+}) {
+  const lista = useMemo(
+    () =>
+      envios
+        .map((e) => ({ e, nombre: nombreDeEnvio(e.nombre, e.fechaEnvio), llegada: llegadaDeEnvio(e, hoy, plazo) }))
+        .sort((a, b) => b.llegada.retraso - a.llegada.retraso || (a.e.llegadaPrevista ?? '9').localeCompare(b.e.llegadaPrevista ?? '9')),
+    [envios, hoy, plazo],
+  )
+  const total = envios.reduce((s, e) => s + Math.max(0, e.unidades - e.recibidas), 0)
+  return (
+    <section className={cx(CAJA, 'flex h-full flex-col p-5 sm:p-6')} style={FONDO_CAJA} aria-label="De camino a Amazon">
+      <Titulo
+        icono={Truck}
+        color={COLOR_ESTADO.azul}
+        sub={lista.length ? `${lista.length} envío${lista.length === 1 ? '' : 's'} · ${entero(total)} uds. por recibir` : 'Nada en tránsito'}
+        derecha={<Enlace onClick={onTodos}>Envíos</Enlace>}
+      >
+        De camino a Amazon
+      </Titulo>
+      {lista.length === 0 ? (
+        <div className="my-auto flex flex-col items-center gap-2 py-10 text-center">
+          <Truck className="h-8 w-8 text-[var(--ls-t4)]" aria-hidden />
+          <p className="text-[13px] text-[var(--ls-t3)]">No hay nada en tránsito ahora mismo.</p>
+        </div>
+      ) : (
+        <ul className="mt-4 space-y-2">
+          {lista.slice(0, 6).map(({ e, nombre, llegada }, i) => {
+            const pct = e.unidades > 0 ? Math.min(1, e.recibidas / e.unidades) : 0
+            const color = COLOR_ESTADO[llegada.tono]
+            return (
+              <motion.li key={e.remesaId} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, delay: 0.1 + i * 0.06, ease: SUAVE }}>
+                <button
+                  type="button"
+                  onClick={() => onAbrir(e.remesaId)}
+                  className="flex w-full min-w-0 items-center gap-3 rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-2.5 text-left transition-colors hover:border-[var(--ls-linea2)]"
+                >
+                  <Anillo valor={pct} color={llegada.tono === 'verde' ? COLOR_ESTADO.verde : COLOR_ESTADO.azul} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      <span className="truncate text-[13.5px] font-semibold text-[var(--ls-t1)]">{nombre.titulo}</span>
+                      {nombre.codigo && <span className="shrink-0 font-mono text-[10.5px] text-[var(--ls-t4)]">{nombre.codigo}</span>}
                     </span>
-                    <span>{llega == null ? 'Sin fecha de llegada' : llega < 0 ? `Tenía que llegar el ${fechaCorta(e.llegadaPrevista, hoy)}` : llega === 0 ? 'Llega hoy' : `Llega en ${llega} d`}</span>
-                  </p>
+                    <span className="block truncate text-[11.5px] tabular-nums text-[var(--ls-t3)]">
+                      {entero(e.recibidas)} de {entero(e.unidades)} recibidas
+                    </span>
+                    <span className="mt-1 inline-flex rounded-full px-2 py-[2px] text-[11px] font-semibold sm:hidden" style={{ color, background: mezcla(color, 13) }}>
+                      {llegada.texto}
+                    </span>
+                  </span>
+                  <span className="hidden max-w-[48%] shrink-0 truncate rounded-full px-2 py-[3px] text-[11px] font-semibold sm:inline-block" style={{ color, background: mezcla(color, 13) }} title={llegada.texto}>
+                    {llegada.texto}
+                  </span>
                 </button>
               </motion.li>
             )
           })}
         </ul>
       )}
-    </div>
+    </section>
   )
 }
 
-/* ---------------- Tiempo en almacén ---------------- */
+function Anillo({ valor, color }: { valor: number; color: string }) {
+  const R = 15
+  return (
+    <span className="relative grid h-10 w-10 shrink-0 place-items-center">
+      <svg viewBox="0 0 40 40" className="absolute inset-0 -rotate-90" aria-hidden>
+        <circle cx="20" cy="20" r={R} fill="none" stroke="var(--ls-linea)" strokeWidth="4" />
+        <motion.circle cx="20" cy="20" r={R} fill="none" stroke={color} strokeWidth="4" strokeLinecap="round" initial={{ pathLength: 0 }} animate={{ pathLength: Math.max(0.02, valor) }} transition={{ duration: 0.9, delay: 0.3, ease: SUAVE }} />
+      </svg>
+      <span className="relative text-[9.5px] font-semibold tabular-nums text-[var(--ls-t2)]">{Math.round(valor * 100)}%</span>
+    </span>
+  )
+}
 
-const COLORES_EDAD = ['var(--ls-e-verde)', 'color-mix(in srgb, var(--ls-e-verde) 55%, var(--ls-e-ambar))', 'var(--ls-e-ambar)', 'var(--ls-e-naranja)', 'color-mix(in srgb, var(--ls-e-naranja) 50%, var(--ls-e-rojo))', 'var(--ls-e-rojo)', 'color-mix(in srgb, var(--ls-e-rojo) 70%, black)']
+/* ================================================================== */
+/* Tiempo en almacén                                                   */
+/* ================================================================== */
 
-function TiempoEnAlmacen({ inv, cargando, moneda, onVer }: { inv: ReturnType<typeof useInventario>['datos']; cargando: boolean; moneda: string; onVer: () => void }) {
+const COLORES_EDAD = [
+  'var(--ls-e-verde)',
+  'color-mix(in srgb, var(--ls-e-verde) 55%, var(--ls-e-ambar))',
+  'var(--ls-e-ambar)',
+  'var(--ls-e-naranja)',
+  'color-mix(in srgb, var(--ls-e-naranja) 50%, var(--ls-e-rojo))',
+  'var(--ls-e-rojo)',
+  'color-mix(in srgb, var(--ls-e-rojo) 70%, black)',
+]
+
+function Almacen({ inv, cargando, moneda, onVer }: { inv: ReturnType<typeof useInventario>['datos']; cargando: boolean; moneda: string; onVer: () => void }) {
   const edad = inv?.edadAmazon ?? null
-  // Con el informe de Amazon, sus 7 tramos; si no, los 5 que se estiman del libro
-  const tramos: Array<{ texto: string; unidades: number; coste: number | null }> = edad
-    ? edad.tramos.map((t) => ({ texto: t.texto, unidades: t.unidades, coste: t.coste }))
+  const tramos: Array<{ texto: string; unidades: number }> = edad
+    ? edad.tramos.map((t) => ({ texto: t.texto, unidades: t.unidades }))
     : inv
-      ? TRAMOS_EDAD.map((t) => ({ texto: t.texto, unidades: inv.resumen.porTramo[t.id] ?? 0, coste: null }))
+      ? TRAMOS_EDAD.map((t) => ({ texto: t.texto, unidades: inv.resumen.porTramo[t.id] ?? 0 }))
       : []
   const total = Math.max(1, tramos.reduce((s, t) => s + t.unidades, 0))
+  const max = Math.max(1, ...tramos.map((t) => t.unidades))
   const viejas = edad ? edad.masDe180 : inv?.resumen.unidadesAntiguas ?? 0
   const colores = edad ? COLORES_EDAD : [COLORES_EDAD[0], COLORES_EDAD[2], COLORES_EDAD[3], COLORES_EDAD[5], COLORES_EDAD[6]]
 
   return (
-    <div className={cx(TARJETA, 'h-full')}>
-      <Cabecera
+    <section className={cx(CAJA, 'p-5 sm:p-6')} style={FONDO_CAJA} aria-label="Tiempo en almacén">
+      <Titulo
         icono={CalendarClock}
         color={COLOR_ESTADO.naranja}
-        titulo="Tiempo en almacén"
-        sub={edad ? `Según Amazon, foto del ${fechaCorta(edad.fecha)}` : 'Estimado con los movimientos del libro de Amazon'}
-        accion={<VerMas onClick={onVer}>Stock</VerMas>}
-      />
+        sub={edad ? `Según Amazon · foto del ${fechaCorta(edad.fecha)}` : 'Estimado con los movimientos del libro de Amazon'}
+        derecha={<Enlace onClick={onVer}>Stock</Enlace>}
+      >
+        Tiempo en almacén
+      </Titulo>
       {cargando && !inv ? (
-        <div className="space-y-3 px-5 pb-5 pt-4">
-          <Esqueleto className="h-4 w-full" />
-          <Esqueleto className="h-16 w-full" />
-        </div>
+        <Esqueleto className="mt-5 h-[180px] w-full rounded-[14px]" />
       ) : !inv || tramos.length === 0 ? (
-        <p className="px-5 pb-5 pt-3 text-[13px] text-[var(--ls-t3)]">Todavía no se sabe la antigüedad del stock.</p>
+        <p className="mt-5 text-[13px] text-[var(--ls-t3)]">Todavía no se sabe la antigüedad del stock.</p>
       ) : (
-        <div className="space-y-4 px-4 pb-4 pt-4 sm:px-5">
-          <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
-            <div>
-              <p className="text-[26px] font-semibold leading-none tabular-nums text-[var(--ls-t1)]">
-                {inv.resumen.edadMediaDias != null ? <CifraAnimada valor={inv.resumen.edadMediaDias} formato={(n) => `${entero(n)} d`} /> : '—'}
-              </p>
-              <p className="mt-1 text-[11.5px] text-[var(--ls-t4)]">edad media del stock</p>
-            </div>
-            <div>
-              <p className="text-[26px] font-semibold leading-none tabular-nums" style={{ color: viejas ? COLOR_ESTADO.naranja : 'var(--ls-t1)' }}>
-                <CifraAnimada valor={viejas} />
-              </p>
-              <p className="mt-1 text-[11.5px] text-[var(--ls-t4)]">unidades con más de {edad ? 180 : 270} días</p>
-            </div>
+        <div className="mt-5 grid min-w-0 gap-6 lg:grid-cols-[250px_minmax(0,1fr)] lg:items-end">
+          <div className="grid grid-cols-3 gap-4 lg:grid-cols-1 lg:gap-5">
+            <Grande valor={inv.resumen.edadMediaDias} formato={(n) => `${entero(n)} d`} texto="edad media del stock" />
+            <Grande valor={viejas} texto={`unidades con más de ${edad ? 180 : 270} días`} color={viejas ? COLOR_ESTADO.naranja : undefined} />
             {edad?.costeMes != null && (
-              <div>
-                <p className="text-[26px] font-semibold leading-none tabular-nums text-[var(--ls-t1)]">{dinero(edad.costeMes, edad.moneda ?? moneda)}</p>
-                <p className="mt-1 text-[11.5px] text-[var(--ls-t4)]">almacenaje el mes que viene{edad.recargoMes > 0 ? ` (${dinero(edad.recargoMes, edad.moneda ?? moneda)} de recargo)` : ''}</p>
-              </div>
+              <Grande
+                valor={edad.costeMes}
+                formato={(n) => dinero(n, edad.moneda ?? moneda)}
+                texto={`almacenaje del mes que viene${edad.recargoMes > 0 ? ` (${dinero(edad.recargoMes, edad.moneda ?? moneda)} de recargo)` : ''}`}
+              />
             )}
           </div>
-          <div className="flex h-3.5 w-full gap-[2px] overflow-hidden rounded-full bg-[var(--ls-sup2)]">
-            {tramos.map((t, i) =>
-              t.unidades > 0 ? (
-                <motion.span
-                  key={t.texto}
-                  title={`${t.texto}: ${entero(t.unidades)} uds.`}
-                  className="h-full first:rounded-l-full last:rounded-r-full"
-                  style={{ width: `${(t.unidades / total) * 100}%`, background: colores[i] ?? COLORES_EDAD[6], transformOrigin: 'left' }}
-                  initial={{ scaleX: 0 }}
-                  animate={{ scaleX: 1 }}
-                  transition={{ duration: 0.55, delay: 0.2 + i * 0.07, ease: [0.22, 1, 0.36, 1] }}
-                />
-              ) : null
-            )}
-          </div>
-          <ul className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
-            {tramos.map((t, i) => (
-              <li key={t.texto} className={cx('flex min-w-0 items-center justify-between gap-2 text-[12px]', !t.unidades && 'opacity-45')}>
-                <span className="flex min-w-0 items-center gap-1.5 text-[var(--ls-t2)]">
-                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colores[i] ?? COLORES_EDAD[6] }} />
-                  <span className="truncate">{t.texto}</span>
-                </span>
-                <span className="tabular-nums text-[var(--ls-t1)]">{Math.round((t.unidades / total) * 100)} %</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  )
-}
-
-/* ---------------- Ventas ---------------- */
-
-function Ventas({ porDia, cargando, onVer }: { porDia: Array<{ fecha: string; vendidas: number }> | null; cargando: boolean; onVer: () => void }) {
-  const semanas = useMemo(() => (porDia ? ventasPorSemana(porDia, 12) : []), [porDia])
-  const max = Math.max(1, ...semanas.map((s) => s.vendidas))
-  const ultima = semanas[semanas.length - 1]?.vendidas ?? 0
-  const anterior = semanas[semanas.length - 2]?.vendidas ?? 0
-  const cambio = anterior > 0 ? Math.round(((ultima - anterior) / anterior) * 100) : null
-  const [sobre, setSobre] = useState<number | null>(null)
-
-  return (
-    <div className={cx(TARJETA, 'h-full')}>
-      <Cabecera
-        icono={BarChart3}
-        color={COLOR_ESTADO.verde}
-        titulo="Ventas, semana a semana"
-        sub={
-          semanas.length ? (
-            <>
-              Esta semana {entero(ultima)} uds.
-              {cambio != null && (
-                <b style={{ color: cambio >= 0 ? COLOR_ESTADO.verde : COLOR_ESTADO.rojo }}>
-                  {' '}
-                  {cambio >= 0 ? '▲' : '▼'} {Math.abs(cambio)} %
-                </b>
-              )}{' '}
-              frente a la anterior
-            </>
-          ) : undefined
-        }
-        accion={<VerMas onClick={onVer}>Por producto</VerMas>}
-      />
-      {cargando && !porDia ? (
-        <div className="px-5 pb-5 pt-4">
-          <Esqueleto className="h-[150px] w-full" />
-        </div>
-      ) : semanas.length === 0 ? (
-        <p className="px-5 pb-5 pt-3 text-[13px] text-[var(--ls-t3)]">Todavía no hay ventas leídas.</p>
-      ) : (
-        <div className="px-4 pb-4 pt-4 sm:px-5">
-          <div className="flex h-[150px] items-end gap-1.5" onMouseLeave={() => setSobre(null)}>
-            {semanas.map((s, i) => {
-              const ultimaBarra = i === semanas.length - 1
+          <div className="flex h-[200px] min-w-0 items-end gap-2 sm:gap-3">
+            {tramos.map((t, i) => {
+              const alto = t.unidades > 0 ? Math.max(4, (t.unidades / max) * 100) : 2
+              const color = colores[i] ?? COLORES_EDAD[6]
               return (
-                <div key={s.desde} className="relative flex h-full min-w-0 flex-1 flex-col justify-end" onMouseEnter={() => setSobre(i)}>
-                  {sobre === i && (
-                    <span className="absolute -top-1 left-1/2 z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-2 py-1 text-[11px] text-[var(--ls-t1)] shadow-lg">
-                      {fechaCorta(s.desde)}–{fechaCorta(s.hasta)}: <b>{entero(s.vendidas)}</b>
-                    </span>
-                  )}
-                  <motion.span
-                    className="block w-full rounded-t-[5px]"
-                    style={{
-                      height: `${Math.max(2, (s.vendidas / max) * 100)}%`,
-                      background: ultimaBarra ? COLOR_ESTADO.verde : sobre === i ? mezcla(COLOR_ESTADO.verde, 75) : mezcla(COLOR_ESTADO.verde, 38),
-                      transformOrigin: 'bottom',
-                    }}
-                    initial={{ scaleY: 0 }}
-                    animate={{ scaleY: 1 }}
-                    transition={{ duration: 0.5, delay: 0.15 + i * 0.04, ease: [0.22, 1, 0.36, 1] }}
-                  />
+                <div key={t.texto} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end" title={`${t.texto}: ${entero(t.unidades)} uds.`}>
+                  <span className="mb-1 text-[11.5px] font-semibold tabular-nums text-[var(--ls-t1)]">{t.unidades ? entero(t.unidades) : ''}</span>
+                  <div className="relative w-full flex-1">
+                    <motion.div
+                      className="absolute inset-x-0 bottom-0 rounded-t-[9px]"
+                      style={{ height: `${alto}%`, background: `linear-gradient(180deg, ${color}, color-mix(in srgb, ${color} 30%, transparent))`, transformOrigin: 'bottom', opacity: t.unidades ? 1 : 0.3 }}
+                      initial={{ scaleY: 0 }}
+                      animate={{ scaleY: 1 }}
+                      transition={{ duration: 0.7, delay: 0.2 + i * 0.07, ease: SUAVE }}
+                    />
+                  </div>
+                  <span className="mt-2 w-full truncate text-center text-[10.5px] text-[var(--ls-t3)]">{t.texto.replace(' días', ' d')}</span>
+                  <span className="text-[10.5px] tabular-nums text-[var(--ls-t4)]">{Math.round((t.unidades / total) * 100)}%</span>
                 </div>
               )
             })}
           </div>
-          <div className="mt-1.5 flex justify-between text-[10.5px] text-[var(--ls-t4)]">
-            <span>{fechaCorta(semanas[0].desde)}</span>
-            <span>esta semana</span>
-          </div>
         </div>
       )}
+    </section>
+  )
+}
+
+function Grande({ valor, formato, texto, color }: { valor: number | null; formato?: (n: number) => string; texto: string; color?: string }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-[28px] font-semibold leading-none tracking-[-0.03em] tabular-nums" style={{ color: color ?? 'var(--ls-t1)' }}>
+        {valor == null ? '—' : <CifraAnimada valor={valor} formato={formato} />}
+      </p>
+      <p className="mt-1.5 text-[11.5px] leading-[1.35] text-[var(--ls-t4)]">{texto}</p>
     </div>
   )
 }

@@ -25,7 +25,7 @@ import { invalidarRemesas, useAgencia } from '../comun/useAgencia'
  *                        manda cada vez). Es el mismo que había en «Reponer» y en el diálogo de plazos: aquí, a la vista.
  */
 
-const TARJETA = 'min-w-0 overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]'
+const TARJETA = 'min-w-0 overflow-hidden rounded-[22px] border border-[var(--ls-linea)] shadow-[var(--ls-sombra-1)] [background:var(--ls-velo),var(--ls-sup)]'
 
 export function FichaCliente({ sesion, cliente }: { sesion: SesionRemesas; cliente: ClienteRemesas }) {
   return (
@@ -101,12 +101,12 @@ function Notas({ sesion, cliente }: { sesion: SesionRemesas; cliente: ClienteRem
 
   return (
     <section className={TARJETA} aria-label="Anotaciones del cliente">
-      <div className="flex items-start gap-2.5 border-b border-[var(--ls-linea)] px-4 py-3.5 sm:px-5">
-        <span className="mt-[1px] grid h-7 w-7 shrink-0 place-items-center rounded-[9px]" style={{ background: mezcla(COLOR_ESTADO.ambar, 16), color: COLOR_ESTADO.ambar }}>
-          <NotebookPen className="h-[15px] w-[15px]" aria-hidden />
+      <div className="flex items-start gap-3 border-b border-[var(--ls-linea)] px-4 py-4 sm:px-5" style={{ background: `radial-gradient(420px 140px at 0% 0%, ${mezcla(COLOR_ESTADO.ambar, 10)}, transparent 70%)` }}>
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px]" style={{ background: mezcla(COLOR_ESTADO.ambar, 16), color: COLOR_ESTADO.ambar, boxShadow: `inset 0 0 0 1px ${mezcla(COLOR_ESTADO.ambar, 24)}` }}>
+          <NotebookPen className="h-[17px] w-[17px]" aria-hidden />
         </span>
         <div className="min-w-0">
-          <h3 className="text-[14px] font-semibold text-[var(--ls-t1)]">Anotaciones</h3>
+          <h3 className="text-[15.5px] font-semibold tracking-[-0.01em] text-[var(--ls-t1)]">Anotaciones</h3>
           <p className="mt-0.5 text-[12px] leading-[1.45] text-[var(--ls-t3)]">Lo que hay que saber de {cliente.nombre} al preparar un envío. Solo las ve la agencia. Las fijadas salen en «Hoy».</p>
         </div>
       </div>

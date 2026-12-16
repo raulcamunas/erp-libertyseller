@@ -72,6 +72,7 @@ export async function panelRemesas(permitidos: string[] | null, hoy: string): Pr
         emoji: emojis.get(nombreDe.get(e.clienteId!) ?? '') ?? null,
         remesaId: e.remesaId,
         envio: e.nombre,
+        fechaEnvio: e.fechaEnvio,
         llegadaPrevista: e.llegadaPrevista,
         dias: e.llegadaPrevista ? diasHasta(e.llegadaPrevista, hoy) : null,
         unidades: e.unidades,

@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { motion } from 'framer-motion'
 import {
-  BarChart3, Boxes, ClipboardList, Database, GanttChartSquare, Gauge, LayoutDashboard, Loader2, NotebookPen, Package, PackageCheck, Info, Plus, RefreshCcw, Sparkles, Target, Truck,
+  BarChart3, Boxes, ChevronLeft, ClipboardList, Database, GanttChartSquare, Gauge, LayoutDashboard, Loader2, NotebookPen, Package, PackageCheck, Info, Plus, RefreshCcw, Sparkles, Target, Truck,
 } from 'lucide-react'
 import { Boton, EstadoVacio, Pestanas, Segmentado, type Opcion } from '@/components/ui-ls'
 import type { PanelRemesas, RemesaDePanel } from '@/lib/fba/datos'
@@ -81,6 +82,8 @@ export interface EspacioClienteProps {
   onEnviada: (remesaId: string) => void
   /** Se ha elegido otro envío o propuesta en la lista (para recordarlo, sin tocar el servidor) */
   onElegirRemesa?: (remesaId: string | null) => void
+  /** «← Todos»: la vuelta al panel de todos los clientes (agencia), en la misma fila que el selector */
+  volverATodos?: string
 }
 
 const SECCION: Record<SeccionCliente, { texto: string; icono: typeof Package }> = {
@@ -169,6 +172,7 @@ export function EspacioCliente({
   onPedirCajas,
   onEnviada,
   onElegirRemesa,
+  volverATodos,
 }: EspacioClienteProps) {
   const esAgencia = sesion.actor === 'agencia'
   const puedeEditar = cliente.puedeEditar
@@ -251,13 +255,24 @@ export function EspacioCliente({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {/* ================= CLIENTE Y SUS ACCIONES ================= */}
-      {(clientes.length > 1 || hayAcciones) && (
+      {(clientes.length > 1 || hayAcciones || volverATodos) && (
         <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
-          {clientes.length > 1 ? (
-            <SelectorDeCliente clientes={clientes} activo={cliente.id} onElegir={onCliente} cargando={cambiando} nuevos={enviosNuevos} />
-          ) : (
-            <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-[var(--ls-t1)]">{cliente.nombre}</p>
-          )}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {volverATodos && (
+              <Link
+                href={volverATodos}
+                title="Todos los clientes"
+                className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[10px] border border-[var(--ls-linea)] pl-1.5 pr-2.5 text-[12.5px] font-medium text-[var(--ls-t3)] transition-colors hover:border-[var(--ls-linea2)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden /> Todos
+              </Link>
+            )}
+            {clientes.length > 1 ? (
+              <SelectorDeCliente clientes={clientes} activo={cliente.id} onElegir={onCliente} cargando={cambiando} nuevos={enviosNuevos} />
+            ) : (
+              <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-[var(--ls-t1)]">{cliente.nombre}</p>
+            )}
+          </div>
           {hayAcciones && (
             // En el móvil la fila se desliza de lado dentro de su ancho: nada ensancha la página
             <div className="ls-sin-barra -mx-4 flex min-w-0 items-center gap-2 overflow-x-auto px-4 pb-px sm:mx-0 sm:px-0 lg:shrink-0 lg:overflow-visible">
@@ -280,11 +295,17 @@ export function EspacioCliente({
         acento="remesas"
         idPanel="panel-seccion-cliente"
       />
+      {/* La línea de ayuda solo para el cliente (16 dic 2026: a la agencia le sobraba encima de cada pestaña) */}
+      {(!esAgencia || (enPedidos && seccionesDe(sesion, cliente).includes('envios'))) && (
       <div className="-mt-1 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <p className="flex min-w-0 items-start gap-2 text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">
-          <Info className="mt-[3px] h-3.5 w-3.5 shrink-0 text-[var(--ls-mod-remesas)]" aria-hidden />
-          <span className="min-w-0">{(!esAgencia && AYUDA[seccion].cliente) || AYUDA[seccion].agencia}</span>
-        </p>
+        {!esAgencia ? (
+          <p className="flex min-w-0 items-start gap-2 text-[12.5px] leading-[1.5] text-[var(--ls-t3)]">
+            <Info className="mt-[3px] h-3.5 w-3.5 shrink-0 text-[var(--ls-mod-remesas)]" aria-hidden />
+            <span className="min-w-0">{AYUDA[seccion].cliente || AYUDA[seccion].agencia}</span>
+          </p>
+        ) : (
+          <span />
+        )}
         {enPedidos && seccionesDe(sesion, cliente).includes('envios') && (
           <Segmentado<SeccionCliente>
             etiqueta="Qué pedidos ver"
@@ -299,6 +320,7 @@ export function EspacioCliente({
           />
         )}
       </div>
+      )}
 
       <motion.div
         key={`${cliente.id}:${seccion}`}

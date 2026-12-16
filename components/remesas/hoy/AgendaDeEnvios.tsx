@@ -1,28 +1,38 @@
 'use client'
 
+import { useMemo } from 'react'
 import Link from 'next/link'
 import { MotionConfig, motion } from 'framer-motion'
-import { CalendarRange, PackageCheck, Truck } from 'lucide-react'
+import { ArrowRight, CalendarRange, Truck } from 'lucide-react'
 import { mezcla } from '@/components/ui-ls/utilidades'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
-import { columnaDeSalida, type AgendaRemesas, type ColumnaAgenda, type SalidaDeAgenda } from '@/lib/fba/hoy-cliente'
-import { entero, fechaCorta } from '../formato'
+import { llegadaDeEnvio, nombreDeEnvio, type AgendaRemesas, type LlegadaDeAgenda, type SalidaDeAgenda } from '@/lib/fba/hoy-cliente'
+import { diasEntre, entero, fechaCorta, sumarDias } from '../formato'
 import { cx } from '../comun/ui'
 
 /**
- * LA AGENDA DE ENVÍOS DE TODOS LOS CLIENTES (arriba del panel de clientes de Remesas, 16 dic 2026): cuándo tiene que salir el próximo envío
- * de cada uno, en cuatro columnas (ya · esta semana · la que viene · más adelante), y lo que va llegando a Amazon. Cada tarjeta abre el «Hoy»
- * del cliente. Los datos los calcula `panelRemesas` (lib/fba/panel-clientes.ts) con la memoria de 3 min del resumen global.
+ * LA AGENDA DE ENVÍOS DE TODOS LOS CLIENTES (arriba del panel de clientes de Remesas). Rehecha la noche del 16 dic 2026: una LÍNEA DE TIEMPO
+ * de 4 semanas con una fila por cliente: el punto de cuándo tiene que salir su próximo envío y los camiones de lo que ya va de camino a
+ * Amazon. Lo que va tarde se queda en la franja roja de la izquierda. En el móvil, una lista ordenada. Cada fila abre el «Hoy» del cliente.
+ * Los datos los calcula `panelRemesas` (lib/fba/panel-clientes.ts) con la memoria de 3 min del resumen global.
  */
 
 const RUTA = '/dashboard/remesas'
+const ACENTO = 'var(--ls-mod-remesas)'
+const DIAS = 28
+const SUAVE = [0.22, 1, 0.36, 1] as const
+/** Lo normal de que sale a que Amazon lo tiene (la agenda no lee los plazos de cada cliente): solo para avisar de los que van tarde */
+const PLAZO_TIPICO = { transporte: 10, recepcion: 7 }
+const DIAS_SEMANA = ['D', 'L', 'M', 'X', 'J', 'V', 'S']
 
-const COLUMNAS: Array<{ id: ColumnaAgenda; texto: string; color: string }> = [
-  { id: 'ya', texto: 'Tiene que salir ya', color: COLOR_ESTADO.rojo },
-  { id: 'semana', texto: 'Esta semana', color: COLOR_ESTADO.ambar },
-  { id: 'siguiente', texto: 'La semana que viene', color: 'var(--ls-mod-remesas)' },
-  { id: 'despues', texto: 'Más adelante', color: COLOR_ESTADO.verde },
-]
+type Tono = 'azul' | 'ambar' | 'rojo' | 'verde'
+interface Fila {
+  clienteId: string
+  nombre: string
+  emoji: string | null
+  salida: SalidaDeAgenda | null
+  llegadas: Array<LlegadaDeAgenda & { pos: number; texto: string; tono: Tono; retraso: number }>
+}
 
 const iniciales = (n: string) =>
   n
@@ -32,131 +42,260 @@ const iniciales = (n: string) =>
     .map((p) => p[0]?.toUpperCase())
     .join('')
 
+const colorDeSalida = (dias: number) => (dias < 0 ? COLOR_ESTADO.rojo : dias <= 3 ? COLOR_ESTADO.ambar : dias <= 10 ? ACENTO : COLOR_ESTADO.verde)
+const diaDeSemana = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay()
+
+/** Posición en % del eje: la franja «tarde» ocupa 0–8 %, los 28 días el resto */
+const TARDE = 8
+const pos = (d: number) => (d < 0 ? TARDE / 2 : TARDE + 1 + (Math.min(d, DIAS) / DIAS) * (99 - TARDE - 1))
+
 function Avatar({ nombre, emoji, color }: { nombre: string; emoji: string | null; color: string }) {
   return (
-    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] text-[14px] font-semibold" style={{ background: mezcla(color, 14), color }}>
+    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] text-[15px] font-semibold" style={{ background: mezcla(color, 14), color, boxShadow: `inset 0 0 0 1px ${mezcla(color, 22)}` }}>
       {emoji || iniciales(nombre)}
     </span>
   )
 }
 
 export function AgendaDeEnvios({ agenda, hoy }: { agenda: AgendaRemesas; hoy: string }) {
-  const porColumna = new Map<ColumnaAgenda, SalidaDeAgenda[]>(COLUMNAS.map((c) => [c.id, []]))
-  for (const s of agenda.salidas) porColumna.get(columnaDeSalida(s.salirAntesDe, hoy))!.push(s)
-  const llegadas = agenda.llegadas.slice(0, 8)
-  if (agenda.salidas.length === 0 && llegadas.length === 0) return null
+  const filas = useMemo(() => {
+    const porCliente = new Map<string, Fila>()
+    const fila = (x: { clienteId: string; nombre: string; emoji: string | null }) => {
+      let f = porCliente.get(x.clienteId)
+      if (!f) porCliente.set(x.clienteId, (f = { clienteId: x.clienteId, nombre: x.nombre, emoji: x.emoji, salida: null, llegadas: [] }))
+      return f
+    }
+    for (const s of agenda.salidas) {
+      const f = fila(s)
+      if (!f.salida || s.salirAntesDe < f.salida.salirAntesDe) f.salida = s
+    }
+    for (const e of agenda.llegadas) {
+      const ll = llegadaDeEnvio({ fechaEnvio: e.fechaEnvio ?? null, llegadaPrevista: e.llegadaPrevista, unidades: e.unidades, recibidas: e.recibidas }, hoy, PLAZO_TIPICO)
+      const d = e.llegadaPrevista ? Math.max(0, diasEntre(hoy, e.llegadaPrevista)) : 0
+      fila(e).llegadas.push({ ...e, pos: pos(d), ...ll })
+    }
+    const peorRetraso = (f: Fila) => Math.max(0, ...f.llegadas.map((x) => x.retraso))
+    return [...porCliente.values()].sort((a, b) => {
+      if (a.salida && b.salida) return a.salida.salirAntesDe.localeCompare(b.salida.salirAntesDe) || a.nombre.localeCompare(b.nombre, 'es')
+      if (a.salida || b.salida) return a.salida ? -1 : 1
+      return peorRetraso(b) - peorRetraso(a) || a.nombre.localeCompare(b.nombre, 'es')
+    })
+  }, [agenda, hoy])
+
+  if (filas.length === 0) return null
+
+  const tarde = agenda.salidas.filter((s) => s.dias < 0).length
+  const enSieteDias = agenda.salidas.filter((s) => s.dias >= 0 && s.dias <= 7)
+  const unidadesSemana = enSieteDias.reduce((n, s) => n + s.unidades, 0)
+  const deCamino = agenda.llegadas.reduce((n, e) => n + Math.max(0, e.unidades - e.recibidas), 0)
+  const llegadasTarde = filas.reduce((n, f) => n + f.llegadas.filter((e) => e.retraso > 2).length, 0)
+  // Las guías del eje: cada lunes
+  const lunes: number[] = []
+  for (let d = 1; d <= DIAS; d++) if (diaDeSemana(sumarDias(hoy, d)) === 1) lunes.push(d)
 
   return (
     <MotionConfig reducedMotion="user">
-      <section aria-label="Agenda de envíos" className="min-w-0 overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]">
-        <div className="flex flex-wrap items-end justify-between gap-2 px-4 pt-4 sm:px-5">
-          <div className="flex items-start gap-2.5">
-            <span className="mt-[1px] grid h-7 w-7 place-items-center rounded-[9px]" style={{ background: mezcla('var(--ls-mod-remesas)', 14), color: 'var(--ls-mod-remesas)' }}>
-              <CalendarRange className="h-[15px] w-[15px]" aria-hidden />
+      <section
+        aria-label="Agenda de envíos"
+        className="relative min-w-0 overflow-hidden rounded-[22px] border border-[var(--ls-linea)] shadow-[var(--ls-sombra-1)]"
+        style={{ background: `radial-gradient(800px 260px at 0% 0%, ${mezcla(ACENTO, 9)}, transparent 60%), var(--ls-velo), var(--ls-sup)` }}
+      >
+        <header className="flex flex-wrap items-center justify-between gap-3 px-5 pt-5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px]" style={{ background: mezcla(ACENTO, 14), color: ACENTO, boxShadow: `inset 0 0 0 1px ${mezcla(ACENTO, 22)}` }}>
+              <CalendarRange className="h-[18px] w-[18px]" aria-hidden />
             </span>
-            <div>
-              <h2 className="text-[15px] font-semibold text-[var(--ls-t1)]">Agenda de envíos</h2>
-              <p className="mt-0.5 text-[12px] text-[var(--ls-t3)]">Cuándo tiene que salir el próximo envío de cada cliente. Pulsa uno para ver su día.</p>
+            <div className="min-w-0">
+              <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-[var(--ls-t1)]">Agenda de envíos</h2>
+              <p className="text-[12.5px] text-[var(--ls-t3)]">Cuándo sale el próximo envío de cada cliente y lo que ya va de camino. Pulsa uno para ver su día.</p>
             </div>
           </div>
-          <p className="text-[12px] text-[var(--ls-t3)]">
-            {entero(agenda.salidas.length)} por preparar · {entero(agenda.llegadas.length)} de camino
-          </p>
-        </div>
+          <div className="flex flex-wrap gap-2">
+            {tarde > 0 && <Cifra color={COLOR_ESTADO.rojo} valor={tarde} texto={tarde === 1 ? 'va tarde' : 'van tarde'} vivo />}
+            <Cifra color={COLOR_ESTADO.ambar} valor={enSieteDias.length} texto={`sale${enSieteDias.length === 1 ? '' : 'n'} en 7 días${unidadesSemana ? ` · ${entero(unidadesSemana)} uds.` : ''}`} />
+            <Cifra color={COLOR_ESTADO.azul} valor={agenda.llegadas.length} texto={`de camino · ${entero(deCamino)} uds.${llegadasTarde ? ` · ${llegadasTarde} con retraso` : ''}`} />
+          </div>
+        </header>
 
-        {/* Las cuatro columnas: en el móvil se deslizan de lado */}
-        <div className="ls-sin-barra mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-4 sm:px-5 lg:grid lg:grid-cols-4 lg:overflow-visible">
-          {COLUMNAS.map((c, ci) => {
-            const lista = porColumna.get(c.id) ?? []
-            const unidades = lista.reduce((s, x) => s + x.unidades, 0)
-            return (
-              <motion.div
-                key={c.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35, delay: ci * 0.06, ease: [0.22, 1, 0.36, 1] }}
-                className="flex w-[78vw] max-w-[300px] shrink-0 snap-start flex-col rounded-[14px] border p-2.5 lg:w-auto lg:max-w-none"
-                style={{ borderColor: lista.length ? mezcla(c.color, 30) : 'var(--ls-linea)', background: lista.length ? mezcla(c.color, 5) : 'var(--ls-sup2)' }}
-              >
-                <div className="flex items-center justify-between gap-2 px-1 pb-2">
-                  <span className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ls-t1)]">
-                    <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
-                    {c.texto}
-                  </span>
-                  <span className="text-[11.5px] tabular-nums text-[var(--ls-t3)]">
-                    {lista.length ? `${lista.length} · ${entero(unidades)} uds.` : '—'}
-                  </span>
-                </div>
-                <ul className="flex flex-col gap-1.5">
-                  {lista.length === 0 && <li className="px-1 py-3 text-center text-[12px] text-[var(--ls-t4)]">Nada</li>}
-                  {lista.map((s, i) => (
-                    <motion.li key={s.clienteId} initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.25, delay: 0.15 + ci * 0.06 + i * 0.04 }}>
-                      <Link
-                        href={`${RUTA}?vista=cliente&cliente=${encodeURIComponent(s.clienteId)}&seccion=hoy`}
-                        className="flex min-w-0 items-center gap-2.5 rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-2.5 py-2 transition-[border-color,transform] hover:-translate-y-px hover:border-[var(--ls-linea2)]"
-                      >
-                        <Avatar nombre={s.nombre} emoji={s.emoji} color={c.color} />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-medium text-[var(--ls-t1)]">{s.nombre}</span>
-                          <span className="block truncate text-[11.5px] text-[var(--ls-t3)]">
-                            {entero(s.unidades)} uds. · antes del {fechaCorta(s.salirAntesDe, hoy)}
-                          </span>
-                        </span>
-                        <span className="shrink-0 rounded-full px-2 py-[2px] text-[11px] font-semibold tabular-nums" style={{ color: c.color, background: mezcla(c.color, 13) }}>
-                          {s.dias < 0 ? `${-s.dias} d tarde` : s.dias === 0 ? 'Hoy' : `${s.dias} d`}
-                        </span>
-                      </Link>
-                    </motion.li>
-                  ))}
-                </ul>
-              </motion.div>
-            )
-          })}
-        </div>
-
-        {llegadas.length > 0 && (
-          <div className="border-t border-[var(--ls-linea)] px-4 py-3 sm:px-5">
-            <p className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ls-t2)]">
-              <Truck className="h-3.5 w-3.5" style={{ color: COLOR_ESTADO.azul }} aria-hidden />
-              Llegando a Amazon
-            </p>
-            <div className="ls-sin-barra flex gap-2 overflow-x-auto pb-1">
-              {llegadas.map((e, i) => {
-                const pct = e.unidades > 0 ? Math.min(1, e.recibidas / e.unidades) : 0
+        {/* ============ ESCRITORIO: la línea de tiempo ============ */}
+        <div className="hidden px-6 pb-5 pt-5 md:block">
+          <div className="grid grid-cols-[220px_minmax(0,1fr)] gap-x-5">
+            <span />
+            <div className="relative h-[34px]">
+              <div className="absolute inset-y-0 left-0 rounded-[8px]" style={{ width: `${TARDE}%`, background: mezcla(COLOR_ESTADO.rojo, 10) }} />
+              <span className="absolute left-0 top-[10px] text-center text-[10px] font-semibold uppercase tracking-[0.08em]" style={{ width: `${TARDE}%`, color: COLOR_ESTADO.rojo }}>
+                Tarde
+              </span>
+              {Array.from({ length: DIAS + 1 }, (_, d) => {
+                const fecha = sumarDias(hoy, d)
+                const dia = diaDeSemana(fecha)
+                const finde = dia === 0 || dia === 6
                 return (
-                  <motion.div key={e.remesaId} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, delay: 0.3 + i * 0.04 }} className="shrink-0">
-                    <Link
-                      href={`${RUTA}?vista=cliente&cliente=${encodeURIComponent(e.clienteId)}&seccion=envios&remesa=${encodeURIComponent(e.remesaId)}`}
-                      className={cx('block w-[220px] rounded-[12px] border bg-[var(--ls-sup2)] px-3 py-2 transition-colors hover:border-[var(--ls-linea2)]', e.dudoso ? 'border-[color-mix(in_srgb,var(--ls-e-ambar)_40%,transparent)]' : 'border-[var(--ls-linea)]')}
-                    >
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate text-[12.5px] font-medium text-[var(--ls-t1)]">{e.nombre}</span>
-                        <span className="shrink-0 text-[11px] font-semibold" style={{ color: e.dudoso ? COLOR_ESTADO.ambar : COLOR_ESTADO.azul }}>
-                          {e.dudoso ? 'Revisar' : e.dias == null ? '—' : e.dias < 0 ? 'Con retraso' : e.dias === 0 ? 'Hoy' : `en ${e.dias} d`}
-                        </span>
-                      </span>
-                      <span className="mt-0.5 block truncate text-[11px] text-[var(--ls-t3)]">{e.envio}</span>
-                      <span className="mt-1.5 block h-1 w-full overflow-hidden rounded-full bg-[var(--ls-linea)]">
-                        <motion.span
-                          className="block h-full rounded-full"
-                          style={{ width: `${Math.max(4, pct * 100)}%`, background: COLOR_ESTADO.azul, transformOrigin: 'left' }}
-                          initial={{ scaleX: 0 }}
-                          animate={{ scaleX: 1 }}
-                          transition={{ duration: 0.6, delay: 0.4 + i * 0.04 }}
-                        />
-                      </span>
-                      <span className="mt-1 flex items-center gap-1 text-[10.5px] text-[var(--ls-t4)]">
-                        <PackageCheck className="h-3 w-3" aria-hidden />
-                        {entero(e.recibidas)} de {entero(e.unidades)} recibidas
-                      </span>
-                    </Link>
-                  </motion.div>
+                  <span
+                    key={d}
+                    className={cx('absolute bottom-0 -translate-x-1/2 text-center text-[10px] tabular-nums', d === 0 ? 'font-bold' : 'text-[var(--ls-t4)]', finde && d !== 0 && 'opacity-50')}
+                    style={{ left: `${pos(d)}%`, color: d === 0 ? ACENTO : undefined }}
+                  >
+                    <span className="block leading-none">{d === 0 ? 'HOY' : DIAS_SEMANA[dia]}</span>
+                    <span className="mt-[3px] block leading-none">{Number(fecha.slice(8, 10))}</span>
+                  </span>
                 )
               })}
             </div>
           </div>
-        )}
+
+          <div className="relative mt-2">
+            {/* Las guías verticales: la franja tarde, hoy y cada lunes */}
+            <div aria-hidden className="pointer-events-none absolute inset-y-0 left-[240px] right-0">
+              <div className="absolute inset-y-0 left-0 rounded-[10px]" style={{ width: `${TARDE}%`, background: mezcla(COLOR_ESTADO.rojo, 5) }} />
+              {lunes.map((d) => (
+                <span key={d} className="absolute inset-y-0 w-px bg-[var(--ls-linea)]" style={{ left: `${pos(d)}%` }} />
+              ))}
+              <span className="absolute inset-y-0 w-[2px] -translate-x-1/2 rounded-full" style={{ left: `${pos(0)}%`, background: `linear-gradient(${ACENTO}, ${mezcla(ACENTO, 10)})` }} />
+            </div>
+            <ul className="relative">
+              {filas.map((f, i) => (
+                <FilaTiempo key={f.clienteId} f={f} i={i} />
+              ))}
+            </ul>
+          </div>
+          <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 pl-[240px] text-[11px] text-[var(--ls-t4)]">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: COLOR_ESTADO.ambar }} /> Tiene que salir
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Truck className="h-3.5 w-3.5" style={{ color: COLOR_ESTADO.azul }} aria-hidden /> Llega a Amazon (rojo si va con retraso)
+            </span>
+            <span>Las líneas finas son los lunes</span>
+          </p>
+        </div>
+
+        {/* ============ MÓVIL: lista ============ */}
+        <ul className="space-y-2 px-4 pb-4 pt-4 md:hidden">
+          {filas.map((f) => (
+            <FilaLista key={f.clienteId} f={f} />
+          ))}
+        </ul>
       </section>
     </MotionConfig>
+  )
+}
+
+function Cifra({ color, valor, texto, vivo = false }: { color: string; valor: number; texto: string; vivo?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] text-[var(--ls-t2)]" style={{ background: mezcla(color, 10), boxShadow: `inset 0 0 0 1px ${mezcla(color, 24)}` }}>
+      <span className="relative flex h-2 w-2">
+        {vivo && <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 motion-reduce:animate-none" style={{ background: color }} />}
+        <span className="relative inline-flex h-2 w-2 rounded-full" style={{ background: color }} />
+      </span>
+      <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{entero(valor)}</b>
+      {texto}
+    </span>
+  )
+}
+
+const enlaceHoy = (clienteId: string) => `${RUTA}?vista=cliente&cliente=${encodeURIComponent(clienteId)}&seccion=hoy`
+
+function FilaTiempo({ f, i }: { f: Fila; i: number }) {
+  const s = f.salida
+  const color = s ? colorDeSalida(s.dias) : COLOR_ESTADO.azul
+  const p = s ? pos(s.dias) : null
+  const lejos = s ? s.dias > DIAS : false
+  // La etiqueta del punto va a la derecha salvo cerca del final
+  const etiquetaIzq = p != null && p > 80
+  const retraso = Math.min(i, 14) * 0.035
+  return (
+    <motion.li
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, delay: retraso, ease: SUAVE }}
+      className="group relative grid grid-cols-[220px_minmax(0,1fr)] items-center gap-x-5"
+    >
+      <Link href={enlaceHoy(f.clienteId)} className="absolute inset-0 rounded-[12px] transition-colors hover:bg-[var(--ls-sup2)]" aria-label={`Ver el día de ${f.nombre}`} />
+      <div className="pointer-events-none relative flex min-w-0 items-center gap-3 py-2 pl-2">
+        <Avatar nombre={f.nombre} emoji={f.emoji} color={color} />
+        <span className="min-w-0">
+          <span className="block truncate text-[13.5px] font-semibold text-[var(--ls-t1)]">{f.nombre}</span>
+          <span className="block truncate text-[11.5px] text-[var(--ls-t3)]">
+            {s ? `${entero(s.unidades)} uds. · antes del ${fechaCorta(s.salirAntesDe)}` : 'Sin envío pendiente'}
+          </span>
+        </span>
+      </div>
+      <div className="pointer-events-none relative h-[52px]">
+        <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-[var(--ls-linea)]" />
+        {/* De hoy a la salida: la cuenta atrás */}
+        {s && p != null && s.dias > 0 && (
+          <motion.span
+            className="absolute top-1/2 h-[4px] rounded-full"
+            style={{ left: `${pos(0)}%`, y: '-50%', width: `${p - pos(0)}%`, background: `linear-gradient(90deg, ${mezcla(color, 10)}, ${mezcla(color, 75)})`, transformOrigin: 'left' }}
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={{ duration: 0.7, delay: 0.15 + retraso, ease: SUAVE }}
+          />
+        )}
+        {f.llegadas.map((e) => {
+          const c = COLOR_ESTADO[e.tono]
+          return (
+            <span
+              key={e.remesaId}
+              className="pointer-events-auto absolute top-1/2 grid h-[26px] w-[26px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full"
+              style={{ left: `${e.pos}%`, background: 'var(--ls-sup)', boxShadow: `inset 0 0 0 1.5px ${mezcla(c, 60)}, 0 0 0 3px ${mezcla(c, 12)}` }}
+              title={`${nombreDeEnvio(e.envio, e.fechaEnvio ?? null).titulo} · ${e.texto} · ${entero(e.recibidas)} de ${entero(e.unidades)} recibidas`}
+            >
+              <Truck className="h-[13px] w-[13px]" style={{ color: c }} aria-hidden />
+            </span>
+          )
+        })}
+        {s && p != null && (
+          <motion.span
+            className="absolute top-1/2 flex items-center gap-2"
+            style={etiquetaIzq ? { right: `${100 - p}%`, y: '-50%', flexDirection: 'row-reverse', marginRight: -9 } : { left: `${p}%`, y: '-50%', marginLeft: -9 }}
+            initial={{ opacity: 0, scale: 0.6 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.35 + retraso }}
+          >
+            <span className="relative flex h-[18px] w-[18px] shrink-0">
+              {s.dias <= 0 && <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-50 motion-reduce:animate-none" style={{ background: color }} />}
+              <span className="relative inline-flex h-[18px] w-[18px] rounded-full border-[3px]" style={{ borderColor: color, background: 'var(--ls-sup)', boxShadow: `0 0 12px ${mezcla(color, 55)}` }} />
+            </span>
+            <span className="whitespace-nowrap rounded-full px-2 py-[2px] text-[11px] font-semibold tabular-nums" style={{ color, background: mezcla(color, 13) }}>
+              {s.dias < 0 ? `${-s.dias} d tarde` : s.dias === 0 ? 'Sale hoy' : lejos ? `el ${fechaCorta(s.salirAntesDe)} →` : `sale en ${s.dias} d`}
+            </span>
+          </motion.span>
+        )}
+      </div>
+    </motion.li>
+  )
+}
+
+function FilaLista({ f }: { f: Fila }) {
+  const s = f.salida
+  const color = s ? colorDeSalida(s.dias) : COLOR_ESTADO.azul
+  const peor = [...f.llegadas].sort((a, b) => b.retraso - a.retraso)[0]
+  return (
+    <li>
+      <Link href={enlaceHoy(f.clienteId)} className="flex min-w-0 items-center gap-3 rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-2.5">
+        <Avatar nombre={f.nombre} emoji={f.emoji} color={color} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13.5px] font-semibold text-[var(--ls-t1)]">{f.nombre}</span>
+          <span className="block truncate text-[11.5px] text-[var(--ls-t3)]">
+            {s ? `${entero(s.unidades)} uds. · antes del ${fechaCorta(s.salirAntesDe)}` : `${f.llegadas.length} envío${f.llegadas.length === 1 ? '' : 's'} de camino`}
+          </span>
+          {peor && (
+            <span className="mt-0.5 flex items-center gap-1 text-[11px]" style={{ color: COLOR_ESTADO[peor.tono] }}>
+              <Truck className="h-3 w-3" aria-hidden /> {peor.texto}
+              {f.llegadas.length > 1 && <span className="text-[var(--ls-t4)]"> · +{f.llegadas.length - 1}</span>}
+            </span>
+          )}
+        </span>
+        {s ? (
+          <span className="shrink-0 rounded-full px-2 py-[3px] text-[11px] font-semibold tabular-nums" style={{ color, background: mezcla(color, 13) }}>
+            {s.dias < 0 ? `${-s.dias} d tarde` : s.dias === 0 ? 'Hoy' : `${s.dias} d`}
+          </span>
+        ) : (
+          <ArrowRight className="h-4 w-4 shrink-0 text-[var(--ls-t4)]" aria-hidden />
+        )}
+      </Link>
+    </li>
   )
 }

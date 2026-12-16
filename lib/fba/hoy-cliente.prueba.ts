@@ -1,5 +1,6 @@
 /* Pruebas de lib/fba/hoy-cliente.ts y lib/fba/notas-cliente.ts (puras) */
-import { columnaDeSalida, diasDeStock, mapaDeRoturas, proximoEnvio, seAcabanPrimero, ventasPorSemana, zonaDeDias, type LineaParaHoy } from './hoy-cliente'
+import {
+  nombreDeEnvio, llegadaDeEnvio, hitosDelEnvio, mediaMovilDias, ventasFrenteAntes, curvaSuave, columnaDeSalida, diasDeStock, mapaDeRoturas, proximoEnvio, seAcabanPrimero, ventasPorSemana, zonaDeDias, type LineaParaHoy } from './hoy-cliente'
 import { limpiarNota, ordenarNotas, puedeTocarNota } from './notas-cliente'
 
 let fallos = 0
@@ -102,6 +103,49 @@ ok('lunes 21 → la que viene', columnaDeSalida('2026-12-21', '2026-12-16') === 
 ok('domingo 27 → la que viene', columnaDeSalida('2026-12-27', '2026-12-16') === 'siguiente')
 ok('lunes 28 → después', columnaDeSalida('2026-12-28', '2026-12-16') === 'despues')
 ok('un domingo, mañana ya es la que viene', columnaDeSalida('2026-12-21', '2026-12-20') === 'siguiente')
+
+console.log('\nEnvíos legibles y retrasos')
+{
+  const a = nombreDeEnvio('FBA STA (23/11/2026 18:49)-XVL1', null)
+  ok('FBA STA → «Envío del 23 nov» + código', a.titulo === 'Envío del 23 nov' && a.codigo === 'XVL1', a)
+  const b = nombreDeEnvio('FBA STA (20/09/2026 09:57)', null)
+  ok('sin código', b.titulo === 'Envío del 20 sept' && b.codigo === null, b)
+  ok('sin nombre → fecha de salida', nombreDeEnvio('Envío sin nombre', '2026-12-09T10:00:00Z').titulo === 'Envío del 9 dic')
+  ok('un nombre de verdad se queda', nombreDeEnvio('Reposición botas', null).titulo === 'Reposición botas')
+  const P = { transporte: 7, recepcion: 7 }
+  const t = llegadaDeEnvio({ fechaEnvio: '2026-11-23', llegadaPrevista: '2026-12-16', unidades: 48, recibidas: 0 }, '2026-12-16', P)
+  ok('salió hace 23 d sin recibir (lo normal 14) → va tarde, rojo', t.tono === 'rojo' && t.retraso === 9 && t.texto.includes('23'), t)
+  const n = llegadaDeEnvio({ fechaEnvio: '2026-12-11', llegadaPrevista: '2026-12-18', unidades: 367, recibidas: 0 }, '2026-12-16', P)
+  ok('a tiempo → «Llega en 2 d»', n.texto === 'Llega en 2 d' && n.tono === 'azul', n)
+  const r = llegadaDeEnvio({ fechaEnvio: '2026-11-24', llegadaPrevista: '2026-12-16', unidades: 842, recibidas: 838 }, '2026-12-16', P)
+  ok('recibiendo con retraso → ámbar/rojo con los días', r.retraso === 8 && r.texto.startsWith('Recibiendo con 8'), r)
+  ok('todo recibido → verde', llegadaDeEnvio({ fechaEnvio: '2026-11-01', llegadaPrevista: null, unidades: 10, recibidas: 10 }, '2026-12-16', P).tono === 'verde')
+  ok('2 días de cortesía', llegadaDeEnvio({ fechaEnvio: '2026-11-30', llegadaPrevista: '2026-12-16', unidades: 10, recibidas: 0 }, '2026-12-16', P).texto === 'Llega hoy')
+}
+
+console.log('\nHitos del envío')
+{
+  const h = hitosDelEnvio('2026-12-23', '2026-12-30', { preparacion: 7, transporte: 7, recepcion: 7 }, '2026-12-16')
+  ok('4 hitos en orden', h.map((x) => x.clave).join(',') === 'avisar,salir,llegar,venta', h)
+  ok('avisar = salir − preparación = hoy', h[0].fecha === '2026-12-16' && h[0].dias === 0, h[0])
+  ok('llega = salir + transporte', h[2].fecha === '2026-12-30' && h[2].dias === 14, h[2])
+  ok('a la venta: la del plan si no es antes de llegar', h[3].fecha === '2026-12-30', h[3])
+  const s = hitosDelEnvio('2026-12-01', null, { preparacion: 0, transporte: 10, recepcion: 5 }, '2026-12-16')
+  ok('sin preparación no hay «avisar»; ventas = llegar + recepción; pasado en negativo', s.length === 3 && s[0].dias === -15 && s[2].fecha === '2026-12-16', s)
+}
+
+console.log('\nCurva de ventas')
+{
+  ok('media móvil de 3', mediaMovilDias([3, 3, 6, 0], 3).map((x) => Math.round(x * 10) / 10).join(',') === '3,3,4,3')
+  const dias = Array.from({ length: 60 }, (_, i) => ({ fecha: `2026-${i < 30 ? '10' : '11'}-${String((i % 30) + 1).padStart(2, '0')}`, vendidas: i < 30 ? 1 : 2 }))
+  const v = ventasFrenteAntes(dias, 30)
+  ok('30 frente a los 30 de antes: +100 %', v.ahora === 60 && v.antes === 30 && v.cambio === 100, v)
+  ok('sin historia no compara', ventasFrenteAntes(dias.slice(0, 35), 30).cambio === null)
+  const d = curvaSuave([[0, 10], [10, 0], [20, 0], [30, 10]])
+  ok('curva: empieza en el primer punto y acaba en el último', d.startsWith('M0,10') && d.endsWith('30,10'), d)
+  // Entre dos ceros seguidos la curva se queda plana en 0 (no baja de cero)
+  ok('plana entre dos ceros', d.includes('C13.33,0 16.67,0 20,0'), d)
+}
 
 console.log('\nNotas')
 ok('limpia espacios y saltos', limpiarNota('  hola \n\n\n\nadiós  ') === 'hola\n\nadiós')
