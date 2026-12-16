@@ -5,7 +5,7 @@ import type { CalidadDatos, ResumenPlan, SaludCliente } from './plan-tipos'
 import type { SesionFba } from './acceso'
 import { esClienteConCatalogo } from './catalogo/tipos'
 import { diaEnEspana } from './fechas'
-import { elegirLectura } from './lectura-elegida'
+import { elegirLectura, MERCADO_ESPANA } from './lectura-elegida'
 import { mercadoDeRemesa } from './medidas-cliente'
 import { leerTodo } from './paginar'
 import { reglaDeAcceso, type AccesoFba } from './regla-acceso'
@@ -165,6 +165,29 @@ function deCache<T>(m: Map<string, { valor: T; hasta: number }>, k: string): T |
 export function olvidarCachesDeSesion(): void {
   cacheLeidoDesde.clear()
   cacheCatalogo.clear()
+  cachePaneuropeo.clear()
+}
+
+const cachePaneuropeo = new Map<string, { valor: boolean; hasta: number }>()
+
+/**
+ * ¿La conexión tiene stock de FBA en algún país de Europa que no sea España? Entonces vende en toda Europa (Pan-UE) y el stock
+ * y las ventas son «Europa». Una fila basta; con caché, como lo demás de esta lectura.
+ */
+async function esPaneuropeo(service: Servicio, conexion: string): Promise<boolean> {
+  const guardado = deCache(cachePaneuropeo, conexion)
+  if (guardado !== undefined) return guardado
+  const { data, error } = await service
+    .from('amazon_listings')
+    .select('marketplace_id')
+    .eq('connection_id', conexion)
+    .neq('marketplace_id', MERCADO_ESPANA)
+    .gt('fba_fulfillable_quantity', 0)
+    .limit(1)
+  if (error) return false
+  const valor = ((data ?? []) as unknown[]).length > 0
+  cachePaneuropeo.set(conexion, { valor, hasta: Date.now() + CACHE_MS })
+  return valor
 }
 
 /**
@@ -309,6 +332,7 @@ export async function clientesDeSesion(userId: string, opciones: OpcionesCliente
 
   /* ---------- con detalle: lectura elegida, catálogo y salud ---------- */
   const mercadoLectura = new Map<string, string | null>()
+  const paneuropeo = new Map<string, boolean>()
   const catalogo = new Map<string, boolean>()
   const salud = new Map<string, SaludCliente | null>()
   if (detalle) {
@@ -323,7 +347,7 @@ export async function clientesDeSesion(userId: string, opciones: OpcionesCliente
       porConexion.set(l.connection_id, lista)
     }
 
-    const [, , ultimas, ajustes] = await Promise.all([
+    const [, , , ultimas, ajustes] = await Promise.all([
       Promise.all(
         base.map(async (c) => {
           const con = conexionDe.get(c.id)
@@ -347,6 +371,12 @@ export async function clientesDeSesion(userId: string, opciones: OpcionesCliente
         })
       ),
       Promise.all(base.map(async (c) => catalogo.set(c.id, await tieneCatalogo(c.id, c.nombre, service).catch(() => esClienteConCatalogo(c.nombre))))),
+      Promise.all(
+        base.map(async (c) => {
+          const con = conexionDe.get(c.id)
+          if (con?.region === 'eu') paneuropeo.set(c.id, await esPaneuropeo(service, con.id).catch(() => false))
+        })
+      ),
       service.from('fba_plan_ultima').select('client_id, resumen, calidad').in('client_id', ids),
       service.from('fba_reposicion_config').select('client_id, planificador_activo').in('client_id', ids),
     ])
@@ -393,6 +423,7 @@ export async function clientesDeSesion(userId: string, opciones: OpcionesCliente
       tieneCatalogo: detalle ? catalogo.get(c.id) ?? esClienteConCatalogo(c.nombre) : esClienteConCatalogo(c.nombre),
       mercadoLectura: lectura,
       mercadoRemesa,
+      paneuropeo: paneuropeo.get(c.id) ?? false,
       moneda,
       conectado: con !== null,
       salud: salud.get(c.id) ?? null,

@@ -5,7 +5,7 @@ import { AlertTriangle, Euro, Gauge, Loader2, Package, RefreshCw, Undo2 } from '
 import { EstadoVacio, Esqueleto, FilaDeKpis, Kpi } from '@/components/ui-ls'
 import { BOTON } from '@/lib/estilo/denso'
 import { diaEnEspana } from '@/lib/fba/fechas'
-import { marketplaceLabel } from '@/lib/types/amazon'
+import { nombreDelAmbito } from '@/lib/fba/lectura-elegida'
 import { BandaDeCalidad } from '../comun/BandaDeCalidad'
 import type { ClienteRemesas, SesionRemesas } from '../comun/tipos-ui'
 import { cx, Segmentado } from '../comun/ui'
@@ -69,7 +69,7 @@ export function VistaVentas({ sesion, cliente, onLeerAmazon, leyendo }: VistaVen
           <h2 className="truncate text-[16px] font-semibold tracking-[-0.01em] text-[var(--ls-t1)]">Ventas FBA de {cliente.nombre}</h2>
           <p className="truncate text-[12px] text-[var(--ls-t4)]">
             {ventas ? `${textoPeriodo(dias)}, ${textoHasta(ventas, hoy)}` : textoPeriodo(dias)}
-            {mercado ? ` · libro de Amazon ${marketplaceLabel(mercado)}` : ''}
+            {mercado ? ` · libro de Amazon ${nombreDelAmbito(mercado, cliente.paneuropeo)}` : ''}
             {' · € a precio actual de Amazon'}
           </p>
         </div>

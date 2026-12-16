@@ -1,6 +1,6 @@
 import type { FilaStock, StockElegido } from '@/lib/fba/plan-tipos'
 import { diaEnEspana } from '@/lib/fba/fechas'
-import { marketplaceLabel } from '@/lib/types/amazon'
+import { marketplaceById, marketplaceLabel } from '@/lib/types/amazon'
 
 /**
  * QUÉ COPIA DEL LIBRO MAYOR SE LEE Y DE DÓNDE SALE EL STOCK DE CADA REFERENCIA.
@@ -28,6 +28,20 @@ import { marketplaceLabel } from '@/lib/types/amazon'
  */
 
 export const MERCADO_ESPANA = 'A1RKKUPIHCS9HS'
+
+/**
+ * DE DÓNDE SON EL STOCK Y LAS VENTAS QUE SE ENSEÑAN (para los títulos).
+ * En Europa el libro mayor y el stock de FBA son de la cuenta entera: la copia de Italia trae las ventas de los almacenes de
+ * España, Italia, Francia y Alemania igual que la de España (Abril Store, 16 dic 2026: ES 723 · IT 613 · FR 114 · DE 32 en las
+ * dos; y el mismo stock, 1.407 uds., en los 12 mercados). La copia se elige por historia, no por país, así que su mercado NO
+ * dice dónde está el stock: poner «Stock en Amazon Italia» confundía. Con stock en varios países (Pan-UE) → «Europa»; si no,
+ * «España» (los clientes de Europa envían desde España). Fuera de Europa, el mercado.
+ */
+export function nombreDelAmbito(mercado: string | null | undefined, paneuropeo: boolean | null | undefined): string {
+  if (!mercado) return ''
+  if (marketplaceById(mercado)?.region !== 'eu') return marketplaceLabel(mercado)
+  return paneuropeo ? 'Europa' : marketplaceLabel(MERCADO_ESPANA)
+}
 
 /** Días que puede tener una fila de stock de OTRO mercado para fiarse de ella (D11) */
 export const STOCK_RECIENTE_DIAS = 2
@@ -102,7 +116,7 @@ export function elegirLectura<T extends LecturaCandidata>(lecturas: T[], desdeNe
     // enseñará «leído hasta el 6 nov» y alguien verá en Amazon ventas del 14.
     const otraMasReciente = conFecha.some((l) => cmpFecha(l.leidoHasta, elegida.leidoHasta) > 0)
     const aviso = otraMasReciente
-      ? `Ventas hasta el ${fechaCorta(elegida.leidoHasta!)}: la copia de ${marketplaceLabel(elegida.marketplaceId)} es la única con historia suficiente`
+      ? `Ventas hasta el ${fechaCorta(elegida.leidoHasta!)}: es la única copia del libro de Amazon con historia suficiente`
       : null
     return { elegida, aviso }
   }

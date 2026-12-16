@@ -4,7 +4,7 @@ import { useCallback, useMemo, type CSSProperties } from 'react'
 import { ArrowRight, Boxes, CalendarClock, Coins, PackageCheck, PackageSearch, Sparkles, Timer, TrendingUp, Truck } from 'lucide-react'
 import { Boton, EsqueletoTarjeta, EstadoVacio, FilaDeKpis, Insignia, Kpi, leerVariacion, porcentajeCorto } from '@/components/ui-ls'
 import type { EnvioPropuestoCalculado, EnvioPropuestoGuardado, PlanCliente, PlanParaCliente } from '@/lib/fba/plan-tipos'
-import { marketplaceLabel } from '@/lib/types/amazon'
+import { nombreDelAmbito } from '@/lib/fba/lectura-elegida'
 import { BandaDeCalidad } from '../comun/BandaDeCalidad'
 import { CONFIANZA, ESTADO_ENVIO, ORDEN_PRIORIDAD, PRIORIDAD } from '../comun/estilo-plan'
 import type { CallbacksRemesas, ClienteRemesas, SesionRemesas } from '../comun/tipos-ui'
@@ -157,7 +157,7 @@ export function ResumenCliente({ sesion, cliente, hoy, callbacks }: ResumenClien
         <div className="min-w-0">
           <h2 className="truncate text-[17px] font-semibold tracking-[-0.015em] text-[var(--ls-t1)]">Resumen de {cliente.nombre}</h2>
           <p className="text-[12px] text-[var(--ls-t3)]">
-            Amazon {mercado ? marketplaceLabel(mercado) : '—'}
+            Amazon {mercado ? nombreDelAmbito(mercado, cliente.paneuropeo) : '—'}
             {calidad?.leidoHasta ? ` · ventas leídas hasta el ${fechaCorta(calidad.leidoHasta, hoy)}` : ' · sin ventas leídas'}
             {planR.pasada?.calculadoAt ? ` · plan calculado el ${fechaCorta(planR.pasada.calculadoAt.slice(0, 10), hoy)}` : ''}
           </p>

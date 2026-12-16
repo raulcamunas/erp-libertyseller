@@ -11,7 +11,7 @@ import { informeDeAntiguedad, productosDeTramo, tramoDelInforme, unidadesEnTramo
 import { AVISO_ANTERIOR_AL_LIBRO, AVISO_LIBRO_SIN_LEER, AVISO_VENTAS_ATRASADAS, dentroDe, type InventarioDeCliente } from '@/lib/fba/inventario'
 import { TRAMOS_AMAZON, TRAMOS_MAS_DE_90 } from '@/lib/fba/planificacion'
 import type { EnCamino, PlanCliente, PlanParaCliente } from '@/lib/fba/plan-tipos'
-import { marketplaceLabel } from '@/lib/types/amazon'
+import { nombreDelAmbito } from '@/lib/fba/lectura-elegida'
 import { BandaDeCalidad, type BandaDeCalidadProps } from '../comun/BandaDeCalidad'
 import { bajarRespuesta } from '../comun/descargar'
 import { AVISO_LINEA, CONFIANZA, ESTADO_STOCK, PRIORIDAD } from '../comun/estilo-plan'
@@ -727,7 +727,7 @@ function Contenido({
       {/* ================= CABECERA ================= */}
       <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
-          <h2 className="truncate text-[17px] font-semibold tracking-[-0.015em] text-[var(--ls-t1)]">Stock en Amazon {mercado ? marketplaceLabel(mercado) : ''}</h2>
+          <h2 className="truncate text-[17px] font-semibold tracking-[-0.015em] text-[var(--ls-t1)]">Stock en Amazon {nombreDelAmbito(mercado, cliente.paneuropeo)}</h2>
           <p className="text-[12px] text-[var(--ls-t3)]">
             {cliente.nombre} · {datos.leidoHasta ? `ventas y devoluciones leídas hasta el ${fechaCorta(datos.leidoHasta, hoy)}` : 'libro mayor sin leer'}
             {datos.libroDesde && <span className="text-[var(--ls-t4)]"> · libro desde el {fechaCorta(datos.libroDesde, hoy)}</span>}

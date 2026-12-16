@@ -81,6 +81,20 @@ export function soloNuevos<T extends Pick<EnvioInbound, 'shipmentId' | 'estado'>
   return salida
 }
 
+/**
+ * Un envío por número. En Europa Amazon devuelve LOS MISMOS envíos al preguntar por España y por Italia (la lista es de la
+ * cuenta, no del país); antes ganaba la última copia y todo lo de Abril Store entraba como «Italia» (16 dic 2026). Se queda
+ * el de `preferido` (España: allí se dan de alta los envíos de Europa) y, si no está, el primero que llegó.
+ */
+export function unEnvioPorNumero<T extends Pick<EnvioNuevo, 'shipmentId' | 'mercadoId'>>(lista: readonly T[], preferido: string): T[] {
+  const porNumero = new Map<string, T>()
+  for (const e of lista) {
+    const ya = porNumero.get(e.shipmentId)
+    if (!ya || (e.mercadoId === preferido && ya.mercadoId !== preferido)) porNumero.set(e.shipmentId, e)
+  }
+  return [...porNumero.values()]
+}
+
 /** Más recientes primero: por el día del nombre y, a igualdad, por el número (los FBA nuevos «crecen») */
 export function ordenarNuevos<T extends Pick<EnvioNuevo, 'diaCreacion' | 'shipmentId'>>(lista: readonly T[]): T[] {
   return [...lista].sort((a, b) => (b.diaCreacion ?? '').localeCompare(a.diaCreacion ?? '') || b.shipmentId.localeCompare(a.shipmentId))

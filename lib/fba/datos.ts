@@ -1,5 +1,4 @@
 import { createServiceClient } from '@/lib/supabase/service'
-import { marketplaceLabel } from '@/lib/types/amazon'
 import { leerTodo } from './paginar'
 import { filaDeStock, filasDeOtrosMercados, lecturaDeCliente } from './inventario-datos'
 import { stockEntreMercados } from './lectura-elegida'
@@ -549,7 +548,7 @@ export async function panelDeCliente(clienteId: string, opciones: OpcionesPanel)
         // Que el stock venga de otro país de la cuenta es lo normal en Pan-UE: solo se dice si el dato es viejo
         if (tomadas > 0 && viejas > 0) {
           avisos.push(
-            `${viejas} referencia${viejas === 1 ? '' : 's'} sin fila en ${marketplaceLabel(marketplaceId)} cuadra${viejas === 1 ? '' : 'n'} con el stock de otro mercado de la cuenta de hace más de 2 días`
+            `${viejas} referencia${viejas === 1 ? '' : 's'} cuadra${viejas === 1 ? '' : 'n'} con el stock de otro país de la cuenta de hace más de 2 días`
           )
         }
       } catch {

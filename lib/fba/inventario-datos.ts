@@ -516,7 +516,6 @@ export async function inventarioDeCliente(clienteId: string, opciones: { hoy: st
    * y solo de filas de los últimos 2 días; si solo las hay viejas, la más reciente y se dice. Lo elige `stockEntreMercados`.
    */
   const sinFila = [...new Set(movimientos.map((m) => m.sku))].filter((s) => !listings.has(s))
-  let deOtroMercado = 0
   let viejas = 0
   let masVieja = 0
   // Lo que tiene stock en otros mercados y no tiene fila aquí, aunque no se haya movido en el libro (stock parado de verdad:
@@ -546,7 +545,6 @@ export async function inventarioDeCliente(clienteId: string, opciones: { hoy: st
       const f = crudas.get(`${e.marketplaceId}|${sku}`)
       if (!f) continue
       listings.set(sku, aListing(f))
-      deOtroMercado++
       if (e.viejoDias !== null) {
         viejas++
         masVieja = Math.max(masVieja, e.viejoDias)
@@ -576,32 +574,16 @@ export async function inventarioDeCliente(clienteId: string, opciones: { hoy: st
   // Solo se dice si el dato es viejo: que el stock venga de otro país de la cuenta es lo normal en Pan-UE y no cambia la cifra
   if (viejas > 0) {
     inventario.avisos.push(
-      `${viejas} referencia${viejas === 1 ? '' : 's'} sin fila en ${marketplaceLabel(marketplaceId)} toma${viejas === 1 ? '' : 'n'} el stock de otro mercado de la cuenta con un dato de hace hasta ${masVieja} días: puede no ser el de hoy.`
+      `${viejas} referencia${viejas === 1 ? '' : 's'} toma${viejas === 1 ? '' : 'n'} el stock de otro país de la cuenta con un dato de hace hasta ${masVieja} días: puede no ser el de hoy.`
     )
   }
 
-  /**
-   * ¿HAY STOCK EN OTROS MERCADOS?
-   *
-   * Un cliente que vende en toda Europa (Pan-EU, EFN) ve en cada mercado una foto distinta
-   * —y parecida— del mismo inventario. Aquí se cuenta UN mercado, el de la copia del libro
-   * elegida, y sumar los demás duplicaría unidades. Pero callarse que existen sería enseñar 25
-   * unidades de un cliente que tiene cien repartidas.
+  /*
+   * ¿Y EL STOCK DE LOS OTROS PAÍSES? Ya está contado. En Pan-UE cada país enseña EL MISMO stock (Abril Store, 16 dic 2026:
+   * 1.407 uds. en los 12 mercados) y el libro de cualquier copia trae las ventas de toda Europa. Antes se avisaba «aquí se
+   * cuenta Italia, sumarlos duplicaría»: era cierto pero sonaba a que faltaba stock. Ahora el título dice «Europa»
+   * (`nombreDelAmbito`) y no hay nada que avisar.
    */
-  const { data: otros } = await service
-    .from('amazon_listings')
-    .select('marketplace_id')
-    .eq('connection_id', connectionId)
-    .neq('marketplace_id', marketplaceId)
-    .or('fba_quantity.gt.0,fba_fulfillable_quantity.gt.0')
-    .limit(1000)
-  const mercados = new Set(((otros ?? []) as Array<{ marketplace_id: string }>).map((o) => o.marketplace_id))
-  // Si ya se ha tomado stock de otros mercados, este aviso confundiría («aquí se cuenta Italia» cuando lo de Italia no existe)
-  if (mercados.size > 0 && deOtroMercado === 0) {
-    inventario.avisos.push(
-      `Este cliente tiene stock visible en ${mercados.size} mercado${mercados.size === 1 ? '' : 's'} más (venta paneuropea). Aquí se cuenta ${marketplaceLabel(marketplaceId)}, el de la copia del libro mayor que se lee: sumarlos duplicaría unidades.`
-    )
-  }
 
   /* ---------- la antigüedad que cuenta Amazon ---------- */
   const guardada = await planificacionGuardada(service, connectionId, marketplaceId)

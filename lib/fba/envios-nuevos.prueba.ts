@@ -1,4 +1,4 @@
-import { corteDeImportacion, cuentanEnElAviso, destinoDeEnvio, IMPORTAR_SOLO_DESDE, ordenarNuevos, propuestaParecida, soloNuevos } from './envios-nuevos'
+import { corteDeImportacion, cuentanEnElAviso, destinoDeEnvio, IMPORTAR_SOLO_DESDE, ordenarNuevos, propuestaParecida, soloNuevos, unEnvioPorNumero } from './envios-nuevos'
 
 let fallos = 0
 let comprobaciones = 0
@@ -50,6 +50,13 @@ console.log('\n=== importación automática ===')
   ok('menos de la mitad: no', propuestaParecida(['A', 'X', 'Y'], props) === null)
   ok('sin referencias o sin propuestas: no', propuestaParecida([], props) === null && propuestaParecida(['A'], []) === null)
   ok('se queda con la que más se parece', propuestaParecida(['Z'], props) === 'Otra')
+  // Abril Store (16 dic 2026): los mismos envíos en España e Italia; entraban como Italia
+  const ES = 'A1RKKUPIHCS9HS', IT = 'APJ6JRA9NG5V4'
+  const dobles = unEnvioPorNumero([{ shipmentId: 'FBA1', mercadoId: IT }, { shipmentId: 'FBA1', mercadoId: ES }, { shipmentId: 'FBA2', mercadoId: ES }, { shipmentId: 'FBA2', mercadoId: IT }, { shipmentId: 'FBA3', mercadoId: IT }], ES)
+  ok('repetido en España e Italia → España, venga antes o después', dobles.length === 3 && dobles.find((e) => e.shipmentId === 'FBA1')?.mercadoId === ES && dobles.find((e) => e.shipmentId === 'FBA2')?.mercadoId === ES, JSON.stringify(dobles))
+  ok('solo en Italia → Italia', dobles.find((e) => e.shipmentId === 'FBA3')?.mercadoId === IT)
+  const us = unEnvioPorNumero([{ shipmentId: 'FBA9', mercadoId: 'ATVPDKIKX0DER' }, { shipmentId: 'FBA9', mercadoId: 'A2EUQ1WTGCTBG2' }], ES)
+  ok('sin España: el primero', us.length === 1 && us[0].mercadoId === 'ATVPDKIKX0DER')
 }
 
 console.log(fallos === 0 ? `\nTODO BIEN (${comprobaciones} comprobaciones)\n` : `\n${fallos} FALLOS de ${comprobaciones} comprobaciones\n`)

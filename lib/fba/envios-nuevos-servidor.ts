@@ -3,7 +3,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { marketplaceById, marketplaceLabel, mercadosDeConexion } from '@/lib/types/amazon'
 import { ESTADOS_ENVIO_ANULADO, estadoDeEnvios, listarEnviosDeCuenta } from './inbound'
 import { lineasConNombre, crearRemesaDeEnvio } from './importar-envio'
-import { corteDeImportacion, destinoDeEnvio, ordenarNuevos, propuestaParecida, soloNuevos, type EnvioNuevo } from './envios-nuevos'
+import { corteDeImportacion, destinoDeEnvio, ordenarNuevos, propuestaParecida, soloNuevos, unEnvioPorNumero, type EnvioNuevo } from './envios-nuevos'
+import { MERCADO_ESPANA } from './lectura-elegida'
 import { FASES_PROPUESTA } from './vista'
 import { diaDeCreacionDeEnvio } from './mercados'
 
@@ -74,8 +75,8 @@ async function preguntar(clienteId: string): Promise<ResultadoNuevos> {
       fallos.push(`${marketplaceLabel(mercado)}: ${e instanceof Error ? e.message.slice(0, 120) : 'no se ha podido consultar'}`)
     }
   }
-  // Un envío no se repite entre mercados (un mismo número solo existe en uno)
-  const unicos = [...new Map(encontrados.map((e) => [e.shipmentId, e])).values()]
+  // Un envío no se repite: en Europa la lista es la misma en cada país y se queda el de España
+  const unicos = unEnvioPorNumero(encontrados, MERCADO_ESPANA)
   return { clienteId, comprobadoAt: ahora, nuevos: ordenarNuevos(unicos), corte, error: fallos.length > 0 ? fallos.join(' · ') : null, sinConexion: false }
 }
 

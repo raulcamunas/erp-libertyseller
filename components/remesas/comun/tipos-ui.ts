@@ -24,6 +24,8 @@ export interface ClienteRemesas {
   mercadoLectura: string | null
   /** Mercado con el que se crean remesas (D20) */
   mercadoRemesa: string
+  /** Tiene stock de FBA en más de un país de Europa (Pan-UE): el stock y las ventas se llaman «Europa», no el país de la copia del libro */
+  paneuropeo?: boolean
   moneda: string
   conectado: boolean
   salud: SaludCliente | null
