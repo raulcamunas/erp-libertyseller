@@ -73,14 +73,11 @@ jobs:
           $p = Start-Process -FilePath "$env:SALIDA\app\LibertyTracker.exe" -ArgumentList '--ventanas', "`"$dir`"" -PassThru
           $null = $p.Handle
           if (-not $p.WaitForExit(60000)) { $p.Kill() }
+          $valla = '```'
           Get-ChildItem "$dir\*.jpg" | ForEach-Object {
             $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
-            $n = 0
-            for ($i = 0; $i -lt $b64.Length; $i += 60000) {
-              $n++
-              $trozo = $b64.Substring($i, [Math]::Min(60000, $b64.Length - $i))
-              Write-Host "::notice title=ventana $($_.BaseName) $n::$trozo"
-            }
+            Add-Content $env:GITHUB_STEP_SUMMARY "#### ventana-$($_.BaseName)`n$valla`nVENTANA:$($_.BaseName):$b64`n$valla"
+            Write-Host "::notice title=Ventana::$($_.BaseName) ($([math]::Round($_.Length / 1KB)) KB)"
           }
 
       - name: Paquete MSIX
