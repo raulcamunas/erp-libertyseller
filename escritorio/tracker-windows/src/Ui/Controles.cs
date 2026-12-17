@@ -534,7 +534,7 @@ internal sealed class TarjetaDatos : Pintado
             int alto = (int)Math.Round(h);
             if (i > 0) g.DrawLine(linea, pad, y, Width - pad, y);
             TextFormatFlags ft = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
-            int anchoTitulo = Math.Min(TextRenderer.MeasureText(g, f.Titulo, _fuenteTitulo, Size.Empty, ft).Width, (int)(Width * 0.5f));
+            int anchoTitulo = Math.Min(TextRenderer.MeasureText(g, f.Titulo, _fuenteTitulo, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width, (int)(Width * 0.5f));
             TextRenderer.DrawText(g, f.Titulo, _fuenteTitulo, new Rectangle(pad, y, anchoTitulo + 2, alto), Estilo.Texto3, ft);
             int izq = pad + anchoTitulo + (int)Math.Round(14 * K);
             var rv = new Rectangle(izq, y, Width - pad - izq, alto);
