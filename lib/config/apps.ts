@@ -7,7 +7,7 @@ import {
   Calculator,
   Globe,
   Linkedin,
-  Activity,
+  MonitorDot,
   Clock,
   Timer,
   PhoneCall,
@@ -699,11 +699,13 @@ export const apps: AppConfig[] = [
     category: 'core'
   },
   {
+    // 17 dic 2026: la app de Windows del equipo (escritorio/tracker-windows): horas, actividad, programas, webs y capturas.
+    // La ve un administrador y quien tenga la casilla; el filtro de verdad es requireAppAccess('tracker') en /api/tracker/panel/*
     id: 'tracker',
-    name: 'Employee Tracker',
+    name: 'Tracker',
     nombreCorto: 'Tracker',
-    description: 'Seguimiento de actividad de empleados',
-    icon: Activity,
+    description: 'Quién está trabajando, sus horas, su actividad y sus capturas de pantalla (app de Windows)',
+    icon: MonitorDot,
     route: '/dashboard/tracker',
     status: 'active',
     category: 'productivity'
@@ -897,7 +899,7 @@ export const APPS_OCULTAS_A_ADMIN: ReadonlySet<string> = new Set([
   // rutas, datos y permisos no se tocan; quien tenga el permiso las sigue viendo,
   // y para devolverlas basta con quitar el id de esta lista.
   'linkedin',
-  'tracker',
+  // 'tracker' ya no: desde el 17 dic 2026 es el tracker de la app de Windows (antes, la extensión que nadie usaba)
   'usos-horarios',
 ])
 
@@ -1155,9 +1157,9 @@ export const GRUPOS_DEL_MENU: readonly GrupoDelMenu[] = [
   {
     id: 'contabilidad',
     name: 'Contabilidad',
-    description: 'Tesorería, facturación, control de empleados, comisiones y Tax Reports',
+    description: 'Tesorería, facturación, control de empleados, tracker, comisiones y Tax Reports',
     icon: BookOpenText,
-    apps: ['contabilidad', 'tesoreria', 'facturacion', 'empleados', 'commissions', 'tax-reports'],
+    apps: ['contabilidad', 'tesoreria', 'facturacion', 'empleados', 'tracker', 'commissions', 'tax-reports'],
     despuesDe: 'correo',
   },
   {

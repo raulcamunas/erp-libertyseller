@@ -129,6 +129,8 @@ export async function middleware(request: NextRequest) {
                        // El PORTAL del cliente para ese mismo envío (propuesta, etiquetas, cajas y envío), con el
                        // MISMO token y las mismas comprobaciones en el servidor (lib/fba/portal.ts)
                        pathname.startsWith('/envio/') ||
+                       // La política de privacidad de la app de Windows del tracker (la pide la Microsoft Store): texto fijo, nada privado
+                       pathname === '/privacidad/tracker' ||
                        // OAuth de Amazon. Quien llega a estas dos direcciones es
                        // el CLIENTE desde su Seller Central, sin sesión en el
                        // ERP: mandarle al login rompe el flujo a mitad y él no
@@ -580,6 +582,9 @@ export async function middleware(request: NextRequest) {
           // Actividad del equipo: la ven los administradores y quien tenga la casilla. El filtro de verdad es requireAppAccess('actividad')
           // en /api/actividad/equipo y /persona (la tabla está cerrada al navegador); el id va letra por letra como en lib/config/apps.ts
           '/dashboard/actividad': 'actividad',
+          // Tracker (app de Windows): el filtro de verdad es requireAppAccess('tracker') en /api/tracker/panel/*
+          '/dashboard/tracker': 'tracker',
+          '/dashboard/tracker/antiguo': 'tracker',
           // Briefing: lo ven los administradores y quien tenga la casilla. El filtro de verdad es la comprobación de la propia página y
           // requireAppAccess('briefing') en /api/briefing/marcar (las tablas están cerradas al navegador); el id va letra por letra como en lib/config/apps.ts
           '/dashboard/briefing': 'briefing',
