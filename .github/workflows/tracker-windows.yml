@@ -1,0 +1,126 @@
+# La app de Windows del Tracker (escritorio/tracker-windows): se compila, se prueba y se empaqueta en un Windows de
+# GitHub en cada cambio. Deja dos descargas en la ejecución: la versión suelta (carpeta con LibertyTracker.exe) y el
+# MSIX para subir a la Microsoft Store.
+name: Tracker de Windows
+
+on:
+  push:
+    paths:
+      - 'escritorio/tracker-windows/**'
+      - '.github/workflows/tracker-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compilar:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VERSION: 1.0.${{ github.run_number }}
+      SALIDA: ${{ github.workspace }}\salida
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: escritorio/tracker-windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Compilar
+        run: dotnet publish LibertyTracker.csproj -c Release -r win-x64 --self-contained true "-p:Version=$env:VERSION" -o "$env:SALIDA\app"
+
+      - name: Pruebas
+        run: |
+          $fichero = "$env:SALIDA\pruebas.txt"
+          $p = Start-Process -FilePath "$env:SALIDA\app\LibertyTracker.exe" -ArgumentList '--pruebas', "`"$fichero`"" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'Las pruebas no terminan' }
+          if (Test-Path $fichero) {
+            $texto = @(Get-Content $fichero)
+            $texto | ForEach-Object { Write-Host $_ }
+            $valla = '```'
+            Add-Content $env:GITHUB_STEP_SUMMARY "### Pruebas`n$valla`n$($texto -join "`n")`n$valla"
+            Write-Host "::notice title=Pruebas::$($texto[0])"
+            $texto | Where-Object { $_ -match 'FALLA' } | Select-Object -First 40 | ForEach-Object { Write-Host "::error title=Prueba::$($_.Trim())" }
+            $texto | Where-Object { $_ -match '^\s+\(' } | ForEach-Object { Write-Host "::notice title=Dato::$($_.Trim())" }
+          } else { Write-Host '::error::No hay fichero de pruebas' }
+          if ($p.ExitCode -ne 0) { throw "Fallan las pruebas (código $($p.ExitCode))" }
+
+      - name: Diagnóstico
+        continue-on-error: true
+        run: |
+          $fichero = "$env:SALIDA\diagnostico.txt"
+          $p = Start-Process -FilePath "$env:SALIDA\app\LibertyTracker.exe" -ArgumentList '--diagnostico', "`"$fichero`"" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(120000)) { $p.Kill() }
+          if (Test-Path $fichero) {
+            $texto = @(Get-Content $fichero)
+            $texto | ForEach-Object { Write-Host $_ }
+            $valla = '```'
+            Add-Content $env:GITHUB_STEP_SUMMARY "### Diagnóstico`n$valla`n$($texto -join "`n")`n$valla"
+            Write-Host "::notice title=Diagnóstico::$($texto -join '%0A')"
+          }
+
+      - name: Ventanas
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $dir = "$env:SALIDA\ventanas"
+          $p = Start-Process -FilePath "$env:SALIDA\app\LibertyTracker.exe" -ArgumentList '--ventanas', "`"$dir`"" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(60000)) { $p.Kill() }
+          # Las imágenes se dejan en la rama «tracker-ventanas» (solo esas imágenes) para revisarlas sin un Windows delante
+          $git = "$env:RUNNER_TEMP\ventanas-git"
+          New-Item -ItemType Directory -Force $git | Out-Null
+          Copy-Item "$dir\*.jpg" $git
+          Set-Location $git
+          git init -q
+          git checkout -q -b ventanas
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com add .
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -q -m "Ventanas de la versión $env:VERSION"
+          git push -q --force "https://x-access-token:$env:GITHUB_TOKEN@github.com/$env:GITHUB_REPOSITORY.git" ventanas:tracker-ventanas
+          Get-ChildItem *.jpg | ForEach-Object { Write-Host "::notice title=Ventana::$($_.Name) ($([math]::Round($_.Length / 1KB)) KB)" }
+
+      - name: Paquete MSIX
+        env:
+          IDENTIDAD: ${{ vars.TRACKER_IDENTIDAD }}
+          EDITOR: ${{ vars.TRACKER_EDITOR }}
+          EDITOR_NOMBRE: ${{ vars.TRACKER_EDITOR_NOMBRE }}
+        run: |
+          $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $makeappx) { throw 'No está makeappx en este Windows' }
+          $identidad = if ($env:IDENTIDAD) { $env:IDENTIDAD } else { 'LibertySeller.Tracker' }
+          $editor = if ($env:EDITOR) { $env:EDITOR } else { 'CN=LibertySeller' }
+          $nombre = if ($env:EDITOR_NOMBRE) { $env:EDITOR_NOMBRE } else { 'Liberty Seller' }
+          $paquete = "$env:SALIDA\paquete"
+          New-Item -ItemType Directory -Force $paquete | Out-Null
+          Copy-Item "$env:SALIDA\app\*" $paquete -Recurse
+          Copy-Item Paquete\Assets "$paquete\Assets" -Recurse
+          $manifiesto = Get-Content Paquete\AppxManifest.xml -Raw
+          $manifiesto = $manifiesto.Replace('__IDENTIDAD__', $identidad)
+          $manifiesto = $manifiesto.Replace('__EDITOR_NOMBRE__', [Security.SecurityElement]::Escape($nombre))
+          $manifiesto = $manifiesto.Replace('__EDITOR__', [Security.SecurityElement]::Escape($editor))
+          $manifiesto = $manifiesto.Replace('__VERSION__', "$env:VERSION.0")
+          Set-Content "$paquete\AppxManifest.xml" $manifiesto -Encoding utf8
+          & $makeappx.FullName pack /d $paquete /p "$env:SALIDA\LibertyTracker-$env:VERSION.msix" /o
+          if ($LASTEXITCODE -ne 0) { throw "makeappx ha fallado ($LASTEXITCODE)" }
+          $mb = [math]::Round((Get-Item "$env:SALIDA\LibertyTracker-$env:VERSION.msix").Length / 1MB, 1)
+          Write-Host "::notice title=MSIX::LibertyTracker-$env:VERSION.msix ($mb MB) con identidad $identidad"
+
+      - name: Subir la versión suelta
+        uses: actions/upload-artifact@v4
+        with:
+          name: LibertyTracker-${{ env.VERSION }}-portable
+          path: ${{ env.SALIDA }}\app
+
+      - name: Subir el MSIX
+        uses: actions/upload-artifact@v4
+        with:
+          name: LibertyTracker-${{ env.VERSION }}-msix
+          path: ${{ env.SALIDA }}\*.msix

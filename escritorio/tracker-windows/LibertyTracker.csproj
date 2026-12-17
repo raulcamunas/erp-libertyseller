@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    LIBERTY SELLER TRACKER · la app de Windows del equipo (17 dic 2026).
+    Mide las horas con el contador en marcha, la actividad de teclado y ratón (cuántos segundos, nunca qué teclas),
+    el programa y la web de delante y hace capturas de pantalla; lo manda al ERP (/api/tracker/escritorio/*).
+    Se compila en GitHub Actions (.github/workflows/tracker-windows.yml): no hace falta Windows para tocarla.
+    WPF solo está para System.Windows.Automation (leer la barra de direcciones del navegador); la interfaz es WinForms.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>LibertyTracker</RootNamespace>
+    <AssemblyName>LibertyTracker</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Recursos\app.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <Product>Liberty Seller Tracker</Product>
+    <AssemblyTitle>Liberty Seller Tracker</AssemblyTitle>
+    <Company>Liberty Seller</Company>
+    <Copyright>© Liberty Seller</Copyright>
+    <Description>Control horario del equipo de Liberty Seller</Description>
+    <SatelliteResourceLanguages>es</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CA1416;WFAC010</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Recursos\icon.png" LogicalName="icon.png" />
+    <EmbeddedResource Include="Recursos\app.ico" LogicalName="app.ico" />
+    <EmbeddedResource Include="Recursos\bandeja-verde.ico" LogicalName="bandeja-verde.ico" />
+    <EmbeddedResource Include="Recursos\bandeja-ambar.ico" LogicalName="bandeja-ambar.ico" />
+    <EmbeddedResource Include="Recursos\bandeja-gris.ico" LogicalName="bandeja-gris.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+
+</Project>

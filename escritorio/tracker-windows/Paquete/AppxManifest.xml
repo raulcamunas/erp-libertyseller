@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Paquete MSIX para la Microsoft Store. GitHub Actions cambia los __HUECOS__ por lo que da Partner Center al reservar
+  el nombre (variables del repositorio TRACKER_IDENTIDAD, TRACKER_EDITOR y TRACKER_EDITOR_NOMBRE). La Store lo firma.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap desktop rescap">
+
+  <Identity Name="__IDENTIDAD__" Publisher="__EDITOR__" Version="__VERSION__" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Liberty Seller Tracker</DisplayName>
+    <PublisherDisplayName>__EDITOR_NOMBRE__</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>Control horario del equipo de Liberty Seller</Description>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="es-ES" />
+  </Resources>
+
+  <Applications>
+    <Application Id="LibertyTracker" Executable="LibertyTracker.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Liberty Seller Tracker"
+        Description="Control horario del equipo de Liberty Seller"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- Se abre sola al entrar en Windows (se puede quitar en Configuración → Aplicaciones → Inicio) -->
+        <desktop:Extension Category="windows.startupTask" Executable="LibertyTracker.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="LibertyTrackerInicio" Enabled="true" DisplayName="Liberty Seller Tracker" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
