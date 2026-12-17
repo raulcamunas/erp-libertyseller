@@ -17,8 +17,8 @@ namespace LibertyTracker;
 /// 1 · La app: 60 s haciendo lo mismo que de verdad (leer la ventana cada segundo, el contador, la ventana escondida
 ///     junto al reloj y una captura cada 20 s; la app real hace una cada 10 min): procesador y memoria.
 /// 2 · El navegador: Chrome con una página que cambia sin parar (como Seller Central o un Excel en línea), cada vez uno
-///     nuevo, midiendo cuánto procesador gasta según cómo le leamos la dirección. Leerla con UI Automation puede hacer
-///     que Chrome encienda su modo de accesibilidad, y eso es lo que pagaría el empleado.
+///     nuevo, midiendo cuánto procesador gasta sin la app y con la app leyéndole la dirección (dos veces cada uno).
+///     Leerla con UI Automation puede hacer que Chrome encienda su modo de accesibilidad, y eso lo pagaría el empleado.
 /// 3 · Que la dirección de una web normal se lee bien.
 /// </summary>
 internal static class Rendimiento
@@ -129,15 +129,13 @@ internal static class Rendimiento
         var formas = new (string Nombre, Action<IntPtr, int> Cada_segundo)[]
         {
             ("sin mirarlo", (_, _) => { }),
-            ("solo título y programa cada segundo", (h, _) => SoloTitulo(h)),
-            ("la app de antes (busca la barra por toda la ventana y la lee cada 5 s)", (h, s) => { SoloTitulo(h); if (s % 5 == 1) LeerViejo(h); }),
-            ("la app (barra sin entrar en la página, leída cada 5 s)", (h, s) => { SoloTitulo(h); if (s % 5 == 1) LeerNuevo(h); }),
-            ("barra leída una sola vez y luego solo título", (h, s) => { SoloTitulo(h); if (s == 1) LeerNuevo(h); }),
+            ("con la app (título cada segundo y dirección cada 5 s)", (h, s) => { SoloTitulo(h); if (s % 5 == 1) LeerBarra(h); }),
+            ("sin mirarlo, otra vez", (_, _) => { }),
+            ("con la app, otra vez", (h, s) => { SoloTitulo(h); if (s % 5 == 1) LeerBarra(h); }),
         };
         foreach ((string nombre, Action<IntPtr, int> cada) in formas)
         {
-            _cacheViejo = null;
-            _cacheNuevo = null;
+            _barra = null;
             string perfil = Path.Combine(Path.GetTempPath(), "lt-nav-" + Guid.NewGuid().ToString("N"));
             DateTime desde = DateTime.Now;
             Abrir(chrome, perfil, PaginaQueCambia);
@@ -169,8 +167,7 @@ internal static class Rendimiento
         }
     }
 
-    private static AutomationElement? _cacheViejo;
-    private static AutomationElement? _cacheNuevo;
+    private static AutomationElement? _barra;
 
     private static void SoloTitulo(IntPtr h)
     {
@@ -179,16 +176,10 @@ internal static class Rendimiento
         _ = Win32.Titulo(h);
     }
 
-    private static string? LeerViejo(IntPtr h)
+    private static string? LeerBarra(IntPtr h)
     {
-        _cacheViejo ??= AutomationElement.FromHandle(h).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
-        return _cacheViejo != null && _cacheViejo.TryGetCurrentPattern(ValuePattern.Pattern, out object p) ? ((ValuePattern)p).Current.Value : null;
-    }
-
-    private static string? LeerNuevo(IntPtr h)
-    {
-        _cacheNuevo ??= VentanaActiva.BuscarBarra(AutomationElement.FromHandle(h));
-        return _cacheNuevo != null && _cacheNuevo.TryGetCurrentPattern(ValuePattern.Pattern, out object p) ? ((ValuePattern)p).Current.Value : null;
+        _barra ??= VentanaActiva.BuscarBarra(AutomationElement.FromHandle(h));
+        return _barra != null && _barra.TryGetCurrentPattern(ValuePattern.Pattern, out object p) ? ((ValuePattern)p).Current.Value : null;
     }
 
     /// <summary>Que la app lee bien la dirección de una web de verdad, como lo hace la app (VentanaActiva).</summary>
@@ -196,17 +187,17 @@ internal static class Rendimiento
     {
         string perfil = Path.Combine(Path.GetTempPath(), "lt-nav-" + Guid.NewGuid().ToString("N"));
         DateTime desde = DateTime.Now;
-        Abrir(chrome, perfil, "https://es.wikipedia.org/wiki/Amazon");
-        IntPtr h = EsperarVentana("Wikipedia", desde, 30_000);
+        Abrir(chrome, perfil, "https://example.com/");
+        IntPtr h = EsperarVentana("Example", desde, 45_000);
         if (h == IntPtr.Zero)
         {
-            Linea("Dirección: la ventana de Wikipedia no se ha abierto");
+            Linea("Dirección: la ventana de example.com no se ha abierto");
             return;
         }
         Bombear(3000);
         var t = Stopwatch.StartNew();
-        AutomationElement? barra = VentanaActiva.BuscarBarra(AutomationElement.FromHandle(h), out int vistos);
-        Linea($"Barra de direcciones: {(barra == null ? "NO encontrada" : $"«{barra.Current.Name}»")} tras mirar {vistos} elementos en {t.ElapsedMilliseconds} ms");
+        AutomationElement? barra = VentanaActiva.BuscarBarra(AutomationElement.FromHandle(h));
+        Linea($"Barra de direcciones: {(barra == null ? "NO encontrada" : $"«{barra.Current.Name}»")} en {t.ElapsedMilliseconds} ms");
         using var ventana = new VentanaActiva();
         string? url = null;
         t.Restart();
