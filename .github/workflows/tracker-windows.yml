@@ -115,15 +115,16 @@ jobs:
 
       - name: Paquete MSIX
         env:
+          # Identidad de la app en Partner Center (Product identity; reservada el 17 dic 2026, Store ID 9P76RZ2X4BPM)
           IDENTIDAD: ${{ vars.TRACKER_IDENTIDAD }}
           EDITOR: ${{ vars.TRACKER_EDITOR }}
           EDITOR_NOMBRE: ${{ vars.TRACKER_EDITOR_NOMBRE }}
         run: |
           $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $makeappx) { throw 'No está makeappx en este Windows' }
-          $identidad = if ($env:IDENTIDAD) { $env:IDENTIDAD } else { 'LibertySeller.Tracker' }
-          $editor = if ($env:EDITOR) { $env:EDITOR } else { 'CN=LibertySeller' }
-          $nombre = if ($env:EDITOR_NOMBRE) { $env:EDITOR_NOMBRE } else { 'Liberty Seller' }
+          $identidad = if ($env:IDENTIDAD) { $env:IDENTIDAD } else { 'LibertySellerTracker.LibertySellerTracker' }
+          $editor = if ($env:EDITOR) { $env:EDITOR } else { 'CN=A152A7BA-B6FE-4294-9649-0A86B726C2FC' }
+          $nombre = if ($env:EDITOR_NOMBRE) { $env:EDITOR_NOMBRE } else { 'Liberty Seller Tracker' }
           $paquete = "$env:SALIDA\paquete"
           New-Item -ItemType Directory -Force $paquete | Out-Null
           Copy-Item "$env:SALIDA\app\*" $paquete -Recurse
