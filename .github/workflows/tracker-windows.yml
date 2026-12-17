@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   compilar:
@@ -68,17 +68,24 @@ jobs:
 
       - name: Ventanas
         continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $dir = "$env:SALIDA\ventanas"
           $p = Start-Process -FilePath "$env:SALIDA\app\LibertyTracker.exe" -ArgumentList '--ventanas', "`"$dir`"" -PassThru
           $null = $p.Handle
           if (-not $p.WaitForExit(60000)) { $p.Kill() }
-          $valla = '```'
-          Get-ChildItem "$dir\*.jpg" | ForEach-Object {
-            $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
-            Add-Content $env:GITHUB_STEP_SUMMARY "#### ventana-$($_.BaseName)`n$valla`nVENTANA:$($_.BaseName):$b64`n$valla"
-            Write-Host "::notice title=Ventana::$($_.BaseName) ($([math]::Round($_.Length / 1KB)) KB)"
-          }
+          # Las imágenes se dejan en la rama «tracker-ventanas» (solo esas imágenes) para revisarlas sin un Windows delante
+          $git = "$env:RUNNER_TEMP\ventanas-git"
+          New-Item -ItemType Directory -Force $git | Out-Null
+          Copy-Item "$dir\*.jpg" $git
+          Set-Location $git
+          git init -q
+          git checkout -q -b ventanas
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com add .
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -q -m "Ventanas de la versión $env:VERSION"
+          git push -q --force "https://x-access-token:$env:GITHUB_TOKEN@github.com/$env:GITHUB_REPOSITORY.git" ventanas:tracker-ventanas
+          Get-ChildItem *.jpg | ForEach-Object { Write-Host "::notice title=Ventana::$($_.Name) ($([math]::Round($_.Length / 1KB)) KB)" }
 
       - name: Paquete MSIX
         env:
