@@ -290,13 +290,12 @@ internal sealed class FormularioPrincipal : FormularioBase
 
         int cada = e.Ajustes.CapturasCadaMin;
         if (cada <= 0) _datos.Poner(2, "Desactivadas", Estilo.Texto3);
-        else if (e.UltimaCapturaMs is long u) _datos.Poner(2, $"Una cada {cada} min · última {Texto.HaceCuanto(u, ahora)}");
-        else _datos.Poner(2, $"Una cada {cada} min, en un momento al azar", Estilo.Texto2);
+        else if (e.UltimaCapturaMs is long u) _datos.Poner(2, $"Cada {cada} min · última {Texto.HaceCuanto(u, ahora)}");
+        else _datos.Poner(2, $"Una cada {cada} min", Estilo.Texto2);
 
-        string pendiente = e.MinutosSinEnviar > 2 || e.CapturasEnCola > 0
-            ? $" · {Texto.Horas(e.MinutosSinEnviar * 60)} y {e.CapturasEnCola} capturas por enviar"
-            : "";
-        if (e.ErrorSync != null) _datos.Poner(3, e.ErrorSync + pendiente, Estilo.Ambar);
+        // Sin conexión no se pierde nada: se guarda en el ordenador y se manda al volver
+        if (e.ErrorSync != null) _datos.Poner(3, e.ErrorSync + " · guardado aquí", Estilo.Ambar);
+        else if (e.CapturasEnCola > 1) _datos.Poner(3, $"Subiendo {e.CapturasEnCola} capturas…", Estilo.Texto2);
         else if (e.UltimaSyncOkMs is long s) _datos.Poner(3, "Al día · " + Texto.HaceCuanto(s, ahora), Estilo.Verde);
         else _datos.Poner(3, "Conectando…", Estilo.Texto2);
     }

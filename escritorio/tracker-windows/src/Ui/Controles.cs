@@ -533,9 +533,10 @@ internal sealed class TarjetaDatos : Pintado
             int y = (int)Math.Round(1 + i * h);
             int alto = (int)Math.Round(h);
             if (i > 0) g.DrawLine(linea, pad, y, Width - pad, y);
-            var rt = new Rectangle(pad, y, (int)(Width * 0.46f), alto);
-            TextRenderer.DrawText(g, f.Titulo, _fuenteTitulo, rt, Estilo.Texto3, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-            int izq = (int)(Width * 0.40f);
+            TextFormatFlags ft = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+            int anchoTitulo = Math.Min(TextRenderer.MeasureText(g, f.Titulo, _fuenteTitulo, Size.Empty, ft).Width, (int)(Width * 0.5f));
+            TextRenderer.DrawText(g, f.Titulo, _fuenteTitulo, new Rectangle(pad, y, anchoTitulo + 2, alto), Estilo.Texto3, ft);
+            int izq = pad + anchoTitulo + (int)Math.Round(14 * K);
             var rv = new Rectangle(izq, y, Width - pad - izq, alto);
             TextFormatFlags fv = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
             TextRenderer.DrawText(g, f.Valor, _fuenteValor, rv, f.Color, fv);
