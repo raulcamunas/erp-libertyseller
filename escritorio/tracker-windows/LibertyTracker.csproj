@@ -29,6 +29,10 @@
     <SatelliteResourceLanguages>es</SatelliteResourceLanguages>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CA1416;WFAC010</NoWarn>
+    <!-- Una app que pasa el día en segundo plano: sin el hilo de recogida de memoria concurrente (menos RAM y menos
+         despertares) y compilada de antemano (arranca antes al entrar en Windows, sin gastar procesador en compilar). -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
 
   <ItemGroup>

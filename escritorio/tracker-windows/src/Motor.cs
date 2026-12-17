@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -35,6 +37,7 @@ internal sealed class Motor : IDisposable
     private const int Lote = 1500;
 
     private readonly object _c = new();
+    private readonly object _cGuardar = new();
     private readonly Contador _contador = new();
     private readonly Planificador _planificador = new();
     private readonly VentanaActiva _ventana = new();
@@ -60,6 +63,7 @@ internal sealed class Motor : IDisposable
     private Win32.POINT _pos;
     private double _activoParadoSeg;
     private long _ultimoRecordatorioTick = long.MinValue / 2;
+    private byte[]? _ultimoGuardado;
 
     public Motor(Sesion sesion)
     {
@@ -272,6 +276,10 @@ internal sealed class Motor : IDisposable
                 Desenfocada = desenfocar,
             });
             Cola.Recortar(_sesion.Id, ahora);
+            // la captura de toda la pantalla pasa por memoria grande (decenas de MB con un 4K): se devuelve al momento
+            // en vez de esperar a que .NET lo decida, para que la app no se quede ocupando RAM entre captura y captura
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(2, GCCollectionMode.Forced, true, true);
             _ultimaCapturaMs = ahora;
             Volatile.Write(ref _capturasEnCola, Cola.Cuantas(_sesion.Id));
             Interlocked.Exchange(ref _proximaSubidaTick, 0);
@@ -435,9 +443,18 @@ internal sealed class Motor : IDisposable
     {
         try
         {
-            EstadoGuardado e;
-            lock (_c) e = _contador.Exportar(_sesion.Id);
-            Almacen.GuardarEstado(e);
+            // un guardado a la vez (lo llaman el hilo del contador y la ventana): uno viejo no pisa a uno nuevo
+            lock (_cGuardar)
+            {
+                EstadoGuardado e;
+                long desde = Math.Min(Reloj.InicioDeHoyMs(), Reloj.AhoraMs() - 2 * 3_600_000L);
+                lock (_c) e = _contador.Exportar(_sesion.Id, desde);
+                byte[] json = JsonSerializer.SerializeToUtf8Bytes(e);
+                // igual que lo último guardado (parado, sin nada nuevo): no se toca el disco
+                if (_ultimoGuardado != null && json.AsSpan().SequenceEqual(_ultimoGuardado)) return;
+                Almacen.GuardarEstado(json);
+                _ultimoGuardado = json;
+            }
         }
         catch (Exception ex)
         {

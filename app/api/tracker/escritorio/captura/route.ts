@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server'
 import { comprobarTamañoPeticion } from '@/lib/subidas-limite'
 import { dominioValido, entero, instante, texto } from '@/lib/tracker/escritorio'
-import { leerMultipart } from '@/lib/tracker/multipart'
+import { leerBytesConTope, leerFormularioCaptura } from '@/lib/tracker/multipart'
 import { ALMACEN_CAPTURAS, equipoDeLaPeticion, faltaMigracion, purgarCapturasViejas, respuestaSinMigracion } from '@/lib/tracker/servidor'
 
 /**
  * TRACKER DE ESCRITORIO · UNA CAPTURA DE PANTALLA.
  *
- * La app la manda ya comprimida (JPEG de ~1.600 px de ancho y su miniatura de ~400), con el token del ordenador. Va al
+ * La app la manda ya comprimida (JPEG de calidad 70 a su tamaño real hasta 2.560 px, y su miniatura de 480), con el token del ordenador. Va al
  * almacén PRIVADO «tracker-capturas» de Supabase (no al disco del VPS) en `<persona>/<día>/<instante>.jpg`. El nombre
  * sale del instante en que se tomó: si la app la reenvía porque no le llegó la respuesta, pisa el mismo fichero y la
  * fila no se duplica.
@@ -23,51 +23,42 @@ function esJpeg(b: Uint8Array): boolean {
   return b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff
 }
 
-/**
- * Las tres partes del formulario. Primero con el lector de Node y, si no lo entiende, con el nuestro: la app de Windows
- * (.NET) manda `name=imagen` sin comillas y `filename*=…`, y el lector de Node 20 en producción lo rechaza.
- */
-async function leerFormulario(req: Request): Promise<{ imagen: Uint8Array | null; mini: Uint8Array | null; datosTexto: string | null } | null> {
-  const tipo = req.headers.get('content-type')
-  let buffer: ArrayBuffer
-  try {
-    buffer = await req.arrayBuffer()
-  } catch {
-    return null
+/** Capturas por ordenador en la última hora (en memoria del proceso). La app hace 6 por hora; 120 cubre ponerse al día tras días sin conexión */
+const subidas = new Map<string, number[]>()
+const MAX_CAPTURAS_HORA = 120
+
+function demasiadasCapturas(equipoId: string, ahoraMs: number): boolean {
+  const lista = (subidas.get(equipoId) ?? []).filter((t) => ahoraMs - t < 3_600_000)
+  if (lista.length >= MAX_CAPTURAS_HORA) {
+    subidas.set(equipoId, lista)
+    return true
   }
-  const cuerpo = new Uint8Array(buffer)
-  try {
-    const form = await new Response(buffer, { headers: { 'content-type': tipo ?? '' } }).formData()
-    const imagen = form.get('imagen')
-    const mini = form.get('mini')
-    const datos = form.get('datos')
-    return {
-      imagen: imagen instanceof Blob ? new Uint8Array(await imagen.arrayBuffer()) : null,
-      mini: mini instanceof Blob ? new Uint8Array(await mini.arrayBuffer()) : null,
-      datosTexto: typeof datos === 'string' ? datos : datos instanceof Blob ? await datos.text() : null,
-    }
-  } catch {
-    const partes = leerMultipart(cuerpo, tipo)
-    if (!partes) return null
-    const datos = partes.get('datos')
-    return {
-      // copias: lo que se sube al almacén no debe ser una vista sobre el cuerpo entero
-      imagen: partes.get('imagen')?.datos.slice() ?? null,
-      mini: partes.get('mini')?.datos.slice() ?? null,
-      datosTexto: datos ? new TextDecoder().decode(datos.datos) : null,
-    }
+  lista.push(ahoraMs)
+  subidas.set(equipoId, lista)
+  if (subidas.size > 2000) {
+    for (const [k, v] of subidas) if (!v.some((t) => ahoraMs - t < 3_600_000)) subidas.delete(k)
   }
+  return false
 }
 
 export async function POST(req: Request) {
-  const grande = comprobarTamañoPeticion(req, MAX_GRANDE + MAX_MINI + 64 * 1024)
+  const tope = MAX_GRANDE + MAX_MINI + 64 * 1024
+  const grande = comprobarTamañoPeticion(req, tope)
   if (grande) return grande
 
   const r = await equipoDeLaPeticion(req)
   if (r instanceof NextResponse) return r
   const { equipo, s } = r
 
-  const leido = await leerFormulario(req)
+  // Una app rota (o manipulada) no puede llenar el almacén: la app lo toma como «sin conexión» y reintenta más tarde
+  if (demasiadasCapturas(equipo.id, Date.now())) {
+    return NextResponse.json({ error: 'Demasiadas capturas seguidas. Se reintenta en unos minutos.' }, { status: 429 })
+  }
+
+  const bytes = await leerBytesConTope(req, tope)
+  if (bytes === 'grande') return NextResponse.json({ error: 'La captura pesa demasiado' }, { status: 413 })
+  if (!bytes) return NextResponse.json({ error: 'Petición mal formada' }, { status: 400 })
+  const leido = await leerFormularioCaptura(bytes, req.headers.get('content-type'))
   if (!leido) return NextResponse.json({ error: 'Petición mal formada' }, { status: 400 })
   const { imagen: bytesGrande, mini: bytesMini, datosTexto } = leido
   if (!bytesGrande || !bytesMini) return NextResponse.json({ error: 'Falta la imagen' }, { status: 400 })

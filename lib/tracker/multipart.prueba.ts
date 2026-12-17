@@ -1,4 +1,4 @@
-import { leerMultipart, separadorMultipart } from '@/lib/tracker/multipart'
+import { leerBytesConTope, leerFormularioCaptura, leerMultipart, separadorMultipart } from '@/lib/tracker/multipart'
 
 let fallos = 0
 const ok = (n: string, bien: boolean, d: unknown = '') => {
@@ -74,7 +74,33 @@ async function conNode() {
   ok('imagen y miniatura idénticas', iguales(n?.get('imagen')?.datos, jpg) && iguales(n?.get('mini')?.datos, mini))
 }
 
-conNode().then(() => {
+/** Un cuerpo que llega por trozos y sin Content-Length (lo que el tope de la cabecera no ve) */
+function porTrozos(datos: Uint8Array, trozo = 64 * 1024): Request {
+  let i = 0
+  const flujo = new ReadableStream<Uint8Array>({
+    pull(c) {
+      if (i >= datos.length) return c.close()
+      c.enqueue(datos.slice(i, i + trozo))
+      i += trozo
+    },
+  })
+  return new Request('http://x/', { method: 'POST', body: flujo, duplex: 'half' } as RequestInit)
+}
+
+async function conTope() {
+  console.log('\n=== cuerpo con tope (sin Content-Length) ===')
+  const r1 = porTrozos(net)
+  ok('sin cabecera de tamaño', r1.headers.get('content-length') === null)
+  const b1 = await leerBytesConTope(r1, 1024 * 1024)
+  ok('dentro del tope: entero', b1 instanceof Uint8Array && iguales(b1, net))
+  const enorme = new Uint8Array(5 * 1024 * 1024)
+  ok('pasado de tope: se corta', (await leerBytesConTope(porTrozos(enorme), 3 * 1024 * 1024)) === 'grande')
+  const f = await leerFormularioCaptura(net, `multipart/form-data; boundary="${B}"`)
+  ok('el formulario de .NET se lee entero', !!f && iguales(f.imagen ?? undefined, jpg) && iguales(f.mini ?? undefined, mini) && f.datosTexto === datos)
+  ok('basura = null', (await leerFormularioCaptura(new Uint8Array([1, 2, 3]), 'multipart/form-data; boundary=x')) === null)
+}
+
+conNode().then(conTope).then(() => {
   console.log(fallos ? `\n${fallos} FALLOS` : '\nTODO BIEN')
   process.exit(fallos ? 1 : 0)
 })

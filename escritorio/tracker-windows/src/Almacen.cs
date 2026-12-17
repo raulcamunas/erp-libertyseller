@@ -55,7 +55,9 @@ internal static class Almacen
 
     public static EstadoGuardado? LeerEstado() => Leer<EstadoGuardado>("estado.json");
 
-    public static void GuardarEstado(EstadoGuardado e) => Escribir("estado.json", JsonSerializer.SerializeToUtf8Bytes(e));
+    public static void GuardarEstado(EstadoGuardado e) => GuardarEstado(JsonSerializer.SerializeToUtf8Bytes(e));
+
+    public static void GuardarEstado(byte[] json) => Escribir("estado.json", json);
 
     public static void BorrarEstado() => Borrar("estado.json");
 

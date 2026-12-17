@@ -79,6 +79,7 @@ internal static class Pruebas
             Grupo("Comprimir capturas", Capturas);
             Grupo("Cola de capturas en disco", ColaEnDisco);
             Grupo("Sesión cifrada", SesionCifrada);
+            Grupo("Servidor del ERP", Servidor);
             Grupo("Formulario de la captura", FormularioDeCaptura);
         }
         finally
@@ -323,6 +324,15 @@ internal static class Pruebas
         var c4 = new Contador();
         c4.Importar(e, "otra", s.T);
         Ok(Trabajado(c4) == 0 && !c4.EnMarcha, "lo de otra persona no se carga");
+
+        EstadoGuardado soloPendientes = c.Exportar("u1", s.T + 1);
+        Ok(soloPendientes.Minutos.Count == 2 && soloPendientes.Minutos.All(m => m.Pendiente), $"lo ya enviado de antes no se guarda en disco (guarda {soloPendientes.Minutos.Count})");
+
+        c.Parar(s.T);
+        string parado1 = JsonSerializer.Serialize(c.Exportar("u1"));
+        s.Seg(120, false, null);
+        string parado2 = JsonSerializer.Serialize(c.Exportar("u1"));
+        Ok(parado1 == parado2, "parado y sin nada nuevo, lo guardado no cambia (no se reescribe el disco)");
     }
 
     private static void RepartoDeCapturas()
@@ -410,14 +420,31 @@ internal static class Pruebas
         }
         Captura c = Capturador.Comprimir(bmp, 1, false);
         Ok(c.Grande.Length > 3 && c.Grande[0] == 0xFF && c.Grande[1] == 0xD8 && c.Grande[2] == 0xFF, "es un JPEG");
-        Ok(c.Ancho == 1600 && c.Alto == 900, $"reducida a 1600×900 (sale {c.Ancho}×{c.Alto})");
+        Ok(c.Ancho == 2560 && c.Alto == 1440, $"un 4K se reduce a 2560×1440 (sale {c.Ancho}×{c.Alto})");
         Ok(c.Grande.Length < 2_900_000, $"la grande cabe en el límite del ERP ({c.Grande.Length / 1024} KB)");
         Ok(c.Mini.Length < 300_000 && c.Mini[0] == 0xFF, $"la miniatura cabe ({c.Mini.Length / 1024} KB)");
         Salida.AppendLine($"  (captura 4K: {c.Grande.Length / 1024} KB, miniatura {c.Mini.Length / 1024} KB)");
 
         Captura d = Capturador.Comprimir(bmp, 2, true);
-        Ok(d.Ancho == 2560 && d.Pantallas == 2, $"con dos pantallas hasta 2560 (sale {d.Ancho})");
+        Ok(d.Ancho == 3840 && d.Pantallas == 2, $"con dos pantallas hasta 3840 (sale {d.Ancho})");
         Ok(d.Grande.Length < c.Grande.Length * 2, "desenfocada pesa poco");
+
+        using Bitmap fullHd = Ventanas.PantallaDeTexto(1920, 1080);
+        Captura h = Capturador.Comprimir(fullHd, 1, false);
+        Ok(h.Ancho == 1920 && h.Alto == 1080, $"una pantalla de 1920×1080 va a su tamaño, sin reducir (sale {h.Ancho}×{h.Alto})");
+        Ok(h.Grande.Length < 1_000_000, $"una hoja de cálculo llena de texto en 1920×1080 pesa menos de 1 MB ({h.Grande.Length / 1024} KB)");
+        Ok(h.Mini.Length < 300_000, $"su miniatura cabe ({h.Mini.Length / 1024} KB)");
+        Salida.AppendLine($"  (hoja de cálculo 1920×1080: {h.Grande.Length / 1024} KB, miniatura {h.Mini.Length / 1024} KB)");
+    }
+
+    private static void Servidor()
+    {
+        Ok(Config.LeerServidor("") == "https://app.libertyseller.com", "sin variable: el ERP");
+        Ok(Config.LeerServidor("http://otro-servidor.com") == "https://app.libertyseller.com", "http a otra máquina: no (la contraseña iría en claro)");
+        Ok(Config.LeerServidor("ftp://x.com") == "https://app.libertyseller.com", "otro protocolo: no");
+        Ok(Config.LeerServidor("esto no es una dirección") == "https://app.libertyseller.com", "basura: el ERP");
+        Ok(Config.LeerServidor("https://pruebas.libertyseller.com/") == "https://pruebas.libertyseller.com", "https a otro servidor: sí");
+        Ok(Config.LeerServidor("http://localhost:3000") == "http://localhost:3000", "http en este mismo ordenador: sí");
     }
 
     private static void ColaEnDisco()

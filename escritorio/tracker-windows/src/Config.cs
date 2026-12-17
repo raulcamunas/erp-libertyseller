@@ -20,11 +20,20 @@ internal static class Config
     /// <summary>Instalada desde la Microsoft Store (MSIX): Windows la arranca solo al entrar y no se toca el registro.</summary>
     public static bool Empaquetada => AppContext.BaseDirectory.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase);
 
-    private static string LeerServidor()
+    private const string ServidorPorDefecto = "https://app.libertyseller.com";
+
+    /// <summary>
+    /// Otro servidor solo para probar, y solo con https (o http en este mismo ordenador): la contraseña viaja al servidor
+    /// al entrar, así que una variable de entorno no puede mandarla en claro a otra máquina.
+    /// </summary>
+    internal static string LeerServidor(string? propio = null)
     {
-        string? propio = Environment.GetEnvironmentVariable("LIBERTY_TRACKER_URL");
-        string url = string.IsNullOrWhiteSpace(propio) ? "https://app.libertyseller.com" : propio.Trim();
-        return url.TrimEnd('/');
+        propio ??= Environment.GetEnvironmentVariable("LIBERTY_TRACKER_URL");
+        if (string.IsNullOrWhiteSpace(propio)) return ServidorPorDefecto;
+        if (!Uri.TryCreate(propio.Trim(), UriKind.Absolute, out Uri? u)) return ServidorPorDefecto;
+        bool local = u.IsLoopback && u.Scheme == Uri.UriSchemeHttp;
+        if (u.Scheme != Uri.UriSchemeHttps && !local) return ServidorPorDefecto;
+        return u.GetLeftPart(UriPartial.Path).TrimEnd('/');
     }
 
     private static string LeerVersion()

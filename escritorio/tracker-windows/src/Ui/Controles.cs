@@ -315,6 +315,7 @@ internal sealed class Pildora : Pintado
 internal sealed class BotonRedondo : Pintado
 {
     private readonly Timer _animacion = new() { Interval = 50 };
+    private bool _formVigilado;
     private bool _enMarcha;
     private bool _inactivo;
     private bool _encima;
@@ -330,7 +331,11 @@ internal sealed class BotonRedondo : Pintado
         _animacion.Tick += (_, _) =>
         {
             Form? f = FindForm();
-            if (!Visible || f == null || !f.Visible || f.WindowState == FormWindowState.Minimized) return;
+            if (!Visible || f == null || !f.Visible || f.WindowState == FormWindowState.Minimized)
+            {
+                _animacion.Enabled = false;
+                return;
+            }
             _fase += 0.11f;
             if (_fase > Math.PI * 2) _fase -= (float)(Math.PI * 2);
             Invalidate();
@@ -344,9 +349,37 @@ internal sealed class BotonRedondo : Pintado
         {
             if (_enMarcha == value) return;
             _enMarcha = value;
-            _animacion.Enabled = value;
+            Animar();
             Invalidate();
         }
+    }
+
+    /// <summary>
+    /// El halo solo late con la ventana a la vista: con la app junto al reloj (lo normal) el temporizador está apagado y
+    /// no despierta al procesador 20 veces por segundo.
+    /// </summary>
+    private void Animar()
+    {
+        Form? f = FindForm();
+        _animacion.Enabled = _enMarcha && Visible && f != null && f.Visible && f.WindowState != FormWindowState.Minimized;
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        Animar();
+    }
+
+    protected override void OnParentChanged(EventArgs e)
+    {
+        base.OnParentChanged(e);
+        Form? f = FindForm();
+        if (f != null && !_formVigilado)
+        {
+            _formVigilado = true;
+            f.Resize += (_, _) => Animar();
+        }
+        Animar();
     }
 
     public bool Inactivo

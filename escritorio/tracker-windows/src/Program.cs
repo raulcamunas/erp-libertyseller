@@ -16,6 +16,7 @@ internal static class Program
         if (args.Length >= 1 && args[0] == "--pruebas") return Pruebas.Ejecutar(args.Length > 1 ? args[1] : null);
         if (args.Length >= 1 && args[0] == "--diagnostico") return Diagnostico.Ejecutar(args.Length > 1 ? args[1] : null);
         if (args.Length >= 1 && args[0] == "--ventanas") return Ventanas.Ejecutar(args.Length > 1 ? args[1] : null);
+        if (args.Length >= 1 && args[0] == "--rendimiento") return Rendimiento.Ejecutar(args.Length > 1 ? args[1] : null);
 
         // Una sola a la vez: si ya está abierta, se le pide que enseñe su ventana
         using var mutex = new Mutex(true, NombreMutex, out bool primera);

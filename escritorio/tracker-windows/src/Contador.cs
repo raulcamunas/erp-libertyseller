@@ -352,11 +352,17 @@ internal sealed class Contador
         _usos.RemoveAll(u => u.Inicio < caducado);
     }
 
-    public EstadoGuardado Exportar(string usuario)
+    /// <summary>
+    /// Lo que se guarda en disco: los minutos por enviar y los que hagan falta para «trabajado hoy» (desde `desdeMs`); los
+    /// ya enviados de antes no. Parado, el último tick no cuenta (solo sirve para seguir en marcha tras un reinicio): así el
+    /// fichero no cambia y no se reescribe cada 30 s.
+    /// </summary>
+    public EstadoGuardado Exportar(string usuario, long desdeMs = long.MinValue)
     {
-        var e = new EstadoGuardado { Usuario = usuario, EnMarcha = EnMarcha, UltimoTickMs = UltimoTickMs };
+        var e = new EstadoGuardado { Usuario = usuario, EnMarcha = EnMarcha, UltimoTickMs = EnMarcha ? UltimoTickMs : 0 };
         foreach (Minuto m in _minutos.Values)
         {
+            if (m.Ms < desdeMs && !m.Pendiente) continue;
             (string? app, string? dom) = m.Principal();
             e.Minutos.Add(new MinutoGuardado { M = m.Ms, S = m.S, A = m.A, T = m.T, R = m.R, I = m.I, Px = m.Px, App = app, Dom = dom, Pendiente = m.Pendiente });
         }

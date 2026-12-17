@@ -51,9 +51,11 @@ internal sealed class VentanaActiva : IDisposable
         _hilo.Start();
     }
 
-    public PrimerPlano? Leer()
+    public PrimerPlano? Leer() => Leer(Win32.GetForegroundWindow());
+
+    /// <summary>Lo mismo con una ventana concreta (la prueba de rendimiento la usa con un Chrome que no está delante).</summary>
+    public PrimerPlano? Leer(IntPtr hwnd)
     {
-        IntPtr hwnd = Win32.GetForegroundWindow();
         if (hwnd == IntPtr.Zero) return null;
         Win32.GetWindowThreadProcessId(hwnd, out uint pid);
         string? ruta = Win32.RutaDeProceso(pid);
@@ -168,9 +170,7 @@ internal sealed class VentanaActiva : IDisposable
         long ahora = Environment.TickCount64;
         if (!cache.TryGetValue(hwnd, out (AutomationElement? Elemento, long Cuando) c) || (c.Elemento == null && ahora - c.Cuando > 30_000))
         {
-            AutomationElement raiz = AutomationElement.FromHandle(hwnd);
-            AutomationElement? barra = raiz.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
-            c = (barra, ahora);
+            c = (BuscarBarra(AutomationElement.FromHandle(hwnd)), ahora);
             cache[hwnd] = c;
         }
         if (c.Elemento == null) return null;
@@ -184,6 +184,34 @@ internal sealed class VentanaActiva : IDisposable
         catch (ElementNotAvailableException)
         {
             cache.Remove(hwnd);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Busca la barra por niveles en la interfaz del navegador SIN entrar nunca en la página (el «Document»): recorrer la
+    /// página entera es lento en una web pesada (Seller Central, un Excel en línea) y puede hacer que el navegador active
+    /// su modo de accesibilidad completo, que lo frena. Con la barra escondida (pantalla completa) no se encuentra nada en
+    /// vez de leer un cuadro de texto de la web. Se busca una vez por ventana; luego solo se lee su valor.
+    /// </summary>
+    internal static AutomationElement? BuscarBarra(AutomationElement raiz)
+    {
+        TreeWalker walker = TreeWalker.ControlViewWalker;
+        var cola = new Queue<(AutomationElement Elemento, int Nivel)>();
+        cola.Enqueue((raiz, 0));
+        int vistos = 0;
+        while (cola.Count > 0 && vistos < 500)
+        {
+            (AutomationElement e, int nivel) = cola.Dequeue();
+            AutomationElement? hijo = walker.GetFirstChild(e);
+            while (hijo != null && vistos < 500)
+            {
+                vistos++;
+                ControlType tipo = hijo.Current.ControlType;
+                if (tipo == ControlType.Edit) return hijo;
+                if (tipo != ControlType.Document && nivel < 12) cola.Enqueue((hijo, nivel + 1));
+                hijo = walker.GetNextSibling(hijo);
+            }
         }
         return null;
     }

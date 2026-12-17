@@ -97,3 +97,64 @@ export function leerMultipart(cuerpo: Uint8Array, contentType: string | null | u
   }
   return null
 }
+
+/**
+ * El cuerpo entero, pero sin pasar de `max` aunque no traiga Content-Length (un envío por trozos podría si no llenar la
+ * memoria del VPS). 'grande' si se pasa.
+ */
+export async function leerBytesConTope(req: Request, max: number): Promise<Uint8Array | 'grande' | null> {
+  if (!req.body) return null
+  const lector = req.body.getReader()
+  const trozos: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await lector.read()
+      if (done) break
+      total += value.byteLength
+      if (total > max) {
+        await lector.cancel().catch(() => {})
+        return 'grande'
+      }
+      trozos.push(value)
+    }
+  } catch {
+    return null
+  }
+  const todo = new Uint8Array(total)
+  let o = 0
+  for (const t of trozos) {
+    todo.set(t, o)
+    o += t.byteLength
+  }
+  return todo
+}
+
+/**
+ * Las tres partes del formulario de una captura (imagen, mini, datos). Primero con el lector de Node y, si no lo entiende, con el nuestro: la app de Windows
+ * (.NET) manda `name=imagen` sin comillas y `filename*=…`, y el lector de Node 20 en producción lo rechaza.
+ */
+export async function leerFormularioCaptura(cuerpo: Uint8Array, tipo: string | null): Promise<{ imagen: Uint8Array | null; mini: Uint8Array | null; datosTexto: string | null } | null> {
+  const buffer = cuerpo.buffer.slice(cuerpo.byteOffset, cuerpo.byteOffset + cuerpo.byteLength) as ArrayBuffer
+  try {
+    const form = await new Response(buffer, { headers: { 'content-type': tipo ?? '' } }).formData()
+    const imagen = form.get('imagen')
+    const mini = form.get('mini')
+    const datos = form.get('datos')
+    return {
+      imagen: imagen instanceof Blob ? new Uint8Array(await imagen.arrayBuffer()) : null,
+      mini: mini instanceof Blob ? new Uint8Array(await mini.arrayBuffer()) : null,
+      datosTexto: typeof datos === 'string' ? datos : datos instanceof Blob ? await datos.text() : null,
+    }
+  } catch {
+    const partes = leerMultipart(cuerpo, tipo)
+    if (!partes) return null
+    const datos = partes.get('datos')
+    return {
+      // copias: lo que se sube al almacén no debe ser una vista sobre el cuerpo entero
+      imagen: partes.get('imagen')?.datos.slice() ?? null,
+      mini: partes.get('mini')?.datos.slice() ?? null,
+      datosTexto: datos ? new TextDecoder().decode(datos.datos) : null,
+    }
+  }
+}

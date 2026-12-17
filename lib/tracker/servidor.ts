@@ -124,5 +124,8 @@ export function apuntarFallo(claves: string[], ahoraMs = Date.now()): void {
     lista.push(ahoraMs)
     intentos.set(c, lista)
   }
-  if (intentos.size > 5000) intentos.clear()
+  // Se limpian solo los que ya no cuentan: vaciarlo entero dejaba a quien probara 5.000 correos volver a empezar de cero
+  if (intentos.size > 5000) {
+    for (const [c, lista] of intentos) if (!lista.some((t) => ahoraMs - t < VENTANA_INTENTOS_MS)) intentos.delete(c)
+  }
 }

@@ -92,6 +92,21 @@ jobs:
             Write-Host "::notice title=Diagnóstico::$($texto -join '%0A')"
           }
 
+      - name: Rendimiento
+        continue-on-error: true
+        run: |
+          $fichero = "$env:SALIDA\rendimiento.txt"
+          $p = Start-Process -FilePath "$env:SALIDA\app\LibertyTracker.exe" -ArgumentList '--rendimiento', "`"$fichero`"" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host '::error::La prueba de rendimiento no termina' }
+          if (Test-Path $fichero) {
+            $texto = @(Get-Content $fichero)
+            $texto | ForEach-Object { Write-Host $_ }
+            $valla = '```'
+            Add-Content $env:GITHUB_STEP_SUMMARY "### Rendimiento`n$valla`n$($texto -join "`n")`n$valla"
+            $texto | ForEach-Object { Write-Host "::notice title=Rendimiento::$_" }
+          } else { Write-Host '::error::No hay fichero de rendimiento' }
+
       - name: Ventanas
         continue-on-error: true
         env:
