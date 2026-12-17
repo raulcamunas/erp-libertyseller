@@ -31,6 +31,9 @@ igual('resumen FBA con envío propuesto → también', urlDeAviso(n('fba_resumen
 igual('alerta FBA sin envío propuesto → alertas', urlDeAviso(n('fba_alerta', { clienteId: C, tipo: 'rotura' })), '/dashboard/remesas/alertas')
 igual('alerta FBA con un id que no es uuid → alertas', [urlDeAviso(n('fba_alerta', { envioPropuestoId: '../x' })), urlDeAviso(n('fba_alerta', { envioPropuestoId: 42 })), urlDeAviso(n('fba_alerta', { envioPropuestoId: '' }))], ['/dashboard/remesas/alertas', '/dashboard/remesas/alertas', '/dashboard/remesas/alertas'])
 igual('la regla compartida con la campana', [urlDeAvisoFba({ envioPropuestoId: E }), urlDeAvisoFba(null), urlDeAvisoFba(undefined)], [`/dashboard/remesas?vista=plan&envio=${E}`, '/dashboard/remesas/alertas', '/dashboard/remesas/alertas'])
+igual('lo que hace el cliente con un envío → ese envío abierto en su cliente', urlDeAviso(n('fba_alerta', { app: 'remesas', paso: 'propuesta_aceptada', clienteId: C, remesaId: E })), `/dashboard/remesas?vista=cliente&cliente=${C}&remesa=${E}`)
+igual('… con ids que no son uuid → alertas', [urlDeAvisoFba({ clienteId: C, remesaId: '../x' }), urlDeAvisoFba({ clienteId: 'x', remesaId: E }), urlDeAvisoFba({ remesaId: E })], ['/dashboard/remesas/alertas', '/dashboard/remesas/alertas', '/dashboard/remesas/alertas'])
+igual('… el envío propuesto sigue mandando', urlDeAvisoFba({ envioPropuestoId: E, clienteId: C, remesaId: E }), `/dashboard/remesas?vista=plan&envio=${E}`)
 igual('el push de un envío propuesto lleva su etiqueta a la misma dirección', cargaDePush({ id: 'a3', type: 'fba_alerta', title: 'Envío de Opinas: pasa a tarde', message: null, datos: { envioPropuestoId: E }, read: false, created_at: '' }).etiqueta, `/dashboard/remesas?vista=plan&envio=${E}`)
 
 igual('con cliente de CRM', urlDeAviso(n('otro', null, { related_client_id: 'abc' })), '/dashboard/clients/abc')

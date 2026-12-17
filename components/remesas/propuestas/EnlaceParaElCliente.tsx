@@ -81,6 +81,16 @@ export function EnlaceParaElCliente({ remesaId, estado = 'encajando' }: { remesa
     void cargar()
   }, [cargar])
 
+  // Cuando la pantalla nota que el cliente ha hecho algo (usePulsoDeRemesas), la tarjeta vuelve a leer su enlace: abierto, última edición…
+  useEffect(() => {
+    const alCambiar = (e: Event) => {
+      const id = (e as CustomEvent<{ remesaId?: string | null }>).detail?.remesaId
+      if (!id || id === remesaId) void cargar()
+    }
+    window.addEventListener('remesas:cambio', alCambiar)
+    return () => window.removeEventListener('remesas:cambio', alCambiar)
+  }, [cargar, remesaId])
+
   async function copiar() {
     setTrabajando('copiar')
     try {

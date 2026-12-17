@@ -40,8 +40,16 @@ const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * El id solo se mete en la dirección si tiene forma de uuid. La usa también la campana (NotificationsBell.tsx): una sola regla.
  */
 export function urlDeAvisoFba(datos: unknown): string {
-  const id = (datos as { envioPropuestoId?: unknown } | null | undefined)?.envioPropuestoId
+  const d = (datos ?? null) as { envioPropuestoId?: unknown; remesaId?: unknown; clienteId?: unknown } | null
+  const id = d?.envioPropuestoId
   if (typeof id === 'string' && ES_UUID.test(id)) return `/dashboard/remesas?vista=plan&envio=${id}`
+  // Lo que hace el cliente con un envío (acepta la propuesta, aprueba, termina de encajar…, lib/fba/avisos-cliente.ts): ese envío abierto en su
+  // cliente. Antes estos avisos llevaban `datos.url` pero se abría el tablero de alertas
+  const remesa = d?.remesaId
+  const cliente = d?.clienteId
+  if (typeof remesa === 'string' && ES_UUID.test(remesa) && typeof cliente === 'string' && ES_UUID.test(cliente)) {
+    return `/dashboard/remesas?vista=cliente&cliente=${cliente}&remesa=${remesa}`
+  }
   return '/dashboard/remesas/alertas'
 }
 

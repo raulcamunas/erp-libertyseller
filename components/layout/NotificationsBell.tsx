@@ -228,6 +228,21 @@ export function NotificationsBell({ colapsado = false, conTareas = false }: { co
               publicarAviso({ id: `juego:${claveDelJuego}`, tipo: 'tarea', titulo: String(fila?.title ?? 'Te toca'), detalle: String(fila?.message ?? ''), duracionMs: 12000, accion: { etiqueta: 'Jugar', alPulsar: () => router.push(rutaDelJuego) } })
             }
           }
+          // El cliente ha hecho algo con su envío (acepta la propuesta, aprueba, termina de encajar o reabre las cajas: lib/fba/avisos-cliente.ts). Suena,
+          // sale en el escritorio y asoma abajo a la derecha con «Abrir». Si ya estás en Remesas mirando ESE cliente, la pantalla se pone al día
+          // sola (usePulsoDeRemesas) y lo cuenta ella: aquí solo suena
+          const dFba = fila?.datos as { app?: string; paso?: unknown; clienteId?: unknown; remesaId?: unknown } | null | undefined
+          if (dFba?.app === 'remesas' && typeof dFba.paso === 'string') {
+            const rutaDelEnvio = urlDeAvisoFba(dFba)
+            const claveFba = typeof fila?.clave === 'string' ? fila.clave : String(Date.now())
+            void sonarTarea(claveFba)
+            avisarEnEscritorio(String(fila?.title ?? 'Remesas'), String(fila?.message ?? ''), rutaDelEnvio)
+            const enEseCliente =
+              window.location.pathname === '/dashboard/remesas' && new URLSearchParams(window.location.search).get('cliente') === dFba.clienteId
+            if (!enEseCliente) {
+              publicarAviso({ id: `fba:${claveFba}`, tipo: 'tarea', titulo: String(fila?.title ?? 'Remesas'), detalle: String(fila?.message ?? ''), duracionMs: 14000, accion: { etiqueta: 'Abrir', alPulsar: () => router.push(rutaDelEnvio) } })
+            }
+          }
           // Un aviso de tareas (te asignan, te mencionan, comentan, o una fecha): su propio sonido, y la notificación del escritorio si la pestaña no se está viendo
           const d = fila?.datos as { app?: string; clienteId?: string; tareaId?: string } | null | undefined
           if (d?.app === 'tareas-clientes') {

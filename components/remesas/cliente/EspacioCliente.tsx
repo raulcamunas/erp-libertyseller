@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
 import { motion } from 'framer-motion'
 import {
   Activity, BarChart3, Boxes, ChevronLeft, ClipboardList, Database, GanttChartSquare, Gauge, LayoutDashboard, Loader2, NotebookPen, Package, PackageCheck, Info, Plus, RefreshCcw, Sparkles, Target, Truck,
@@ -13,6 +15,8 @@ import { VistaBaseDeDatos } from '../catalogo/VistaBaseDeDatos'
 import type { CallbacksRemesas, ClienteRemesas, SeccionCliente, SesionRemesas } from '../comun/tipos-ui'
 import { cx } from '../comun/ui'
 import { invalidarRemesas } from '../comun/useAgencia'
+import { usePulsoDeRemesas } from '../comun/usePulsoDeRemesas'
+import { tocaContarlo } from '@/lib/fba/pulso'
 import { SeccionEnvios } from '../envios/SeccionEnvios'
 import { nuevosDe } from '../envios/useEnviosNuevos'
 import { PanelInventario } from '../inventario/PanelInventario'
@@ -427,6 +431,24 @@ function SeccionPropuestas({
 }) {
   const propuestas = useMemo(() => panel.remesas.filter(esPropuesta), [panel.remesas])
   const [elegida, setElegida] = useState<string | null>(remesaAbierta)
+
+  /**
+   * SE PONE AL DÍA SOLA (17 dic 2026, Raúl): si el cliente acepta la propuesta, cambia cantidades, encaja o termina —o lo hace un compañero—,
+   * se relee el panel (y con él las cajas de la que está abierta) sin tener que recargar. Los editores con cambios sin guardar no se pisan: el
+   * de cajas y el del boceto solo toman lo nuevo si no hay nada a medias. Lo que pasa se cuenta en una línea abajo; los guardados automáticos
+   * del cliente, como mucho uno cada 5 minutos por envío. Solo la agencia: el cliente de fuera trabaja en su enlace.
+   */
+  const router = useRouter()
+  const contados = useRef(new Map<string, number>())
+  usePulsoDeRemesas(sesion.actor === 'agencia' ? cliente.id : null, (cambio, { primero }) => {
+    invalidarRemesas(cliente.id)
+    router.refresh()
+    // Las tarjetas que leen lo suyo (el enlace del cliente, el historial) se vuelven a pedir
+    window.dispatchEvent(new CustomEvent('remesas:cambio', { detail: { remesaId: cambio?.remesaId ?? null } }))
+    if (primero || !cambio || !tocaContarlo(cambio, contados.current, Date.now())) return
+    const envio = panel.remesas.find((r) => r.id === cambio.remesaId)?.nombre?.trim()
+    toast(cambio.que, { id: `pulso:${cambio.remesaId}:${cambio.accion}`, description: [cambio.quien, envio ? `«${envio}»` : null].filter(Boolean).join(' · ') })
+  })
   // En el móvil, ¿se ve el detalle (y no la lista)? Al llegar con ?remesa= de una propuesta, sí
   const [abierto, setAbierto] = useState<boolean>(() => !!remesaAbierta && propuestas.some((r) => r.id === remesaAbierta))
   const raiz = useRef<HTMLDivElement>(null)

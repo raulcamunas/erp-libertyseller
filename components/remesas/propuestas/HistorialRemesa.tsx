@@ -64,6 +64,17 @@ export function HistorialRemesa({ remesaId, abierto = false }: { remesaId: strin
     if (ver && eventos === null) void cargar()
   }, [ver, eventos, cargar])
 
+  // Desplegado y leído: si alguien toca este envío (usePulsoDeRemesas lo nota), se vuelve a leer para que salga lo último
+  useEffect(() => {
+    if (!ver || eventos === null) return
+    const alCambiar = (e: Event) => {
+      const id = (e as CustomEvent<{ remesaId?: string | null }>).detail?.remesaId
+      if (!id || id === remesaId) void cargar()
+    }
+    window.addEventListener('remesas:cambio', alCambiar)
+    return () => window.removeEventListener('remesas:cambio', alCambiar)
+  }, [ver, eventos, cargar, remesaId])
+
   const hitos: Hito[] = (eventos ?? []).map((e) => ({
     id: e.id,
     titulo: tituloDeEvento(e),

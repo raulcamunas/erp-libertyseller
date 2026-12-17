@@ -4,6 +4,7 @@ import { cajasDeRemesa, faltaLaFuncion, type ClienteDeBase } from './cajas'
 import type { ResolucionDeEnlace } from './encaje-enlace'
 import type { Actor, EstadoRemesa } from './flujo'
 import { registrarEnHistorial, type ActorDeHistorial } from './historial'
+import { avisarPasoDelCliente } from './avisos-cliente'
 import {
   MAX_COMENTARIO,
   etiquetasDisponibles,
@@ -337,6 +338,14 @@ export async function aceptarPropuesta(
     service,
     ahora
   )
+  // Aviso a quien lleva al cliente (managers y asignados en Tareas Clientes): tiene que revisarla y aprobarla. Nunca lanza
+  await avisarPasoDelCliente(service, r.remesa.id, 'propuesta_aceptada', {
+    desde: 'enlace',
+    at: ahora.toISOString(),
+    firma: nombre,
+    cambios: resumen.cambios,
+    comentario,
+  })
   return { ok: true }
 }
 

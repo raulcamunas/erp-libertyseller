@@ -6,6 +6,7 @@ import { eventoDeCambioDeRemesa, invalidarCaches, seguirARemesa } from '@/lib/fb
 import { puedeAvanzar, type EstadoRemesa } from '@/lib/fba/flujo'
 import { registrarEnHistorial } from '@/lib/fba/historial'
 import { avisarEncajeTerminado } from '@/lib/fba/encaje-aviso'
+import { avisarPasoDelCliente } from '@/lib/fba/avisos-cliente'
 import { createServiceClient } from '@/lib/supabase/service'
 
 /**
@@ -235,6 +236,14 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     // El cliente ha terminado de encajar desde el ERP: aviso a la agencia (campana y chat), como desde su enlace. Nunca lanza
     if (actor === 'cliente' && remesa.estado === 'encajando' && hasta === 'lista') {
       await avisarEncajeTerminado(service, params.id, 'cliente', String(cambios.lista_at))
+    }
+    // Y los otros dos pasos del cliente con su usuario del ERP que cambian lo que tiene que hacer la agencia (17 dic 2026): aprueba el envío
+    // (toca imprimir etiquetas) o reabre las cajas ya terminadas (que nadie cree el envío con las viejas). A managers y asignados. Nunca lanza
+    if (actor === 'cliente' && remesa.estado === 'borrador' && hasta === 'aprobada') {
+      await avisarPasoDelCliente(service, params.id, 'aprobada', { desde: 'cliente', at: String(cambios.aprobada_at) })
+    }
+    if (actor === 'cliente' && remesa.estado === 'lista' && hasta === 'encajando') {
+      await avisarPasoDelCliente(service, params.id, 'cajas_reabiertas', { desde: 'cliente', at: String(cambios.encajado_at) })
     }
 
     if (resumenAprobacion) {

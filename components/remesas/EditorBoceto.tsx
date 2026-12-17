@@ -47,6 +47,14 @@ import { SelectorProductos, type Elegido } from './SelectorProductos'
  * no es un gesto que se repite por costumbre sin saber si cambió algo. Y no se
  * enciende con líneas a medias: guardar sin ellas las perdería en silencio.
  */
+/** Lo que se manda de una lista: SKU y unidades, ordenado (mover una fila de sitio no es un cambio) */
+function huellaDe(xs: ReadonlyArray<{ sku: string; unidades: number }>): string {
+  return xs
+    .map((x) => `${x.sku}\u0000${x.unidades}`)
+    .sort()
+    .join('\u0001')
+}
+
 export function EditorBoceto({
   clienteId,
   clienteNombre,
@@ -115,11 +123,27 @@ export function EditorBoceto({
    * y el siguiente «Guardar» pisaba sin aviso lo que el cliente había cambiado desde su enlace.
    */
   const recargando = useRef(false)
+  /**
+   * Y SE PONE AL DÍA SOLO (17 dic 2026): la pantalla de Pedidos se relee cuando el cliente cambia la propuesta desde su enlace
+   * (usePulsoDeRemesas). Lo que llega de la base entra en el editor si aquí no hay nada propio a medias: ni cantidades cambiadas sin guardar
+   * ni una línea de los desplegables sin terminar. Si lo hay, se queda lo de quien edita y al guardar sale el 409 de siempre con «Recargar».
+   */
+  const inicialAnterior = useRef(inicial)
   useEffect(() => {
-    if (!recargando.current) return
-    recargando.current = false
+    const previo = inicialAnterior.current
+    inicialAnterior.current = inicial
+    if (recargando.current) {
+      recargando.current = false
+      setElegidos(inicial)
+      setReinicio((n) => n + 1)
+      return
+    }
+    if (previo === inicial || huellaDe(previo) === huellaDe(inicial)) return
+    const aMedias = huellaDe(elegidos) !== huellaDe(previo) || (modo === 'desplegables' && estado.sinTerminar > 0)
+    if (aMedias) return
     setElegidos(inicial)
     setReinicio((n) => n + 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inicial])
 
   /**
@@ -129,14 +153,7 @@ export function EditorBoceto({
    * a bajar no ha cambiado nada, y encender el botón ahí invita a guardar por si
    * acaso. Ordenado por SKU para que mover una fila de sitio no cuente.
    */
-  const hayCambios = useMemo(() => {
-    const huella = (xs: Elegido[]) =>
-      xs
-        .map((x) => `${x.sku}\u0000${x.unidades}`)
-        .sort()
-        .join('\u0001')
-    return huella(elegidos) !== huella(inicial)
-  }, [elegidos, inicial])
+  const hayCambios = useMemo(() => huellaDe(elegidos) !== huellaDe(inicial), [elegidos, inicial])
 
   const totalUnidades = elegidos.reduce((s, e) => s + (e.unidades || 0), 0)
   // A1.1: las que el cliente puso a 0 desde su enlace («esta no») se pueden guardar a 0: no cuentan como «sin unidades». Se pueden volver a subir
