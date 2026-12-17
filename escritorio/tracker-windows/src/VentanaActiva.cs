@@ -194,12 +194,14 @@ internal sealed class VentanaActiva : IDisposable
     /// su modo de accesibilidad completo, que lo frena. Con la barra escondida (pantalla completa) no se encuentra nada en
     /// vez de leer un cuadro de texto de la web. Se busca una vez por ventana; luego solo se lee su valor.
     /// </summary>
-    internal static AutomationElement? BuscarBarra(AutomationElement raiz)
+    internal static AutomationElement? BuscarBarra(AutomationElement raiz) => BuscarBarra(raiz, out _);
+
+    internal static AutomationElement? BuscarBarra(AutomationElement raiz, out int vistos)
     {
         TreeWalker walker = TreeWalker.ControlViewWalker;
         var cola = new Queue<(AutomationElement Elemento, int Nivel)>();
         cola.Enqueue((raiz, 0));
-        int vistos = 0;
+        vistos = 0;
         while (cola.Count > 0 && vistos < 500)
         {
             (AutomationElement e, int nivel) = cola.Dequeue();

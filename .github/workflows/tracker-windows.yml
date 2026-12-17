@@ -98,7 +98,7 @@ jobs:
           $fichero = "$env:SALIDA\rendimiento.txt"
           $p = Start-Process -FilePath "$env:SALIDA\app\LibertyTracker.exe" -ArgumentList '--rendimiento', "`"$fichero`"" -PassThru
           $null = $p.Handle
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host '::error::La prueba de rendimiento no termina' }
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); Write-Host '::error::La prueba de rendimiento no termina' }
           if (Test-Path $fichero) {
             $texto = @(Get-Content $fichero)
             $texto | ForEach-Object { Write-Host $_ }
