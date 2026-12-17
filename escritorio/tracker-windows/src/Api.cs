@@ -85,15 +85,33 @@ internal sealed class Api : IDisposable
 
     public async Task SubirCaptura(byte[] imagen, byte[] mini, string datos, CancellationToken ct)
     {
-        var form = new MultipartFormDataContent();
-        var grande = new ByteArrayContent(imagen);
-        grande.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
-        form.Add(grande, "imagen", "captura.jpg");
-        var pequena = new ByteArrayContent(mini);
-        pequena.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
-        form.Add(pequena, "mini", "mini.jpg");
-        form.Add(new StringContent(datos, Encoding.UTF8), "datos");
+        using MultipartFormDataContent form = FormularioCaptura(imagen, mini, datos);
         await Pedir(HttpMethod.Post, "api/tracker/escritorio/captura", form, true, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// El formulario de una captura, con las cabeceras como las escribe un navegador: name="…" y filename="…" entre
+    /// comillas, sin filename* y el separador sin comillas. Lo que pone .NET de serie (name=imagen; filename*=utf-8''…)
+    /// lo rechaza el lector de formularios de Node 20 en el servidor («Petición mal formada»).
+    /// </summary>
+    internal static MultipartFormDataContent FormularioCaptura(byte[] imagen, byte[] mini, string datos)
+    {
+        string separador = "LibertyTracker" + Guid.NewGuid().ToString("N");
+        var form = new MultipartFormDataContent(separador);
+        form.Headers.ContentType = MediaTypeHeaderValue.Parse("multipart/form-data; boundary=" + separador);
+        form.Add(Parte(new ByteArrayContent(imagen), "imagen", "captura.jpg", "image/jpeg"));
+        form.Add(Parte(new ByteArrayContent(mini), "mini", "mini.jpg", "image/jpeg"));
+        form.Add(Parte(new ByteArrayContent(Encoding.UTF8.GetBytes(datos)), "datos", null, "text/plain; charset=utf-8"));
+        return form;
+    }
+
+    private static HttpContent Parte(HttpContent c, string nombre, string? archivo, string tipo)
+    {
+        c.Headers.ContentType = MediaTypeHeaderValue.Parse(tipo);
+        var d = new ContentDispositionHeaderValue("form-data") { Name = "\"" + nombre + "\"" };
+        if (archivo != null) d.FileName = "\"" + archivo + "\"";
+        c.Headers.ContentDisposition = d;
+        return c;
     }
 
     public async Task Salir(CancellationToken ct)

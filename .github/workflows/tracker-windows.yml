@@ -51,6 +51,32 @@ jobs:
           } else { Write-Host '::error::No hay fichero de pruebas' }
           if ($p.ExitCode -ne 0) { throw "Fallan las pruebas (código $($p.ExitCode))" }
 
+      - name: Formulario con Node
+        run: |
+          $js = @'
+          const fs = require('fs')
+          const dir = process.argv[2]
+          ;(async () => {
+            const r = { node: process.version }
+            for (const n of ['net', 'nuevo']) {
+              const cuerpo = fs.readFileSync(dir + '/formulario-' + n + '.bin')
+              const tipo = fs.readFileSync(dir + '/formulario-' + n + '.tipo', 'utf8').trim()
+              try {
+                const f = await new Request('http://x/', { method: 'POST', headers: { 'content-type': tipo }, body: cuerpo }).formData()
+                r[n] = 'OK ' + [...f.keys()].join(',')
+              } catch (e) { r[n] = 'FALLA ' + e.message }
+            }
+            console.log(JSON.stringify(r))
+            process.exit(r.nuevo.startsWith('OK imagen') || r.nuevo.startsWith('OK ') ? 0 : 1)
+          })()
+          '@
+          Set-Content "$env:RUNNER_TEMP\formulario.js" $js
+          $salida = node "$env:RUNNER_TEMP\formulario.js" "$env:SALIDA"
+          $codigo = $LASTEXITCODE
+          Write-Host $salida
+          Write-Host "::notice title=Formulario con Node::$salida"
+          if ($codigo -ne 0) { throw 'El lector de Node no entiende el formulario de la captura' }
+
       - name: Diagnóstico
         continue-on-error: true
         run: |

@@ -55,8 +55,12 @@ internal static class Pruebas
         }
     }
 
+    /// <summary>Dónde dejar los formularios de ejemplo para que el workflow los lea con Node (como el servidor)</summary>
+    private static string? _carpetaFormularios;
+
     public static int Ejecutar(string? fichero)
     {
+        _carpetaFormularios = fichero != null ? Path.GetDirectoryName(Path.GetFullPath(fichero)) : null;
         string carpetaOriginal = Config.Carpeta;
         string tmp = Path.Combine(Path.GetTempPath(), "LibertyTrackerPruebas-" + Guid.NewGuid().ToString("N"));
         Config.Carpeta = tmp;
@@ -75,6 +79,7 @@ internal static class Pruebas
             Grupo("Comprimir capturas", Capturas);
             Grupo("Cola de capturas en disco", ColaEnDisco);
             Grupo("Sesión cifrada", SesionCifrada);
+            Grupo("Formulario de la captura", FormularioDeCaptura);
         }
         finally
         {
@@ -92,6 +97,36 @@ internal static class Pruebas
         if (fichero != null) File.WriteAllText(fichero, texto);
         else Console.WriteLine(texto);
         return _mal == 0 ? 0 : 1;
+    }
+
+    private static void FormularioDeCaptura()
+    {
+        byte[] jpg = { 0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9 };
+        using var form = Api.FormularioCaptura(jpg, jpg, "{\"tomada\":\"2027-01-15T08:00:00.000Z\",\"app\":\"Año\"}");
+        string tipo = form.Headers.ContentType?.ToString() ?? "";
+        string cuerpo = Encoding.Latin1.GetString(form.ReadAsByteArrayAsync().GetAwaiter().GetResult());
+        Ok(tipo.StartsWith("multipart/form-data; boundary=LibertyTracker", StringComparison.Ordinal) && !tipo.Contains('"'), $"separador sin comillas ({tipo})");
+        Ok(cuerpo.Contains("form-data; name=\"imagen\"; filename=\"captura.jpg\""), "la imagen con name y filename entre comillas");
+        Ok(cuerpo.Contains("form-data; name=\"mini\"; filename=\"mini.jpg\""), "la miniatura igual");
+        Ok(cuerpo.Contains("form-data; name=\"datos\"\r\n"), "los datos con name entre comillas");
+        Ok(!cuerpo.Contains("filename*") && !cuerpo.Contains("name=imagen"), "nada de filename* ni nombres sin comillas");
+        string separador = tipo.Substring(tipo.IndexOf('=') + 1);
+        Ok(cuerpo.StartsWith("--" + separador + "\r\n", StringComparison.Ordinal) && cuerpo.TrimEnd().EndsWith("--" + separador + "--", StringComparison.Ordinal), "empieza y acaba con el separador de la cabecera");
+        Ok(cuerpo.Contains(Encoding.Latin1.GetString(Encoding.UTF8.GetBytes("\"app\":\"Año\""))), "los datos en UTF-8");
+        Salida.AppendLine("  (cabeceras: " + string.Join(" | ", cuerpo.Split("\r\n").Where(l => l.StartsWith("Content-", StringComparison.Ordinal)).Take(3)) + ")");
+
+        if (_carpetaFormularios != null)
+        {
+            // El de ahora y el de la 1.0.8 (lo que .NET pone de serie): el workflow los pasa por el lector de Node
+            File.WriteAllBytes(Path.Combine(_carpetaFormularios, "formulario-nuevo.bin"), form.ReadAsByteArrayAsync().GetAwaiter().GetResult());
+            File.WriteAllText(Path.Combine(_carpetaFormularios, "formulario-nuevo.tipo"), tipo);
+            using var viejo = new System.Net.Http.MultipartFormDataContent();
+            viejo.Add(new System.Net.Http.ByteArrayContent(jpg), "imagen", "captura.jpg");
+            viejo.Add(new System.Net.Http.ByteArrayContent(jpg), "mini", "mini.jpg");
+            viejo.Add(new System.Net.Http.StringContent("{}", Encoding.UTF8), "datos");
+            File.WriteAllBytes(Path.Combine(_carpetaFormularios, "formulario-net.bin"), viejo.ReadAsByteArrayAsync().GetAwaiter().GetResult());
+            File.WriteAllText(Path.Combine(_carpetaFormularios, "formulario-net.tipo"), viejo.Headers.ContentType?.ToString() ?? "");
+        }
     }
 
     private static void Grupo(string nombre, Action prueba)
