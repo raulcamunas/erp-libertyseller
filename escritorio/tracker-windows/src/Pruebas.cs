@@ -69,7 +69,7 @@ internal static class Pruebas
             Grupo("Contador: usos de programas y webs", ContadorUsos);
             Grupo("Contador: minutos por enviar", ContadorPendientes);
             Grupo("Contador: guardar y cargar", ContadorGuardar);
-            Grupo("Planificador de capturas", Planificador);
+            Grupo("Planificador de capturas", RepartoDeCapturas);
             Grupo("Textos y direcciones", Textos);
             Grupo("Lo que se manda al ERP", Envios);
             Grupo("Comprimir capturas", Capturas);
@@ -290,7 +290,7 @@ internal static class Pruebas
         Ok(Trabajado(c4) == 0 && !c4.EnMarcha, "lo de otra persona no se carga");
     }
 
-    private static void Planificador()
+    private static void RepartoDeCapturas()
     {
         var p = new Planificador(7);
         int n = 0;
