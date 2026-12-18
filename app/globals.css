@@ -6382,3 +6382,58 @@ html.light {
 @media (prefers-reduced-motion: reduce) {
   .ev { animation: none !important; }
 }
+
+/* ==================================================================
+   MARKETING TEST · BALDOSAS (components/marketing-test/bento, 18 dic 2026)
+   El módulo es oscuro siempre, también con el tema claro del ERP: las baldosas son de cristal sobre un fondo que se mueve
+   y en claro no se leerían. Por eso, dentro de `.ppc-bento`, los tokens `--ls-*` vuelven a sus valores oscuros (las pantallas
+   de siempre que van dentro, como Próximos cambios o la Ficha, los leen y se ven en oscuro sin tocarlas).
+   ================================================================== */
+.ppc-bento {
+  --ls-fondo: #0F1114; --ls-sup: #15171B; --ls-sup2: #1A1D22; --ls-sup3: #1F232A; --ls-sel: #2A1F14; --ls-linea: #262A31; --ls-linea2: #343941;
+  --ls-t1: #F4F5F7; --ls-t2: #CBD0D8; --ls-t3: #A2A9B4; --ls-t4: #8A929E;
+  --ls-acc: #FF6600; --ls-acc-graf: #FF6600; --ls-acc-relleno: #FF6600; --ls-acc-tinta: #14161A; --ls-acc-borde: transparent; --ls-acc-suave: rgba(255, 102, 0, 0.14);
+  --ls-e-gris: #9AA2AE; --ls-e-ambar: #E0B341; --ls-e-cian: #3AC8DE; --ls-e-magenta: #E879F9; --ls-e-naranja: #FB923C; --ls-e-verde: #4ADE80; --ls-e-rojo: #F87171; --ls-e-azul: #7DB1FF; --ls-e-violeta: #C4A6FF;
+  --bg-color: var(--ls-fondo); --surface: var(--ls-sup); --surface-raised: var(--ls-sup2); --glass-bg: var(--ls-sup2); --border-color: var(--ls-linea);
+  --text-primary: var(--ls-t1); --text-secondary: var(--ls-t2); --text-tertiary: var(--ls-t4);
+  --rol-auto: #3AC8DE; --rol-amplia: #7DB1FF; --rol-dominio: #FF7A1A; --rol-estab: #E0B341; --rol-ataque: #C4A6FF; --sobre-rol: #14161A;
+  color-scheme: dark;
+}
+/* Baldosas de cristal: dejan ver el fondo difuminado, con luz arriba y sombra larga */
+.ppc-bento .cristal {
+  background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,0) 38%), rgba(21,23,26,.52);
+  backdrop-filter: blur(22px) saturate(150%); -webkit-backdrop-filter: blur(22px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 22px 50px -30px rgba(0,0,0,.95);
+}
+/* La cabecera pasa por encima de fotos blancas: más opaca para que se lea siempre */
+.ppc-bento .cristal-fuerte { background: rgba(17,19,22,.82); backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%); box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 18px 40px -24px rgba(0,0,0,.9); }
+.ppc-bento .vidrio { background: color-mix(in srgb, var(--ls-sup) 72%, transparent); backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); }
+.ppc-bento .sin-barra { scrollbar-width: none; }
+.ppc-bento .sin-barra::-webkit-scrollbar { display: none; }
+/* Las pantallas de siempre dentro del cristal: sus tablas y tarjetas opacas se quedan, pero sin el fondo de página */
+.ppc-bento .bento-real { color: var(--ls-t2); }
+/* El fondo se mueve muy despacio (solo transform: no repinta la página) */
+.ppc-bento .fondo-mancha { will-change: transform; }
+@keyframes deriva-a { from { transform: translate3d(0,0,0) scale(1) } to { transform: translate3d(9vw,7vh,0) scale(1.12) } }
+@keyframes deriva-b { from { transform: translate3d(0,0,0) scale(1.05) } to { transform: translate3d(-10vw,-6vh,0) scale(.94) } }
+@keyframes deriva-c { from { transform: translate3d(0,0,0) } to { transform: translate3d(6vw,-5vh,0) scale(1.18) } }
+@keyframes respira { from { transform: translate3d(0,0,0) scaleY(1); opacity: .85 } to { transform: translate3d(0,-3vh,0) scaleY(1.08); opacity: 1 } }
+@keyframes hormigas { to { stroke-dashoffset: -24; } }
+.ppc-bento .flujo-hormigas { animation: hormigas 1.2s linear infinite; }
+@keyframes pulso-suave { 0%,100% { opacity: .55 } 50% { opacity: 1 } }
+.ppc-bento .pulso-suave { animation: pulso-suave 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ppc-bento .fondo-mancha, .ppc-bento .flujo-hormigas, .ppc-bento .pulso-suave { animation: none !important; }
+}
+/* SIN TRANSICIONES DE POSICIÓN NI OPACIDAD. Arriba, TODO elemento anima `transform`, `opacity` y `filter` en 200 ms (y `all` en 300 ms en botones y enlaces):
+   framer-motion mueve las cajas fotograma a fotograma y esa transición suavizaba cada fotograma otra vez, así que todo iba con retraso (medido: 893 px de desfase
+   en el árbol del flujo). Aquí solo se quitan esas; los fundidos de color al pasar el ratón se quedan. `:where` deja la especificidad como la de esas reglas,
+   así que una clase `transition-*` puesta a propósito sigue mandando.
+   Las pantallas de siempre que van dentro (`.bento-real`) se quedan como estaban. */
+:where(.sin-transiciones) :where(:not(.bento-real, .bento-real *)),
+:where(.sin-transiciones) button:where(:not(.bento-real *)),
+:where(.sin-transiciones) a:where(:not(.bento-real *)) {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, box-shadow;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}

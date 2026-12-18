@@ -7,7 +7,7 @@ import { clientesConAds, cuentasDeClientes } from '@/lib/ads/cuenta'
 import { entraEnApp } from '@/lib/cuentas/acceso'
 import { Vacio } from '@/components/plataforma/comun'
 import { MarketingTest } from '@/components/marketing-test/MarketingTest'
-import { PanelDeClientes, VolverATodos } from '@/components/plataforma/PanelDeClientes'
+import { PanelDeClientes } from '@/components/plataforma/PanelDeClientes'
 import { panelPpc } from '@/lib/ads/panel-clientes'
 
 /**
@@ -63,12 +63,12 @@ export default async function MarketingTestPage({ searchParams }: { searchParams
   const cliente = paraLaBarra.find((c) => c.slug === uno(searchParams.c)) ?? paraLaBarra[0]
   const cuenta = cliente.cuentas.find((c) => c.id === uno(searchParams.p)) ?? cliente.cuentas[0] ?? null
 
-  // Altura fija SOLO en escritorio (lg): ahí la pantalla tiene su propio scroll interno y la cabecera se queda a la vista. En el móvil y la tableta la página corre con el
-  // scroll de la ventana: con `h-[calc(100dvh-8rem)]` la cabecera (título, desplegables y pestañas, ~360 px) se quedaba clavada y el contenido se leía en una caja de 380 px de
-  // 740, con una franja vacía debajo, el dedo no pasaba de la caja a la página y, al esconderse la barra de direcciones, el `dvh` cambiaba y la caja se volvía a maquetar
+  // La pantalla de baldosas (components/marketing-test/bento) ocupa todo el hueco de la página: altura fija con su propio scroll SOLO en escritorio (lg). En el móvil y la
+  // tableta corre la página con el scroll de la ventana: con una caja de altura fija la cabecera se quedaba clavada, el dedo no pasaba de la caja a la página y, al esconderse
+  // la barra de direcciones, el `dvh` cambiaba y la caja se volvía a maquetar
   return (
-    <div className="flex flex-col min-w-0 lg:h-[calc(100vh-4rem)]">
-      <VolverATodos href="/dashboard/marketing-test" />
+    <div className="min-w-0">
+      {/* «Todos los clientes» está en la barra del módulo */}
       <MarketingTest clientes={paraLaBarra} clienteInicial={cliente.slug} cuentaInicial={cuenta?.id ?? null} pestana={uno(searchParams.t) ?? 'resumen'} />
     </div>
   )
