@@ -1,5 +1,5 @@
 import { anchoEnModulos, code128B } from '@/lib/fba/code128'
-import { FORMATOS, hojaDeEtiquetas, type EtiquetaProducto } from '@/lib/fba/etiquetas'
+import { FORMATOS, hojaDeEtiquetas, posicionEnHoja, type EtiquetaProducto } from '@/lib/fba/etiquetas'
 
 let fallos = 0
 const ok = (n: string, bien: boolean, detalle = '') => {
@@ -91,6 +91,28 @@ for (const f of FORMATOS) {
   ok(`${f.id}: el descarte dice el SKU y no el titulo`,
      r.descartadas[0]?.motivo.startsWith('999 SIN FNSKU/40'), r.descartadas[0]?.motivo)
   ok(`${f.id}: el PDF tiene contenido`, r.pdf.byteLength > 1000, `${r.pdf.byteLength} bytes`)
+}
+
+console.log('\n=== el orden: por columnas, de arriba abajo ===')
+{
+  const r = { columnas: 4, filas: 10 }
+  const p = (i: number) => JSON.stringify(posicionEnHoja(i, r))
+  ok('la 1.ª va arriba a la izquierda', p(0) === JSON.stringify({ columna: 0, fila: 0 }), p(0))
+  ok('la 2.ª va DEBAJO de la 1.ª, no a su derecha', p(1) === JSON.stringify({ columna: 0, fila: 1 }), p(1))
+  ok('la 10.ª cierra la primera columna', p(9) === JSON.stringify({ columna: 0, fila: 9 }), p(9))
+  ok('la 11.ª abre la segunda columna arriba', p(10) === JSON.stringify({ columna: 1, fila: 0 }), p(10))
+  ok('la 40.ª es la última de la hoja', p(39) === JSON.stringify({ columna: 3, fila: 9 }), p(39))
+  for (const f of FORMATOS) {
+    const vistas = new Set<string>()
+    let dentro = true
+    for (let i = 0; i < f.rejilla.columnas * f.rejilla.filas; i++) {
+      const { columna, fila } = posicionEnHoja(i, f.rejilla)
+      vistas.add(`${columna},${fila}`)
+      if (columna >= f.rejilla.columnas || fila >= f.rejilla.filas) dentro = false
+    }
+    ok(`${f.id}: cada hueco de la hoja se usa una vez y ninguno se sale`,
+       dentro && vistas.size === f.rejilla.columnas * f.rejilla.filas, `${vistas.size} huecos`)
+  }
 }
 
 console.log(fallos === 0 ? '\nTODO BIEN\n' : `\n${fallos} FALLOS\n`)

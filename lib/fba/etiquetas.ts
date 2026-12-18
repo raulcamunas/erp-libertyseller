@@ -379,6 +379,22 @@ function dibujar(
 }
 
 /**
+ * Dónde va la etiqueta número `enPagina` (empezando en 0) dentro de la hoja.
+ *
+ * Por COLUMNAS, de arriba abajo: la primera columna se llena entera y luego se
+ * pasa a la siguiente. Antes iba por filas, de izquierda a derecha, y las tallas
+ * de un mismo modelo quedaban repartidas en zigzag por la hoja; así quedan
+ * seguidas en la columna, en el mismo orden que la lista. Lo pidió Raúl el
+ * 18 dic 2026.
+ */
+export function posicionEnHoja(
+  enPagina: number,
+  rejilla: { columnas: number; filas: number }
+): { columna: number; fila: number } {
+  return { columna: Math.floor(enPagina / rejilla.filas), fila: enPagina % rejilla.filas }
+}
+
+/**
  * La hoja entera.
  *
  * Una etiqueta por unidad: si hay 8 pares de la talla 43, salen 8 pegatinas
@@ -448,8 +464,7 @@ export function hojaDeEtiquetas(
       if (i > 0) doc.addPage()
       paginas++
     }
-    const columna = enPagina % formato.rejilla.columnas
-    const fila = Math.floor(enPagina / formato.rejilla.columnas)
+    const { columna, fila } = posicionEnHoja(enPagina, formato.rejilla)
 
     const x = formato.margen.izquierda + columna * (formato.etiqueta.ancho + formato.hueco.horizontal)
     const y = formato.margen.arriba + fila * (formato.etiqueta.alto + formato.hueco.vertical)
