@@ -307,8 +307,8 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
           }}
           actualizando={actualizando}
           onActualizar={actualizar}
-          // Un cliente que solo mira tiene «Mi stock» y «Ventas» (seccionesDe): el subtítulo no le habla de envíos ni propuestas
-          subtitulo={sesion.actor !== 'agencia' && vista === 'cliente' && !cliente.puedeEditar ? 'Tu stock en Amazon y tus ventas' : undefined}
+          // Un cliente que solo mira tiene «Mi stock», «Ventas» y «FIFO» (seccionesDe): el subtítulo no le habla de propuestas
+          subtitulo={sesion.actor !== 'agencia' && vista === 'cliente' && !cliente.puedeEditar ? 'Tu stock en Amazon, tus ventas y tus envíos' : undefined}
         />
 
         {/* Entrada suave al cambiar de vista (solo opacidad y 8 px). Sin AnimatePresence alrededor de la página (§6.4): la vista nueva se pinta

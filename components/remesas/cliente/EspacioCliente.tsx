@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { motion } from 'framer-motion'
 import {
-  Activity, BarChart3, Boxes, ChevronLeft, ClipboardList, Database, GanttChartSquare, Gauge, LayoutDashboard, Loader2, NotebookPen, Package, PackageCheck, Info, Plus, RefreshCcw, Sparkles, Target, Truck,
+  Activity, BarChart3, Boxes, ChevronLeft, ClipboardList, Database, GanttChartSquare, Gauge, Layers, LayoutDashboard, Loader2, NotebookPen, Package, PackageCheck, Info, Plus, RefreshCcw, Sparkles, Target, Truck,
 } from 'lucide-react'
 import { Boton, EstadoVacio, Pestanas, Segmentado, type Opcion } from '@/components/ui-ls'
 import type { PanelRemesas, RemesaDePanel } from '@/lib/fba/datos'
@@ -118,7 +118,10 @@ const AYUDA: Record<SeccionCliente, { agencia: string; cliente?: string }> = {
   ventas: { agencia: 'A qué ritmo se vende cada producto y qué productos tiran más.', cliente: 'A qué ritmo se vende cada producto.' },
   reposicion: { agencia: 'El plan con todo detalle: plazos, cobertura, ajustes por producto y la revisión de la IA.' },
   fba: { agencia: 'Qué productos que hoy van por FBM convendría mandar a FBA: visitas, Buy Box, precio de compra, tarifas y lo que ganarías. Marca y crea la propuesta.' },
-  envios: { agencia: 'Lo que ya ha salido hacia Amazon: seguimiento, lo recibido y lo vendido de cada envío. Entran solos desde Seller Central cada media hora.', cliente: 'Tus envíos a Amazon: seguimiento, lo recibido y lo vendido.' },
+  envios: {
+    agencia: 'Lo que ya ha salido hacia Amazon: seguimiento, lo recibido y lo vendido de cada envío. Entran solos desde Seller Central cada media hora.',
+    cliente: 'Cada envío a Amazon: lo que ha llegado, lo que se ha vendido y lo que queda. Se vende primero lo que entró antes (FIFO).',
+  },
   lotes: { agencia: 'Cómo se va vaciando cada envío con el tiempo (lo primero que entra es lo primero que se vende).' },
   propuestas: { agencia: 'Los envíos que se están preparando: borrador → aprobada → encajando → lista. Con la lista se descargan los dos Excel para Seller Central.', cliente: 'Los envíos que estamos preparando contigo: revisar, aprobar y encajar.' },
   base: { agencia: 'El catálogo del cliente: referencia, color y talla de cada SKU.' },
@@ -126,11 +129,12 @@ const AYUDA: Record<SeccionCliente, { agencia: string; cliente?: string }> = {
 
 /**
  * Las secciones que ve quien mira, en orden (reposición solo la agencia; base si hay catálogo).
- * Un cliente que solo mira (fba_accesos.puede_editar = false, el del portal de clientes) ve solo «Mi stock» y «Ventas» (Raúl, 11 dic 2026);
+ * Un cliente que solo mira (fba_accesos.puede_editar = false, el del portal de clientes) ve «Mi stock», «Ventas» (Raúl, 11 dic 2026) y «FIFO»
+ * (18 dic 2026): la lista de sus envíos con el detalle de cada uno, sin botones que cambien nada (puedeEditar = false);
  * el que crea y corrige remesas sigue con envíos y propuestas, que es donde trabaja.
  */
 export function seccionesDe(sesion: Pick<SesionRemesas, 'actor'>, cliente: Pick<ClienteRemesas, 'tieneCatalogo' | 'estudioFba' | 'puedeEditar'>): SeccionCliente[] {
-  if (sesion.actor !== 'agencia' && !cliente.puedeEditar) return ['stock', 'ventas']
+  if (sesion.actor !== 'agencia' && !cliente.puedeEditar) return ['stock', 'ventas', 'envios']
   // La agencia ya no tiene «Resumen» (lo sustituye «Hoy»); conserva ventas, reposicion y lotes, que se abren desde dentro
   const todas: SeccionCliente[] =
     sesion.actor === 'agencia'
@@ -194,11 +198,14 @@ export function EspacioCliente({
   }, [panelDeEste, cliente.contadores])
 
   const pestanas = pestanasDe(sesion, cliente)
+  /** El cliente que solo mira tiene los envíos en su propia pestaña, «FIFO» (en los demás, «Enviados» va dentro de «Pedidos») */
+  const fifo = (s: SeccionCliente) => s === 'envios' && !esAgencia && !puedeEditar
   const opciones: Array<Opcion<SeccionCliente>> = pestanas.map((s) => ({
     id: s,
-    texto: s === 'stock' && !esAgencia ? 'Mi stock' : SECCION[s].texto,
-    icono: SECCION[s].icono,
+    texto: s === 'stock' && !esAgencia ? 'Mi stock' : fifo(s) ? 'FIFO' : SECCION[s].texto,
+    icono: fifo(s) ? Layers : SECCION[s].icono,
     ...(s === 'propuestas' && cuentas.propuestas > 0 ? { cuenta: cuentas.propuestas } : {}),
+    ...(fifo(s) && cuentas.envios > 0 ? { cuenta: cuentas.envios } : {}),
   }))
   const activa = pestanaDe(seccion, pestanas)
   /** Dentro de «Pedidos»: en preparación (propuestas) o enviados (envíos) */
