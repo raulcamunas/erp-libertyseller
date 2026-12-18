@@ -18,7 +18,7 @@ import { useAgencia } from '../comun/useAgencia'
  *   seriesDeCurvas(lotes, destacado, max?) la curva del destacado y las de los últimos 8 agotados, juntas por día
  *   textoDuracion(lote, hoy)               «Duró 38 días» · «Durará ~22 días más» · «De camino» · «Sin ritmo para estimar»
  *   loteDestacado(lotes)                   el vivo más reciente (o el más reciente)
- *   velocidadDe(resumen, remesaId)         «12 % más rápido que la mediana» o null
+ *   velocidadDe(resumen, lote)             «Se vendió en 45 días; lo normal son 60» o null (antes «334 % más rápido que la mediana»)
  */
 
 export interface RespuestaLotes {
@@ -228,9 +228,11 @@ export function loteDestacado(lotes: ReadonlyArray<LoteEnvio>): LoteEnvio | null
 }
 
 /** «12 % más rápido que la mediana», «8 % más lento…», «Como la mediana»; null sin comparación */
-export function velocidadDe(resumen: Pick<ResumenLotes, 'velocidadComparada'> | null, remesaId: string): string | null {
-  const v = resumen?.velocidadComparada.find((x) => x.remesaId === remesaId)
-  if (!v) return null
-  if (Math.abs(v.pct) < 3) return 'Como la mediana de los envíos'
-  return `${Math.abs(v.pct)} % más ${v.pct > 0 ? 'rápido' : 'lento'} que la mediana`
+/** En días y no en %: «334 % más rápido que la mediana» no se entendía (18 dic 2026). Lo normal = la mediana de los agotados de 12 meses */
+export function velocidadDe(resumen: Pick<ResumenLotes, 'duracionMediana'> | null, lote: Pick<LoteEnvio, 'duracionDias' | 'duracionEstimada'> | null): string | null {
+  const normal = resumen?.duracionMediana ?? null
+  if (!lote || normal === null || normal <= 0) return null
+  if (lote.duracionDias !== null) return `Se vendió en ${lote.duracionDias} día${lote.duracionDias === 1 ? '' : 's'}; lo normal son ${normal}`
+  if (lote.duracionEstimada !== null) return `Se venderá en ~${lote.duracionEstimada} días; lo normal son ${normal}`
+  return null
 }

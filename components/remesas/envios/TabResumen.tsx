@@ -38,19 +38,22 @@ export function TabResumen({
   ritmo,
   serie,
   onIrA,
+  esAgencia = true,
 }: {
   remesa: RemesaDePanel
   filas: FilaProducto[]
   ritmo: ResumenRitmo
   serie: DiaSerie[]
   onIrA: (id: IdPestana) => void
+  /** Sin él (el cliente) no sale el aviso de referencias que no cuadran con Amazon: eso lo mira el equipo */
+  esAgencia?: boolean
 }) {
   const [dias, setDias] = useState(30)
   const datos = useMemo(() => (dias === 0 ? serie : serie.slice(-dias)), [serie, dias])
 
   const c = cuentasDeEnvio(remesa)
   const pctVendido = Math.round((c.vendidas / c.base) * 100)
-  const conDescuadre = filas.filter((f) => f.descuadre !== null && f.descuadre !== 0).length
+  const conDescuadre = esAgencia ? filas.filter((f) => f.descuadre !== null && f.descuadre !== 0).length : 0
   const conSalidasNoVenta = c.retiradasYMermas > 0
 
   const alertas: Alerta[] = []
@@ -80,7 +83,7 @@ export function TabResumen({
     alertas.push({
       tono: 'magenta',
       icono: <PackageX className="h-[14px] w-[14px]" />,
-      texto: `${plural(c.retiradasYMermas, 'unidad salió', 'unidades salieron')} del almacén sin venderse (${[c.retiradas > 0 ? plural(c.retiradas, 'retirada', 'retiradas') : '', c.mermas > 0 ? plural(c.mermas, 'merma', 'mermas') : ''].filter(Boolean).join(' y ')}).`,
+      texto: `${plural(c.retiradasYMermas, 'unidad salió', 'unidades salieron')} del almacén sin venderse (${[c.retiradas > 0 ? plural(c.retiradas, 'retirada', 'retiradas') : '', c.mermas > 0 ? plural(c.mermas, 'perdida por Amazon', 'perdidas por Amazon') : ''].filter(Boolean).join(' y ')}).`,
       irA: 'referencias',
     })
   if (ritmo.sinVentas > 0)
@@ -118,7 +121,7 @@ export function TabResumen({
             total={c.base}
             partes={[
               { valor: c.vendidas, color: VIZ.vendidas, titulo: 'Vendidas' },
-              { valor: c.retiradasYMermas, color: 'var(--ls-e-magenta)', titulo: 'Retiradas y mermas' },
+              { valor: c.retiradasYMermas, color: 'var(--ls-e-magenta)', titulo: 'Retiradas y perdidas por Amazon' },
               { valor: c.quedan, color: VIZ.quedan, titulo: 'Quedan' },
             ]}
           />
@@ -128,7 +131,7 @@ export function TabResumen({
             </Clave>
             {conSalidasNoVenta && (
               <Clave color="var(--ls-e-magenta)">
-                Retiradas y mermas <b className="font-semibold text-[var(--ls-t1)]">{entero(c.retiradasYMermas)}</b>
+                Retiradas y perdidas por Amazon <b className="font-semibold text-[var(--ls-t1)]">{entero(c.retiradasYMermas)}</b>
               </Clave>
             )}
             <Clave color={VIZ.quedan}>
@@ -185,7 +188,7 @@ export function TabResumen({
         }
         leyenda={
           <>
-            <Clave color={VIZ.vendidas}>{conSalidasNoVenta ? 'Salidas ese día (ventas, retiradas y mermas)' : 'Vendidas ese día'}</Clave>
+            <Clave color={VIZ.vendidas}>{conSalidasNoVenta ? 'Salidas ese día (ventas, retiradas y perdidas por Amazon)' : 'Vendidas ese día'}</Clave>
             <Clave color={VIZ.quedan}>Quedan en el almacén</Clave>
           </>
         }

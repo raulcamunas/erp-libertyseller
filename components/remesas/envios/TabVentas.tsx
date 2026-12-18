@@ -84,7 +84,7 @@ export function TabVentas({ remesa, hoy }: { remesa: RemesaDePanel; hoy: string 
         ayuda={`Arriba, lo ${salidas ? 'que salió' : 'vendido'} cada día; abajo, lo acumulado desde que llegó`}
         leyenda={
           <>
-            <Clave color={VIZ.vendidas}>{salidas ? 'Salidas ese día (ventas, retiradas y mermas)' : 'Vendidas ese día'}</Clave>
+            <Clave color={VIZ.vendidas}>{salidas ? 'Salidas ese día (ventas, retiradas y perdidas por Amazon)' : 'Vendidas ese día'}</Clave>
             <Clave color={VIZ.recibidas}>Acumuladas</Clave>
           </>
         }

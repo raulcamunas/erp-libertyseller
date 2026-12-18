@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Package } from 'lucide-react'
 import { EstadoVacio } from '@/components/ui-ls'
 import { analizarProductos, resumenDeRitmo } from '@/lib/fba/analisis'
-import { finDeEnvio, ultimaVentaPorTalla, type FinDeEnvio } from '@/lib/fba/fin-de-envio'
+import { finDeEnvio, tallasParadas, ultimaVentaPorTalla, type FinDeEnvio, type TallaParada } from '@/lib/fba/fin-de-envio'
 import type { PanelRemesas, RemesaDePanel } from '@/lib/fba/datos'
 import { esEnvio, estaEnlazada } from '@/lib/fba/vista'
 import type { ClienteRemesas, SesionRemesas } from '../comun/tipos-ui'
@@ -16,6 +16,8 @@ import { AvisoEnviosNuevos } from './AvisoEnviosNuevos'
 import { DetalleEnvio } from './DetalleEnvio'
 import { ListaEnvios } from './ListaEnvios'
 import { ritmosDelPlan } from './reglas'
+import { useDineroDeEnvios } from './useDineroDeEnvios'
+import { VentaPorTalla } from './VentaPorTalla'
 
 /**
  * LA SECCIÓN «ENVÍOS» DE UN CLIENTE, MONTADA (`?vista=cliente&seccion=envios`). Spec remesas-pro §8, §6.5 y §11 D38, D41.
@@ -82,13 +84,29 @@ export function SeccionEnvios({
    * se enseña la de por defecto sin tocar la elección; cuando lleguen los datos, se abre sola.
    */
   /** Los envíos terminados aunque les queden unas pocas (solo inservibles, Amazon ya no tiene o restos parados): lib/fba/fin-de-envio.ts */
+  const esAgencia = sesion.actor === 'agencia'
+  const real = useMemo(() => new Map(panel.skus.map((s) => [s.sku, s.stockReal])), [panel.skus])
+  const ultimas = useMemo(() => ultimaVentaPorTalla(envios), [envios])
   const fines = useMemo(() => {
-    const real = new Map(panel.skus.map((s) => [s.sku, s.stockReal]))
-    const ultimas = ultimaVentaPorTalla(envios)
     const m = new Map<string, FinDeEnvio | null>()
     for (const r of envios) m.set(r.id, finDeEnvio(r, (sku) => real.get(sku) ?? null, hoy, (sku) => ultimas.get(sku) ?? null))
     return m
-  }, [envios, panel.skus, hoy])
+  }, [envios, real, ultimas, hoy])
+
+  /** SOLO AGENCIA (18 dic 2026): lo que queda de cada envío vivo en tallas que llevan 60 días sin venderse. Al cliente no se le calcula */
+  const paradas = useMemo(() => {
+    const m = new Map<string, TallaParada[]>()
+    if (!esAgencia) return m
+    for (const r of envios) {
+      if (r.quedan <= 0) continue
+      const p = tallasParadas(r, (sku) => real.get(sku) ?? null, hoy, (sku) => ultimas.get(sku) ?? null)
+      if (p.unidades > 0) m.set(r.id, p.lineas)
+    }
+    return m
+  }, [esAgencia, envios, real, ultimas, hoy])
+  const unidadesParadas = useMemo(() => new Map([...paradas].map(([id, ls]) => [id, ls.reduce((s, l) => s + l.quedan, 0)])), [paradas])
+  // El dinero de cada referencia (12 meses de la contabilidad de Amazon): solo agencia
+  const dinero = useDineroDeEnvios(cliente.id, esAgencia)
 
   const envio = envios.find((r) => r.id === elegido) ?? primeroPorDefecto(envios, fines)
 
@@ -143,6 +161,7 @@ export function SeccionEnvios({
     <div ref={raiz} className={cx('flex min-w-0 flex-col gap-4', className)}>
       {/* En el móvil, con un envío abierto, el aviso se queda en la lista: el detalle empieza arriba */}
       <AvisoEnviosNuevos nuevos={enviosNuevos} onImportar={onImportar} className={abierto ? 'hidden lg:flex' : undefined} />
+      {esAgencia && <VentaPorTalla envios={envios} hoy={hoy} className={abierto ? 'hidden lg:block' : undefined} />}
 
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(280px,320px)_minmax(0,1fr)] lg:items-start">
         <div className={cx('min-w-0 lg:sticky lg:top-4 lg:flex lg:max-h-[calc(100vh-2rem)] lg:flex-col', abierto && 'hidden')}>
@@ -154,6 +173,7 @@ export function SeccionEnvios({
             onTraer={onTraer}
             onBuscarEnAmazon={onImportar}
             fines={fines}
+            paradas={esAgencia ? unidadesParadas : undefined}
             diasCobertura={diasCobertura}
             hoy={hoy}
             transporteMediano={transporteMediano}
@@ -174,6 +194,9 @@ export function SeccionEnvios({
               conectado={panel.conectado}
               clienteId={cliente.id}
               actor={sesion.actor}
+              fin={fines.get(envio.id) ?? null}
+              paradas={esAgencia ? (paradas.get(envio.id) ?? []) : null}
+              dinero={esAgencia ? dinero : null}
               ritmoPlan={ritmoPlan}
               transporteMediano={transporteMediano}
               onVolver={volver}

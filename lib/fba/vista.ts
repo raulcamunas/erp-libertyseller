@@ -46,7 +46,7 @@ export const PASOS_AMAZON = [
   { id: 'entregado', texto: 'Entregado', estados: ['DELIVERED'] },
   { id: 'registrado', texto: 'Registrado', estados: ['CHECKED_IN'] },
   { id: 'recibiendo', texto: 'Recibiendo', estados: ['RECEIVING'] },
-  { id: 'cerrado', texto: 'Cerrado', estados: ['CLOSED'] },
+  { id: 'cerrado', texto: 'Recibido', estados: ['CLOSED'] },
 ] as const
 
 /** Los estados en los que el envío no va a ninguna parte */
@@ -157,4 +157,18 @@ export function haceCuanto(iso: string | null | undefined, hoy: string): string 
   if (d <= 0) return 'hoy'
   if (d === 1) return 'ayer'
   return `hace ${d} días`
+}
+
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+
+/**
+ * EL NOMBRE DE UN ENVÍO PARA LEERLO (18 dic 2026). Los que pone Seller Central («FBA STA (21/05/2026 21:21)-ZAZ1») o los que son solo el número
+ * («FBA15MM6VY34») se leen como «Envío del 21 may 2026»; el número FBA va aparte, en pequeño. Un nombre que alguien escribió a mano se respeta.
+ */
+export function nombreDeEnvio(r: { nombre: string | null; fechaEnvio: string; referenciaEnvio?: string | null }): string {
+  const n = (r.nombre ?? '').trim()
+  const deAmazon = !n || /^FBA\s*STA\b/i.test(n) || /^FBA[0-9A-Z]{6,}$/i.test(n) || (!!r.referenciaEnvio && n.toUpperCase() === r.referenciaEnvio.trim().toUpperCase())
+  if (!deAmazon) return n
+  const [a, m, d] = r.fechaEnvio.slice(0, 10).split('-')
+  return `Envío del ${Number(d)} ${MESES_CORTOS[Number(m) - 1] ?? m} ${a}`
 }

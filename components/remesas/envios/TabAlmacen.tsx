@@ -56,8 +56,8 @@ export function TabAlmacen({ filas, lineas = [], nombreArchivo }: { filas: FilaP
       ? [
           {
             id: 'retiradas',
-            cabecera: 'Retir. y mermas',
-            rotuloMovil: 'Retiradas y mermas',
+            cabecera: 'Retir. y perdidas',
+            rotuloMovil: 'Retiradas y perdidas por Amazon',
             celda: (f: FilaProducto) => {
               const n = ventas.get(f.sku)?.retiradasYMermas ?? 0
               return n > 0 ? <span className="text-[var(--ls-e-magenta)]">{entero(n)}</span> : <span className="text-[var(--ls-t4)]">—</span>
@@ -127,7 +127,7 @@ export function TabAlmacen({ filas, lineas = [], nombreArchivo }: { filas: FilaP
           onClick={() =>
             descargarCsv(
               `almacen-${nombreArchivo}.csv`,
-              ['SKU', 'Producto', 'Variante', 'Recibidas', 'Vendidas', 'Retiradas y mermas', 'Quedan', 'En Amazon', 'Descuadre'],
+              ['SKU', 'Producto', 'Variante', 'Recibidas', 'Vendidas', 'Retiradas y perdidas por Amazon', 'Quedan', 'En Amazon', 'Descuadre'],
               visibles.map((f) => [f.sku, f.nombre, f.variante, f.recibidas ?? f.enviadas, vendidas(f), ventas.get(f.sku)?.retiradasYMermas ?? 0, f.quedan, f.stockReal, f.descuadre])
             )
           }

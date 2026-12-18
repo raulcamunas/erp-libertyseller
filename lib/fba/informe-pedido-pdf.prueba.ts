@@ -163,7 +163,7 @@ console.log('\n=== un pedido cerrado con 60 referencias: varias páginas ===')
     ok('1ª página: el título, el cliente y la fecha', /Reposición de octubre/.test(t1) && /ShoesF/.test(t1) && /20 de octubre de 2026/.test(t1))
     ok('1ª página: dice hasta cuándo están leídas las ventas', /ventas leídas hasta el 19 de octubre de 2026/.test(t1))
     ok('1ª página: las siete cifras', ['ENVIADAS', 'RECIBIDAS', 'VENDIDAS', 'EN EL ALMACÉN', 'VELOCIDAD DE VENTA', 'EL STOCK DURA', 'EN EL ALMACÉN DESDE'].every((x) => t1.includes(x)))
-    ok('1ª página: el recorrido en Amazon con sus pasos', ['Creado', 'En tránsito', 'Entregado', 'Registrado', 'Recibiendo', 'Cerrado'].every((x) => t1.includes(x)) && /02\/10\/2026/.test(t1))
+    ok('1ª página: el recorrido en Amazon con sus pasos', ['Creado', 'En tránsito', 'Entregado', 'Registrado', 'Recibiendo', 'Recibido'].every((x) => t1.includes(x)) && /02\/10\/2026/.test(t1))
     ok('1ª página: el resumen en palabras', /EN RESUMEN/.test(t1) && /Se enviaron \d+ unidades de 60 referencias/.test(t1.replace(/\s+/g, ' ')))
     ok('1ª página: el pie con «Página 1 de N»', new RegExp(`Página 1 de ${out.paginas}`).test(t1))
     const todas = Array.from({ length: out.paginas }, (_, k) => p.texto(k + 1))
@@ -222,7 +222,7 @@ console.log('\n=== retiradas, mermas, devoluciones y cantidades grandes ===')
     // En español los números de cuatro cifras no llevan punto («9500»): es la regla de toLocaleString('es-ES') y la misma de la pantalla
     ok('las cifras grandes no se salen: «12.500» enviadas y «9500» vendidas, como en la pantalla', /12\.500/.test(plano) && /\b9500\b/.test(plano), plano.slice(0, 300))
     ok('explica las no ventas en las notas', /incluye 150 unidades que no son ventas/.test(plano))
-    ok('las cuatro partes del embudo con su leyenda', ['Vendidas', 'Retiradas y mermas', 'En el almacén', 'No han llegado'].every((x) => plano.includes(x)))
+    ok('las cuatro partes del embudo con su leyenda', ['Vendidas', 'Retiradas y perdidas por Amazon', 'En el almacén', 'No han llegado'].every((x) => plano.includes(x)))
   }
 }
 
@@ -263,7 +263,7 @@ console.log('\n=== un pedido de hoy, sin ventas ===')
   if (p) {
     const t = p.texto(1).replace(/\s+/g, ' ')
     ok('sin ventas dice «Sin ventas todavía» en el gráfico', /Sin ventas todavía/.test(t))
-    ok('el recorrido en Amazon sale entero aunque no se haya visto ningún paso', /Creado/.test(t) && /Cerrado/.test(t))
+    ok('el recorrido en Amazon sale entero aunque no se haya visto ningún paso', /Creado/.test(t) && /Recibido/.test(t))
   }
 }
 

@@ -10,7 +10,7 @@ import { ESTADO_INBOUND_TEXTO } from '@/lib/fba/inbound-estados'
 import { esEnvioDudoso } from '@/lib/fba/llegadas'
 import type { EnCamino, ResumenGlobal, SaludCliente, TonoSalud } from '@/lib/fba/plan-tipos'
 import { estaVivo, ordenarColumnas, ordenarTarjetas, type ColumnaTablero, type TarjetaTablero } from '@/lib/fba/tablero'
-import { ESTADOS_AMAZON_MALOS } from '@/lib/fba/vista'
+import { ESTADOS_AMAZON_MALOS, nombreDeEnvio } from '@/lib/fba/vista'
 import { diasEntre, fecha, fechaCorta, unidades } from '../formato'
 import { SALUD } from '../comun/estilo-plan'
 import type { SesionRemesas } from '../comun/tipos-ui'
@@ -460,7 +460,7 @@ function estadoAmazon(t: TarjetaTablero): { texto: string; tono: TonoEstado; tit
   if (ESTADOS_AMAZON_MALOS.includes(e)) return { texto: ESTADO_INBOUND_TEXTO[e]?.texto ?? e, tono: 'rojo' }
   switch (e) {
     case 'CLOSED':
-      return { texto: 'Cerrado', tono: 'verde', titulo: 'Amazon ha terminado de recibirlo' }
+      return { texto: 'Recibido', tono: 'verde', titulo: 'Amazon ha terminado de recibirlo' }
     case 'RECEIVING':
       return { texto: 'Recibiendo', tono: 'cian', titulo: 'Amazon está contando y colocando las unidades' }
     case 'CHECKED_IN':
@@ -525,7 +525,7 @@ function TarjetaEnvio({ t, hoy, enCamino, onClick }: { t: TarjetaTablero; hoy: s
 
       <div className="mt-[7px] flex min-w-0 items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className={cx('truncate text-[13px] font-medium', agotado ? 'text-[var(--ls-t3)]' : 'text-[var(--ls-t1)]')}>{t.nombre ?? `Envío del ${fecha(t.fechaEnvio)}`}</p>
+          <p className={cx('truncate text-[13px] font-medium', agotado ? 'text-[var(--ls-t3)]' : 'text-[var(--ls-t1)]')}>{nombreDeEnvio(t)}</p>
           <p className="mt-[1px] truncate text-[11px] text-[var(--ls-t4)]">
             <span className="font-mono">{t.referenciaEnvio || 'sin número'}</span> · {fecha(t.fechaEnvio)} · {t.referencias} ref · {t.enviadas} ud
           </p>

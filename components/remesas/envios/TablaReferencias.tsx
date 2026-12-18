@@ -77,8 +77,8 @@ export function TablaReferencias({
     { id: 'vendidas', cabecera: 'Vend.', rotuloMovil: 'Vendidas', celda: (f) => entero(vendidas(f)), ordenar: vendidas, alinear: 'derecha' },
     {
       id: 'retiradas',
-      cabecera: 'Retir./merm.',
-      rotuloMovil: 'Retiradas y mermas',
+      cabecera: 'Retir./perd.',
+      rotuloMovil: 'Retiradas y perdidas por Amazon',
       celda: (f) => (retiradas(f) > 0 ? <span className="text-[var(--ls-e-magenta)]">{entero(retiradas(f))}</span> : <span className="text-[var(--ls-t4)]">—</span>),
       ordenar: retiradas,
       alinear: 'derecha',
@@ -147,7 +147,7 @@ export function TablaReferencias({
           onClick={() =>
             descargarCsv(
               `referencias-${nombreArchivo}.csv`,
-              ['SKU', 'Producto', 'Variante', 'ASIN', 'Enviadas', 'Recibidas', 'Vendidas', 'Retiradas y mermas', 'Devueltas', 'Quedan', 'Ud/día 7 d (este envío)', 'Ud/día de la referencia', 'Días de stock', 'Se agota'],
+              ['SKU', 'Producto', 'Variante', 'ASIN', 'Enviadas', 'Recibidas', 'Vendidas', 'Retiradas y perdidas por Amazon', 'Devueltas', 'Quedan', 'Ud/día 7 d (este envío)', 'Ud/día de la referencia', 'Días de stock', 'Se agota'],
               visibles.map((f) => [f.sku, f.nombre, f.variante, f.asin, f.enviadas, f.recibidas, vendidas(f), retiradas(f), f.devueltas, f.quedan, f.udDia7, ritmoReferencia?.get(f.sku) ?? null, f.cobertura, f.seAgotaEl])
             )
           }

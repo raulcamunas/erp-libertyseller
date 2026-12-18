@@ -117,3 +117,45 @@ export function finDeEnvio(
 
 /** ¿Sigue vivo? Lo que decide «Vivos» y «Terminados» */
 export const sigueVivo = (r: EnvioParaFin, stockReal: (sku: string) => number | null | undefined, hoy: string): boolean => finDeEnvio(r, stockReal, hoy) === null
+
+/* ------------------------------------------------------------------ */
+/* Las tallas paradas de un envío (solo agencia, 18 dic 2026)          */
+/* ------------------------------------------------------------------ */
+
+export interface TallaParada {
+  sku: string
+  /** Vendibles de esta talla que siguen en este envío */
+  quedan: number
+  /** La última venta de la talla en cualquier envío ('YYYY-MM-DD'), o null si no se ha vendido nunca */
+  ultimaVenta: string | null
+  /** Días sin venderse (desde la última venta o, si nunca, desde que llegó este envío). null = Amazon ya no tiene ninguna */
+  diasParada: number | null
+}
+
+/**
+ * LO QUE QUEDA DE UN ENVÍO EN TALLAS QUE NO SE VENDEN: las referencias con vendibles que llevan DIAS_PARADO_RESTOS días sin venderse en ningún envío (o,
+ * sin venderse nunca, desde que llegó este) o que Amazon ya no tiene. La misma cuenta que usa finDeEnvio para los «restos», línea a línea, para decidir
+ * qué bajar de precio o retirar. Sin la última venta por talla, no dice nada (una talla no se puede juzgar con las ventas del envío entero).
+ */
+export function tallasParadas(
+  r: Pick<EnvioParaFin, 'cuentaDesde' | 'lineas'>,
+  stockReal: (sku: string) => number | null | undefined,
+  hoy: string,
+  ultimaVentaDeTalla: (sku: string) => string | null | undefined
+): { unidades: number; lineas: TallaParada[] } {
+  const lineas: TallaParada[] = []
+  if (dias(r.cuentaDesde, hoy) < DIAS_PARADO_RESTOS) return { unidades: 0, lineas }
+  for (const l of r.lineas) {
+    const v = Math.max(0, l.quedanVendibles)
+    if (v === 0) continue
+    const ultima = ultimaVentaDeTalla(l.sku) ?? null
+    if (stockReal(l.sku) === 0) {
+      lineas.push({ sku: l.sku, quedan: v, ultimaVenta: ultima, diasParada: null })
+      continue
+    }
+    const d = dias(ultima ?? r.cuentaDesde, hoy)
+    if (d >= DIAS_PARADO_RESTOS) lineas.push({ sku: l.sku, quedan: v, ultimaVenta: ultima, diasParada: d })
+  }
+  lineas.sort((a, b) => b.quedan - a.quedan || (b.diasParada ?? 9999) - (a.diasParada ?? 9999))
+  return { unidades: lineas.reduce((s, l) => s + l.quedan, 0), lineas }
+}

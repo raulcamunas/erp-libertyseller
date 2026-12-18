@@ -125,7 +125,7 @@ export function DetalleLote({
   hoy: string
   onAbrirEnvio?: (remesaId: string) => void
 }) {
-  const velocidad = velocidadDe(resumen, lote.remesaId)
+  const velocidad = velocidadDe(resumen, lote)
   type FilaSku = LoteEnvio['porSku'][number]
   const columnas: Columna<FilaSku>[] = [
     {
@@ -156,8 +156,8 @@ export function DetalleLote({
     { id: 'vendidas', cabecera: 'Vendidas', celda: (s) => entero(s.vendidas), ordenar: (s) => s.vendidas, alinear: 'derecha' },
     {
       id: 'retiradas',
-      cabecera: 'Retir. o mermas',
-      rotuloMovil: 'Retiradas o mermas',
+      cabecera: 'Retir. o perdidas',
+      rotuloMovil: 'Retiradas o perdidas por Amazon',
       celda: (s) => (s.retiradasYMermas > 0 ? <span className="text-[var(--ls-e-magenta)]">{entero(s.retiradasYMermas)}</span> : <span className="text-[var(--ls-t4)]">—</span>),
       ordenar: (s) => s.retiradasYMermas,
       alinear: 'derecha',
@@ -203,7 +203,7 @@ export function DetalleLote({
           {lote.diasTransito !== null && <Dato icono={Truck} rotulo="Tránsito" valor={`${entero(lote.diasTransito)} días`} />}
           {lote.hitos.d50 !== null && <Dato rotulo="Mitad vendida" valor={`día ${entero(lote.hitos.d50)}`} />}
           {lote.hitos.d80 !== null && <Dato rotulo="80 % vendido" valor={`día ${entero(lote.hitos.d80)}`} />}
-          {velocidad && <Dato rotulo="Frente a los demás" valor={velocidad} />}
+          {velocidad && <Dato rotulo="Cuánto tarda" valor={velocidad} />}
         </div>
 
         <section aria-label="Embudo del envío">

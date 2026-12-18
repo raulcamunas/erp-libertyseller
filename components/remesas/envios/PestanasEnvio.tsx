@@ -43,6 +43,7 @@ export function PestanasEnvio({
   ritmoReferencia = null,
   filas: filasDadas,
   ritmo: ritmoDado,
+  esAgencia = true,
 }: {
   remesa: RemesaDePanel
   skus: SkuDePanel[]
@@ -56,6 +57,8 @@ export function PestanasEnvio({
   /** Si quien monta ya los ha calculado, no se repite */
   filas?: FilaProducto[]
   ritmo?: ResumenRitmo
+  /** El cliente no ve los descuadres con el stock de Amazon (son trabajo nuestro, 18 dic 2026) */
+  esAgencia?: boolean
 }) {
   const [pestana, setPestana] = useState<IdPestana>('resumen')
   // «Referencias» junta lo que antes eran tres pestañas (tabla completa, almacén y rotación): se elige la vista dentro
@@ -75,7 +78,7 @@ export function PestanasEnvio({
   const serie = useMemo(() => serieDeRemesa(remesa, hoy), [remesa, hoy])
   const ritmo: ResumenRitmo = useMemo(() => ritmoDado ?? resumenDeRitmo(remesa, filas, hoy), [ritmoDado, remesa, filas, hoy])
 
-  const conDescuadre = filas.filter((f) => f.descuadre !== null && f.descuadre !== 0).length
+  const conDescuadre = esAgencia ? filas.filter((f) => f.descuadre !== null && f.descuadre !== 0).length : 0
   const conFaltantes = remesa.lineas.filter((l) => l.recibidas !== null && l.recibidas < l.enviadas).length
   const nombreArchivo = remesa.referenciaEnvio ?? remesa.id.slice(0, 8)
 
@@ -107,7 +110,7 @@ export function PestanasEnvio({
       />
 
       <PanelDePestana id={idPanel} key={activa} className="min-w-0">
-        {activa === 'resumen' && <TabResumen remesa={remesa} filas={filas} ritmo={ritmo} serie={serie} onIrA={ir} />}
+        {activa === 'resumen' && <TabResumen remesa={remesa} filas={filas} ritmo={ritmo} serie={serie} onIrA={ir} esAgencia={esAgencia} />}
         {activa === 'ventas' && <TabVentas remesa={remesa} hoy={hoy} />}
         {activa === 'seguimiento' && (
           // Lo que dice Amazon (recorrido y lo que no ha llegado) y, debajo, quién hizo qué en el equipo: antes eran dos pestañas

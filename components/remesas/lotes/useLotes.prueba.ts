@@ -106,9 +106,9 @@ ok('Duró 30 días', textoDuracion(lote({ remesaId: 'a' }), HOY) === 'Duró 30 d
 ok('Durará ~20 días más', textoDuracion(lote({ remesaId: 'v', duracionDias: null, vivo: true, agotaraElEstimado: '2026-12-05' }), HOY) === 'Durará ~20 días más')
 ok('Vivo sin ritmo', textoDuracion(lote({ remesaId: 'v', duracionDias: null, vivo: true }), HOY) === 'Sin ritmo para estimar')
 ok('destacado: el vivo', loteDestacado([lote({ remesaId: 'a' }), lote({ remesaId: 'v', duracionDias: null, vivo: true })])?.remesaId === 'v')
-ok('velocidad', velocidadDe({ velocidadComparada: [{ remesaId: 'x', pct: 12 }] }, 'x') === '12 % más rápido que la mediana')
-ok('velocidad lenta', velocidadDe({ velocidadComparada: [{ remesaId: 'x', pct: -20 }] }, 'x') === '20 % más lento que la mediana')
-ok('sin velocidad', velocidadDe(null, 'x') === null)
+ok('velocidad en días', velocidadDe({ duracionMediana: 60 }, { duracionDias: 45, duracionEstimada: null }) === 'Se vendió en 45 días; lo normal son 60')
+ok('velocidad estimada', velocidadDe({ duracionMediana: 60 }, { duracionDias: null, duracionEstimada: 120 }) === 'Se venderá en ~120 días; lo normal son 60')
+ok('sin velocidad', velocidadDe(null, { duracionDias: 45, duracionEstimada: null }) === null && velocidadDe({ duracionMediana: 60 }, { duracionDias: null, duracionEstimada: null }) === null)
 
 console.log(fallos === 0 ? '\nTodo bien.\n' : `\n${fallos} fallo(s).\n`)
 if (fallos > 0) process.exit(1)

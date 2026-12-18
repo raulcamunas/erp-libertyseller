@@ -1,18 +1,18 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Archive, CircleHelp, Link2, Package, PackageX, Plus, Search, Sparkles } from 'lucide-react'
+import { AlertTriangle, Archive, CircleHelp, Hourglass, Link2, Package, PackageX, Plus, Search, Sparkles } from 'lucide-react'
 import { EstadoVacio, Insignia, Segmentado, TACTIL } from '@/components/ui-ls'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { serieDeRemesa } from '@/lib/fba/analisis'
 import type { RemesaDePanel } from '@/lib/fba/datos'
 import type { FinDeEnvio } from '@/lib/fba/fin-de-envio'
-import { estaEnlazada } from '@/lib/fba/vista'
+import { estaEnlazada, nombreDeEnvio } from '@/lib/fba/vista'
 import { cx, Medidor } from '../comun/ui'
 import { useTecladoDeLista } from '../comun/useTeclado'
 import { VIZ } from '../comun/graficos'
 import { fecha } from '../formato'
-import { InsigniaAmazon } from './estadoAmazon'
+import { InsigniaAmazon, etapaDeEnvio, visualConEtapa, type EtapaDeEnvio } from './estadoAmazon'
 import { cuentasDeEnvio, esDelPlan, esDudoso, faltantesAlCerrar } from './reglas'
 
 /**
@@ -50,6 +50,7 @@ export function ListaEnvios({
   onTraer,
   onBuscarEnAmazon,
   fines,
+  paradas,
   diasCobertura,
   hoy,
   transporteMediano = null,
@@ -63,6 +64,8 @@ export function ListaEnvios({
   onBuscarEnAmazon?: () => void
   /** Por remesa: terminado aunque le queden unas pocas (fin-de-envio.ts). Sin él, terminado = agotado */
   fines?: Map<string, FinDeEnvio | null>
+  /** Por remesa: unidades en tallas paradas (fin-de-envio.ts → tallasParadas). SOLO AGENCIA: quien no la pasa no la ve */
+  paradas?: Map<string, number>
   /** Días de cobertura por remesa, para señalar los que se agotan pronto */
   diasCobertura: Map<string, number | null>
   hoy: string
@@ -98,6 +101,7 @@ export function ListaEnvios({
         (r) =>
           !q ||
           (r.nombre ?? '').toLowerCase().includes(q) ||
+          nombreDeEnvio(r).toLowerCase().includes(q) ||
           (r.referenciaEnvio ?? '').toLowerCase().includes(q) ||
           r.lineas.some((l) => l.sku.toLowerCase().includes(q) || (l.nombre ?? '').toLowerCase().includes(q))
       )
@@ -202,6 +206,7 @@ export function ListaEnvios({
             chispa={chispas.get(r.id) ?? []}
             dudoso={esDudoso(r, hoy, transporteMediano)}
             fin={fines?.get(r.id) ?? null}
+            paradas={paradas?.get(r.id) ?? null}
             onClick={() => onElegir(r.id)}
           />
         ))}
@@ -227,6 +232,7 @@ function TarjetaEnvio({
   chispa,
   dudoso,
   fin,
+  paradas,
   indice,
   onClick,
 }: {
@@ -236,6 +242,7 @@ function TarjetaEnvio({
   chispa: number[]
   dudoso: boolean
   fin: FinDeEnvio | null
+  paradas: number | null
   indice: number
   onClick: () => void
 }) {
@@ -258,6 +265,8 @@ function TarjetaEnvio({
         dudoso,
         faltanAlCerrar: faltantesAlCerrar(remesa),
         fin: fin && fin.motivo !== 'agotado' ? fin.texto : null,
+        etapa: etapaDeEnvio(remesa.quedan, !!fin),
+        paradas,
       }}
       activa={activa}
       cobertura={cobertura}
@@ -291,6 +300,10 @@ export interface DatosDeTarjeta {
   faltanAlCerrar?: number | null
   /** Terminado aunque le queden unas pocas: por qué («Solo queda 1 inservible»). Se pinta como agotado (fin-de-envio.ts) */
   fin?: string | null
+  /** Ya recibido: Vendiéndose, Terminado o Agotado en vez de «Recibido» (estadoAmazon.tsx). Sin ella, el estado de Amazon */
+  etapa?: EtapaDeEnvio | null
+  /** Unidades en tallas paradas (60 días sin venderse). Solo agencia */
+  paradas?: number | null
 }
 
 export function TarjetaEnvioVista({
@@ -315,6 +328,10 @@ export function TarjetaEnvioVista({
   const faltan = datos.noLlegaron
   const seAgota = cobertura !== null && cobertura < 7 && !agotado
   const pctVendido = Math.round((datos.vendidas / base) * 100)
+  // Si arriba ya pone «Terminado», abajo solo el porqué
+  const arribaTerminado = visualConEtapa(datos, datos.etapa).texto === 'Terminado'
+  const paradas = !agotado && (datos.paradas ?? 0) > 0 ? (datos.paradas ?? 0) : 0
+  const nombre = nombreDeEnvio(datos)
 
   return (
     <button
@@ -333,7 +350,7 @@ export function TarjetaEnvioVista({
     >
       {activa && <span aria-hidden className="absolute inset-y-3 left-0 w-[3px] rounded-r-full" style={{ background: 'var(--ls-mod-remesas)' }} />}
       <div className="flex items-center justify-between gap-2">
-        <InsigniaAmazon remesa={datos} />
+        <InsigniaAmazon remesa={datos} etapa={datos.etapa} />
         <div className="flex items-baseline gap-[4px]">
           <span className={cx('text-[18px] font-semibold leading-none tracking-[-0.02em] tabular-nums', agotado ? 'text-[var(--ls-t4)]' : 'text-[var(--ls-t1)]')}>
             {datos.quedan.toLocaleString('es-ES')}
@@ -343,8 +360,11 @@ export function TarjetaEnvioVista({
       </div>
 
       <div className="mt-2 flex items-center justify-between gap-3">
-        <p className={cx('min-w-0 truncate text-[13.5px] font-semibold tracking-[-0.01em]', agotado ? 'text-[var(--ls-t3)]' : 'text-[var(--ls-t1)]')}>
-          {datos.nombre ?? `Envío del ${fecha(datos.fechaEnvio)}`}
+        <p
+          className={cx('min-w-0 truncate text-[13.5px] font-semibold tracking-[-0.01em]', agotado ? 'text-[var(--ls-t3)]' : 'text-[var(--ls-t1)]')}
+          title={datos.nombre && datos.nombre !== nombre ? `En Amazon: ${datos.nombre}` : undefined}
+        >
+          {nombre}
         </p>
         <Chispa valores={chispa} />
       </div>
@@ -358,20 +378,30 @@ export function TarjetaEnvioVista({
           total={base}
           partes={[
             { valor: datos.vendidas, color: VIZ.vendidas, titulo: 'Vendidas' },
-            { valor: retiradas, color: 'var(--ls-e-magenta)', titulo: 'Retiradas y mermas' },
+            { valor: retiradas, color: 'var(--ls-e-magenta)', titulo: 'Retiradas y perdidas por Amazon' },
           ]}
           className="flex-1"
         />
-        <span className="shrink-0 whitespace-nowrap text-right text-[11.5px] tabular-nums text-[var(--ls-t3)]" title="Solo ventas: las retiradas y las mermas no cuentan">
+        <span className="shrink-0 whitespace-nowrap text-right text-[11.5px] tabular-nums text-[var(--ls-t3)]" title="Solo ventas: las retiradas y las perdidas por Amazon no cuentan">
           {pctVendido} % vendido
         </span>
       </div>
 
-      {(datos.fin || datos.delPlan || datos.dudoso || (datos.faltanAlCerrar ?? 0) > 0 || (faltan > 0 && !datos.faltanAlCerrar) || seAgota) && (
+      {(datos.fin || paradas > 0 || datos.delPlan || datos.dudoso || (datos.faltanAlCerrar ?? 0) > 0 || (faltan > 0 && !datos.faltanAlCerrar) || seAgota) && (
         <div className="mt-[10px] flex flex-wrap items-center gap-[6px]">
           {datos.fin && (
             <Insignia tono="gris" icono={Archive} tamano="sm" title="Terminado: lo que queda ya no se va a vender desde este envío. Sigue contando en el stock y en Almacén">
-              Terminado · {datos.fin}
+              {arribaTerminado ? datos.fin : `Terminado · ${datos.fin}`}
+            </Insignia>
+          )}
+          {paradas > 0 && (
+            <Insignia
+              tono="ambar"
+              icono={Hourglass}
+              tamano="sm"
+              title="Unidades de tallas que llevan 60 días o más sin venderse en ningún envío, o que Amazon ya no tiene. Solo lo ve el equipo"
+            >
+              {paradas.toLocaleString('es-ES')} en tallas paradas
             </Insignia>
           )}
           {datos.delPlan && (

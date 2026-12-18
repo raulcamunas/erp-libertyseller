@@ -85,7 +85,7 @@ console.log('\n=== un pedido cerrado: llegó casi todo, se vende y queda stock =
   const r = remesa([A, B, C], { agotadaEl: null })
   const i = informeDePedido({ cliente: 'ShoesF', remesa: r, skus: [], hoy: HOY })
   const c = i.cifras
-  ok('Amazon ha contado: recepción «contada»', i.recepcion === 'contada' && i.estadoTexto === 'Cerrado')
+  ok('Amazon ha contado: recepción «contada»', i.recepcion === 'contada' && i.estadoTexto === 'Recibido')
   ok('enviadas 120, recibidas 118, faltan 2', c.enviadas === 120 && c.recibidas === 118 && c.faltan === 2, `${c.enviadas}/${c.recibidas}/${c.faltan}`)
   ok('vendidas 70 como en la pantalla (incluye 2 retiradas y 1 merma)', c.vendidas === 70 && c.retiradas === 2 && c.mermas === 1 && c.ventasReales === 67, `${c.vendidas}/${c.ventasReales}`)
   ok('quedan 48 y una referencia agotada', c.quedan === 48 && c.agotadas === 1, `${c.quedan}/${c.agotadas}`)
@@ -99,7 +99,7 @@ console.log('\n=== un pedido cerrado: llegó casi todo, se vende y queda stock =
   ok('la serie va de la llegada a hoy sin huecos: 11 días', i.serie.length === 11 && i.serie[0].fecha === '2026-10-10' && i.serie[10].fecha === HOY, `${i.serie.length}`)
   ok('lleva 11 días de vida desde que llegó', i.diasDeVida === 10, String(i.diasDeVida))
   ok('el título es el nombre del pedido y el destino sale', i.titulo === 'Reposición de octubre' && i.destinos.join() === 'BCN1')
-  ok('el recorrido en Amazon: todos los pasos hasta «Cerrado» hechos', i.pasos.length === 6 && i.pasos.every((p) => p.hecho), i.pasos.map((p) => p.hecho).join())
+  ok('el recorrido en Amazon: todos los pasos hasta «Recibido» hechos', i.pasos.length === 6 && i.pasos.every((p) => p.hecho), i.pasos.map((p) => p.hecho).join())
 
   console.log('\n  --- lo que se dice en palabras ---')
   i.resumen.forEach((f) => console.log(`    · ${f}`))
@@ -208,7 +208,7 @@ console.log('\n=== casos de borde ===')
   ok('sin líneas no revienta y no da NaN', i5.cifras.enviadas === 0 && i5.cifras.pctVendido === 0 && i5.embudo.every((p) => Number.isFinite(p.pct)) && i5.productos.length === 0)
 
   // Estados
-  const estados: Array<[string | null, string]> = [['CLOSED', 'Cerrado'], ['RECEIVING', 'Recibiendo'], ['CHECKED_IN', 'Registrado'], ['DELIVERED', 'Entregado'], ['SHIPPED', 'En tránsito'], ['WORKING', 'Preparándose'], ['CANCELLED', 'Cancelado'], [null, 'Sin consultar']]
+  const estados: Array<[string | null, string]> = [['CLOSED', 'Recibido'], ['RECEIVING', 'Recibiendo'], ['CHECKED_IN', 'Registrado'], ['DELIVERED', 'Entregado'], ['SHIPPED', 'En tránsito'], ['WORKING', 'Preparándose'], ['CANCELLED', 'Cancelado'], [null, 'Sin consultar']]
   ok('los estados con las mismas palabras que la pantalla', estados.every(([e, t]) => textoDeEstado({ referenciaEnvio: 'FBA1', estadoAmazon: e, seguimientoError: null }) === t), estados.map(([e]) => textoDeEstado({ referenciaEnvio: 'FBA1', estadoAmazon: e, seguimientoError: null })).join(','))
   ok('si Amazon no reconoce el envío, lo dice y no se cuenta como en camino', textoDeEstado({ referenciaEnvio: 'FBA1', estadoAmazon: 'WORKING', seguimientoError: 'No existe' }) === 'Amazon no lo reconoce' && recepcionDe({ referenciaEnvio: 'FBA1', estadoAmazon: 'WORKING', seguimientoError: 'No existe' }) === 'sin_confirmar')
   ok('un envío cancelado no es «en camino»', recepcionDe({ referenciaEnvio: 'FBA1', estadoAmazon: 'CANCELLED', seguimientoError: null }) === 'sin_confirmar')

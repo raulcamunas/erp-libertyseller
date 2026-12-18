@@ -8,7 +8,7 @@ import type { RemesaDePanel } from '@/lib/fba/datos'
 import type { ResumenRitmo } from '@/lib/fba/analisis'
 import { VIZ } from '../comun/graficos'
 import { cx } from '../comun/ui'
-import { entero, fecha, ritmo as textoRitmo } from '../formato'
+import { diasEntre, entero, fecha, ritmo as textoRitmo } from '../formato'
 import { cuentasDeEnvio } from './reglas'
 
 /**
@@ -27,6 +27,8 @@ import { cuentasDeEnvio } from './reglas'
  *     variante 'clave'    solo cuatro (recibidas, vendidas, quedan y para cuántos días): el móvil
  *     variante 'rejilla'  las ocho de dos en dos (una columna estrecha)
  *   `rejilla` (booleano) se acepta por compatibilidad = variante 'rejilla'.
+ *   `terminado` + `hoy` (18 dic 2026): un envío terminado o agotado no tiene ritmo ni «stock para»: en su sitio, cuándo fue su última venta y
+ *   cuánto tiempo estuvo vendiéndose («Ritmo 0 ud/día · Stock para —» no le decía nada al cliente).
  */
 
 export interface RitmoDeReferencia {
@@ -42,15 +44,25 @@ export function CifrasEnvio({
   ritmoReferencia = null,
   variante,
   rejilla = false,
+  terminado = false,
+  hoy,
 }: {
   remesa: RemesaDePanel
   ritmo: ResumenRitmo
   ritmoReferencia?: RitmoDeReferencia | null
   variante?: Variante
   rejilla?: boolean
+  terminado?: boolean
+  hoy?: string
 }) {
   const v: Variante = variante ?? (rejilla ? 'rejilla' : 'fila')
   const c = cuentasDeEnvio(remesa)
+  // Terminado: la última venta de este envío y desde cuándo cuenta (la llegada o, sin ella, el envío)
+  let ultimaVenta: string | null = null
+  if (terminado) {
+    for (const l of remesa.lineas) for (const [dia, n] of Object.entries(l.porDia ?? {})) if (n > 0 && (!ultimaVenta || dia > ultimaVenta)) ultimaVenta = dia
+  }
+  const desde = (remesa.llegadaAt ?? remesa.fechaEnvio).slice(0, 10)
   const faltan = remesa.unidadesQueNoLlegaron
   const urgente = ritmo.cobertura !== null && ritmo.cobertura < 7
   const pronto = ritmo.cobertura !== null && ritmo.cobertura < 14
@@ -91,19 +103,19 @@ export function CifrasEnvio({
         valor={c.vendidas}
         color={VIZ.vendidas}
         sub={c.recibidas === 0 && !c.sinPreguntar ? 'nada recibido aún' : `${Math.round((c.vendidas / c.base) * 100)} % de lo ${c.sinPreguntar ? 'enviado' : 'recibido'}`}
-        pista="Solo ventas, en neto de devoluciones. Las retiradas y las mermas van aparte"
+        pista="Solo ventas, en neto de devoluciones. Las retiradas y las perdidas por Amazon van aparte"
       />
     ),
     retiradas: (
       <Celda
         key="retiradas"
-        rotulo="Retiradas y mermas"
+        rotulo="Retiradas y perdidas"
         valor={c.retiradasYMermas}
         color="var(--ls-e-magenta)"
         aviso={c.retiradasYMermas > 0 ? 'ambar' : undefined}
         sub={
           c.retiradasYMermas > 0
-            ? [c.retiradas > 0 ? `${entero(c.retiradas)} retirada${c.retiradas === 1 ? '' : 's'}` : '', c.mermas > 0 ? `${entero(c.mermas)} merma${c.mermas === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')
+            ? [c.retiradas > 0 ? `${entero(c.retiradas)} retirada${c.retiradas === 1 ? '' : 's'}` : '', c.mermas > 0 ? `${entero(c.mermas)} perdida${c.mermas === 1 ? '' : 's'} por Amazon` : ''].filter(Boolean).join(' · ')
             : 'ninguna'
         }
         pista="Salen del stock de este envío pero no son ventas: retiradas del almacén y lo que Amazon da por perdido o dañado"
@@ -148,12 +160,33 @@ export function CifrasEnvio({
         pista="Lo que queda de este envío entre el ritmo de este envío"
       />
     ),
+    ultima: (
+      <Celda
+        key="ultima"
+        rotulo="Última venta hace"
+        valor={ultimaVenta && hoy ? Math.max(0, diasEntre(ultimaVenta, hoy)) : null}
+        unidad={ultimaVenta && hoy ? 'días' : undefined}
+        sub={ultimaVenta ? `el ${fecha(ultimaVenta)}` : 'no se ha vendido ninguna'}
+      />
+    ),
+    duracion: (
+      <Celda
+        key="duracion"
+        rotulo={remesa.quedan === 0 ? 'Se vendió en' : 'Estuvo vendiéndose'}
+        valor={ultimaVenta ? Math.max(0, diasEntre(desde, ultimaVenta)) : null}
+        unidad={ultimaVenta ? 'días' : undefined}
+        sub={ultimaVenta ? `del ${fecha(desde)} al ${fecha(ultimaVenta)}` : '—'}
+        pista="Desde que llegó al almacén de Amazon hasta su última venta"
+      />
+    ),
     devueltas: (
       <Celda key="devueltas" rotulo="Devueltas" valor={c.devueltas} sub={c.devueltas > 0 ? 'ya descontadas' : 'ninguna'} aviso={c.devueltas > 0 ? 'ambar' : undefined} />
     ),
   }
 
-  const orden = v === 'clave' ? ['recibidas', 'vendidas', 'quedan', 'cobertura'] : ['enviadas', 'recibidas', 'vendidas', 'retiradas', 'quedan', 'ritmo', 'cobertura', 'devueltas']
+  const orden = (v === 'clave' ? ['recibidas', 'vendidas', 'quedan', 'cobertura'] : ['enviadas', 'recibidas', 'vendidas', 'retiradas', 'quedan', 'ritmo', 'cobertura', 'devueltas']).map((k) =>
+    terminado ? (k === 'ritmo' ? 'ultima' : k === 'cobertura' ? (v === 'clave' ? 'ultima' : 'duracion') : k) : k
+  )
 
   return (
     <div

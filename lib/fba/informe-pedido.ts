@@ -119,7 +119,7 @@ export interface InformeDePedido {
   cliente: string
   titulo: string
   referenciaEnvio: string | null
-  /** «Cerrado», «En tránsito»… como lo llama la pantalla */
+  /** «Recibido», «En tránsito»… como lo llama la pantalla */
   estadoTexto: string
   hoy: string
   /** Hasta qué día están leídas las ventas ('YYYY-MM-DD'). Amazon las entrega con retraso: lo posterior todavía no cuenta. null = no se sabe */
@@ -175,7 +175,7 @@ export function textoDeEstado(r: Pick<RemesaDePanel, 'referenciaEnvio' | 'estado
   if (ESTADOS_AMAZON_MALOS.includes(e)) return ESTADO_INBOUND_TEXTO[e]?.texto ?? e
   switch (e) {
     case 'CLOSED':
-      return 'Cerrado'
+      return 'Recibido'
     case 'RECEIVING':
       return 'Recibiendo'
     case 'CHECKED_IN':
@@ -257,7 +257,7 @@ export function informeDePedido(entrada: { cliente: string; remesa: RemesaDePane
   /* ---------- del envío al almacén: en qué ha quedado cada unidad ---------- */
   const partes: Array<Omit<ParteEmbudo, 'pct'>> = [
     { id: 'vendidas', texto: 'Vendidas', unidades: ventasReales },
-    { id: 'retiradas', texto: 'Retiradas y mermas', unidades: Math.max(0, vendidas - ventasReales) },
+    { id: 'retiradas', texto: 'Retiradas y perdidas por Amazon', unidades: Math.max(0, vendidas - ventasReales) },
     { id: 'quedan', texto: 'En el almacén', unidades: quedan },
     { id: 'faltan', texto: 'No han llegado', unidades: faltan },
   ]

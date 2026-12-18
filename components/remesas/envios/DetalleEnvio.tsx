@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import * as Menu from '@radix-ui/react-dropdown-menu'
-import { ArrowLeft, Calendar, Check, CheckCircle2, ChevronDown, CircleHelp, CloudDownload, Copy, Loader2, MoreHorizontal, PackageX, Pencil, RefreshCw, Sparkles, StickyNote, Trash2, X } from 'lucide-react'
+import { Archive, ArrowLeft, Calendar, Check, CheckCircle2, ChevronDown, CircleHelp, CloudDownload, Copy, Loader2, MoreHorizontal, PackageX, Pencil, RefreshCw, Sparkles, StickyNote, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Boton, Confirmacion, Insignia, TACTIL } from '@/components/ui-ls'
 import { analizarProductos, resumenDeRitmo } from '@/lib/fba/analisis'
 import type { RemesaDePanel, SkuDePanel } from '@/lib/fba/datos'
+import type { FinDeEnvio, TallaParada } from '@/lib/fba/fin-de-envio'
 import type { Actor } from '@/lib/fba/flujo'
-import { estaEnlazada, haceCuanto } from '@/lib/fba/vista'
+import { estaEnlazada, haceCuanto, nombreDeEnvio } from '@/lib/fba/vista'
 import { BarraAcciones } from '../propuestas/BarraAcciones'
 import { cx } from '../comun/ui'
 import { invalidarRemesas } from '../comun/useAgencia'
@@ -17,7 +18,9 @@ import { entero, fecha } from '../formato'
 import { BotonInformePdf } from './BotonInformePdf'
 import { BotonLeerVentas, useLeerVentas } from './BotonLeerVentas'
 import { CifrasEnvio } from './CifrasEnvio'
-import { InsigniaAmazon } from './estadoAmazon'
+import { InsigniaAmazon, etapaDeEnvio, visualConEtapa } from './estadoAmazon'
+import { PanelInternoEnvio } from './PanelInternoEnvio'
+import type { DineroDeEnvios } from './useDineroDeEnvios'
 import { PestanasEnvio } from './PestanasEnvio'
 import { esDelPlan, esDudoso, faltantesAlCerrar, nacioDePropuesta, nacioDePropuestaPorHistorial, ritmoDeReferencia } from './reglas'
 import { SeguidorAmazon } from './SeguidorAmazon'
@@ -52,6 +55,9 @@ export function DetalleEnvio({
   conectado,
   clienteId,
   actor,
+  fin = null,
+  paradas = null,
+  dinero = null,
   ritmoPlan = null,
   transporteMediano = null,
   onVolver,
@@ -69,6 +75,12 @@ export function DetalleEnvio({
   clienteId?: string
   /** Quién mira. Solo la agencia ve la barra «¿y ahora qué?» del envío */
   actor?: Actor
+  /** Terminado (agotado o solo con sueltas: fin-de-envio.ts). Cambia la etiqueta y las cifras de ritmo por las de su última venta */
+  fin?: FinDeEnvio | null
+  /** SOLO AGENCIA: las tallas paradas de este envío (null = no se enseñan) */
+  paradas?: TallaParada[] | null
+  /** SOLO AGENCIA: el dinero de cada referencia (null = no se enseña) */
+  dinero?: DineroDeEnvios | null
   /** Ritmo de cada referencia según el planificador (ud/día). null = sin plan: se usa el del panel */
   ritmoPlan?: Map<string, number> | null
   transporteMediano?: number | null
@@ -104,6 +116,9 @@ export function DetalleEnvio({
   const dudoso = esDudoso(remesa, hoy, transporteMediano)
   const faltanAlCerrar = faltantesAlCerrar(remesa)
   const esAgencia = actor === 'agencia'
+  const etapa = etapaDeEnvio(remesa.quedan, !!fin)
+  const nombre = nombreDeEnvio(remesa)
+  const arribaTerminado = visualConEtapa(remesa, etapa).texto === 'Terminado'
   const conBarra = esAgencia && puedeEditar && remesa.estado === 'enviada'
   const deVuelta = useNacioDePropuesta(remesa, conBarra)
 
@@ -230,7 +245,12 @@ export function DetalleEnvio({
         <span aria-hidden className="absolute left-4 top-0 h-[2px] w-10 rounded-b-full" style={{ background: 'var(--ls-mod-remesas)' }} />
         <div className="relative flex flex-col gap-3 px-4 pb-4 pt-4 sm:px-5">
           <div className="flex min-w-0 flex-wrap items-center gap-[6px]">
-            <InsigniaAmazon remesa={remesa} tamano="md" />
+            <InsigniaAmazon remesa={remesa} etapa={etapa} tamano="md" />
+            {fin && fin.motivo !== 'agotado' && (
+              <Insignia tono="gris" icono={Archive} title="Lo que queda ya no se va a vender desde este envío. Sigue contando en el stock">
+                {arribaTerminado ? fin.texto : `Terminado · ${fin.texto}`}
+              </Insignia>
+            )}
             {delPlan && (
               <Insignia tono="azul" icono={Sparkles} title="Nació de un envío propuesto por el planificador">
                 Del plan
@@ -263,8 +283,11 @@ export function DetalleEnvio({
                 </div>
               ) : (
                 <>
-                  <h2 className="min-w-0 break-words text-[19px] font-semibold leading-[1.25] tracking-[-0.02em] text-[var(--ls-t1)] sm:text-[21px]">
-                    {remesa.nombre ?? `Envío del ${fecha(remesa.fechaEnvio)}`}
+                  <h2
+                    className="min-w-0 break-words text-[19px] font-semibold leading-[1.25] tracking-[-0.02em] text-[var(--ls-t1)] sm:text-[21px]"
+                    title={remesa.nombre && remesa.nombre !== nombre ? `En Amazon: ${remesa.nombre}` : undefined}
+                  >
+                    {nombre}
                   </h2>
                   <div className="mt-[6px] flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-[var(--ls-t3)]">
                     {enlazada && (
@@ -400,12 +423,12 @@ export function DetalleEnvio({
           <SeguidorAmazon remesa={remesa} puedeEditar={puedeEditar} onEnlazar={enlazar} />
         </div>
         <div className="relative hidden border-t border-[var(--ls-linea)] lg:block">
-          <CifrasEnvio remesa={remesa} ritmo={ritmo} ritmoReferencia={referencia} variante="fila" />
+          <CifrasEnvio remesa={remesa} ritmo={ritmo} ritmoReferencia={referencia} terminado={!!fin} hoy={hoy} variante="fila" />
         </div>
 
         {/* ---------- en el móvil, lo esencial y el resto plegado ---------- */}
         <div className="relative border-t border-[var(--ls-linea)] lg:hidden">
-          <CifrasEnvio remesa={remesa} ritmo={ritmo} ritmoReferencia={referencia} variante="clave" />
+          <CifrasEnvio remesa={remesa} ritmo={ritmo} ritmoReferencia={referencia} terminado={!!fin} hoy={hoy} variante="clave" />
           {!enlazada && (
             <div className="border-t border-[var(--ls-linea)] px-4 py-3">
               <SeguidorAmazon remesa={remesa} puedeEditar={puedeEditar} onEnlazar={enlazar} />
@@ -422,7 +445,7 @@ export function DetalleEnvio({
               </div>
             )}
             <div className="border-t border-[var(--ls-linea)]">
-              <CifrasEnvio remesa={remesa} ritmo={ritmo} ritmoReferencia={referencia} variante="rejilla" />
+              <CifrasEnvio remesa={remesa} ritmo={ritmo} ritmoReferencia={referencia} terminado={!!fin} hoy={hoy} variante="rejilla" />
             </div>
           </details>
         </div>
@@ -436,6 +459,9 @@ export function DetalleEnvio({
           <CerrarEnvio remesa={remesa} clienteId={clienteId} faltanAlCerrar={faltanAlCerrar} />
         ))}
 
+      {/* ======= LO DEL EQUIPO: tallas paradas y dinero (al cliente no le llega) ======= */}
+      {esAgencia && (paradas || dinero) && <PanelInternoEnvio remesa={remesa} paradas={paradas ?? []} dinero={dinero} terminado={!!fin} />}
+
       {/* ======= EL DESGLOSE ======= */}
       <PestanasEnvio
         remesa={remesa}
@@ -447,6 +473,7 @@ export function DetalleEnvio({
         ritmoReferencia={referencia.porSku}
         filas={filas}
         ritmo={ritmo}
+        esAgencia={esAgencia}
       />
 
       {puedeBorrar && (
@@ -454,7 +481,7 @@ export function DetalleEnvio({
           abierto={confirmarBorrado}
           onCambio={setConfirmarBorrado}
           titulo="¿Borrar este envío?"
-          descripcion={`Se borra «${remesa.nombre ?? `Envío del ${fecha(remesa.fechaEnvio)}`}» del ERP con sus ${remesa.lineas.length} referencias. En Amazon no se toca nada. Sus ventas dejan de repartirse en él.`}
+          descripcion={`Se borra «${nombre}» del ERP con sus ${remesa.lineas.length} referencias. En Amazon no se toca nada. Sus ventas dejan de repartirse en él.`}
           palabra={null}
           textoConfirmar="Borrar el envío"
           onConfirmar={borrar}
