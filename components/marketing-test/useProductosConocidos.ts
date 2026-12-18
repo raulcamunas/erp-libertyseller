@@ -2,10 +2,14 @@
 
 import { useEffect, useState } from 'react'
 import type { ProductoDeAds } from '@/lib/ads/cuenta'
-import { margenDeProducto } from '@/lib/ads/margen'
+import { margenDeProducto, pujaBaseSugerida } from '@/lib/ads/margen'
 import { llamar } from './llamar'
 
 export interface ProductoConocido {
+  /** El id del producto en Marketing Test (para cargarle el Helium 10) */
+  id: string
+  /** La puja base que sale de su precio y su ACoS objetivo, o null si falta alguno */
+  pujaBase: number | null
   resumen: string
   /** ACoS de equilibrio como fracción (0,243 = 24,3 %), o null si al producto le falta el precio o el coste */
   equilibrio: number | null
@@ -25,7 +29,7 @@ export function useProductosConocidos(perfilId: string): ReadonlyMap<string, Pro
           new Map(
             r.productos.map((p) => {
               const m = margenDeProducto(p)
-              return [p.asin.toUpperCase(), { resumen: p.resumen, equilibrio: m && m.acosEquilibrioPct > 0 ? m.acosEquilibrioPct / 100 : null, objetivo: p.acosObjetivoPct == null ? null : p.acosObjetivoPct / 100 }]
+              return [p.asin.toUpperCase(), { id: p.id, pujaBase: pujaBaseSugerida(p.precio, p.acosObjetivoPct), resumen: p.resumen, equilibrio: m && m.acosEquilibrioPct > 0 ? m.acosEquilibrioPct / 100 : null, objetivo: p.acosObjetivoPct == null ? null : p.acosObjetivoPct / 100 }]
             })
           )
         )

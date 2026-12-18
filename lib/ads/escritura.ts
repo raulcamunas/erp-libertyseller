@@ -404,6 +404,50 @@ export async function buscarSegmentacionDeProducto(conexionId: string, profileId
   return f ? idTexto(f.targetId) : null
 }
 
+const T_NEGATIVA_DE_GRUPO = 'application/vnd.spNegativeKeyword.v3+json'
+
+/**
+ * LO QUE YA TIENEN UNAS CAMPAÑAS (solo LEE): keywords activas o en pausa, ASIN segmentados, negativas de campaña y de grupo, y ASIN excluidos. Para no
+ * volver a crear lo que ya está al cargar el Helium 10 en campañas que llevan tiempo funcionando (lib/ads/semillas-servidor.ts). Cinco listados, sea cual
+ * sea el número de campañas. Si una lista viene cortada, LANZA (ver listarEntera): mejor no aplicar que duplicar.
+ */
+export async function contenidoDeCampanas(
+  conexionId: string,
+  profileId: number,
+  campaignIds: readonly string[]
+): Promise<{
+  keywords: Array<{ campaignId: string; texto: string; coincidencia: string }>
+  asins: Array<{ campaignId: string; asin: string }>
+  negativas: Array<{ campaignId: string; texto: string }>
+  asinExcluidos: Array<{ campaignId: string; asin: string }>
+}> {
+  if (campaignIds.length === 0) return { keywords: [], asins: [], negativas: [], asinExcluidos: [] }
+  const campanas = { campaignIdFilter: { include: [...campaignIds] } }
+  const vivas = { ...campanas, stateFilter: { include: ['ENABLED', 'PAUSED'] } }
+  const activas = { ...campanas, stateFilter: { include: ['ENABLED'] } }
+  type Expr = Array<{ type?: string; value?: string }>
+  const [kw, tg, negCampana, negGrupo, negAsin] = await Promise.all([
+    listarEntera<{ campaignId?: unknown; keywordText?: string; matchType?: string }>(conexionId, profileId, '/sp/keywords/list', T_KEYWORD, 'keywords', vivas),
+    listarEntera<{ campaignId?: unknown; expression?: Expr }>(conexionId, profileId, '/sp/targets/list', T_TARGET, 'targetingClauses', vivas),
+    listarEntera<{ campaignId?: unknown; keywordText?: string }>(conexionId, profileId, '/sp/campaignNegativeKeywords/list', T_NEGATIVA_DE_CAMPANA, 'campaignNegativeKeywords', activas),
+    listarEntera<{ campaignId?: unknown; keywordText?: string }>(conexionId, profileId, '/sp/negativeKeywords/list', T_NEGATIVA_DE_GRUPO, 'negativeKeywords', activas),
+    listarEntera<{ campaignId?: unknown; expression?: Expr }>(conexionId, profileId, '/sp/negativeTargets/list', T_NEGATIVA_DE_PRODUCTO, 'negativeTargetingClauses', activas),
+  ])
+  const asinDe = (e: Expr | undefined) => (e ?? []).find((x) => x.type === 'ASIN_SAME_AS')?.value?.trim().toUpperCase() ?? null
+  return {
+    keywords: kw.map((k) => ({ campaignId: String(k.campaignId ?? ''), texto: textoComparable(k.keywordText ?? ''), coincidencia: k.matchType ?? '' })),
+    asins: tg.flatMap((t) => {
+      const a = asinDe(t.expression)
+      return a ? [{ campaignId: String(t.campaignId ?? ''), asin: a }] : []
+    }),
+    negativas: [...negCampana, ...negGrupo].map((n) => ({ campaignId: String(n.campaignId ?? ''), texto: textoComparable(n.keywordText ?? '') })),
+    asinExcluidos: negAsin.flatMap((t) => {
+      const a = asinDe(t.expression)
+      return a ? [{ campaignId: String(t.campaignId ?? ''), asin: a }] : []
+    }),
+  }
+}
+
 /** Los grupos de anuncios activos de una campaña, para saber dónde poner una keyword */
 export async function gruposActivosDe(conexionId: string, profileId: number, campaignId: string): Promise<Array<{ adGroupId: string; nombre: string; pujaPorDefecto: number | null }>> {
   const res = await llamarAds<{ adGroups?: Array<{ adGroupId?: string | number; name?: string; defaultBid?: number }> }>(conexionId, '/sp/adGroups/list', {

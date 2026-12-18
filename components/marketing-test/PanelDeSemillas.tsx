@@ -18,7 +18,22 @@ const FUENTE: Record<Semilla['fuente'], string> = { terminos: 'Tus términos', b
  * datos de la cuenta y, si se suben, con los CSV de Helium 10 (Cerebro lo clasifica la IA leyendo la ficha). Se revisa, se desmarca lo que no convenza y se aplica
  * en las campañas de la estructura del producto. Va antes de activar las campañas: las negativas, sobre todo.
  */
-export function PanelDeSemillas({ perfilId, productoId, pujaBase, moneda }: { perfilId: string; productoId: string; pujaBase: number; moneda: string | null }) {
+export function PanelDeSemillas({
+  perfilId,
+  productoId,
+  pujaBase,
+  moneda,
+  titulo = '3 · Palabras, productos a atacar y negativas',
+  sinMarco = false,
+}: {
+  perfilId: string
+  productoId: string
+  pujaBase: number
+  moneda: string | null
+  titulo?: string
+  /** Dentro de un panel lateral: sin la caja alrededor */
+  sinMarco?: boolean
+}) {
   const [cerebro, setCerebro] = useState<{ nombre: string; filas: FilaCerebro[] } | null>(null)
   const [grabber, setGrabber] = useState<{ nombre: string; filas: FilaGrabber[] } | null>(null)
   const [propuesta, setPropuesta] = useState<{ semillas: Semilla[]; fuentes: Array<{ fuente: string; estado: string; detalle: string }> } | null>(null)
@@ -67,7 +82,7 @@ export function PanelDeSemillas({ perfilId, productoId, pujaBase, moneda }: { pe
     try {
       const r = await llamar<ResultadoDeAplicar>('/api/ads/cuenta/semillas', { metodo: 'POST', cuerpo: { perfilId, productoId, accion: 'aplicar', semillas: elegidas } })
       setResultado(r)
-      if (r.fallos.length === 0) toast.success(`${r.hechas} cambios hechos en Amazon.`)
+      if (r.fallos.length === 0) toast.success(`${r.hechas} cambios hechos en Amazon${r.pendientes ? `; faltan ${r.pendientes}: vuelve a aplicar` : ''}.`)
       else toast.error(`${r.hechas} hechos y ${r.fallos.length} con error: mira el detalle.`)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se ha podido aplicar.')
@@ -89,13 +104,15 @@ export function PanelDeSemillas({ perfilId, productoId, pujaBase, moneda }: { pe
   })
 
   return (
-    <section className={TARJETA.base}>
-      <header className={TARJETA.cabecera}>
-        <h2 className={TITULO.seccion}>3 · Palabras, productos a atacar y negativas</h2>
-      </header>
-      <div className={`${TARJETA.cuerpo} flex flex-col gap-3`}>
+    <section className={sinMarco ? '' : TARJETA.base}>
+      {!sinMarco && (
+        <header className={TARJETA.cabecera}>
+          <h2 className={TITULO.seccion}>{titulo}</h2>
+        </header>
+      )}
+      <div className={`${sinMarco ? '' : TARJETA.cuerpo} flex flex-col gap-3`}>
         <p className={`${TIPO.s} ${TEXTO.t2}`}>
-          Con qué arrancan las campañas del producto. El ERP lo propone con tus términos de búsqueda y con Brand Analytics; el Cerebro de Helium 10 guardado del producto (el mismo que usa SEO) lo clasifica la IA leyendo la ficha, y el ASIN Grabber dice a qué competencia atacar. Si subes un Cerebro nuevo aquí, se guarda también para SEO. Revisa la lista, desmarca lo que no sea del producto y aplícalo <strong>antes de activar</strong> las campañas.
+          El ERP propone con tus términos de búsqueda y con Brand Analytics; el Cerebro de Helium 10 guardado del producto (el mismo que usa SEO) lo clasifica la IA leyendo la ficha, y el ASIN Grabber dice a qué competencia atacar. Si subes un Cerebro nuevo aquí, se guarda también para SEO. Si las campañas ya existen, lo que ya tienen no se vuelve a proponer. Revisa la lista, desmarca lo que no sea del producto y aplícalo.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <label className={`${BOTON.base} ${BOTON.secundario} cursor-pointer`}>
@@ -158,7 +175,7 @@ export function PanelDeSemillas({ perfilId, productoId, pujaBase, moneda }: { pe
                 <button type="button" disabled={ocupado !== null || elegidas.length === 0} onClick={aplicar} className={`${BOTON.base} ${BOTON.alto} ${BOTON.primario}`}>
                   {ocupado === 'aplicar' ? 'Aplicando en Amazon…' : `Aplicar ${elegidas.length} en las campañas del producto`}
                 </button>
-                <span className={`${TIPO.xs} ${TEXTO.t4}`}>Cada exacta se excluye también en AUTO y AMPLIA para que no compitan. Todo queda en el log.</span>
+                <span className={`${TIPO.xs} ${TEXTO.t4}`}>Cada frase se excluye en la automática, y cada exacta en la automática y la amplia, para que no compitan. Todo queda en el log.</span>
               </div>
             )}
           </>
@@ -170,7 +187,9 @@ export function PanelDeSemillas({ perfilId, productoId, pujaBase, moneda }: { pe
             <div>
               <div>
                 <span className={AVISO.fuerte}>{resultado.hechas} cambios hechos.</span>
-                {resultado.faltan.length > 0 && ` Faltan campañas de la estructura (${resultado.faltan.join(', ')}): lo que iba ahí no se ha aplicado. Créalas arriba y vuelve a aplicar.`}
+                {resultado.yaEstaban > 0 && ` ${resultado.yaEstaban} ya estaban en las campañas y no se han repetido.`}
+                {resultado.pendientes > 0 && ` Faltan ${resultado.pendientes} por el tope de cada pasada: vuelve a pulsar «Aplicar» (no repite lo hecho).`}
+                {resultado.faltan.length > 0 && ` Faltan campañas de la estructura (${resultado.faltan.join(', ')}): lo que iba ahí no se ha aplicado. Créalas en «Crear campañas» y vuelve a aplicar.`}
               </div>
               {resultado.fallos.slice(0, 8).map((f, i) => (
                 <div key={i} className={TIPO.xs}>

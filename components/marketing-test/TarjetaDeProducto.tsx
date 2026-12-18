@@ -1,9 +1,12 @@
 'use client'
 
 import { Fragment, useState } from 'react'
-import { ChevronRight, Target } from 'lucide-react'
+import { ChevronRight, FileUp, Target } from 'lucide-react'
 import { DetalleDeCampana } from './DetalleDeCampana'
 import { DetalleSbSd } from './DetalleSbSd'
+import { PanelDeSemillas } from './PanelDeSemillas'
+import type { ProductoConocido } from './useProductosConocidos'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { ImagenDeProducto } from '@/components/productos/ImagenDeProducto'
 import { COLOR_ESTADO, TEXTO, TIPO } from '@/lib/estilo/denso'
 import type { GrupoDeProducto } from '@/lib/ads/productos-agrupar'
@@ -89,7 +92,10 @@ export function TarjetaDeProducto({
   sinTacos = null,
   alCambiarEstado,
   mkt = null,
+  producto = null,
 }: {
+  /** El producto dado de alta en Marketing Test (su id y su puja base), para cargarle el Helium 10 desde aquí. null = no está dado de alta */
+  producto?: ProductoConocido | null
   /** El marketplace de la cuenta, para la imagen del producto */
   mkt?: string | null
   /** Una campaña pausada o activada desde su fila */
@@ -114,7 +120,12 @@ export function TarjetaDeProducto({
   irAProductos: () => void
 }) {
   const [campanaAbierta, setCampanaAbierta] = useState<string | null>(null)
+  const [helium, setHelium] = useState(false)
   const t = grupo.totales
+  // Las manuales sin una sola impresión mientras la automática gasta: casi siempre son campañas que nacieron vacías (sin palabras ni ASIN)
+  const manuales = grupo.campanas.filter((c) => c.producto === 'sp' && (c.tipo.startsWith('MANUAL') || c.tipo === 'ATAQUE ASIN'))
+  const soloAuto = conCifras && manuales.length > 0 && manuales.every((c) => c.impresiones === 0) && grupo.campanas.some((c) => c.tipo === 'AUTO RADAR' && c.gasto > 0)
+  const pujaBase = producto?.pujaBase ?? (t.cpc != null && t.cpc > 0 ? Math.max(0.1, Math.round(t.cpc * 100) / 100) : 0.4)
   const activas = grupo.campanas.filter((c) => c.estado === 'ENABLED').length
   const serie = serieDiaria(filasDiarias, dias)
 
@@ -207,6 +218,15 @@ export function TarjetaDeProducto({
               <h3 className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.012em] text-[var(--ls-t1)]" title={grupo.titulo}>
                 {grupo.titulo}
               </h3>
+              {soloAuto && (
+                <span
+                  className="inline-flex h-[20px] items-center gap-[5px] rounded-full px-[8px] text-[11px] font-semibold"
+                  style={{ color: COLOR_ESTADO.ambar, background: `color-mix(in srgb, ${COLOR_ESTADO.ambar} 14%, transparent)` }}
+                  title="La amplia, las exactas y el ataque a ASIN no han tenido ni una impresión en el periodo: seguramente están vacías. Carga el Helium 10 para llenarlas."
+                >
+                  Solo gasta la automática
+                </span>
+              )}
               {veredicto && (
                 <span className="inline-flex h-[20px] items-center gap-[5px] rounded-full px-[8px] text-[11px] font-semibold" style={{ color: veredicto.color, background: `color-mix(in srgb, ${veredicto.color} 14%, transparent)` }}>
                   <span className="h-[6px] w-[6px] rounded-full" style={{ background: veredicto.color }} />
@@ -237,6 +257,26 @@ export function TarjetaDeProducto({
                   }}
                 >
                   <Target className="h-3 w-3" /> Fijar ACoS objetivo
+                </span>
+              )}
+              {grupo.asin && producto && (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  className="inline-flex items-center gap-[4px] font-medium text-[var(--ls-acc)] hover:underline"
+                  title="Subir el Cerebro y el ASIN Grabber de Helium 10 y meter las palabras en las campañas que ya tiene el producto"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setHelium(true)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.stopPropagation()
+                      setHelium(true)
+                    }
+                  }}
+                >
+                  <FileUp className="h-3 w-3" /> Cargar Helium 10
                 </span>
               )}
             </div>
@@ -299,6 +339,24 @@ export function TarjetaDeProducto({
           </div>
         )}
       </button>
+
+      {helium && producto && (
+        <Sheet open onOpenChange={(o) => !o && setHelium(false)}>
+          <SheetContent className="w-full overflow-y-auto border-l border-[color:var(--ls-linea2)] bg-[var(--ls-fondo)] p-0 focus:outline-none sm:max-w-[760px]">
+            <div className="sticky top-0 z-20 border-b border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-5 py-3">
+              <SheetHeader>
+                <SheetTitle className="truncate text-[15px] font-semibold tracking-[-0.012em] text-[var(--ls-t1)]">Cargar Helium 10 · {grupo.titulo}</SheetTitle>
+                <SheetDescription className="text-[11.5px] text-[var(--ls-t3)]">
+                  {grupo.asin} · las palabras van a las campañas que ya tiene: frase a la amplia, exactas a estabilidad o dominio, ASIN al ataque, y todo lo que entra se excluye de la automática.
+                </SheetDescription>
+              </SheetHeader>
+            </div>
+            <div className="px-5 py-4">
+              <PanelDeSemillas perfilId={perfilId} productoId={producto.id} pujaBase={pujaBase} moneda={moneda} sinMarco />
+            </div>
+          </SheetContent>
+        </Sheet>
+      )}
 
       {abierto && (
         <div className="overflow-x-auto border-t border-[var(--ls-linea)] bg-[color-mix(in_srgb,var(--ls-bg)_60%,var(--ls-sup))]">

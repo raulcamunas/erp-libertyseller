@@ -302,6 +302,7 @@ export function PestanaCampanas({ perfilId, moneda, irA, pais = null }: { perfil
               moneda={moneda}
               equilibrio={g.asin ? (conocidos.get(g.asin)?.equilibrio ?? null) : null}
               objetivo={g.asin ? (conocidos.get(g.asin)?.objetivo ?? null) : null}
+              producto={g.asin ? (conocidos.get(g.asin) ?? null) : null}
               filasDiarias={filasDiariasDe(g.campanas.map((c) => c.campaignId))}
               dias={diasDelPeriodo}
               conCifras={conCifras}

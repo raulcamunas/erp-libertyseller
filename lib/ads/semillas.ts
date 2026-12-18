@@ -15,6 +15,7 @@
  * semillas-ia.ts; aquí solo se juntan).
  */
 import type { FilaDeTermino } from './terminos'
+import type { Rol } from './estructura'
 
 export type DestinoDeSemilla = 'frase' | 'exacta' | 'asin' | 'negativa' | 'negativa-asin'
 export type FuenteDeSemilla = 'terminos' | 'busquedas' | 'competencia' | 'cerebro' | 'grabber'
@@ -37,8 +38,8 @@ export const MAX_ASIN = 20
 export const MAX_NEGATIVAS = 120
 
 export const NOMBRE_DESTINO: Record<DestinoDeSemilla, { titulo: string; donde: string }> = {
-  frase: { titulo: 'Palabras de frase', donde: 'MANUAL AMPLIA' },
-  exacta: { titulo: 'Palabras exactas', donde: 'MANUAL EXACTA / DOMINIO (y negativas exactas en AUTO y AMPLIA para que no compitan)' },
+  frase: { titulo: 'Palabras de frase', donde: 'MANUAL AMPLIA (y negativa exacta en AUTO para que no compita)' },
+  exacta: { titulo: 'Palabras exactas', donde: 'EXACTA · DOMINIO si ya vende, EXACTA · ESTABILIDAD si viene de Cerebro (y negativa exacta en AUTO y AMPLIA)' },
   asin: { titulo: 'Productos a atacar', donde: 'ATAQUE ASIN' },
   negativa: { titulo: 'Negativas', donde: 'AUTO RADAR y MANUAL AMPLIA' },
   'negativa-asin': { titulo: 'Productos excluidos', donde: 'AUTO RADAR' },
@@ -215,4 +216,58 @@ export function semillasDeCerebro(c: { frase: ReadonlyArray<{ texto: string; vol
     ...c.frase.map((x) => ({ id: clave('frase', x.texto), texto: x.texto.toLowerCase(), destino: 'frase' as const, fuente: 'cerebro' as const, motivo: `Cerebro${x.volumen ? `: ${x.volumen.toLocaleString('es-ES')} búsquedas al mes` : ''}`, volumen: x.volumen, puja: redondear(x.puja ?? pujaBase) })),
     ...c.negativas.map((x) => ({ id: clave('negativa', x.texto), texto: x.texto.toLowerCase(), destino: 'negativa' as const, fuente: 'cerebro' as const, motivo: `Cerebro · ${x.familia}`, puja: null })),
   ]
+}
+
+/* ------------------------------------------------------------------ */
+/* Campañas que ya existen: a cuál va cada exacta y qué ya está dentro */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A QUÉ EXACTA VA UNA PALABRA (18 dic 2026). DOMINIO es para lo que ya está probado (lib/ads/dominio.ts sube ahí las búsquedas que más venden): lo que sale de
+ * los términos de la cuenta o de Brand Analytics con compras. Lo de Cerebro aún no ha vendido: va a ESTABILIDAD, como la cosecha. Si el producto no tiene
+ * la otra, se usa la que haya.
+ */
+export function campanaDeExacta(s: Pick<Semilla, 'fuente'>, hay: (r: Rol) => boolean): Rol | null {
+  const probada = s.fuente === 'terminos' || s.fuente === 'busquedas'
+  const orden: Rol[] = probada ? ['MANUAL EXACTA / DOMINIO', 'MANUAL EXACTA / ESTABILIDAD'] : ['MANUAL EXACTA / ESTABILIDAD', 'MANUAL EXACTA / DOMINIO']
+  return orden.find(hay) ?? null
+}
+
+/** Lo que YA tienen las campañas del producto, con los textos normalizados como los compara Amazon (y los ASIN en mayúsculas) */
+export interface ContenidoDelProducto {
+  /** Keywords de MANUAL AMPLIA */
+  amplia: ReadonlySet<string>
+  /** Keywords exactas de DOMINIO y ESTABILIDAD */
+  exacta: ReadonlySet<string>
+  /** ASIN segmentados en ATAQUE ASIN */
+  ataque: ReadonlySet<string>
+  /** Negativas (de campaña o de grupo) de AUTO RADAR */
+  negativasAuto: ReadonlySet<string>
+  /** Negativas de MANUAL AMPLIA */
+  negativasAmplia: ReadonlySet<string>
+  /** ASIN excluidos en AUTO RADAR */
+  asinExcluidosAuto: ReadonlySet<string>
+}
+
+/**
+ * ¿Sobra esta propuesta porque ya está en las campañas? Una frase que ya es keyword de AMPLIA, o que AMPLIA tiene como negativa (el agente la quitó o ya
+ * subió a exacta), no se vuelve a poner. Una exacta que ya está en DOMINIO o ESTABILIDAD, tampoco. Una negativa sobra si ya está en AUTO y en AMPLIA, o si es
+ * una palabra que el producto ya puja.
+ */
+export function yaEstaEnLasCampanas(s: Pick<Semilla, 'destino' | 'texto'>, c: ContenidoDelProducto, normalizar: (t: string) => string): boolean {
+  const t = normalizar(s.texto)
+  const a = s.texto.trim().toUpperCase()
+  switch (s.destino) {
+    case 'frase':
+      return c.amplia.has(t) || c.negativasAmplia.has(t)
+    case 'exacta':
+      return c.exacta.has(t)
+    case 'asin':
+      return c.ataque.has(a)
+    case 'negativa':
+      // Ni se repite, ni se excluye algo que el producto ya está pujando (la IA de Cerebro puede marcar como ajena una palabra que el agente cosechó)
+      return (c.negativasAuto.has(t) && c.negativasAmplia.has(t)) || c.amplia.has(t) || c.exacta.has(t)
+    case 'negativa-asin':
+      return c.asinExcluidosAuto.has(a)
+  }
 }

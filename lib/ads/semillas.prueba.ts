@@ -1,4 +1,4 @@
-import { clicsParaCortar, juntar, semillasDeCerebro, semillasDeLaCuenta, semillasDelGrabber, MAX_EXACTA, type EntradaDeSemillas } from './semillas'
+import { campanaDeExacta, clicsParaCortar, juntar, semillasDeCerebro, semillasDeLaCuenta, semillasDelGrabber, yaEstaEnLasCampanas, MAX_EXACTA, type ContenidoDelProducto, type EntradaDeSemillas } from './semillas'
 import type { FilaDeTermino } from './terminos'
 
 let fallos = 0
@@ -50,6 +50,18 @@ const conTitulo = semillasDeLaCuenta({ ...base, descripcion: 'Jamonero giratorio
 ok('lo que describe el propio producto (también en plural) nunca es negativa', !conTitulo.some((s) => s.texto.startsWith('jamonero')) && conTitulo.some((s) => s.texto === 'cuchillo jamonero' && s.destino === 'negativa'), JSON.stringify(conTitulo.map((s) => s.texto)))
 const genericas = semillasDeLaCuenta({ ...base, busquedas: [{ consulta: 'tarjeta', volumen: 9000, cuotaCompras: 0, comprasAsin: 0, relevante: true }, { consulta: 'nfc', volumen: 900, cuotaCompras: 0.1, comprasAsin: 1, relevante: true }] })
 ok('una búsqueda de una sola palabra no va a frase salvo que ya te compren por ella', !genericas.some((s) => s.texto === 'tarjeta') && genericas.some((s) => s.texto === 'nfc'))
+
+// Campañas que ya existen (18 dic 2026)
+const todas = () => true
+ok('exacta de Cerebro → ESTABILIDAD; la que ya vende → DOMINIO', campanaDeExacta({ fuente: 'cerebro' }, todas) === 'MANUAL EXACTA / ESTABILIDAD' && campanaDeExacta({ fuente: 'terminos' }, todas) === 'MANUAL EXACTA / DOMINIO' && campanaDeExacta({ fuente: 'busquedas' }, todas) === 'MANUAL EXACTA / DOMINIO')
+ok('sin ESTABILIDAD, la de Cerebro va a DOMINIO; sin ninguna, a ninguna', campanaDeExacta({ fuente: 'cerebro' }, (r) => r === 'MANUAL EXACTA / DOMINIO') === 'MANUAL EXACTA / DOMINIO' && campanaDeExacta({ fuente: 'cerebro' }, () => false) === null)
+const hay: ContenidoDelProducto = { amplia: new Set(['jamon serrano']), exacta: new Set(['jamon iberico']), ataque: new Set(['B0RIVAL001']), negativasAuto: new Set(['jamon york', 'jamon iberico']), negativasAmplia: new Set(['jamon york', 'jamon pata negra']), asinExcluidosAuto: new Set(['B0MALO0001']) }
+const n = (x: string) => x.trim().toLowerCase()
+const esta = (destino: 'frase' | 'exacta' | 'asin' | 'negativa' | 'negativa-asin', texto: string) => yaEstaEnLasCampanas({ destino, texto }, hay, n)
+ok('lo que ya está no se repite', esta('frase', 'Jamon Serrano') && esta('exacta', 'jamon iberico') && esta('asin', 'b0rival001') && esta('negativa', 'jamon york') && esta('negativa-asin', 'b0malo0001'))
+ok('una frase que la amplia tiene en negativa no se pone', esta('frase', 'jamon pata negra'))
+ok('lo nuevo sí entra', !esta('frase', 'paleta iberica') && !esta('exacta', 'paleta iberica') && !esta('asin', 'b0nuevo0001') && !esta('negativa-asin', 'b0otro00001'))
+ok('una negativa que falta en una de las dos sí entra; una que el producto puja, no', !esta('negativa', 'jamon de juguete') && esta('negativa', 'jamon serrano') && esta('negativa', 'jamon iberico'))
 
 console.log(fallos ? `\n${fallos} FALLOS\n` : '\nTodo bien\n')
 if (fallos) process.exit(1)
