@@ -13,6 +13,11 @@
  *   · 'restos'        quedan muy pocas (como mucho 3, o el 5 % de lo que llegó) y llevan más de 60 días sin venderse una, en un envío que
  *                     llegó hace más de 60 días. Existen, pero ya no son un envío que seguir: son sueltas.
  *
+ * 18 dic 2026, Raúl (ShoesF: «13 envíos vivos» cuando 77 de sus 360 pares estaban en 8 envíos de hace meses): los restos se miran TALLA A
+ * TALLA. Un envío de calzado lleva decenas de tallas y las de los extremos se quedan; y una devolución que vuelve y se revende «despertaba» un
+ * envío entero. Ahora son restos si queda como mucho el 10 % (o 3) y, o bien el envío lleva 60 días sin vender nada (lo de antes), o bien al
+ * menos la mitad de lo que queda está en tallas que llevan 60 días sin venderse en ningún envío o que Amazon ya no tiene.
+ *
  * Ninguno toca los números: lo que queda sigue contando en el stock y en la pestaña Almacén. Solo cambia dónde sale el envío: en
  * «Terminados» y no en «Vivos», y en el tablero detrás de «Ver agotados». Y se decide cada vez que se mira: si llegan unidades nuevas, una
  * devolución vendible o una venta, vuelve solo a «Vivos».
@@ -32,8 +37,8 @@ export interface FinDeEnvio {
 export const DIAS_PARADO_RESTOS = 60
 /** «Pocas»: como mucho tantas unidades… */
 export const RESTOS_MAX_UDS = 3
-/** …o esta parte de lo que llegó, si es más */
-export const RESTOS_MAX_PARTE = 0.05
+/** …o esta parte de lo que llegó, si es más (era el 5 % hasta el 18 dic 2026) */
+export const RESTOS_MAX_PARTE = 0.1
 
 export interface EnvioParaFin {
   quedan: number
@@ -48,9 +53,34 @@ const dias = (desde: string, hasta: string): number => Math.round((Date.parse(`$
 const plural = (n: number, uno: string, varios: string) => `${n.toLocaleString('es-ES')} ${n === 1 ? uno : varios}`
 
 /**
- * null = sigue vivo. `stockReal(sku)` es lo que Amazon dice que hay ahora (null si no se sabe: entonces no se da por agotado en Amazon).
+ * EL ÚLTIMO DÍA QUE SE VENDIÓ CADA TALLA, en cualquier envío: el último día con salida neta positiva de su línea (una devolución resta y no
+ * cuenta como venta). Es lo que necesita `finDeEnvio` para mirar los restos talla a talla.
  */
-export function finDeEnvio(r: EnvioParaFin, stockReal: (sku: string) => number | null | undefined, hoy: string): FinDeEnvio | null {
+export function ultimaVentaPorTalla(remesas: ReadonlyArray<{ lineas: ReadonlyArray<{ sku: string; porDia?: Readonly<Record<string, number>> }> }>): Map<string, string> {
+  const m = new Map<string, string>()
+  for (const r of remesas) {
+    for (const l of r.lineas) {
+      for (const [fecha, n] of Object.entries(l.porDia ?? {})) {
+        if (n <= 0) continue
+        const antes = m.get(l.sku)
+        if (!antes || fecha > antes) m.set(l.sku, fecha)
+      }
+    }
+  }
+  return m
+}
+
+/**
+ * null = sigue vivo. `stockReal(sku)` es lo que Amazon dice que hay ahora (null si no se sabe: entonces no se da por agotado en Amazon).
+ * `ultimaVentaDeTalla(sku)` es el último día que se vendió esa talla en cualquier envío (`ultimaVentaPorTalla`; null = nunca). Sin ella, cada
+ * talla cuenta con la última venta del envío entero.
+ */
+export function finDeEnvio(
+  r: EnvioParaFin,
+  stockReal: (sku: string) => number | null | undefined,
+  hoy: string,
+  ultimaVentaDeTalla?: (sku: string) => string | null | undefined
+): FinDeEnvio | null {
   if (r.quedan <= 0) return { motivo: 'agotado', quedan: 0, texto: 'Agotado' }
 
   const conResto = r.lineas.filter((l) => l.quedan > 0)
@@ -66,8 +96,21 @@ export function finDeEnvio(r: EnvioParaFin, stockReal: (sku: string) => number |
   const ultimaVenta = [...r.ventasPorDia].reverse().find((d) => d.vendidas > 0)?.fecha ?? null
   const llegoHace = dias(r.cuentaDesde, hoy)
   const paradoHace = ultimaVenta ? dias(ultimaVenta, hoy) : llegoHace
-  if (pocas && llegoHace >= DIAS_PARADO_RESTOS && paradoHace >= DIAS_PARADO_RESTOS) {
+  if (!pocas || llegoHace < DIAS_PARADO_RESTOS) return null
+  if (paradoHace >= DIAS_PARADO_RESTOS) {
     return { motivo: 'restos', quedan: r.quedan, texto: `${plural(vendiblesQueExisten, 'suelta', 'sueltas')}, sin ventas en ${paradoHace} días` }
+  }
+
+  // Talla a talla: lo que queda en tallas paradas (60 días sin venderse en ningún envío; sin venderse nunca, desde que llegó este) o que Amazon
+  // ya no tiene. Si es al menos la mitad de lo que queda, el envío ya solo guarda sueltas.
+  const ultimaDe = (sku: string): string | null => (ultimaVentaDeTalla ? (ultimaVentaDeTalla(sku) ?? null) : ultimaVenta)
+  const enTallasParadas = conResto.reduce((s, l) => {
+    const v = Math.max(0, l.quedanVendibles)
+    if (stockReal(l.sku) === 0) return s + v
+    return dias(ultimaDe(l.sku) ?? r.cuentaDesde, hoy) >= DIAS_PARADO_RESTOS ? s + v : s
+  }, 0)
+  if (enTallasParadas * 2 >= vendibles) {
+    return { motivo: 'restos', quedan: r.quedan, texto: `${plural(vendiblesQueExisten, 'suelta', 'sueltas')} de tallas que no se venden` }
   }
   return null
 }

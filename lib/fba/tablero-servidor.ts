@@ -1,6 +1,6 @@
 import { analizarProductos, resumenDeRitmo, serieDeRemesa } from './analisis'
 import { panelDeCliente } from './datos'
-import { finDeEnvio } from './fin-de-envio'
+import { finDeEnvio, ultimaVentaPorTalla } from './fin-de-envio'
 import { esEnvio, esPropuesta, estaEnlazada } from './vista'
 import type { ColumnaTablero, TarjetaTablero } from './tablero'
 
@@ -25,11 +25,13 @@ async function leer(clienteId: string, hoy: string): Promise<Omit<ColumnaTablero
   const panel = await panelDeCliente(clienteId, { hoy })
   const globales = new Map(panel.skus.map((s) => [s.sku, s]))
   const stockReal = (sku: string) => globales.get(sku)?.stockReal ?? null
+  const ultimas = ultimaVentaPorTalla(panel.remesas.filter(esEnvio))
+  const ultimaDe = (sku: string) => ultimas.get(sku) ?? null
   const tarjetas: TarjetaTablero[] = panel.remesas
     .filter((r) => esEnvio(r) && estaEnlazada(r))
     .map((r) => {
       const vendidas = r.lineas.reduce((s, l) => s + l.consumidas, 0)
-      const fin = r.quedan > 0 ? finDeEnvio(r, stockReal, hoy) : null
+      const fin = r.quedan > 0 ? finDeEnvio(r, stockReal, hoy, ultimaDe) : null
       return {
         id: r.id,
         nombre: r.nombre,

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Package } from 'lucide-react'
 import { EstadoVacio } from '@/components/ui-ls'
 import { analizarProductos, resumenDeRitmo } from '@/lib/fba/analisis'
-import { finDeEnvio, type FinDeEnvio } from '@/lib/fba/fin-de-envio'
+import { finDeEnvio, ultimaVentaPorTalla, type FinDeEnvio } from '@/lib/fba/fin-de-envio'
 import type { PanelRemesas, RemesaDePanel } from '@/lib/fba/datos'
 import { esEnvio, estaEnlazada } from '@/lib/fba/vista'
 import type { ClienteRemesas, SesionRemesas } from '../comun/tipos-ui'
@@ -84,8 +84,9 @@ export function SeccionEnvios({
   /** Los envíos terminados aunque les queden unas pocas (solo inservibles, Amazon ya no tiene o restos parados): lib/fba/fin-de-envio.ts */
   const fines = useMemo(() => {
     const real = new Map(panel.skus.map((s) => [s.sku, s.stockReal]))
+    const ultimas = ultimaVentaPorTalla(envios)
     const m = new Map<string, FinDeEnvio | null>()
-    for (const r of envios) m.set(r.id, finDeEnvio(r, (sku) => real.get(sku) ?? null, hoy))
+    for (const r of envios) m.set(r.id, finDeEnvio(r, (sku) => real.get(sku) ?? null, hoy, (sku) => ultimas.get(sku) ?? null))
     return m
   }, [envios, panel.skus, hoy])
 
