@@ -20,10 +20,8 @@ import type { ClienteDeBarra } from '../BarraDeClientes'
 import { bandera } from '../piezas'
 import { PestanaAgente } from '../PestanaAgente'
 import { PestanaCampanas } from '../PestanaCampanas'
-import { PestanaCrear } from '../PestanaCrear'
 import { PestanaFicha } from '../PestanaFicha'
 import { PestanaLog } from '../PestanaLog'
-import { PestanaProductos } from '../PestanaProductos'
 import { PestanaPropuestas } from '../PestanaPropuestas'
 import { PestanaResultados } from '../PestanaResultados'
 import { AvisosDeCuenta } from '../AvisosDeCuenta'
@@ -38,6 +36,8 @@ import { Campanas, DosLineas, reiniciarAjustes } from './Campanas'
 import { PaginaProducto } from './Producto'
 import { Flujo } from './Flujo'
 import { olvidarFlujos, useCuenta } from './vivo'
+import { Lanzar } from './Lanzar'
+import { AltaProductos } from './AltaProductos'
 
 const NAV: Array<{ id: string; n: string; i: ReactNode; k: string }> = [
   { id: 'resumen', n: 'Inicio', i: <LayoutGrid size={16} />, k: '1' },
@@ -179,8 +179,8 @@ export function Bento({ clientes, clienteInicial, cuentaInicial, pestana }: Prop
                   {tab === 'resultados' && real(<PestanaResultados key={cuenta.id} perfilId={cuenta.id} moneda={moneda} />)}
                   {tab === 'ficha' && real(<PestanaFicha key={cuenta.id} perfilId={cuenta.id} />)}
                   {tab === 'log' && real(<PestanaLog key={cuenta.id} perfilId={cuenta.id} irA={irA} />)}
-                  {tab === 'crear' && real(<PestanaCrear key={cuenta.id} perfilId={cuenta.id} moneda={moneda} irA={irA} />)}
-                  {tab === 'alta-productos' && real(<><Volver onClick={() => setTab('productos')}>Productos</Volver><PestanaProductos key={cuenta.id} perfilId={cuenta.id} pais={pais} moneda={moneda} /></>)}
+                  {tab === 'crear' && <Lanzar key={cuenta.id} perfilId={cuenta.id} moneda={moneda} irA={irA} irAlta={() => setTab('alta-productos')} alCambiar={recargar} />}
+                  {tab === 'alta-productos' && <AltaProductos key={cuenta.id} perfilId={cuenta.id} pais={pais} moneda={moneda} volver={() => setTab('productos')} alCambiar={recargar} />}
                   {tab === 'campanas-clasica' && real(<><Volver onClick={() => setTab('campanas')}>Campañas</Volver><PestanaCampanas key={cuenta.id} perfilId={cuenta.id} moneda={moneda} irA={irA} pais={pais} /></>)}
                 </motion.div>
               </AnimatePresence>
