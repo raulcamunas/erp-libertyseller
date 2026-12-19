@@ -7,7 +7,7 @@ import { clientesConAds, cuentasDeClientes } from '@/lib/ads/cuenta'
 import { entraEnApp } from '@/lib/cuentas/acceso'
 import { Vacio } from '@/components/plataforma/comun'
 import { MarketingTest } from '@/components/marketing-test/MarketingTest'
-import { PanelDeClientes } from '@/components/plataforma/PanelDeClientes'
+import { PanelTodos } from '@/components/marketing-test/bento/PanelTodos'
 import { panelPpc } from '@/lib/ads/panel-clientes'
 import { emojisDeClientes } from '@/lib/ventas/emoji-servidor'
 
@@ -56,8 +56,9 @@ export default async function MarketingTestPage({ searchParams }: { searchParams
 
   // SIN CLIENTE EN LA URL: el panel de todos (la pantalla de inicio del módulo, vista de pájaro con lo de cada uno)
   if (!uno(searchParams.c)) {
-    const { clientes: tarjetas, resumen } = await panelPpc(clientes.map((c) => ({ slug: c.slug, nombre: c.nombre, amazonClientId: c.amazonClientId as string, cuentas: cuentas.get(c.amazonClientId as string) ?? [] })))
-    return <PanelDeClientes titulo="PPC · Amazon Ads" subtitulo="Todos los clientes con publicidad: lo de los últimos 7 días frente a los 7 anteriores. Pulsa uno para entrar." icono="ppc" yoId={user.id} clientes={tarjetas} resumen={resumen} />
+    // En baldosas, con el estilo del módulo (components/marketing-test/bento/PanelTodos.tsx)
+    const datos = await panelPpc(clientes.map((c) => ({ slug: c.slug, nombre: c.nombre, amazonClientId: c.amazonClientId as string, cuentas: cuentas.get(c.amazonClientId as string) ?? [] })))
+    return <PanelTodos datos={datos} yoId={user.id} />
   }
 
   // El emoticono de cada cliente (el de Tareas Clientes, como en el panel de todos). Si tarda, la barra sale con las iniciales: no se espera por él
