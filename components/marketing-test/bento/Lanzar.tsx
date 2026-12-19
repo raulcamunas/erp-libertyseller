@@ -12,19 +12,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { toast } from 'sonner'
-import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, Clock3, FileSpreadsheet, ListChecks, Loader2, Megaphone, Minus, Plus, RotateCcw, Rocket, Search, Target } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, Clock3, Loader2, Megaphone, Minus, Plus, RotateCcw, Rocket, Search } from 'lucide-react'
 import type { EstructuraCreada, FichaDeCuenta, ProductoDeAds } from '@/lib/ads/cuenta'
 import type { CampanaPlan } from '@/lib/ads/estructura'
 import { PRESUPUESTO_MINIMO_CAMPANA, repartoDePresupuesto } from '@/lib/ads/estructura'
 import type { FaltanDeProducto, ResultadoDeCampana } from '@/lib/ads/crear-estructura'
 import { margenDeProducto, objetivosDesdeAcos, pujaBaseSugerida } from '@/lib/ads/margen'
-import { leerCerebro, leerGrabber, type FilaCerebro, type FilaGrabber } from '@/lib/ads/helium10'
-import { NOMBRE_DESTINO, type DestinoDeSemilla, type Semilla } from '@/lib/ads/semillas'
-import type { ResultadoDeAplicar } from '@/lib/ads/semillas-servidor'
 import { llamar } from '../llamar'
 import { CrearBrandsDisplay } from '../CrearBrandsDisplay'
 import { Foto, cx } from './comun'
-import { DEGRADADO, Estado, Etiqueta, T } from './tema'
+import { Aviso, DEGRADADO, Estado, Etiqueta, T } from './tema'
+import { Semillas } from './Semillas'
 import { ROLES, ROL_COLOR, ROL_CORTO, ROL_QUE_HACE, eur, eur2, pct, simbolo, type Rol } from './datos'
 
 type Fila = CampanaPlan & { yaExiste: boolean }
@@ -40,7 +38,10 @@ const escribirNum = (n: number) => String(n).replace('.', ',')
 const nombreRol = (r: string) => ROL_CORTO[r as Rol] ?? r
 const PASOS = ['Producto', 'Presupuesto y puja', 'Revisar y crear', 'Palabras y negativas'] as const
 
-export function Lanzar({ perfilId, moneda, irA, irAlta, alCambiar }: { perfilId: string; moneda: string | null; irA: (t: string) => void; irAlta: () => void; alCambiar: () => void }) {
+/** Con qué producto se abre (desde Campañas): «Crearla» va a su presupuesto y puja; «Brands o Display» abre ese formulario con él elegido */
+export type InicioLanzar = { asin: string; brands?: boolean } | null
+
+export function Lanzar({ perfilId, moneda, irA, irAlta, alCambiar, inicio = null }: { perfilId: string; moneda: string | null; irA: (t: string) => void; irAlta: () => void; alCambiar: () => void; inicio?: InicioLanzar }) {
   const [productos, setProductos] = useState<ProductoDeAds[] | null>(null)
   const [estructuras, setEstructuras] = useState<EstructuraCreada[]>([])
   const [ficha, setFicha] = useState<FichaDeCuenta | null>(null)
@@ -57,6 +58,7 @@ export function Lanzar({ perfilId, moneda, irA, irAlta, alCambiar }: { perfilId:
   const [ocupado, setOcupado] = useState<'vista' | 'crear' | null>(null)
   const [creandoFalta, setCreandoFalta] = useState<string | null>(null)
   const [otros, setOtros] = useState(false)
+  const brands = useRef<HTMLDivElement>(null)
   // Al cambiar de paso se vuelve arriba (si no, el paso nuevo empieza a media pantalla, donde estaba el botón)
   const arriba = useRef<HTMLDivElement>(null)
   const primero = useRef(true)
@@ -134,6 +136,20 @@ export function Lanzar({ perfilId, moneda, irA, irAlta, alCambiar }: { perfilId:
       await releer()
     }
   }
+
+  // Al llegar desde un producto de Campañas: se elige solo en cuanto están los productos, la ficha y lo que falta (de ahí sale el presupuesto de partida)
+  const inicioHecho = useRef(false)
+  useEffect(() => {
+    if (!inicio || inicioHecho.current || !productos || !ficha || (!faltan && !errorFaltan)) return
+    inicioHecho.current = true
+    const p = productos.find((x) => x.activo && x.asin === inicio.asin)
+    if (!p) return
+    if (inicio.brands) {
+      setProductoId(p.id)
+      setOtros(true)
+      setTimeout(() => brands.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120)
+    } else elegir(p.id)
+  }, [inicio, productos, ficha, faltan, errorFaltan]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const producto = productos?.find((p) => p.id === productoId) ?? null
   const margen = useMemo(() => (producto ? margenDeProducto(producto) : null), [producto])
@@ -296,14 +312,14 @@ export function Lanzar({ perfilId, moneda, irA, irAlta, alCambiar }: { perfilId:
               <div className={cx(T.tarjeta, 'p-5 sm:p-6')}>
                 <CabeceraProducto p={producto} diag={diag} cambiar={() => setPaso(0)} />
               </div>
-              <Semillas key={producto.id} perfilId={perfilId} productoId={producto.id} pujaBase={leer(puja)} moneda={moneda} alAplicar={alCambiar} />
+              <Semillas key={producto.id} perfilId={perfilId} productoId={producto.id} asin={producto.asin} pujaBase={leer(puja)} moneda={moneda} alAplicar={alCambiar} />
             </div>
           )}
         </motion.div>
       </AnimatePresence>
 
       {/* Otros tipos: el formulario de siempre de Brands y Display */}
-      <div className={cx(T.tarjeta, 'overflow-hidden')}>
+      <div ref={brands} className={cx(T.tarjeta, 'scroll-mt-24 overflow-hidden')}>
         <button onClick={() => setOtros((x) => !x)} className="flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-white/[0.03]">
           <span className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-[#FF8A3D]"><Megaphone size={17} /></span>
           <div className="min-w-0 flex-1"><div className="text-[14.5px] font-black">Sponsored Brands y Display</div><div className="text-[12px] text-[var(--ls-t4)]">El banner con el logo arriba de los resultados, y volver a enseñar el producto a quien lo vio y no compró</div></div>
@@ -316,16 +332,6 @@ export function Lanzar({ perfilId, moneda, irA, irAlta, alCambiar }: { perfilId:
 }
 
 /* ================================================================ PIEZAS */
-function Aviso({ tono, children }: { tono: 'rojo' | 'ambar' | 'verde'; children: ReactNode }) {
-  const color = tono === 'rojo' ? 'var(--ls-e-rojo)' : tono === 'ambar' ? 'var(--ls-e-ambar)' : 'var(--ls-e-verde)'
-  return (
-    <div className={cx(T.tarjeta, 'flex items-start gap-3 px-4 py-3 text-[13px] text-[var(--ls-t2)]')} style={{ boxShadow: `inset 3px 0 0 ${color}` }}>
-      {tono === 'verde' ? <Check size={16} className="mt-px shrink-0" style={{ color }} /> : <CircleAlert size={16} className="mt-px shrink-0" style={{ color }} />}
-      <div className="min-w-0">{children}</div>
-    </div>
-  )
-}
-
 function Esqueleto() {
   return (
     <div className="space-y-4">
@@ -640,187 +646,5 @@ function Resultados({ resultados, p, seguir, irA, otro }: { resultados: Resultad
         <button onClick={otro} className={T.botonSec}>Lanzar otro</button>
       </div>
     </div>
-  )
-}
-
-/* ---------------------------------------------------------------- 4 · palabras, productos a atacar y negativas */
-const ORDEN: DestinoDeSemilla[] = ['exacta', 'frase', 'asin', 'negativa', 'negativa-asin']
-const FUENTE: Record<Semilla['fuente'], string> = { terminos: 'Tus términos', busquedas: 'Brand Analytics', competencia: 'Competencia', cerebro: 'Cerebro', grabber: 'ASIN Grabber' }
-const COLOR_DESTINO: Record<DestinoDeSemilla, string> = { exacta: 'var(--rol-dominio)', frase: 'var(--rol-amplia)', asin: 'var(--rol-ataque)', negativa: 'var(--ls-e-rojo)', 'negativa-asin': 'var(--ls-e-rojo)' }
-
-/**
- * La misma lógica que PanelDeSemillas (que sigue en la vista clásica): el ERP propone con los términos de búsqueda y Brand Analytics; el Cerebro lo clasifica la IA leyendo la ficha y el
- * ASIN Grabber dice a qué competencia atacar. Se desmarca lo que no convenza y se aplica en las campañas del producto.
- */
-function Semillas({ perfilId, productoId, pujaBase, moneda, alAplicar }: { perfilId: string; productoId: string; pujaBase: number; moneda: string | null; alAplicar: () => void }) {
-  const [cerebro, setCerebro] = useState<{ nombre: string; filas: FilaCerebro[] } | null>(null)
-  const [grabber, setGrabber] = useState<{ nombre: string; filas: FilaGrabber[] } | null>(null)
-  const [propuesta, setPropuesta] = useState<{ semillas: Semilla[]; fuentes: Array<{ fuente: string; estado: string; detalle: string }> } | null>(null)
-  const [marcadas, setMarcadas] = useState<Set<string>>(new Set())
-  const [ocupado, setOcupado] = useState<'proponer' | 'aplicar' | null>(null)
-  const [resultado, setResultado] = useState<ResultadoDeAplicar | null>(null)
-
-  async function subir(f: File | undefined, cual: 'cerebro' | 'grabber') {
-    if (!f) return
-    const texto = await f.text()
-    const r = cual === 'cerebro' ? leerCerebro(texto) : leerGrabber(texto)
-    if (!r.ok) return toast.error(r.error)
-    if (cual === 'cerebro') setCerebro({ nombre: f.name, filas: r.filas as FilaCerebro[] })
-    else setGrabber({ nombre: f.name, filas: r.filas as FilaGrabber[] })
-    setPropuesta(null)
-    toast.success(`${f.name}: ${r.filas.length} ${cual === 'cerebro' ? 'keywords' : 'productos'} leídos.`)
-  }
-
-  async function proponer() {
-    setOcupado('proponer')
-    setResultado(null)
-    try {
-      const r = await llamar<{ semillas: Semilla[]; fuentes: Array<{ fuente: string; estado: string; detalle: string }> }>('/api/ads/cuenta/semillas', {
-        metodo: 'POST',
-        cuerpo: { perfilId, productoId, accion: 'proponer', pujaBase, cerebro: cerebro?.filas, ficheroCerebro: cerebro?.nombre, grabber: grabber?.filas },
-      })
-      setPropuesta(r)
-      setMarcadas(new Set(r.semillas.map((s) => s.id)))
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'No se ha podido preparar la propuesta.')
-    } finally {
-      setOcupado(null)
-    }
-  }
-
-  const elegidas = useMemo(() => (propuesta?.semillas ?? []).filter((s) => marcadas.has(s.id)), [propuesta, marcadas])
-
-  async function aplicar() {
-    if (elegidas.length === 0) return
-    const n = (d: DestinoDeSemilla) => elegidas.filter((s) => s.destino === d).length
-    const ok = window.confirm(
-      `Se van a crear en la cuenta de Amazon Ads del cliente: ${n('exacta')} exactas, ${n('frase')} de frase, ${n('asin')} productos a atacar, ${n('negativa')} negativas y ${n('negativa-asin')} productos excluidos, en las campañas de este producto.\n\nSi las campañas están pausadas, no gastan hasta que las actives. ¿Seguimos?`
-    )
-    if (!ok) return
-    setOcupado('aplicar')
-    try {
-      const r = await llamar<ResultadoDeAplicar>('/api/ads/cuenta/semillas', { metodo: 'POST', cuerpo: { perfilId, productoId, accion: 'aplicar', semillas: elegidas } })
-      setResultado(r)
-      alAplicar()
-      if (r.fallos.length === 0) toast.success(`${r.hechas} cambios hechos en Amazon${r.pendientes ? `; faltan ${r.pendientes}: vuelve a aplicar` : ''}.`)
-      else toast.error(`${r.hechas} hechos y ${r.fallos.length} con error: mira el detalle.`)
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'No se ha podido aplicar.')
-    } finally {
-      setOcupado(null)
-    }
-  }
-
-  const alternar = (id: string) => setMarcadas((m) => { const x = new Set(m); if (x.has(id)) x.delete(id); else x.add(id); return x })
-  const alternarGrupo = (d: DestinoDeSemilla, si: boolean) => setMarcadas((m) => { const x = new Set(m); for (const s of propuesta?.semillas ?? []) { if (s.destino !== d) continue; if (si) x.add(s.id); else x.delete(s.id) } return x })
-
-  return (
-    <div className="space-y-4">
-      <div className={cx(T.tarjeta, 'p-5 sm:p-6')}>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[16px] font-black">Con qué arrancan las campañas</span>
-          <span className="text-[12px] text-[var(--ls-t4)]">Helium 10 es opcional</span>
-        </div>
-        <p className="mt-1 max-w-[880px] text-[12.5px] leading-relaxed text-[var(--ls-t3)]">El ERP propone con tus términos de búsqueda y con Brand Analytics. Si subes el Cerebro, la IA lo clasifica leyendo la ficha (y se guarda también para SEO); el ASIN Grabber dice a qué competencia atacar. Lo que las campañas ya tienen no se vuelve a proponer.</p>
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          <Subir icono={FileSpreadsheet} nombre="Cerebro" detalle="Las búsquedas de tu producto y de la competencia" hecho={cerebro ? `${cerebro.filas.length} keywords · ${cerebro.nombre}` : null} subir={(f) => void subir(f, 'cerebro')} />
-          <Subir icono={Target} nombre="ASIN Grabber" detalle="Los productos rivales de la primera página" hecho={grabber ? `${grabber.filas.length} productos · ${grabber.nombre}` : null} subir={(f) => void subir(f, 'grabber')} />
-        </div>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button disabled={ocupado !== null} onClick={() => void proponer()} className={cx(T.boton, 'px-5 py-2.5 disabled:opacity-60')}>
-            {ocupado === 'proponer' ? <><Loader2 size={15} className="mr-2 animate-spin" />{cerebro ? 'Leyendo y clasificando (hasta un minuto)…' : 'Leyendo la cuenta…'}</> : <><ListChecks size={15} className="mr-2" />{propuesta ? 'Volver a proponer' : 'Proponer'}</>}
-          </button>
-          <span className="text-[12px] text-[var(--ls-t4)]">Puja de partida {eur2(pujaBase)}{moneda && moneda !== 'EUR' ? ` ${moneda}` : ''} (la del Cerebro, si la trae)</span>
-        </div>
-        {propuesta && (
-          <div className="mt-4 space-y-1">
-            {propuesta.fuentes.map((f) => (
-              <div key={f.fuente} className="flex items-start gap-2 text-[12px] text-[var(--ls-t3)]">
-                <i className="mt-[5px] h-2 w-2 shrink-0 rounded-full" style={{ background: f.estado === 'ok' ? 'var(--ls-e-verde)' : f.estado === 'error' ? 'var(--ls-e-rojo)' : 'var(--ls-e-ambar)' }} />
-                <span><b className="text-[var(--ls-t2)]">{f.fuente}</b> · {f.detalle}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {propuesta && (propuesta.semillas.length === 0 ? (
-        <Aviso tono="ambar">No sale nada con los datos que hay. Para un producto nuevo, sube el Cerebro y el ASIN Grabber de Helium 10.</Aviso>
-      ) : (
-        <>
-          <div className="grid gap-4 lg:grid-cols-2">
-            {ORDEN.map((d) => {
-              const xs = propuesta.semillas.filter((s) => s.destino === d)
-              if (xs.length === 0) return null
-              const marc = xs.filter((s) => marcadas.has(s.id)).length
-              return (
-                <div key={d} className={cx(T.tarjeta, 'overflow-hidden')}>
-                  <div className="flex items-center gap-3 border-b border-white/[0.06] px-4 py-3">
-                    <Casilla marcada={marc === xs.length} media={marc > 0 && marc < xs.length} cambiar={(si) => alternarGrupo(d, si)} etiqueta={`Marcar todas: ${NOMBRE_DESTINO[d].titulo}`} />
-                    <i className="h-2.5 w-2.5 rounded-[3px]" style={{ background: COLOR_DESTINO[d] }} />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[14px] font-black">{NOMBRE_DESTINO[d].titulo} <span className="font-semibold text-[var(--ls-t4)]">{marc} de {xs.length}</span></div>
-                      <div className="truncate text-[11px] text-[var(--ls-t4)]" title={NOMBRE_DESTINO[d].donde}>Van a {NOMBRE_DESTINO[d].donde}</div>
-                    </div>
-                  </div>
-                  <div className="sin-barra max-h-[340px] overflow-y-auto py-1">
-                    {xs.map((s) => (
-                      <label key={s.id} className={cx('flex cursor-pointer items-start gap-3 px-4 py-1.5 transition-colors hover:bg-white/[0.03]', !marcadas.has(s.id) && 'opacity-50')}>
-                        <Casilla marcada={marcadas.has(s.id)} cambiar={() => alternar(s.id)} etiqueta={s.texto} />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] font-semibold">{d === 'asin' || d === 'negativa-asin' ? s.texto.toUpperCase() : s.texto}</div>
-                          <div className="truncate text-[11px] text-[var(--ls-t4)]">{FUENTE[s.fuente]} · {s.motivo}</div>
-                        </div>
-                        {s.puja != null && <span className="shrink-0 text-[12px] font-semibold tabular-nums text-[var(--ls-t3)]">{eur2(s.puja)}</span>}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-          <div className={cx(T.tarjeta, 'flex flex-wrap items-center gap-3 px-5 py-4')}>
-            <div className="min-w-0 flex-1 text-[12px] text-[var(--ls-t4)]">Cada frase se excluye en la automática, y cada exacta en la automática y la amplia, para que no compitan entre ellas. Todo queda en el log.</div>
-            <button disabled={ocupado !== null || elegidas.length === 0} onClick={() => void aplicar()} className={cx(T.boton, 'px-5 py-2.5 disabled:opacity-50')}>
-              {ocupado === 'aplicar' ? <><Loader2 size={15} className="mr-2 animate-spin" />Aplicando en Amazon…</> : `Aplicar ${elegidas.length} en las campañas del producto`}
-            </button>
-          </div>
-        </>
-      ))}
-
-      {resultado && (
-        <Aviso tono={resultado.fallos.length || resultado.faltan.length ? 'ambar' : 'verde'}>
-          <b>{resultado.hechas} cambios hechos.</b>
-          {resultado.yaEstaban > 0 && ` ${resultado.yaEstaban} ya estaban en las campañas y no se han repetido.`}
-          {resultado.pendientes > 0 && ` Faltan ${resultado.pendientes} por el tope de cada pasada: vuelve a pulsar «Aplicar» (no repite lo hecho).`}
-          {resultado.faltan.length > 0 && ` Faltan campañas de la estructura (${resultado.faltan.map(nombreRol).join(', ')}): lo que iba ahí no se ha aplicado. Créalas en el paso 3 y vuelve a aplicar.`}
-          {resultado.fallos.slice(0, 8).map((f, i) => <div key={i} className="text-[12px] text-[var(--ls-t3)]">{f.texto} ({f.destino}): {f.error}</div>)}
-        </Aviso>
-      )}
-    </div>
-  )
-}
-
-function Subir({ icono: Icono, nombre, detalle, hecho, subir }: { icono: typeof FileSpreadsheet; nombre: string; detalle: string; hecho: string | null; subir: (f: File | undefined) => void }) {
-  return (
-    <label className={cx('flex cursor-pointer items-center gap-4 rounded-2xl border-2 p-4 transition', hecho ? 'border-solid border-[color-mix(in_srgb,var(--ls-e-verde)_55%,transparent)] bg-[color-mix(in_srgb,var(--ls-e-verde)_6%,transparent)]' : 'border-dashed border-white/[0.12] hover:border-white/[0.25] hover:bg-white/[0.02]')}>
-      <span className={cx('grid h-11 w-11 shrink-0 place-items-center rounded-xl', hecho ? 'bg-[color-mix(in_srgb,var(--ls-e-verde)_15%,transparent)] text-[var(--ls-e-verde)]' : 'bg-white/[0.05] text-[var(--ls-t3)]')}>{hecho ? <Check size={20} /> : <Icono size={20} />}</span>
-      <div className="min-w-0 flex-1">
-        <div className="text-[14px] font-black">{nombre}</div>
-        <div className="truncate text-[12px] text-[var(--ls-t3)]">{hecho ?? detalle}</div>
-      </div>
-      <span className="shrink-0 text-[12px] font-semibold text-[#FF8A3D]">{hecho ? 'Cambiar' : 'Subir CSV'}</span>
-      <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => { subir(e.target.files?.[0]); e.target.value = '' }} />
-    </label>
-  )
-}
-
-/** Una casilla cuadrada (la del navegador no se ve sobre el cristal) */
-function Casilla({ marcada, media = false, cambiar, etiqueta }: { marcada: boolean; media?: boolean; cambiar: (si: boolean) => void; etiqueta: string }) {
-  return (
-    <button type="button" role="checkbox" aria-checked={media ? 'mixed' : marcada} aria-label={etiqueta} onClick={(e) => { e.preventDefault(); cambiar(!marcada) }}
-      className={cx('mt-px grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] border transition-colors', marcada || media ? 'border-[#F26212] bg-[#F26212] text-[#FFFFFF]' : 'border-white/25 bg-white/[0.03] hover:border-white/50')}>
-      {marcada ? <Check size={12} strokeWidth={3.2} /> : media ? <Minus size={12} strokeWidth={3.2} /> : null}
-    </button>
   )
 }

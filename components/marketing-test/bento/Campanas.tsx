@@ -6,14 +6,23 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Bar, CartesianGrid, ComposedChart, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { ArrowDown, ArrowUp, Blocks, Bot, ChevronRight, Hand, Info, Layers, List, Loader2, Plus, Search, Sprout } from 'lucide-react'
+import { ArrowDown, ArrowUp, Blocks, Bot, ChevronRight, CircleAlert, FileUp, Hand, Info, Layers, List, Loader2, Megaphone, Plus, Search, Sprout } from 'lucide-react'
+import { asinDeCampana } from '@/lib/ads/productos-agrupar'
+import { nombreDeTipoSbSd, tipoSbSd, type FilaSbSd } from '@/lib/ads/sbsd-calculo'
+import { pujaBaseSugerida } from '@/lib/ads/margen'
+import { DetalleSbSd } from '../DetalleSbSd'
+import { QUE_HACE as QUE_HACE_SBSD } from '../CrearBrandsDisplay'
+import type { Periodo } from '../piezas'
+import { useSbSd } from '../useSbSd'
 import {
-  CAMPANAS6, CLASE_CAMBIO, OBJETIVO, PRODUCTOS6, QUIEN, ROLES, ROL_COLOR, ROL_CORTO, ROL_QUE_HACE, anteriorDe, claseDe, derivadas, eur, eur2, fraseDe, haceCuanto, hora, hoyMadrid, num, pct, serieDe, suma, sumarDias,
+  CAMPANAS6, CLASE_CAMBIO, CUENTA, FIN, OBJETIVO, PERFIL_ID, PRODUCTOS6, QUIEN, ROLES, fechasDe, ROL_COLOR, ROL_CORTO, ROL_QUE_HACE, anteriorDe, claseDe, derivadas, eur, eur2, fraseDe, haceCuanto, hora, hoyMadrid, num, pct, serieDe, suma, sumarDias,
   type Campana6, type ClaseCambio, type Metricas, type Producto6, type Rol, type Ubicaciones, type Ventana,
 } from './datos'
 import { Delta, Foto, colorAcos, cx } from './comun'
 import { ACENTO_ROL, C_GASTO, C_VENTAS, Estado, Etiqueta, IconoCambio, IconoQuien, Interruptor, Paso, Pestanas, T, TOOLTIP, Termino, avisar } from './tema'
 import { escribir, useSegmentaciones, type Seg } from './vivo'
+import { IconoHelium, abrirHelium, soltarHelium, type PedidoHelium } from './Helium'
+import { useSoltar } from './Semillas'
 
 /* ---------------------------------------------------------------- lo cambiado a mano en esta visita (lo que Amazon ya ha aceptado), para que se vea sin volver a leer la cuenta */
 type Ajustes = { activa: Record<string, boolean>; presupuesto: Record<string, number>; defecto: Record<string, number>; puja: Record<string, number>; seg: Record<string, boolean> }
@@ -49,9 +58,10 @@ type Met = ReturnType<typeof useMetricas> extends Map<string, infer X> ? X : nev
 
 /* ================================================================ PANTALLA */
 type Orden = 'gasto' | 'ventas' | 'acos' | 'pedidos' | 'uso'
-export function Campanas({ v, abierta, abrir, irProducto, irCrear, irClasica }: { v: Ventana; abierta: string; abrir: (id: string) => void; irProducto: (asin: string) => void; irCrear: () => void; irClasica: () => void }) {
+export function Campanas({ v, abierta, abrir, irProducto, irCrear, irClasica }: { v: Ventana; abierta: string; abrir: (id: string) => void; irProducto: (asin: string) => void; irCrear: (inicio?: { asin: string; brands?: boolean }) => void; irClasica: () => void }) {
   const aj = useAjustes()
   const met = useMetricas(v)
+  const marcas = useMarcas(v)
   const [vista, setVista] = useState<'producto' | 'todas'>('producto')
   const [rol, setRol] = useState<Rol | 'todas'>('todas')
   const [estado, setEstado] = useState<'todas' | 'activas' | 'pausadas' | 'cortas'>('todas')
@@ -78,7 +88,20 @@ export function Campanas({ v, abierta, abrir, irProducto, irCrear, irClasica }: 
   const d = derivadas(total)
   const cortas = visibles.filter((c) => (c.usoPct ?? 0) >= 95)
   const pausadas = visibles.filter((c) => !activaDe(c, aj)).length
-  const conProductos = PRODUCTOS6.filter((p) => p.campanas6.length > 0 || (rol === 'todas' && estado === 'todas' && !q))
+  // Brands y Display: solo con «Todas» (no tienen los 5 papeles), y con el mismo filtro de encendidas o pausadas y la misma búsqueda
+  const pasaMarca = (f: FilaMarca) => {
+    if (f.estado === 'ARCHIVED' && f.m.gasto === 0) return false
+    if (rol !== 'todas' || estado === 'cortas') return false
+    if (estado === 'activas' && f.estado !== 'ENABLED') return false
+    if (estado === 'pausadas' && f.estado === 'ENABLED') return false
+    if (q && !f.nombre.toLowerCase().includes(q.toLowerCase())) return false
+    return true
+  }
+  const marcasVisibles = marcas.filas.filter(pasaMarca)
+  const marcasDe = (asin: string) => marcasVisibles.filter((f) => f.asin === asin)
+  const marcasSueltas = marcasVisibles.filter((f) => !f.asin || !PRODUCTOS6.some((p) => p.asin === f.asin))
+  const nMarcas = marcas.filas.filter((f) => f.estado !== 'ARCHIVED' || f.m.gasto > 0).length
+  const conProductos = PRODUCTOS6.filter((p) => p.campanas6.length > 0 || marcasDe(p.asin).length > 0 || (rol === 'todas' && estado === 'todas' && !q))
   const sueltas = visibles.filter((c) => !PRODUCTOS6.some((p) => p.asin === c.asin)).filter(pasa)
 
   return (
@@ -86,10 +109,10 @@ export function Campanas({ v, abierta, abrir, irProducto, irCrear, irClasica }: 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className={T.titulo}>Campañas</h2>
-          <p className="mt-1 text-[13px] text-[var(--ls-t3)]">{visibles.length} campañas de Sponsored Products · {visibles.length - pausadas} activas · {pausadas} pausadas · cifras de los últimos {v} días. Pulsa una para ver y tocar su presupuesto, sus pujas y sus keywords.</p>
+          <p className="mt-1 text-[13px] text-[var(--ls-t3)]">{visibles.length} campañas de Sponsored Products · {visibles.length - pausadas} activas · {pausadas} pausadas{nMarcas > 0 ? ` · ${nMarcas} de Brands y Display` : ''} · cifras de los últimos {v} días. Pulsa una para ver y tocar su presupuesto, sus pujas y sus keywords.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button onClick={irClasica} className={T.botonSec} title="La lista de siempre: también Sponsored Brands y Display, y cargar las semillas de Helium 10 en campañas ya creadas">Vista clásica · Brands y Display</button>
+          <button onClick={irClasica} className={T.botonSec} title="La lista de siempre, con sus filtros y su exportación">Vista clásica</button>
           <Pestanas id="vista" valor={vista} cambiar={setVista} opciones={[{ id: 'producto', n: <><Layers size={13} />Por producto</> }, { id: 'todas', n: <><List size={13} />Todas</> }]} />
         </div>
       </div>
@@ -124,27 +147,38 @@ export function Campanas({ v, abierta, abrir, irProducto, irCrear, irClasica }: 
 
       {vista === 'todas' ? (
         <div className={cx(T.tarjeta, 'overflow-x-auto')}>
-          <div className="min-w-[1180px]">
+          <div className="min-w-[1100px]">
             <CabeceraFilas orden={orden} setOrden={setOrden} conProducto />
             {lista.map((c) => <FilaCampana key={c.campaignId} c={c} met={met.get(c.campaignId)!} v={v} conProducto abierta={abierta === c.campaignId} alternar={() => abrir(abierta === c.campaignId ? '' : c.campaignId)} irProducto={irProducto} />)}
-            {lista.length === 0 && <Vacio />}
+            {marcasVisibles.length > 0 && <TituloMarcas filas={marcasVisibles} />}
+            {marcasVisibles.map((f) => <FilaMarca key={f.campaignId} f={f} periodo={marcas.periodo} conProducto abierta={abierta === f.campaignId} alternar={() => abrir(abierta === f.campaignId ? '' : f.campaignId)} irProducto={irProducto} />)}
+            {lista.length === 0 && marcasVisibles.length === 0 && <Vacio />}
           </div>
         </div>
       ) : (
         <div className="space-y-4">
-          {conProductos.map((p) => ({ p, cs: ordenarPorRol(p.campanas6.filter(pasa)) })).filter((x) => x.cs.length > 0 || (rol === 'todas' && estado === 'todas' && !q))
+          {conProductos.map((p) => ({ p, cs: ordenarPorRol(p.campanas6.filter(pasa)), ms: marcasDe(p.asin) })).filter((x) => x.cs.length > 0 || x.ms.length > 0 || (rol === 'todas' && estado === 'todas' && !q))
             .sort((a, b) => suma(b.cs.map((c) => met.get(c.campaignId)!.m)).gasto - suma(a.cs.map((c) => met.get(c.campaignId)!.m)).gasto)
-            .map(({ p, cs }, i) => <GrupoProducto key={p.asin} p={p} cs={cs} met={met} v={v} abierta={abierta} abrir={abrir} irProducto={irProducto} irCrear={irCrear} mostrarFaltan={rol === 'todas' && estado === 'todas' && !q} delay={i * 0.04} orden={orden} setOrden={setOrden} />)}
+            .map(({ p, cs, ms }, i) => <GrupoProducto key={p.asin} p={p} cs={cs} ms={ms} marcasListas={marcas.listo} periodo={marcas.periodo} met={met} v={v} abierta={abierta} abrir={abrir} irProducto={irProducto} irCrear={irCrear} mostrarFaltan={rol === 'todas' && estado === 'todas' && !q} delay={i * 0.04} orden={orden} setOrden={setOrden} />)}
           {sueltas.length > 0 && (
             <div className={cx(T.tarjeta, 'overflow-x-auto')}>
-              <div className="min-w-[1180px]">
+              <div className="min-w-[1100px]">
                 <div className="border-b border-white/[0.06] px-5 py-3"><div className="text-[15px] font-black">Otras campañas</div><div className="text-[11.5px] text-[var(--ls-t4)]">De productos que no están dados de alta en Productos</div></div>
                 <CabeceraFilas orden={orden} setOrden={setOrden} />
                 {ordenar(sueltas).map((c) => <FilaCampana key={c.campaignId} c={c} met={met.get(c.campaignId)!} v={v} abierta={abierta === c.campaignId} alternar={() => abrir(abierta === c.campaignId ? '' : c.campaignId)} irProducto={irProducto} />)}
               </div>
             </div>
           )}
-          {CAMPANAS6.length === 0 && <div className={cx(T.tarjeta)}><Vacio texto="Esta cuenta todavía no tiene campañas con datos." /></div>}
+          {marcasSueltas.length > 0 && (
+            <div className={cx(T.tarjeta, 'overflow-x-auto')}>
+              <div className="min-w-[1100px]">
+                <div className="border-b border-white/[0.06] px-5 py-3"><div className="text-[15px] font-black">Brands y Display sin un producto</div><div className="text-[11.5px] text-[var(--ls-t4)]">Las de la marca, o de productos que no están dados de alta en Productos</div></div>
+                <CabeceraFilas orden={orden} setOrden={setOrden} />
+                {marcasSueltas.map((f) => <FilaMarca key={f.campaignId} f={f} periodo={marcas.periodo} abierta={abierta === f.campaignId} alternar={() => abrir(abierta === f.campaignId ? '' : f.campaignId)} irProducto={irProducto} />)}
+              </div>
+            </div>
+          )}
+          {CAMPANAS6.length === 0 && marcas.filas.length === 0 && <div className={cx(T.tarjeta)}><Vacio texto="Esta cuenta todavía no tiene campañas con datos." /></div>}
         </div>
       )}
     </div>
@@ -165,47 +199,170 @@ function MiniKpi({ titulo, valor, delta, serie, color }: { titulo: string; valor
   )
 }
 
-/* ---------------------------------------------------------------- grupo de un producto */
-function GrupoProducto({ p, cs, met, v, abierta, abrir, irProducto, irCrear, mostrarFaltan, delay, orden, setOrden }: {
-  p: Producto6; cs: Campana6[]; met: Map<string, Met>; v: Ventana; abierta: string; abrir: (id: string) => void; irProducto: (a: string) => void; irCrear: () => void; mostrarFaltan: boolean; delay: number
+/** La puja con la que se proponen las semillas de un producto que ya tiene campañas: la de su Amplia, si no la de cualquiera, si no la que sale de su precio y su ACoS objetivo */
+export function pujaBaseDe(p: Producto6): number {
+  const amplia = p.campanas6.find((c) => c.rol === 'MANUAL AMPLIA' && c.pujaDefecto != null)?.pujaDefecto
+  return amplia ?? p.campanas6.find((c) => c.pujaDefecto != null)?.pujaDefecto ?? pujaBaseSugerida(p.precio, p.acosObjetivo) ?? 0.4
+}
+export const pedidoHelium = (p: Producto6): Omit<PedidoHelium, 'inicial'> => ({ productoId: p.id, asin: p.asin, nombre: p.nombre, pujaBase: pujaBaseDe(p) })
+
+/** Solo gasta la automática: las manuales (Amplia, Exactas y Ataque ASIN) no han tenido ni una impresión en el periodo. Casi siempre nacieron vacías, sin palabras ni ASIN que pujar */
+export function soloGastaLaAuto(p: Producto6, impresiones: (id: string) => number, gasto: (id: string) => number): boolean {
+  const manuales = p.campanas6.filter((c) => c.rol && c.rol !== 'AUTO RADAR' && !c.archivada)
+  return manuales.length > 0 && manuales.every((c) => impresiones(c.campaignId) === 0) && p.campanas6.some((c) => c.rol === 'AUTO RADAR' && gasto(c.campaignId) > 0)
+}
+
+/** El aviso de «solo gasta la automática», con el botón para cargar Helium 10 */
+export function AvisoSoloAuto({ p, v, className }: { p: Producto6; v: number; className?: string }) {
+  return (
+    <div className={cx('flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2.5 text-[12.5px]', className)} style={{ boxShadow: 'inset 3px 0 0 var(--ls-e-ambar)' }}>
+      <CircleAlert size={15} className="shrink-0" style={{ color: 'var(--ls-e-ambar)' }} />
+      <span className="min-w-0 max-w-[820px] text-[var(--ls-t2)]"><b>Solo gasta la automática.</b> Las manuales no han tenido ni una impresión en {v} días: casi siempre es que nacieron vacías, sin palabras ni productos que pujar. Cárgales el Cerebro y el ASIN Grabber.</span>
+      <button onClick={() => abrirHelium(pedidoHelium(p))} className="flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-bold text-[#FF8A3D] hover:bg-white/[0.05]"><FileUp size={13} />Cargar Helium 10</button>
+    </div>
+  )
+}
+
+/* ---------------------------------------------------------------- grupo de un producto (se le puede soltar encima el Cerebro o el ASIN Grabber) */
+function GrupoProducto({ p, cs, ms, marcasListas, periodo, met, v, abierta, abrir, irProducto, irCrear, mostrarFaltan, delay, orden, setOrden }: {
+  p: Producto6; cs: Campana6[]; ms: FilaMarca[]; marcasListas: boolean; periodo: Periodo; met: Map<string, Met>; v: Ventana; abierta: string; abrir: (id: string) => void; irProducto: (a: string) => void
+  irCrear: (inicio?: { asin: string; brands?: boolean }) => void; mostrarFaltan: boolean; delay: number
   orden: { por: Orden; desc: boolean }; setOrden: (o: { por: Orden; desc: boolean }) => void
 }) {
   const m = suma(cs.map((c) => met.get(c.campaignId)!.m))
   const d = derivadas(m)
   const faltan = ROLES.filter((r) => !p.campanas6.some((c) => c.rol === r))
+  const pedido = pedidoHelium(p)
+  const { encima, props } = useSoltar((fs) => void soltarHelium(fs, pedido))
+  const vacias = soloGastaLaAuto(p, (id) => met.get(id)?.m.impresiones ?? 0, (id) => met.get(id)?.m.gasto ?? 0)
   return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(delay, 0.3), duration: 0.4 }} className={cx(T.tarjeta, 'overflow-x-auto')}>
-      <div className="min-w-[1180px]">
+    <motion.div {...props} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(delay, 0.3), duration: 0.4 }} className={cx(T.tarjeta, 'relative overflow-x-auto')}>
+      <div className="min-w-[1100px]">
         <div className="relative flex items-center gap-4 border-b border-white/[0.06] px-5 py-4">
           <div className="pointer-events-none absolute -left-10 -top-16 h-40 w-64 rounded-full bg-[radial-gradient(circle,rgba(255,122,26,.18),transparent_70%)] blur-xl" />
           <button onClick={() => irProducto(p.asin)} className="relative grid h-[60px] w-[60px] shrink-0 place-items-center rounded-2xl bg-white p-1 transition hover:scale-105"><Foto asin={p.asin} lado={52} redondo={10} /></button>
           <div className="relative min-w-0">
-            <button onClick={() => irProducto(p.asin)} className="text-left text-[18px] font-black tracking-tight hover:text-[#FFB27A]">{p.nombre}</button>
+            <button onClick={() => irProducto(p.asin)} className="block max-w-full truncate text-left text-[18px] font-black tracking-tight hover:text-[#FFB27A]" title={p.nombre}>{p.nombre}</button>
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-[var(--ls-t4)]">
               <span>{p.asin} · {p.sku}</span>
               {p.stock === 0 ? <Estado tono="rojo">sin stock{p.enCamino ? ` · ${num(p.enCamino)} de camino` : ''}</Estado> : p.stock != null && <span className={T.chip}>{num(p.stock)} uds{p.cobertura != null ? ` · ${num(p.cobertura, 0)} días` : ''}</span>}
             </div>
           </div>
-          <div className="relative ml-4 flex items-center gap-1" title="Sus 5 campañas">
+          <div className="relative ml-2 flex shrink-0 items-center gap-1" title="Sus 5 campañas">
             {ROLES.map((r) => { const tiene = p.campanas6.some((c) => c.rol === r); return <span key={r} title={`${ROL_CORTO[r]}${tiene ? '' : ' · falta'}`} className="h-2.5 w-6 rounded-full" style={tiene ? { background: ROL_COLOR[r] } : { border: `1.5px dashed ${ROL_COLOR[r]}`, opacity: 0.6 }} /> })}
           </div>
-          <div className="relative ml-auto flex items-center gap-6">
+          <div className="relative ml-auto flex shrink-0 items-center gap-5 whitespace-nowrap">
             {[['Gasto', eur(m.gasto)], ['Ventas', eur(m.ventas)], ['Pedidos', num(m.pedidos)]].map(([k, x]) => <div key={k} className="text-right"><div className="text-[10.5px] text-[var(--ls-t4)]">{k}</div><div className="text-[15px] font-bold tabular-nums">{x}</div></div>)}
             <div className="text-right"><div className="text-[10.5px] text-[var(--ls-t4)]">ACoS · obj. {p.acosObjetivo} %</div><div className="text-[15px] font-black tabular-nums" style={{ color: colorAcos(d.acos, p.acosObjetivo) }}>{d.acos == null ? '—' : pct(d.acos)}</div></div>
-            <button onClick={() => irProducto(p.asin)} className={cx(T.botonSec, 'gap-1.5')}>Ver producto<ChevronRight size={14} /></button>
+            <IconoHelium pedido={pedido} compacto />
+            <button onClick={() => irProducto(p.asin)} className={cx(T.botonSec, 'gap-1.5 whitespace-nowrap')}>Ver producto<ChevronRight size={14} /></button>
           </div>
         </div>
+        {vacias && <AvisoSoloAuto p={p} v={v} className="border-b border-white/[0.06]" />}
         {cs.length > 0 && <CabeceraFilas orden={orden} setOrden={setOrden} />}
         {cs.map((c) => <FilaCampana key={c.campaignId} c={c} met={met.get(c.campaignId)!} v={v} abierta={abierta === c.campaignId} alternar={() => abrir(abierta === c.campaignId ? '' : c.campaignId)} irProducto={irProducto} />)}
         {mostrarFaltan && faltan.map((r) => (
           <div key={r} className="flex items-center gap-3 border-t border-dashed border-white/[0.07] px-5 py-2.5 text-[12.5px]">
             <span className="h-5 w-1 rounded-full opacity-50" style={{ background: ROL_COLOR[r] }} />
             <span className="font-bold" style={{ color: ROL_COLOR[r] }}>{ROL_CORTO[r]}</span><span className="text-[var(--ls-t4)]">falta · {ROL_QUE_HACE[r].toLowerCase()}</span>
-            <button onClick={irCrear} className="ml-auto flex items-center gap-1 rounded-full px-3 py-1 text-[12px] font-bold text-[#FF8A3D] hover:bg-white/[0.05]"><Plus size={13} />Crearla</button>
+            <button onClick={() => irCrear({ asin: p.asin })} className="ml-auto flex items-center gap-1 rounded-full px-3 py-1 text-[12px] font-bold text-[#FF8A3D] hover:bg-white/[0.05]"><Plus size={13} />Crearla</button>
           </div>
         ))}
+        {ms.length > 0 && <TituloMarcas filas={ms} />}
+        {ms.map((f) => <FilaMarca key={f.campaignId} f={f} periodo={periodo} abierta={abierta === f.campaignId} alternar={() => abrir(abierta === f.campaignId ? '' : f.campaignId)} irProducto={irProducto} />)}
+        {mostrarFaltan && marcasListas && ms.length === 0 && (
+          <div className="flex items-center gap-3 border-t border-dashed border-white/[0.07] px-5 py-2.5 text-[12.5px]">
+            <span className="h-5 w-1 rounded-full bg-[var(--ls-t3)] opacity-40" />
+            <span className="font-bold text-[var(--ls-t2)]">Brands y Display</span><span className="text-[var(--ls-t4)]">ninguna · el anuncio de marca arriba de la búsqueda, y volver a enseñarlo a quien lo vio y no compró</span>
+            <button onClick={() => irCrear({ asin: p.asin, brands: true })} className="ml-auto flex items-center gap-1 rounded-full px-3 py-1 text-[12px] font-bold text-[#FF8A3D] hover:bg-white/[0.05]"><Plus size={13} />Crear</button>
+          </div>
+        )}
       </div>
+      <AnimatePresence>
+        {encima && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[inherit] border-2 border-dashed border-[#F26212] bg-[rgba(16,18,21,.82)] backdrop-blur-[3px]">
+            <div className="flex items-center gap-3 text-left">
+              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#F26212]/15 text-[#FF8A3D]"><FileUp size={24} /></span>
+              <div><div className="text-[16px] font-black">Suelta el Cerebro o el ASIN Grabber</div><div className="text-[12.5px] text-[var(--ls-t3)]">para las campañas de {p.nombre}: se revisa antes de aplicar nada</div></div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
+  )
+}
+
+/* ---------------------------------------------------------------- Brands y Display (solo se ven: encender, pausar y el presupuesto se cambian en la consola de Amazon) */
+export interface FilaMarca { campaignId: string; nombre: string; producto: 'sb' | 'sd'; tipo: string; estado: 'ENABLED' | 'PAUSED' | 'ARCHIVED' | null; presupuesto: number | null; asin: string | null; m: Metricas; gasto: number[]; ventas: number[] }
+
+/** Las campañas de Brands y Display de la cuenta con sus cifras del periodo, por la misma lectura que la vista clásica (useSbSd: caché de la lista en vivo y espera mientras se leen) */
+function useMarcas(v: Ventana): { filas: FilaMarca[]; periodo: Periodo; listo: boolean } {
+  const periodo: Periodo = v === 90 ? { desde: sumarDias(FIN, -89), hasta: FIN } : v
+  const { sbsd } = useSbSd(PERFIL_ID, periodo)
+  const filas = useMemo(() => {
+    if (sbsd.fase !== 'listo') return []
+    const fechas = fechasDe(v)
+    const por = new Map<string, FilaSbSd[]>()
+    for (const f of sbsd.datos.actual) { const l = por.get(f.campaignId); if (l) l.push(f); else por.set(f.campaignId, [f]) }
+    return sbsd.datos.campanas.map((c): FilaMarca => {
+      const dias = por.get(c.campaignId) ?? []
+      const nombre = c.nombre || dias[dias.length - 1]?.nombre || ''
+      const m = suma(dias)
+      const dia = new Map<string, Metricas>()
+      for (const f of dias) dia.set(f.fecha, suma([dia.get(f.fecha) ?? suma([]), f]))
+      return { campaignId: c.campaignId, nombre, producto: c.producto, tipo: tipoSbSd(nombre, c.producto), estado: c.estado, presupuesto: c.presupuesto, asin: asinDeCampana(nombre), m, gasto: fechas.map((x) => dia.get(x)?.gasto ?? 0), ventas: fechas.map((x) => dia.get(x)?.ventas ?? 0) }
+    }).sort((a, b) => b.m.gasto - a.m.gasto)
+  }, [sbsd, v])
+  return { filas, periodo, listo: sbsd.fase !== 'cargando' }
+}
+
+function TituloMarcas({ filas }: { filas: FilaMarca[] }) {
+  const m = suma(filas.map((f) => f.m))
+  return (
+    <div className="flex items-center gap-2 border-t border-white/[0.06] bg-white/[0.015] px-5 py-2 text-[11px] font-semibold text-[var(--ls-t4)]">
+      <Megaphone size={12} /><span className="text-[var(--ls-t3)]">Brands y Display</span><span>· {eur(m.gasto)} de gasto · {eur(m.ventas)} en ventas · atribución a 14 días</span>
+    </div>
+  )
+}
+
+function FilaMarca({ f, periodo, conProducto = false, abierta, alternar, irProducto }: { f: FilaMarca; periodo: Periodo; conProducto?: boolean; abierta: boolean; alternar: () => void; irProducto: (a: string) => void }) {
+  const d = derivadas(f.m)
+  const activa = f.estado === 'ENABLED'
+  const prod = f.asin ? PRODUCTOS6.find((p) => p.asin === f.asin) : null
+  const titulo = nombreDeTipoSbSd(f.tipo) ?? (f.producto === 'sb' ? 'Brands' : 'Display')
+  const queHace = (QUE_HACE_SBSD as Record<string, string>)[f.tipo] ?? f.nombre
+  return (
+    <div className={cx('relative scroll-mt-[90px] border-t border-white/[0.05]', abierta && 'bg-white/[0.025]')}>
+      <span className="absolute bottom-0 left-0 top-0 w-[3px] bg-[var(--ls-t3)]" style={{ opacity: activa ? 0.8 : 0.25 }} />
+      <div onClick={alternar} className={cx(COLS, 'cursor-pointer px-5 py-3 transition-colors hover:bg-white/[0.03]', !activa && 'opacity-55')}>
+        <motion.span animate={{ rotate: abierta ? 90 : 0 }} className="grid h-6 w-6 place-items-center rounded-full bg-white/[0.05] text-[var(--ls-t3)]"><ChevronRight size={14} /></motion.span>
+        <div className="flex min-w-0 items-center gap-3">
+          {conProducto && f.asin && <button onClick={(e) => { e.stopPropagation(); irProducto(f.asin!) }} className="shrink-0"><Foto asin={f.asin} lado={36} redondo={10} /></button>}
+          <div className="min-w-0">
+            {conProducto && <div className="truncate text-[13.5px] font-bold">{prod?.nombre ?? f.nombre}</div>}
+            <div className={cx('truncate font-black text-[var(--ls-t1)]', conProducto ? 'text-[12px]' : 'text-[14px]')} title={f.nombre}>{titulo}{f.estado === 'ARCHIVED' ? <span className="ml-2 text-[10.5px] font-bold text-[var(--ls-t4)]">archivada</span> : !activa && <span className="ml-2 text-[10.5px] font-bold text-[var(--ls-t3)]">· pausada</span>}</div>
+            {!conProducto && <div className="truncate text-[11.5px] text-[var(--ls-t4)]" title={f.nombre}>{queHace}</div>}
+          </div>
+        </div>
+        <span className="flex items-center" title={`${activa ? 'Encendida' : f.estado === 'ARCHIVED' ? 'Archivada' : 'Pausada'} en Amazon. Brands y Display se ven aquí; encender, pausar y el presupuesto se cambian en la consola de Amazon Ads`}>
+          <span className="h-2.5 w-2.5 rounded-full" style={{ background: activa ? '#F26212' : 'rgba(255,255,255,.18)', boxShadow: activa ? '0 0 8px rgba(242,98,18,.6)' : undefined }} />
+        </span>
+        <div className="min-w-0 text-[12.5px]">{f.presupuesto != null ? <span className="whitespace-nowrap font-bold tabular-nums">{eur2(f.presupuesto)}<span className="text-[10.5px] font-medium text-[var(--ls-t4)]"> /día</span></span> : <span className="text-[var(--ls-t4)]">—</span>}</div>
+        <span className="text-right text-[13px] font-semibold tabular-nums">{eur(f.m.gasto)}</span>
+        <span className="text-right text-[13px] font-semibold tabular-nums">{eur(f.m.ventas)}</span>
+        <span className="text-right text-[13px] font-black tabular-nums" style={{ color: colorAcos(d.acos, prod?.acosObjetivo ?? OBJETIVO) }}>{d.acos == null ? '—' : pct(d.acos, 0)}</span>
+        <span className="text-right text-[13px] font-semibold tabular-nums">{num(f.m.pedidos)}</span>
+        <DosLineas gasto={f.gasto} ventas={f.ventas} />
+        <div className="min-w-0 truncate text-[11.5px] text-[var(--ls-t4)]">{f.producto === 'sb' ? 'Sponsored Brands' : 'Sponsored Display'}{conProducto ? ` · ${titulo.split(' · ')[1] ?? ''}` : ''}</div>
+      </div>
+      <AnimatePresence initial={false}>
+        {abierta && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
+            <div className="bento-real px-5 pb-5 pl-[52px] pt-1"><DetalleSbSd perfilId={PERFIL_ID} campaignId={f.campaignId} producto={f.producto} dias={periodo} moneda={CUENTA.moneda} /></div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   )
 }
 

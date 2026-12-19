@@ -12,7 +12,8 @@ import {
 } from './datos'
 import { Anillo, Delta, Foto, colorAcos, cx } from './comun'
 import { ACENTO_ROL, C_GASTO, C_VENTAS, DEGRADADO, Etiqueta, IconoCambio, Termino, Interruptor, Pestanas, T, TOOLTIP, Tile } from './tema'
-import { DosLineas, FichaCampana, Historial, activaDe, cambiarCampana, presupuestoDe, useAjustes } from './Campanas'
+import { AvisoSoloAuto, DosLineas, FichaCampana, Historial, activaDe, cambiarCampana, pedidoHelium, presupuestoDe, soloGastaLaAuto, useAjustes } from './Campanas'
+import { IconoHelium } from './Helium'
 import { useTerminosDeProducto } from './vivo'
 
 type PropsProducto = { asin: string; v: Ventana; volver: () => void; irProducto: (a: string) => void; irCrear: () => void; irProductos: () => void }
@@ -30,6 +31,7 @@ function ProductoDe({ p, v, volver, irProducto, irCrear, irProductos }: PropsPro
   const ant = anteriorDe(p.ids, v)
   const d = derivadas(m)
   const campanaAbierta = abierta ? p.campanas6.find((c) => c.campaignId === abierta) ?? null : null
+  const vacias = useMemo(() => { const de = (id: string) => suma(serieDe([id], v)); return soloGastaLaAuto(p, (id) => de(id).impresiones, (id) => de(id).gasto) }, [p, v])
   return (
     <div className="space-y-4 pb-8">
       <div className="flex flex-wrap items-center gap-3">
@@ -61,7 +63,8 @@ function ProductoDe({ p, v, volver, irProducto, irCrear, irProductos }: PropsPro
       </div>
 
       <Tile className="!p-5" delay={0.1}>
-        <div className="mb-4 flex items-center justify-between"><div><div className="text-[17px] font-black">Sus campañas</div><div className="text-[12px] text-[var(--ls-t3)]">Las 5 de la estructura. Abre una para ver y tocar su presupuesto, sus pujas y sus keywords.</div></div><div className="text-[12px] text-[var(--ls-t4)]">{p.campanas6.length} campañas</div></div>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><div className="text-[17px] font-black">Sus campañas</div><div className="text-[12px] text-[var(--ls-t3)]">Las 5 de la estructura. Abre una para ver y tocar su presupuesto, sus pujas y sus keywords.</div></div><div className="flex items-center gap-3"><span className="text-[12px] text-[var(--ls-t4)]">{p.campanas6.length} campañas</span><IconoHelium pedido={pedidoHelium(p)} /></div></div>
+        {vacias && <AvisoSoloAuto p={p} v={v} className="-mx-5 mb-4 border-y border-white/[0.06]" />}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
           {rolesDe(p).map(({ rol, campanas }) => <TarjetaRol key={rol} p={p} rol={rol} campanas={campanas} v={v} abierta={abierta} abrir={(id) => setAbierta(abierta === id ? null : id)} irCrear={irCrear} />)}
         </div>

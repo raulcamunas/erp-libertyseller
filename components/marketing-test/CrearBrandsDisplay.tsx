@@ -11,7 +11,7 @@ import { DIAS_COMPRAS, DIAS_VISTAS, LARGO_MAXIMO_MARCA, LARGO_MAXIMO_TITULAR, MA
 import { NOMBRE_DE_ROL_SBSD, ROLES_SB, ROLES_SD, type RolSbSd } from '@/lib/ads/sbsd-calculo'
 import { fmt, llamar } from './llamar'
 
-const QUE_HACE: Record<RolSbSd, string> = {
+export const QUE_HACE: Record<RolSbSd, string> = {
   'SB VIDEO': 'Vídeo del producto en los resultados de búsqueda, con las keywords que elijas.',
   'SB MARCA': 'Logo, titular y varios productos (o vídeo) arriba de la búsqueda, con las búsquedas de la marca.',
   'SB CATEGORIA': 'Logo, titular y varios productos (o vídeo) en las búsquedas genéricas de la categoría.',

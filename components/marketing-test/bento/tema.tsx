@@ -157,3 +157,14 @@ export function IconoQuien({ origen, size = 12 }: { origen: string; size?: numbe
   const Icono = origen === 'agente' || origen === 'Agente PPC' ? Bot : origen === 'manual' || origen === 'A mano' ? Hand : Blocks
   return <Icono size={size} strokeWidth={2.1} className="inline shrink-0 align-[-2px] text-[var(--ls-t3)]" />
 }
+
+/** Un aviso en una ficha, con la raya de color a la izquierda */
+export function Aviso({ tono, children }: { tono: 'rojo' | 'ambar' | 'verde'; children: ReactNode }) {
+  const color = tono === 'rojo' ? 'var(--ls-e-rojo)' : tono === 'ambar' ? 'var(--ls-e-ambar)' : 'var(--ls-e-verde)'
+  return (
+    <div className={cx(T.tarjeta, 'flex items-start gap-3 px-4 py-3 text-[13px] text-[var(--ls-t2)]')} style={{ boxShadow: `inset 3px 0 0 ${color}` }}>
+      {tono === 'verde' ? <Check size={16} className="mt-px shrink-0" style={{ color }} /> : <CircleAlert size={16} className="mt-px shrink-0" style={{ color }} />}
+      <div className="min-w-0">{children}</div>
+    </div>
+  )
+}

@@ -75,7 +75,7 @@ const config = {
         sm: "8px",
       },
       fontFamily: {
-        sans: ['Inter', 'sans-serif'],
+        sans: ['Banderas', 'Inter', 'sans-serif'],
       },
       letterSpacing: {
         tight: '-1px',

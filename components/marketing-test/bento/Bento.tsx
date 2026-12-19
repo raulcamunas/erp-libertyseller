@@ -36,7 +36,8 @@ import { Campanas, DosLineas, reiniciarAjustes } from './Campanas'
 import { PaginaProducto } from './Producto'
 import { Flujo } from './Flujo'
 import { olvidarFlujos, useCuenta } from './vivo'
-import { Lanzar } from './Lanzar'
+import { Lanzar, type InicioLanzar } from './Lanzar'
+import { PanelHelium } from './Helium'
 import { AltaProductos } from './AltaProductos'
 
 const NAV: Array<{ id: string; n: string; i: ReactNode; k: string }> = [
@@ -110,6 +111,10 @@ export function Bento({ clientes, clienteInicial, cuentaInicial, pestana }: Prop
     subir()
   }
   const recargar = () => { reiniciarAjustes(); olvidarFlujos(); void datos.recargar() }
+  // «Crearla» o «Crear Brands o Display» desde un producto: Lanzar se abre con él elegido (al salir de Lanzar se olvida)
+  const [inicioLanzar, setInicioLanzar] = useState<InicioLanzar>(null)
+  const irLanzar = (inicio?: InicioLanzar) => { setInicioLanzar(inicio ?? null); setTab('crear') }
+  useEffect(() => { if (tab !== 'crear') setInicioLanzar(null) }, [tab])
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -170,8 +175,8 @@ export function Bento({ clientes, clienteInicial, cuentaInicial, pestana }: Prop
                   exit={{ opacity: 0, y: -6, transition: { duration: 0.14, ease: 'easeIn' } }} transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
                 >
                   {tab === 'resumen' && <Inicio perfilId={cuenta.id} v={v} ir={setTab} irProducto={irProducto} abrirCampana={abrirCampana} />}
-                  {tab === 'campanas' && <Campanas v={v} abierta={abierta} abrir={setAbierta} irProducto={irProducto} irCrear={() => setTab('crear')} irClasica={() => setTab('campanas-clasica')} />}
-                  {tab === 'producto' && <PaginaProducto asin={asin} v={v} volver={() => setTab(desde.current)} irProducto={irProducto} irCrear={() => setTab('crear')} irProductos={() => setTab('alta-productos')} />}
+                  {tab === 'campanas' && <Campanas v={v} abierta={abierta} abrir={setAbierta} irProducto={irProducto} irCrear={irLanzar} irClasica={() => setTab('campanas-clasica')} />}
+                  {tab === 'producto' && <PaginaProducto asin={asin} v={v} volver={() => setTab(desde.current)} irProducto={irProducto} irCrear={() => irLanzar({ asin })} irProductos={() => setTab('alta-productos')} />}
                   {tab === 'flujo' && <Flujo v={v} abrirCampana={abrirCampana} />}
                   {tab === 'productos' && <Productos v={v} irProducto={irProducto} irAlta={() => setTab('alta-productos')} />}
                   {tab === 'propuestas' && real(<PestanaPropuestas key={cuenta.id} perfilId={cuenta.id} amazonClientId={cliente.amazonClientId ?? null} moneda={moneda} irA={irA} />)}
@@ -179,7 +184,7 @@ export function Bento({ clientes, clienteInicial, cuentaInicial, pestana }: Prop
                   {tab === 'resultados' && real(<PestanaResultados key={cuenta.id} perfilId={cuenta.id} moneda={moneda} />)}
                   {tab === 'ficha' && real(<PestanaFicha key={cuenta.id} perfilId={cuenta.id} />)}
                   {tab === 'log' && real(<PestanaLog key={cuenta.id} perfilId={cuenta.id} irA={irA} />)}
-                  {tab === 'crear' && <Lanzar key={cuenta.id} perfilId={cuenta.id} moneda={moneda} irA={irA} irAlta={() => setTab('alta-productos')} alCambiar={recargar} />}
+                  {tab === 'crear' && <Lanzar key={`${cuenta.id}·${inicioLanzar?.asin ?? ''}·${inicioLanzar?.brands ? 'b' : ''}`} perfilId={cuenta.id} moneda={moneda} irA={irA} irAlta={() => setTab('alta-productos')} alCambiar={recargar} inicio={inicioLanzar} />}
                   {tab === 'alta-productos' && <AltaProductos key={cuenta.id} perfilId={cuenta.id} pais={pais} moneda={moneda} volver={() => setTab('productos')} alCambiar={recargar} />}
                   {tab === 'campanas-clasica' && real(<><Volver onClick={() => setTab('campanas')}>Campañas</Volver><PestanaCampanas key={cuenta.id} perfilId={cuenta.id} moneda={moneda} irA={irA} pais={pais} /></>)}
                 </motion.div>
@@ -187,6 +192,7 @@ export function Bento({ clientes, clienteInicial, cuentaInicial, pestana }: Prop
             )}
           </main>
         </div>
+        {cuenta && <PanelHelium perfilId={cuenta.id} moneda={moneda} alCambiar={recargar} />}
         {typeof document !== 'undefined' && createPortal(
           <div className="ppc-bento sin-transiciones"><AnimatePresence>{paleta && listo && <Paleta cerrar={() => setPaleta(false)} setTab={setTab} irProducto={irProducto} abrirCampana={abrirCampana} />}</AnimatePresence></div>,
           document.body,
@@ -253,7 +259,7 @@ function Barra({ clientes, cliente, cuentaId, elegir, tab, setTab, asin, irProdu
             <div key={c.slug}>
               <button onClick={() => { if (c.cuentas.length <= 1 && !activo) { elegir(c.slug, c.cuentas[0]?.id ?? null); return } setAbiertos((s) => { const n = new Set(s); if (n.has(c.slug)) n.delete(c.slug); else n.add(c.slug); return n }) }} className="flex w-full items-center gap-2 rounded-xl px-1.5 py-1.5 text-left text-[13px] text-[var(--ls-t2)] transition hover:bg-white/[0.04]">
                 <ChevronRight size={13} className={cx('shrink-0 text-[var(--ls-t4)] transition', abierto && 'rotate-90', c.cuentas.length <= 1 && 'opacity-0')} />
-                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-white/[0.08] text-[9px] font-black text-[var(--ls-t2)]">{iniciales(c.nombre)}</span>
+                {c.emoji ? <span className="grid h-5 w-5 shrink-0 place-items-center text-[14px] leading-none" aria-hidden>{c.emoji}</span> : <span className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-white/[0.08] text-[9px] font-black text-[var(--ls-t2)]">{iniciales(c.nombre)}</span>}
                 <span className={cx('flex-1 truncate', activo && 'font-semibold text-[var(--ls-t1)]')}>{c.nombre}</span>
                 <span className="text-[10.5px] tabular-nums text-[var(--ls-t4)]">{c.cuentas.length > 1 ? c.cuentas.length : c.cuentas[0] ? bandera(c.cuentas[0].pais) : ''}</span>
               </button>
@@ -356,7 +362,7 @@ function Cabecera({ clientes, cliente, cuentaId, elegir, titulo, tab, setTab, v,
       <div className={cx('mb-2 flex gap-2 overflow-x-auto sin-barra', !plegada && 'lg:hidden')}>
         {plegada && <button onClick={desplegar} title="Abrir la barra de cuentas" aria-label="Abrir la barra de cuentas" className="hidden h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-[rgba(16,18,21,.8)] text-[var(--ls-t3)] hover:text-[var(--ls-t1)] lg:grid"><PanelLeftOpen size={15} /></button>}
         <select aria-label="Cliente" value={cliente.slug} onChange={(e) => { const c = clientes.find((x) => x.slug === e.target.value); if (c) elegir(c.slug, c.cuentas[0]?.id ?? null) }} className={cx(sel, 'max-w-[46vw]')}>
-          {clientes.map((c) => <option key={c.slug} value={c.slug}>{c.nombre}</option>)}
+          {clientes.map((c) => <option key={c.slug} value={c.slug}>{c.emoji ? `${c.emoji} ` : ''}{c.nombre}</option>)}
         </select>
         {cliente.cuentas.length > 1 && (
           <select aria-label="País" value={cuentaId ?? ''} onChange={(e) => elegir(cliente.slug, e.target.value)} className={sel}>
@@ -370,7 +376,7 @@ function Cabecera({ clientes, cliente, cuentaId, elegir, titulo, tab, setTab, v,
         </select>
       </div>
       <div className="cristal-fuerte flex items-center gap-2 rounded-full border border-white/[0.08] py-1.5 pl-4 pr-1.5 sm:gap-3 sm:pl-5">
-        <span className="hidden truncate text-[13px] text-[var(--ls-t4)] md:inline">{cliente.nombre}</span>
+        <span className="hidden truncate text-[13px] text-[var(--ls-t4)] md:inline">{cliente.emoji ? <span className="mr-1.5" aria-hidden>{cliente.emoji}</span> : null}{cliente.nombre}</span>
         {cuenta && <><ChevronRight size={13} className="hidden shrink-0 text-[var(--ls-t4)] md:block" /><span className="hidden whitespace-nowrap text-[13px] text-[var(--ls-t4)] md:inline">{bandera(cuenta.pais)} {cuenta.pais === '*' ? 'Todos' : nombreDePais(cuenta.pais)}</span><ChevronRight size={13} className="hidden shrink-0 text-[var(--ls-t4)] md:block" /></>}
         <span className="min-w-0 truncate text-[13.5px] font-bold">{titulo}</span>
         {conDatos && listo && (

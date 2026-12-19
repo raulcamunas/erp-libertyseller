@@ -23,6 +23,8 @@ export interface ClienteDeBarra {
   nombre: string
   /** Para enlazar el trabajo con Tareas de clientes */
   amazonClientId?: string
+  /** Su emoticono de Tareas Clientes (null: se pintan las iniciales) */
+  emoji?: string | null
   cuentas: CuentaDeBarra[]
 }
 

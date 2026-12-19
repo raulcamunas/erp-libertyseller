@@ -9,6 +9,7 @@ import { Vacio } from '@/components/plataforma/comun'
 import { MarketingTest } from '@/components/marketing-test/MarketingTest'
 import { PanelDeClientes } from '@/components/plataforma/PanelDeClientes'
 import { panelPpc } from '@/lib/ads/panel-clientes'
+import { emojisDeClientes } from '@/lib/ventas/emoji-servidor'
 
 /**
  * /dashboard/marketing-test — MARKETING TEST. Administradores y quien lleve cuentas.
@@ -59,8 +60,13 @@ export default async function MarketingTestPage({ searchParams }: { searchParams
     return <PanelDeClientes titulo="PPC · Amazon Ads" subtitulo="Todos los clientes con publicidad: lo de los últimos 7 días frente a los 7 anteriores. Pulsa uno para entrar." icono="ppc" yoId={user.id} clientes={tarjetas} resumen={resumen} />
   }
 
+  // El emoticono de cada cliente (el de Tareas Clientes, como en el panel de todos). Si tarda, la barra sale con las iniciales: no se espera por él
+  const sinEmojis = new Map<string, string | null>()
+  const emojis = await Promise.race([emojisDeClientes(clientes.map((c) => c.nombre)).catch(() => sinEmojis), new Promise<Map<string, string | null>>((r) => setTimeout(() => r(sinEmojis), 2500))])
+  const barra = paraLaBarra.map((c) => ({ ...c, emoji: emojis.get(c.nombre) ?? null }))
+
   // El cliente de la URL. Un enlace viejo o un slug que ya no existe cae en uno de la lista, no en pantalla en blanco
-  const cliente = paraLaBarra.find((c) => c.slug === uno(searchParams.c)) ?? paraLaBarra[0]
+  const cliente = barra.find((c) => c.slug === uno(searchParams.c)) ?? barra[0]
   const cuenta = cliente.cuentas.find((c) => c.id === uno(searchParams.p)) ?? cliente.cuentas[0] ?? null
 
   // La pantalla de baldosas (components/marketing-test/bento) ocupa todo el hueco de la página: altura fija con su propio scroll SOLO en escritorio (lg). En el móvil y la
@@ -69,7 +75,7 @@ export default async function MarketingTestPage({ searchParams }: { searchParams
   return (
     <div className="min-w-0">
       {/* «Todos los clientes» está en la barra del módulo */}
-      <MarketingTest clientes={paraLaBarra} clienteInicial={cliente.slug} cuentaInicial={cuenta?.id ?? null} pestana={uno(searchParams.t) ?? 'resumen'} />
+      <MarketingTest clientes={barra} clienteInicial={cliente.slug} cuentaInicial={cuenta?.id ?? null} pestana={uno(searchParams.t) ?? 'resumen'} />
     </div>
   )
 }
