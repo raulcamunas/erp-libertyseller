@@ -37,6 +37,7 @@ import { PaginaProducto } from './Producto'
 import { Flujo } from './Flujo'
 import { olvidarFlujos, useCuenta } from './vivo'
 import { Lanzar, type InicioLanzar } from './Lanzar'
+import { RECARGAR_PPC } from './NombreProducto'
 import { PanelHelium } from './Helium'
 import { AltaProductos } from './AltaProductos'
 
@@ -111,6 +112,14 @@ export function Bento({ clientes, clienteInicial, cuentaInicial, pestana }: Prop
     subir()
   }
   const recargar = () => { reiniciarAjustes(); olvidarFlujos(); void datos.recargar() }
+  // Lo que cambia algo desde dentro de una pantalla (p. ej. el nombre de un producto) pide volver a leer los datos con este evento
+  const recargarRef = useRef(recargar)
+  recargarRef.current = recargar
+  useEffect(() => {
+    const f = () => recargarRef.current()
+    window.addEventListener(RECARGAR_PPC, f)
+    return () => window.removeEventListener(RECARGAR_PPC, f)
+  }, [])
   // «Crearla» o «Crear Brands o Display» desde un producto: Lanzar se abre con él elegido (al salir de Lanzar se olvida)
   const [inicioLanzar, setInicioLanzar] = useState<InicioLanzar>(null)
   const irLanzar = (inicio?: InicioLanzar) => { setInicioLanzar(inicio ?? null); setTab('crear') }

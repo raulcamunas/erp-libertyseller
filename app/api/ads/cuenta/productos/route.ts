@@ -5,6 +5,7 @@ import { productoDesdeCuerpo } from '@/lib/ads/validar'
 import { abrirCuenta, errorDeRuta } from '@/lib/ads/ruta'
 import { costesDeSellerboard, guardarCostesPegados, leerCostesPegados } from '@/lib/ads/costes-pegados'
 import { anadirDetectados, olvidarCampanasPorAsin, productosConCampanas } from '@/lib/ads/productos-detectados'
+import { renombrarProducto } from '@/lib/ads/renombrar'
 
 /**
  * LOS PRODUCTOS A LOS QUE SE LES HACE MARKETING, con su coste. Solo administradores.
@@ -13,6 +14,7 @@ import { anadirDetectados, olvidarCampanasPorAsin, productosConCampanas } from '
  *   POST   {perfilId, …producto}     → añade uno (el ASIN no se repite en una cuenta)
  *   POST   {perfilId, accion: 'anadir-detectados', asins?} → da de alta los productos que ya tienen campañas en la cuenta (todos, o esos ASIN)
  *   POST   {perfilId, accion: 'pegar-costes', texto} → pone el coste a los productos por SKU (dos columnas pegadas de una hoja de cálculo)
+ *   POST   {perfilId, accion: 'renombrar', id, resumen} → le cambia el nombre y, con él, el de todas sus campañas en Amazon (Products, Brands y Display)
  *   PUT    {perfilId, id, …producto} → lo edita
  *   DELETE {perfilId, id}            → lo quita (no si ya tiene campañas creadas desde el ERP)
  */
@@ -48,6 +50,10 @@ export async function POST(request: NextRequest) {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
     const a = await abrirCuenta(body.perfilId)
     if (a instanceof NextResponse) return a
+    if (body.accion === 'renombrar') {
+      if (typeof body.id !== 'string' || !UUID.test(body.id)) return fail(400, 'Falta el producto.')
+      return NextResponse.json({ ok: true, ...(await renombrarProducto(a.cuenta, body.id, body.resumen, a.sesion.userId)) })
+    }
     if (body.accion === 'anadir-detectados') {
       const asins = Array.isArray(body.asins) ? body.asins.filter((x): x is string => typeof x === 'string' && /^[A-Z0-9]{10}$/.test(x)) : null
       return NextResponse.json({ ok: true, ...(await anadirDetectados(a.cuenta, asins, a.sesion.userId)) })

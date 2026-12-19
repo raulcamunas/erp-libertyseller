@@ -23,6 +23,7 @@ import { ACENTO_ROL, C_GASTO, C_VENTAS, Estado, Etiqueta, IconoCambio, IconoQuie
 import { escribir, useSegmentaciones, type Seg } from './vivo'
 import { IconoHelium, abrirHelium, soltarHelium, type PedidoHelium } from './Helium'
 import { useSoltar } from './Semillas'
+import { NombreProducto } from './NombreProducto'
 
 /* ---------------------------------------------------------------- lo cambiado a mano en esta visita (lo que Amazon ya ha aceptado), para que se vea sin volver a leer la cuenta */
 type Ajustes = { activa: Record<string, boolean>; presupuesto: Record<string, number>; defecto: Record<string, number>; puja: Record<string, number>; seg: Record<string, boolean> }
@@ -235,23 +236,25 @@ function GrupoProducto({ p, cs, ms, marcasListas, periodo, met, v, abierta, abri
   const pedido = pedidoHelium(p)
   const { encima, props } = useSoltar((fs) => void soltarHelium(fs, pedido))
   const vacias = soloGastaLaAuto(p, (id) => met.get(id)?.m.impresiones ?? 0, (id) => met.get(id)?.m.gasto ?? 0)
+  // Mientras se cambia el nombre, el cuadro se queda con la fila entera (las cifras vuelven al terminar)
+  const [editandoNombre, setEditandoNombre] = useState(false)
   return (
     <motion.div {...props} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(delay, 0.3), duration: 0.4 }} className={cx(T.tarjeta, 'relative overflow-x-auto')}>
       <div className="min-w-[1100px]">
         <div className="relative flex items-center gap-4 border-b border-white/[0.06] px-5 py-4">
           <div className="pointer-events-none absolute -left-10 -top-16 h-40 w-64 rounded-full bg-[radial-gradient(circle,rgba(255,122,26,.18),transparent_70%)] blur-xl" />
           <button onClick={() => irProducto(p.asin)} className="relative grid h-[60px] w-[60px] shrink-0 place-items-center rounded-2xl bg-white p-1 transition hover:scale-105"><Foto asin={p.asin} lado={52} redondo={10} /></button>
-          <div className="relative min-w-0">
-            <button onClick={() => irProducto(p.asin)} className="block max-w-full truncate text-left text-[18px] font-black tracking-tight hover:text-[#FFB27A]" title={p.nombre}>{p.nombre}</button>
+          <div className={cx('relative min-w-0', editandoNombre && 'flex-1')}>
+            <NombreProducto p={p} alPulsar={() => irProducto(p.asin)} alEditar={setEditandoNombre} className="text-[18px] font-black tracking-tight" />
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-[var(--ls-t4)]">
               <span>{p.asin} · {p.sku}</span>
               {p.stock === 0 ? <Estado tono="rojo">sin stock{p.enCamino ? ` · ${num(p.enCamino)} de camino` : ''}</Estado> : p.stock != null && <span className={T.chip}>{num(p.stock)} uds{p.cobertura != null ? ` · ${num(p.cobertura, 0)} días` : ''}</span>}
             </div>
           </div>
-          <div className="relative ml-2 flex shrink-0 items-center gap-1" title="Sus 5 campañas">
+          <div className={cx('relative ml-2 flex shrink-0 items-center gap-1', editandoNombre && 'hidden')} title="Sus 5 campañas">
             {ROLES.map((r) => { const tiene = p.campanas6.some((c) => c.rol === r); return <span key={r} title={`${ROL_CORTO[r]}${tiene ? '' : ' · falta'}`} className="h-2.5 w-6 rounded-full" style={tiene ? { background: ROL_COLOR[r] } : { border: `1.5px dashed ${ROL_COLOR[r]}`, opacity: 0.6 }} /> })}
           </div>
-          <div className="relative ml-auto flex shrink-0 items-center gap-5 whitespace-nowrap">
+          <div className={cx('relative ml-auto flex shrink-0 items-center gap-5 whitespace-nowrap', editandoNombre && 'hidden')}>
             {[['Gasto', eur(m.gasto)], ['Ventas', eur(m.ventas)], ['Pedidos', num(m.pedidos)]].map(([k, x]) => <div key={k} className="text-right"><div className="text-[10.5px] text-[var(--ls-t4)]">{k}</div><div className="text-[15px] font-bold tabular-nums">{x}</div></div>)}
             <div className="text-right"><div className="text-[10.5px] text-[var(--ls-t4)]">ACoS · obj. {p.acosObjetivo} %</div><div className="text-[15px] font-black tabular-nums" style={{ color: colorAcos(d.acos, p.acosObjetivo) }}>{d.acos == null ? '—' : pct(d.acos)}</div></div>
             <IconoHelium pedido={pedido} compacto />

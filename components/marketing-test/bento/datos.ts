@@ -103,6 +103,8 @@ export interface Campana6 extends Campana {
 }
 export interface Producto6 {
   id: string; asin: string; sku: string; titulo: string; nombre: string; precio: number; acosObjetivo: number
+  /** El nombre tal como va en sus campañas («ASIN | SKU | NOMBRE | TIPO»), en mayúsculas: el que se cambia con el lápiz */
+  resumen: string
   coste: number | null; equilibrio: number | null; tarifaFba: number | null; comisionPct: number | null
   /** Gasto en anuncios de 30 días / ventas totales de 30 días (con las orgánicas) */
   tacos: number | null
@@ -370,6 +372,11 @@ export function cargarDatos(c: Crudo) {
   const costesSb = (c.productos?.costesSellerboard ?? {}) as Record<string, number>
   PRODUCTOS6 = ((c.productos?.productos ?? []) as any[]).filter((p) => p.activo !== false).map((p) => {
     const campanas6 = CAMPANAS6.filter((x) => x.asin === p.asin)
+    // Si el producto se dio de alta sin título (su nombre es el propio ASIN), vale el que llevan sus campañas: el más repetido
+    const propio = p.resumen && String(p.resumen).toUpperCase() !== String(p.asin).toUpperCase() ? String(p.resumen) : ''
+    const veces = new Map<string, number>()
+    for (const x of campanas6) if (x.resumen && x.resumen.toUpperCase() !== String(p.asin).toUpperCase()) veces.set(x.resumen, (veces.get(x.resumen) ?? 0) + 1)
+    const resumen = propio || [...veces].sort((a, b) => b[1] - a[1])[0]?.[0] || ''
     const ag = agenteProductos.get(p.asin)
     const coste = p.costeProducto ?? costesSb[p.sku] ?? null
     const ivaPct = n0(p.ivaPct)
@@ -377,7 +384,7 @@ export function cargarDatos(c: Crudo) {
     const sinIva = precio / (1 + ivaPct / 100)
     const margen = coste != null && precio > 0 ? sinIva - coste - n0(p.tarifaFba) - (precio * n0(p.comisionPct)) / 100 - n0(p.otrosCostes) : null
     return {
-      id: p.id, asin: p.asin, sku: p.sku ?? '', titulo: p.titulo ?? '', nombre: tituloCorto(p.resumen || p.titulo || p.asin), precio, acosObjetivo: n0(p.acosObjetivoPct) || n0(ag?.acosObjetivoPct) || 25,
+      id: p.id, asin: p.asin, sku: p.sku ?? '', titulo: p.titulo ?? '', nombre: tituloCorto(resumen || p.titulo || p.asin), resumen: resumen.toUpperCase(), precio, acosObjetivo: n0(p.acosObjetivoPct) || n0(ag?.acosObjetivoPct) || 25,
       coste, equilibrio: margen != null && precio > 0 ? (margen / precio) * 100 : (ag?.equilibrioPct ?? null),
       tarifaFba: p.tarifaFba ?? null, comisionPct: p.comisionPct ?? null, tacos: null as number | null,
       stock: ag?.stock ?? null, cobertura: ag?.coberturaDias ?? null, enCamino: ag?.enCamino ?? null, postura: ag?.postura ?? null, motivoPostura: ag?.motivoPostura ?? null,

@@ -15,6 +15,7 @@ import { ACENTO_ROL, C_GASTO, C_VENTAS, DEGRADADO, Etiqueta, IconoCambio, Termin
 import { AvisoSoloAuto, DosLineas, FichaCampana, Historial, activaDe, cambiarCampana, pedidoHelium, presupuestoDe, soloGastaLaAuto, useAjustes } from './Campanas'
 import { IconoHelium } from './Helium'
 import { useTerminosDeProducto } from './vivo'
+import { NombreProducto } from './NombreProducto'
 
 type PropsProducto = { asin: string; v: Ventana; volver: () => void; irProducto: (a: string) => void; irCrear: () => void; irProductos: () => void }
 export function PaginaProducto(props: PropsProducto) {
@@ -211,7 +212,7 @@ function Ficha({ p, acos, irProductos }: { p: Producto6; acos: number | null; ir
     <Tile className="col-span-12 !p-5 xl:col-span-4 xl:row-span-2">
       <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(255,122,26,.28),transparent_70%)] blur-xl" />
       <div className="relative grid h-[230px] place-items-center rounded-[22px] bg-white"><Foto asin={p.asin} lado={210} redondo={0} /></div>
-      <div className="relative mt-4 text-[26px] font-black leading-tight tracking-tight">{p.nombre}</div>
+      <div className="relative mt-4"><NombreProducto p={p} className="text-[26px] font-black leading-tight tracking-tight" /></div>
       <div className="relative mt-1 line-clamp-2 text-[12.5px] text-[var(--ls-t3)]">{p.titulo}</div>
       <div className="relative mt-3 flex flex-wrap gap-1.5">
         {[p.asin, p.sku, `PVP ${eur2(p.precio)}`, p.coste != null ? `coste ${eur2(p.coste)}` : null, p.tarifaFba != null ? `FBA ${eur2(p.tarifaFba)}` : null, p.comisionPct != null ? `comisión ${num(p.comisionPct, 1)} %` : null].filter((x): x is string => Boolean(x)).map((x) => <span key={x} className={T.chip}>{x}</span>)}
