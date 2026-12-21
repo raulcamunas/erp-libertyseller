@@ -178,7 +178,16 @@ export function filasDeDesglose(t: Totales, sesiones?: number | null): FilaDesgl
         ...(t.ivaRetenido ? [{ texto: 'Retenido por Amazon (fuera de la UE)', valor: euros(-t.ivaRetenido) }] : []),
       ] : undefined,
     },
-    ...(t.envio ? [{ texto: 'Costo de envío (FBM)', valor: euros(-t.envio), signo: 'menos' as const }] : []),
+    ...(t.envio || t.envioEnOtro
+      ? [{
+          texto: 'Costo de envío (FBM)',
+          valor: euros(-t.envio),
+          signo: 'menos' as const,
+          nota: t.envioEnOtro ? `${t.envioEnOtro === 1 ? 'Una unidad salió' : `${entero(t.envioEnOtro)} unidades salieron`} en el paquete de otro producto del mismo pedido: ese envío está apuntado en el otro` : undefined,
+        }]
+      : t.fba
+        ? [{ texto: 'Costo de envío', valor: euros(0), nota: `Lo envía Amazon (FBA): ${euros(-t.fba)}, ya contados en sus tarifas` }]
+        : []),
     ...(t.pickpack ? [{ texto: 'FBM Pick & Pack', valor: euros(-t.pickpack), signo: 'menos' as const }] : []),
     { texto: 'Ajustes y reembolsos de Amazon', valor: euros(t.ajustes), signo: 'mas' },
     { texto: 'Ganancia bruta', valor: euros(t.bruto) },

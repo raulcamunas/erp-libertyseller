@@ -11,7 +11,7 @@ import { marketplaceById } from '@/lib/types/amazon'
 import { costePickPack, normalizarAjustes, type AjustesCuenta } from './ajustes'
 import { costeDelDia, costesFifo, historialPorSku, moverTarifasMensuales, rangoDeMensuales } from './ajustes-filas'
 import { todasLasPaginas as paginar } from './paginas'
-import { aKg, costeDeFila, perfilDeLaFila, REGLAS_CON_TABLA, type PerfilEnvio, type ReglaEnvio, type TablaEnvio } from './envio'
+import { aKg, costeDeFila, esPorPedido, perfilDeLaFila, REGLAS_CON_TABLA, repartirEnvio, type PerfilEnvio, type ReglaEnvio, type TablaEnvio } from './envio'
 import { aprenderTarifas, estimarTarifas, paisDeMercado, sinDiferidosLiberados, type LineaGuardada } from './lectura'
 import { tarifasDeAmazon } from './lectura-servidor'
 export { perfilDeLaFila, type PerfilEnvio } from './envio'
@@ -256,6 +256,52 @@ const ajustesDeCuenta = (connectionId: string) =>
     return { ajustes: normalizarAjustes((cu as { ajustes?: unknown } | null)?.ajustes), mercado: c?.default_marketplace_id ?? c?.marketplace_ids?.[0] ?? 'A1RKKUPIHCS9HS' }
   })
 
+/**
+ * Un pedido propio con varios productos sale en UN paquete y su envío se apunta entero en una línea (la «dueña», la de más unidades): las demás salían
+ * sin envío y con más beneficio del que tienen. Aquí se reparte entre todas, sin cambiar el total. Las líneas de cada pedido se guardan unos dos meses:
+ * en los más antiguos no se sabe con cuál iba y se deja como estaba, marcado en `envioEnOtro` para que la pantalla lo diga.
+ */
+async function repartirPaquetes(connectionId: string, filas: FilaPanel[], fbm: ReadonlyArray<{ pedidos: number; lineas: number }>, porPedido: (f: FilaPanel) => boolean): Promise<void> {
+  const clave = (x: { dia: string; mkt: string; sku: string }) => `${x.dia}|${x.mkt}|${x.sku}`
+  const sinPaquete = new Map<string, number>()
+  filas.forEach((f, i) => {
+    if (fbm[i].lineas > fbm[i].pedidos && porPedido(f)) sinPaquete.set(clave(f), fbm[i].lineas - fbm[i].pedidos)
+  })
+  if (!sinPaquete.size) return
+  const s = createServiceClient()
+  type Linea = { pedido: string; sku: string; mkt: string; dia: string; unidades: number }
+  const aLinea = (r: Record<string, unknown>): Linea => ({ pedido: String(r.pedido), sku: String(r.sku), mkt: String(r.marketplace_id), dia: String(r.dia), unidades: n(r.unidades) })
+  const trozos = <T,>(l: T[], de: number) => Array.from({ length: Math.ceil(l.length / de) }, (_, i) => l.slice(i * de, (i + 1) * de))
+  const base = () => s.from('ventas_lineas').select('pedido, sku, marketplace_id, dia, unidades').eq('connection_id', connectionId).eq('canal', 'fbm')
+  const dias = [...sinPaquete.keys()].map((k) => k.slice(0, 10)).sort()
+  const skus = [...new Set([...sinPaquete.keys()].map((k) => k.split('|').slice(2).join('|')))]
+  const suyas = (await Promise.all(trozos(skus, 80).map((t) => todasLasPaginas<Record<string, unknown>>((d) => base().in('sku', t).gte('dia', dias[0]).lte('dia', dias[dias.length - 1]).order('pedido').order('sku').range(d, d + 999))))).flat().map(aLinea)
+  const pedidos = [...new Set(suyas.filter((l) => sinPaquete.has(clave(l))).map((l) => l.pedido))]
+  const lineas = (await Promise.all(trozos(pedidos, 80).map((t) => todasLasPaginas<Record<string, unknown>>((d) => base().in('pedido', t).order('pedido').order('sku').range(d, d + 999))))).flat().map(aLinea)
+  const porId = new Map<string, Linea[]>()
+  for (const l of lineas) porId.set(l.pedido, [...(porId.get(l.pedido) ?? []), l])
+
+  const indice = new Map(filas.map((f, i) => [clave(f), i]))
+  const costePorPaquete = filas.map((f, i) => (fbm[i].pedidos > 0 ? (f.envio ?? 0) / fbm[i].pedidos : 0))
+  for (const ls of porId.values()) {
+    if (ls.length < 2) continue
+    // La dueña, con la misma regla que el resumen por día (lib/ventas/lectura.ts → resumirDias)
+    const duena = ls.reduce((a, b) => (b.unidades > a.unidades || (b.unidades === a.unidades && `${b.mkt}|${b.sku}` < `${a.mkt}|${a.sku}`) ? b : a))
+    const indices = ls.map((l) => indice.get(clave(l)))
+    const iDuena = indice.get(clave(duena))
+    if (iDuena === undefined || indices.some((i) => i === undefined) || !porPedido(filas[iDuena])) continue
+    const partes = repartirEnvio(costePorPaquete[iDuena], ls.map((l) => l.unidades))
+    const paquete = partes.reduce((a, p) => a + p, 0)
+    filas[iDuena].envio = Math.round(((filas[iDuena].envio ?? 0) - paquete) * 100) / 100
+    ls.forEach((l, k) => {
+      const f = filas[indices[k]!]
+      f.envio = Math.round(((f.envio ?? 0) + partes[k]) * 100) / 100
+      if (l !== duena) sinPaquete.set(clave(l), (sinPaquete.get(clave(l)) ?? 1) - 1)
+    })
+  }
+  for (const [k, cuantas] of sinPaquete) if (cuantas > 0) filas[indice.get(k)!].envioEnOtro = cuantas
+}
+
 export async function filasDelPanel(connectionId: string, desde: string, hasta: string): Promise<FilaPanel[]> {
   const s = createServiceClient()
   const [envio, m354, m361, m362, m369, m392, { ajustes, mercado }] = await Promise.all([conEnvio(), con354(), con361(), con362(), con369(), con392(), ajustesDeCuenta(connectionId)])
@@ -326,9 +372,9 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
     filas.forEach((f, i) => {
       const x = fbm[i]
       const pedidos = pedidosDe(x)
-      if (!pedidos) return
+      if (!pedidos && !x.unidades && !x.lineas) return
       const imp = importados.get(`${f.dia}|${f.mkt}|${f.sku}`)
-      const resto = imp ? Math.max(0, pedidos - imp.pedidos) / pedidos : 1
+      const resto = !imp ? 1 : pedidos > 0 ? Math.max(0, pedidos - imp.pedidos) / pedidos : 0
       const p = perfilDeLaFila(perfiles, f.dia, f.sku)
       const porRegla = !p
         ? x.cobrado
@@ -338,6 +384,7 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
           )
       f.envio = Math.round(((imp?.coste ?? 0) + porRegla * resto) * 100) / 100
     })
+    if (ajustes.envioVarios !== 'suma' && m354) await repartirPaquetes(connectionId, filas, fbm, (f) => esPorPedido(perfilDeLaFila(perfiles, f.dia, f.sku)?.regla))
   }
 
   if (m354) {
@@ -863,18 +910,28 @@ export async function pedidoDelPanel(connectionId: string, pedido: string): Prom
   if (fbm.length) {
     const [perfiles, tipos] = await Promise.all([perfilesDeEnvio(connectionId), tiposDeCambio()])
     const pesos = perfiles.some((p) => p.regla === 'peso') ? await pesosDelCatalogo(connectionId) : new Map<string, number>()
+    // «Coste de envío FBM para pedidos con varios productos»: «suma» = uno por producto; «uno» = uno por pedido, repartido entre lo que va dentro
+    const suma = ajustes.envioVarios === 'suma'
+    const duenoFbm = fbm.includes(dueno) ? dueno : fbm[0]
     for (const l of fbm) {
       const f = filas[guardadas.indexOf(l)]
-      // «Coste de envío FBM para pedidos con varios productos»: «suma» = uno por producto; «uno» = uno por pedido (en la línea que lo lleva)
-      const cuenta = ajustes.envioVarios === 'suma' || l === dueno || (!fbm.includes(dueno) && l === fbm[0])
-      if (!cuenta) continue
       const p = perfilDeLaFila(perfiles, l.dia, l.sku)
       const ventas = l.ventas ?? 0
-      f.envio = Math.round((!p ? (l.envio ?? 0) : costeDeFila(
+      // Lo cobrado al comprador y lo fijo por unidad son de cada línea; lo que va por pedido, solo de la dueña (se reparte abajo)
+      if (suma || l === duenoFbm || !esPorPedido(p?.regla)) f.envio = Math.round((!p ? (l.envio ?? 0) : costeDeFila(
         { regla: p.regla, importe: p.importe, tabla: p.tabla ?? null, porEuro: p.moneda === 'USD' ? (tipos.porEuro.USD ?? 1) : 1 },
         { pedidos: 1, unidades: l.unidades, cobrado: l.envio ?? 0, precioUnidad: l.unidades > 0 ? ventas / l.unidades : 0, pais: marketplaceById(l.marketplace_id)?.countryCode ?? '', pesoUnidadKg: pesos.get(l.sku) ?? null },
       )) * 100) / 100
-      if (ajustes.pickPaquete > 0 || ajustes.pickArticulo > 0 || (ajustes.pickPrimeros && ajustes.pickPrecioPrimeros)) f.pickpack = costePickPack(ajustes, 1, l.unidades)
+      if ((suma || l === duenoFbm) && (ajustes.pickPaquete > 0 || ajustes.pickArticulo > 0 || (ajustes.pickPrimeros && ajustes.pickPrecioPrimeros))) f.pickpack = costePickPack(ajustes, 1, l.unidades)
+    }
+    if (!suma && fbm.length > 1 && esPorPedido(perfilDeLaFila(perfiles, duenoFbm.dia, duenoFbm.sku)?.regla)) {
+      const suya = filas[guardadas.indexOf(duenoFbm)]
+      const partes = repartirEnvio(suya.envio ?? 0, fbm.map((l) => l.unidades))
+      suya.envio = 0
+      fbm.forEach((l, i) => {
+        const f = filas[guardadas.indexOf(l)]
+        f.envio = Math.round(((f.envio ?? 0) + partes[i]) * 100) / 100
+      })
     }
   }
 
@@ -922,11 +979,32 @@ export async function lineasDelPanel(connectionId: string, desde: string, hasta:
   const amazon = hayEstimadas ? await tarifasDeAmazon(createServiceClient(), connectionId, guardadas).catch(() => new Map()) : new Map()
   const conFbm = data.some((l) => l.canal === 'fbm')
   const [perfiles, aj, tipos] = conFbm ? await Promise.all([perfilesDeEnvio(connectionId), ajustesDeCuenta(connectionId), tiposDeCambio()]) : [[] as PerfilEnvio[], null, null]
-  // El envío va UNA vez por pedido (en su línea con más unidades), salvo «uno por producto»
+  // El envío va UNA vez por pedido, repartido entre sus productos, salvo «uno por producto»
   const dueno = new Map<string, Record<string, unknown>>()
-  for (const l of data) {
-    const d = dueno.get(String(l.pedido))
-    if (!d || n(l.unidades) > n(d.unidades)) dueno.set(String(l.pedido), l)
+  const deSuPedido = new Map<string, number[]>()
+  data.forEach((l, i) => {
+    const k = String(l.pedido)
+    const d = dueno.get(k)
+    if (!d || n(l.unidades) > n(d.unidades)) dueno.set(k, l)
+    if (l.canal === 'fbm') deSuPedido.set(k, [...(deSuPedido.get(k) ?? []), i])
+  })
+  const suma = aj?.ajustes.envioVarios === 'suma'
+  const envioDe = (i: number): number => {
+    const l = data[i], g = guardadas[i]
+    const p = perfilDeLaFila(perfiles, String(l.dia), g.sku)
+    return Math.round((!p ? n(l.envio) : costeDeFila(
+      { regla: p.regla, importe: p.importe, tabla: p.tabla ?? null, porEuro: p.moneda === 'USD' ? (tipos?.porEuro.USD ?? 1) : 1 },
+      { pedidos: 1, unidades: g.unidades, cobrado: n(l.envio), precioUnidad: g.unidades > 0 ? (g.ventas ?? 0) / g.unidades : 0, pais: marketplaceById(g.marketplace_id)?.countryCode ?? '', pesoUnidadKg: null },
+    )) * 100) / 100
+  }
+  const porPedido = (i: number) => esPorPedido(perfilDeLaFila(perfiles, String(data[i].dia), guardadas[i].sku)?.regla)
+  const envios = data.map((l, i) => (l.canal === 'fbm' && (suma || dueno.get(String(l.pedido)) === l || !porPedido(i)) ? envioDe(i) : 0))
+  if (!suma) for (const [k, is] of deSuPedido) {
+    const iDuena = is.find((i) => data[i] === dueno.get(k))
+    if (is.length < 2 || iDuena === undefined || !porPedido(iDuena)) continue
+    const partes = repartirEnvio(envios[iDuena], is.map((i) => guardadas[i].unidades))
+    envios[iDuena] = 0
+    is.forEach((i, j) => { envios[i] = Math.round((envios[i] + partes[j]) * 100) / 100 })
   }
   // El coste de cada línea el día de su pedido, si la cuenta tiene historial de costes (sin él, la lista usa el de la ficha)
   const historial = historialPorSku(await historialDeCostes(connectionId).catch(() => []))
@@ -936,12 +1014,9 @@ export async function lineasDelPanel(connectionId: string, desde: string, hasta:
     const costeDia = historial.size ? costeDelDia(historial, g.sku, String(l.dia)) : null
     const est = g.tarifas_reales ? null : estimarTarifas({ ...g, fbm: l.canal === 'fbm' }, ventas, aprendido.get(`${g.marketplace_id}|${g.sku}`), amazon.get(`${g.marketplace_id}|${g.sku}`))
     let envioCoste: number | null = null
-    if (l.canal === 'fbm' && aj && (aj.ajustes.envioVarios === 'suma' || dueno.get(String(l.pedido)) === l)) {
-      const p = perfilDeLaFila(perfiles, String(l.dia), g.sku)
-      envioCoste = Math.round(((!p ? n(l.envio) : costeDeFila(
-        { regla: p.regla, importe: p.importe, tabla: p.tabla ?? null, porEuro: p.moneda === 'USD' ? (tipos?.porEuro.USD ?? 1) : 1 },
-        { pedidos: 1, unidades: g.unidades, cobrado: n(l.envio), precioUnidad: g.unidades > 0 ? ventas / g.unidades : 0, pais: marketplaceById(g.marketplace_id)?.countryCode ?? '', pesoUnidadKg: null },
-      )) + (aj.ajustes.pickPaquete > 0 || aj.ajustes.pickArticulo > 0 || (aj.ajustes.pickPrimeros && aj.ajustes.pickPrecioPrimeros) ? costePickPack(aj.ajustes, 1, g.unidades) : 0)) * 100) / 100
+    if (l.canal === 'fbm' && aj) {
+      const conPreparacion = (suma || dueno.get(String(l.pedido)) === l) && (aj.ajustes.pickPaquete > 0 || aj.ajustes.pickArticulo > 0 || (aj.ajustes.pickPrimeros && aj.ajustes.pickPrecioPrimeros))
+      envioCoste = Math.round((envios[i] + (conPreparacion ? costePickPack(aj.ajustes, 1, g.unidades) : 0)) * 100) / 100
     }
     return {
       pedido: String(l.pedido),

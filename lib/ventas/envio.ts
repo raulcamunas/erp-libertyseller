@@ -46,7 +46,9 @@ export function costeDeFila(
   p: { regla: ReglaEnvio; importe: number; tabla?: TablaEnvio | null; porEuro?: number },
   x: { pedidos: number; unidades: number; cobrado: number; precioUnidad: number; pais: string; pesoUnidadKg: number | null }
 ): number {
-  if (x.pedidos <= 0) return 0
+  // Una línea de un pedido con varios productos cuyo pedido cuenta en otra (pedidos = 0): lo que va por pedido lo reparte el panel (repartirEnvio),
+  // pero lo cobrado y lo fijo por unidad son suyos
+  if (x.pedidos <= 0 && !['cobrado', 'unidad'].includes(p.regla)) return 0
   const aEuros = (v: number) => v / (p.porEuro && p.porEuro > 0 ? p.porEuro : 1)
   switch (p.regla) {
     case 'ninguno':
@@ -65,6 +67,27 @@ export function costeDeFila(
       return imp == null ? x.cobrado : aEuros(imp) * x.pedidos
     }
   }
+}
+
+/** Reglas en las que se paga UN paquete por pedido, lleve lo que lleve */
+export const esPorPedido = (r: ReglaEnvio | undefined): boolean => r === 'pedido' || (r !== undefined && REGLAS_CON_TABLA.includes(r))
+
+/**
+ * PURA. Reparte el envío de un paquete entre los productos que van dentro, según sus unidades. En céntimos y sin perder ninguno: la suma es siempre
+ * el coste. (ShoesF, 21 dic 2026: dos pares en un pedido, uno llevaba los 3,60 € y el otro salía sin envío y con más beneficio del que tiene)
+ */
+export function repartirEnvio(coste: number, unidades: readonly number[]): number[] {
+  const total = unidades.reduce((a, u) => a + Math.max(0, u), 0)
+  const centimos = Math.round(coste * 100)
+  let dado = 0
+  let vistas = 0
+  return unidades.map((u, i) => {
+    vistas += total > 0 ? Math.max(0, u) : 1
+    const hasta = i === unidades.length - 1 ? centimos : Math.round((centimos * vistas) / (total > 0 ? total : unidades.length))
+    const parte = hasta - dado
+    dado = hasta
+    return parte / 100
+  })
 }
 
 /** Un perfil de «Costo de envío» (migración 349; tabla y moneda, 351) */

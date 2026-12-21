@@ -65,6 +65,8 @@ export interface FilaPanel {
   unidadesPpc: number
   /** Coste de enviar los pedidos FBM de esa fila (euros, en positivo), según los perfiles de «Costo de envío» (lib/ventas/panel-servidor.ts) */
   envio?: number
+  /** Líneas de esa fila que salieron en el paquete de otro producto del mismo pedido y cuyo envío está apuntado entero en el otro (pedidos antiguos: ya no se sabe en cuál) */
+  envioEnOtro?: number
   /** Lo que cuesta preparar esos pedidos FBM (FBM Pick & Pack de la Configuración) */
   pickpack?: number
   /** Migración 354 (todo opcional): tarifas de la cuenta por tipo, ya incluidas en `otras` (en negativo, con IVA como llegan) */
@@ -120,6 +122,8 @@ export interface Totales {
   cogs: number
   /** Coste de envío de los pedidos FBM (en positivo) */
   envio: number
+  /** Unidades cuyo envío está apuntado en otro producto del mismo pedido (FilaPanel.envioEnOtro) */
+  envioEnOtro: number
   /** FBM Pick & Pack (en positivo) */
   pickpack: number
   /** El coste de los artículos reembolsados que vuelven al stock (en positivo, dentro de «Coste de los reembolsos», como «Valor de los artículos devueltos» de Sellerboard) */
@@ -143,7 +147,7 @@ export interface Totales {
 const r2 = (n: number) => Math.round(n * 100) / 100
 
 export function vacios(): Totales {
-  return { ventas: 0, unidades: 0, pedidos: 0, reembolsos: 0, promo: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0, tarifas: 0, referral: 0, fba: 0, otras: 0, estimadas: 0, costeReembolso: 0, reembolsado: 0, ajustes: 0, iva: 0, ivaOss: 0, ivaRetenido: 0, ivaTarifas: 0, cogs: 0, envio: 0, pickpack: 0, valorDevuelto: 0, unidadesSinCoste: 0, unidadesPerdidasEntrada: 0, perdidasEntrada: 0, bruto: 0, neto: 0, pago: 0, margen: null, roi: null, tacos: null, tasaReembolso: null, precioMedio: null }
+  return { ventas: 0, unidades: 0, pedidos: 0, reembolsos: 0, promo: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0, tarifas: 0, referral: 0, fba: 0, otras: 0, estimadas: 0, costeReembolso: 0, reembolsado: 0, ajustes: 0, iva: 0, ivaOss: 0, ivaRetenido: 0, ivaTarifas: 0, cogs: 0, envio: 0, envioEnOtro: 0, pickpack: 0, valorDevuelto: 0, unidadesSinCoste: 0, unidadesPerdidasEntrada: 0, perdidasEntrada: 0, bruto: 0, neto: 0, pago: 0, margen: null, roi: null, tacos: null, tasaReembolso: null, precioMedio: null }
 }
 
 /** Suma unas filas y saca el beneficio. `costes` = coste por unidad de cada SKU (euros) */
@@ -183,6 +187,7 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
     t.ivaTarifas += (f.referral + f.fba + otrasF + f.comisionReembolso) * (1 - sinIva)
     t.ajustes += f.ajustes
     t.envio += f.envio ?? 0
+    t.envioEnOtro += f.envioEnOtro ?? 0
     t.pickpack += f.pickpack ?? 0
     // Lo que Amazon paga (el «Pago estimado» de Sellerboard): ventas − promociones + tarifas con su IVA ± reembolsos + ajustes − publicidad
     t.pago += f.ventas - f.promo + f.referral + f.fba + f.otras + f.comisionReembolso - f.reembolsado + f.ajustes - f.publicidad - (f.ivaRetenido ?? 0)
@@ -273,7 +278,7 @@ export function totalizar(filas: readonly FilaPanel[], ivaPct: Iva, costes: Read
 /** Suma los totales de varias cuentas (el «Todas las cuentas»): todas las cifras que se suman, y los cocientes recalculados sobre la suma */
 export function sumarTotales(lista: readonly Totales[]): Totales {
   const t = vacios()
-  const aditivos = ['ventas', 'unidades', 'pedidos', 'reembolsos', 'promo', 'publicidad', 'ventasPpc', 'unidadesPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'ivaOss', 'ivaRetenido', 'ivaTarifas', 'cogs', 'unidadesPerdidasEntrada', 'perdidasEntrada', 'envio', 'pickpack', 'valorDevuelto', 'unidadesSinCoste', 'bruto', 'neto', 'pago'] as const
+  const aditivos = ['ventas', 'unidades', 'pedidos', 'reembolsos', 'promo', 'publicidad', 'ventasPpc', 'unidadesPpc', 'tarifas', 'referral', 'fba', 'otras', 'estimadas', 'costeReembolso', 'reembolsado', 'ajustes', 'iva', 'ivaOss', 'ivaRetenido', 'ivaTarifas', 'cogs', 'unidadesPerdidasEntrada', 'perdidasEntrada', 'envio', 'envioEnOtro', 'pickpack', 'valorDevuelto', 'unidadesSinCoste', 'bruto', 'neto', 'pago'] as const
   for (const x of lista) for (const k of aditivos) t[k] += x[k] ?? 0
   for (const k of aditivos) t[k] = r2(t[k])
   t.margen = t.ventas > 0 ? t.neto / t.ventas : null

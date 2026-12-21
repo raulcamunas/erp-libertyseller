@@ -1,4 +1,4 @@
-import { aKg, costeDeFila, envioDeUnPedido, importeDeTabla, perfilDeLaFila, type PerfilEnvio, type TablaEnvio } from './envio'
+import { aKg, costeDeFila, envioDeUnPedido, esPorPedido, importeDeTabla, perfilDeLaFila, repartirEnvio, type PerfilEnvio, type TablaEnvio } from './envio'
 
 let fallos = 0
 const ok = (n: string, v: unknown, e: unknown) => {
@@ -30,6 +30,17 @@ ok('fijo por pedido', costeDeFila({ regla: 'pedido', importe: 4.95 }, x), 19.8)
 ok('en dólares (1,10 por euro)', Math.round(costeDeFila({ regla: 'pedido', importe: 11, porEuro: 1.1 }, x) * 100) / 100, 40)
 ok('gramos', aKg(850, 'grams'), 0.85)
 ok('libras', Math.round((aKg(2, 'pounds') ?? 0) * 1000) / 1000, 0.907)
+
+console.log('\n=== un paquete con varios productos (ShoesF, 21 dic 2026) ===')
+ok('dos pares: a medias', repartirEnvio(3.6, [1, 1]), [1.8, 1.8])
+ok('según las unidades', repartirEnvio(9, [2, 1]), [6, 3])
+ok('los céntimos sueltos no se pierden', [repartirEnvio(10, [1, 1, 1]), Math.round(repartirEnvio(10, [1, 1, 1]).reduce((a, b) => a + b, 0) * 100)], [[3.33, 3.34, 3.33], 1000])
+ok('sin unidades, a partes iguales', repartirEnvio(4, [0, 0]), [2, 2])
+ok('un solo producto se lo lleva todo', repartirEnvio(7, [3]), [7])
+ok('por pedido y por tabla sí; por unidad, cobrado o sin perfil, no', (['pedido', 'precio', 'unidades', 'peso', 'unidad', 'cobrado', 'ninguno', undefined] as const).map((r) => esPorPedido(r)), [true, true, true, true, false, false, false, false])
+const enOtro = { ...x, pedidos: 0, unidades: 2, cobrado: 4.5 }
+ok('la línea cuyo pedido cuenta en otra: lo cobrado y lo fijo por unidad son suyos', [costeDeFila({ regla: 'cobrado', importe: 0 }, enOtro), costeDeFila({ regla: 'unidad', importe: 3.88 }, enOtro)], [4.5, 7.76])
+ok('y lo que va por pedido, no', [costeDeFila({ regla: 'pedido', importe: 4 }, enOtro), costeDeFila({ regla: 'precio', importe: 0, tabla: tramos }, enOtro)], [0, 0])
 
 console.log('\n=== un pedido para Buy Box (Shoplamp, 2 dic 2026: el «Default» de Sellerboard) ===')
 {
