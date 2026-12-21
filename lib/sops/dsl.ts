@@ -1,0 +1,21 @@
+import type { Bloque, Lista, Parte, Seccion, Tabla } from './tipos'
+
+/** Atajos para escribir manuales. Las marcas dentro del texto están explicadas en tipos.ts */
+export const P = (t: string): Bloque => ({ k: 'p', t })
+export const H2 = (t: string): Bloque => ({ k: 'h2', t })
+export const UL = (l: string[]): Lista => ({ k: 'ul', l })
+export const OL = (l: string[]): Lista => ({ k: 'ol', l })
+export const T = (w: number[], head: string[], rows: string[][], o: Partial<Pick<Tabla, 'naranja0' | 'fuerte'>> = {}): Tabla => ({ k: 't', w, head, rows, ...o })
+export const KV = (rows: string[][], w: number[] = [24, 76]): Tabla => ({ k: 't', w, head: null, rows, kv: true })
+export const BOX = (h: string, t: string | string[]): Bloque => ({ k: 'box', h, t: Array.isArray(t) ? t : [t] })
+export const BLACK = (h: string, t: string | string[]): Bloque => ({ k: 'black', h, t: Array.isArray(t) ? t : [t] })
+export const FLOW = (l: string[]): Bloque => ({ k: 'flow', l })
+export const KPI = (l: string[][]): Bloque => ({ k: 'kpi', l })
+export const FIG = (id: string, cap: string): Bloque => ({ k: 'fig', id, cap })
+export const CITA = (t: string): Bloque => ({ k: 'cita', t })
+export const CAP = (id: string, pie: string, marcas: string[] = []): Bloque => ({ k: 'cap', id, pie, marcas })
+export const QA = (l: string[][], oculta = false): Bloque => ({ k: 'qa', l, oculta })
+export const COPIAR = (h: string, l: string[]): Bloque => ({ k: 'copiar', h, l })
+export const CHECK = (l: string[]): Bloque => ({ k: 'check', l })
+export const S = (id: string, kicker: string, titulo: string, b: Bloque[]): Seccion => ({ id, kicker, titulo, b })
+export const PARTE = (titulo: string, sub: string, s: Seccion[]): Parte => ({ titulo, sub, s })

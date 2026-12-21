@@ -1,0 +1,46 @@
+import type { AreaDeSop, Manual } from './tipos'
+import { PARTE_1 } from './contenido/ppc/parte1'
+import { PARTE_2 } from './contenido/ppc/parte2'
+import { PARTE_3 } from './contenido/ppc/parte3'
+import { PARTE_4 } from './contenido/ppc/parte4'
+import { FBA } from './contenido/fba'
+
+/** Las áreas de la biblioteca, en orden. Una sin manuales no se enseña */
+export const AREAS: { id: AreaDeSop; texto: string; que: string }[] = [
+  { id: 'marketing', texto: 'Marketing', que: 'La publicidad de Amazon y nuestro motor' },
+  { id: 'logistica', texto: 'Logística', que: 'Envíos a Amazon y lo que se pierde por el camino' },
+]
+
+const crudos: Manual[] = [
+  {
+    id: 'ppc',
+    area: 'marketing',
+    titulo: 'El PPC de Amazon y nuestro motor',
+    corto: 'PPC',
+    entradilla: 'Qué es la publicidad de Amazon, para qué sirve cada campaña y por qué el ERP hace lo que hace. Desde cero, con ejemplos y con las pantallas delante.',
+    para: 'Todo el equipo. Hay una parte entera para comerciales.',
+    version: 'Diciembre de 2026',
+    app: 'marketing-test',
+    portada: 'ppc-inicio',
+    partes: [...PARTE_1, ...PARTE_2, ...PARTE_3, ...PARTE_4],
+  },
+  {
+    id: 'reclamar-fba',
+    area: 'logistica',
+    titulo: 'Reclamar lo que no llega a FBA',
+    corto: 'Reclamar FBA',
+    entradilla: 'Qué hacer cuando Amazon recibe menos unidades de las que mandó un cliente: cómo verlo, qué ha pasado, qué papeles pedir y cómo reclamarlo hasta cobrar.',
+    para: 'Gestores de cuenta y quien lleve las remesas.',
+    version: 'Diciembre de 2026',
+    app: 'remesas',
+    portada: 'fba-seguimiento',
+    partes: FBA,
+  },
+]
+
+/** Los manuales con las secciones ya numeradas («01», «02»…). Pesan: se importan solo desde el servidor (páginas y pruebas), nunca desde un componente de cliente */
+export const MANUALES: Manual[] = crudos.map((m) => {
+  let n = 0
+  return { ...m, partes: m.partes.map((p) => ({ ...p, s: p.s.map((s) => ({ ...s, n: String(++n).padStart(2, '0') })) })) }
+})
+export const manualPorId = (id: string) => MANUALES.find((m) => m.id === id)

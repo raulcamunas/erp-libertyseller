@@ -30,6 +30,7 @@ import {
   Mail,
   Eye,
   Wrench,
+  BookOpen,
   BookOpenText,
   Handshake,
   KanbanSquare,
@@ -382,6 +383,18 @@ export const apps: AppConfig[] = [
     route: '/dashboard/imagenes-listing',
     status: 'new',
     category: 'core'
+  },
+  {
+    // SOP'S (21 dic 2026): los manuales de la casa (PPC, reclamar a FBA…), el glosario y para qué sirve cada herramienta. Lo lee todo el equipo —administradores, CEO y empleados— SIN
+    // casilla (lib/sops/acceso.ts): es lo que se le da a quien entra nuevo. Un partner, un cliente o un jugador no entran. El contenido vive en el repositorio (lib/sops/contenido).
+    id: 'sops',
+    name: "SOP's",
+    nombreCorto: "SOP's",
+    description: 'Los manuales del equipo, el glosario y para qué sirve cada herramienta',
+    icon: BookOpen,
+    route: '/dashboard/sops',
+    status: 'new',
+    category: 'core',
   },
   {
     // CUENTAS DE CLIENTES — el panel desde el que un administrativo lleva una cuenta entera (14 nov 2026: Raúl quita a la persona de marketing y las
@@ -1175,9 +1188,9 @@ export const GRUPOS_DEL_MENU: readonly GrupoDelMenu[] = [
   {
     id: 'herramientas-agencia',
     name: 'Herramientas Agencia',
-    description: 'Teléfonos, Growth Partner, Amazon API, informes de marketing e imágenes de listing',
+    description: "SOP's, Teléfonos, Growth Partner, Amazon API, informes de marketing e imágenes de listing",
     icon: Wrench,
-    apps: ['telefonos', 'growth', 'amazon-api', 'marketing-ads', 'trafico', 'imagenes-listing'],
+    apps: ['sops', 'telefonos', 'growth', 'amazon-api', 'marketing-ads', 'trafico', 'imagenes-listing'],
     despuesDe: 'correo',
   },
   {

@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getUserProfile } from '@/lib/supabase/get-user-profile'
 import { redirect } from 'next/navigation'
 import { esCeo } from '@/lib/usuarios/ceo'
+import { APP_SOPS, esDelEquipo } from '@/lib/sops/acceso'
 import { apps, APPS_DEL_PORTAL, APPS_FUERA_DEL_MENU, APPS_OCULTAS_A_ADMIN, APPS_SOLO_ADMIN, APP_CRM, APP_GROWTH, puedeVerCrm, puedeVerGrowth } from '@/lib/config/apps'
 import { InicioApps } from '@/components/inicio/InicioApps'
 import { primerNombre } from '@/lib/inicio/saludo'
@@ -67,6 +68,8 @@ export default async function DashboardPage() {
 
     // Home siempre visible
     if (app.id === 'home') return true
+    // SOP's: el equipo entero, sin casilla (también un CEO); ni partners ni clientes
+    if (app.id === APP_SOPS) return esDelEquipo(profile.role)
     // Un CEO ve solo las aplicaciones con casilla (lib/usuarios/ceo.ts)
     if (esCeo(profile.role, profile.puesto) && app.id !== 'users') return userPermissions.has(app.id)
     

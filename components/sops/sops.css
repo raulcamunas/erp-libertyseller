@@ -1,0 +1,37 @@
+/* SOP's (lib/sops, components/sops): la página de lectura. Colores de las figuras que no tienen token propio y la letra del texto largo. */
+.sop {
+  --sop-o: #ff7a1a;
+  --sop-o2: #c74e00;
+  --sop-g3: #6b7280;
+  --sop-c: #383e48;
+  --sop-negro: #0a0b0d;
+  --sop-negro-linea: #343941;
+  --sop-marcador: rgba(255, 122, 26, 0.26);
+}
+html.light .sop {
+  --sop-o: #c74e00;
+  --sop-o2: #ff8a3d;
+  --sop-g3: #aeb4bd;
+  --sop-c: #e5e7eb;
+  --sop-negro: #14161a;
+  --sop-negro-linea: #14161a;
+  --sop-marcador: rgba(255, 138, 61, 0.32);
+}
+/* Las casillas, del color del tema (en oscuro el navegador las pintaba blancas) */
+.sop input[type='checkbox'] { color-scheme: dark; }
+html.light .sop input[type='checkbox'] { color-scheme: light; }
+.sop-texto { font-size: 16px; line-height: 1.72; color: var(--ls-t2); text-wrap: pretty; }
+.sop-texto strong { font-weight: 640; color: var(--ls-t1); }
+.sop-texto em { font-style: italic; }
+.sop-texto code { border-radius: 5px; background: var(--ls-sup3); padding: 2px 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86em; color: var(--ls-t1); overflow-wrap: anywhere; }
+/* El rotulador: ocupa la mitad de abajo de la letra, como en papel */
+.sop-texto mark { background: linear-gradient(to top, var(--sop-marcador) 0, var(--sop-marcador) 46%, transparent 46%); color: var(--ls-t1); padding: 0 1px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.sop-texto u { text-decoration-line: underline; text-decoration-color: var(--sop-o); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.sop-enlace { color: var(--ls-acc); text-decoration-line: underline; text-decoration-color: color-mix(in srgb, var(--ls-acc) 40%, transparent); text-underline-offset: 3px; }
+.sop-enlace:hover { text-decoration-color: var(--ls-acc); }
+.sop-termino { cursor: help; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline dotted var(--ls-t4) 1.5px; text-underline-offset: 4px; }
+.sop-termino:hover, .sop-termino[data-state='open'] { color: var(--ls-t1); text-decoration-color: var(--sop-o); }
+.sop-figura svg { display: block; width: 100%; height: auto; overflow: visible; }
+.sop-indice { scrollbar-width: thin; scrollbar-color: var(--ls-linea2) transparent; }
+@media (max-width: 639px) { .sop-texto { font-size: 16px; line-height: 1.66; } }
+@media print { .sop-no-imprimir { display: none !important; } }

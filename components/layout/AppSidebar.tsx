@@ -10,6 +10,7 @@ import { NotificationsBell } from '@/components/layout/NotificationsBell'
 import { leerAvisosSinLeer, leerChatSinLeer, leerCorreoSinLeer, ponerWebLeadsSinVer, suscribirContadores } from '@/lib/avisos/contadores'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
 import { esCeo } from '@/lib/usuarios/ceo'
+import { APP_SOPS, esDelEquipo } from '@/lib/sops/acceso'
 import { apps, appDelPortalVisible, getAppById, nombreCortoDe, APPS_DEL_PORTAL, APPS_EN_EL_PIE, APPS_FUERA_DEL_MENU, APPS_OCULTAS_A_ADMIN, APPS_SOLO_ADMIN, APP_CHAT, APP_CRM, APP_GROWTH, APP_TAREAS_CLIENTES, gruposDelMenuPara, puedeVerCrm, puedeVerGrowth, type AppConfig } from '@/lib/config/apps'
 import { etiquetaDeRol } from '@/lib/inicio/saludo'
 import { esRutaInmersiva, EVENTO_ABRIR_MENU } from '@/lib/layout/inmersivo'
@@ -253,6 +254,8 @@ export function AppSidebar({ perfil }: { perfil?: PerfilDeLaBarra }) {
     }
     // Los Juegos, solo Raúl y Mario
     if (app.id === 'juegos') return jugadorDeLaSala(userId) !== null
+    // SOP's: el equipo entero, sin casilla (también un CEO); ni partners ni clientes
+    if (app.id === APP_SOPS) return esDelEquipo(userRole)
     // Un CEO abre solo las aplicaciones que tiene marcadas, como un empleado (lib/usuarios/ceo.ts). Antes de todo lo de abajo: mientras no llegan sus casillas no se le enseña nada
     if (esCeo(userRole, userPuesto)) return userPermissions.has(app.id)
     // Las apps de solo-admin, con el motivo de cada una escrito junto a la
