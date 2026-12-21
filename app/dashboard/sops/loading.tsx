@@ -1,12 +1,11 @@
 import { cookies } from 'next/headers'
 import { Esqueleto, EsqueletoTexto } from '@/components/ui-ls'
-import { COOKIE_DE_HOJA } from '@/components/sops/Hoja'
+import { claseDeHoja, COOKIE_DE_HOJA, hojaDeCookie } from '@/components/sops/Hoja'
 
-/** Mientras carga, la misma hoja que luego se va a ver (sops.css): así no hay un salto de oscuro a claro */
+/** Mientras carga, la misma hoja que luego se va a ver (sops.css): así no hay un salto de un color a otro */
 export default function CargandoSops() {
-  const papel = cookies().get(COOKIE_DE_HOJA)?.value !== 'oscuro'
   return (
-    <div role="status" aria-label="Cargando" className={papel ? 'sop sop-papel' : 'sop'}>
+    <div role="status" aria-label="Cargando" className={`sop ${claseDeHoja(hojaDeCookie(cookies().get(COOKIE_DE_HOJA)?.value) ?? 'oscuro')}`}>
       <Esqueleto className="h-3 w-48" /><Esqueleto className="mt-4 h-9 w-[28rem] max-w-[80vw]" /><Esqueleto className="mt-3 h-3 w-64" />
       <div className="mt-10 lg:grid lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-12">
         <EsqueletoTexto lineas={9} className="hidden gap-4 lg:flex" />

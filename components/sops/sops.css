@@ -63,8 +63,8 @@ html.light .sop input[type='checkbox'] { color-scheme: light; }
 
 /* ======================================================================================================================
    LA HOJA (21 dic 2026, Raúl: «se ve muy oscuro todo»). SOP's se lee en claro aunque el ERP esté en oscuro: se redefinen los
-   tokens dentro, así que todo lo de dentro (tablas, dibujos, botones) se pinta en claro sin tocarlo. Con «Leer en oscuro» se quita
-   la clase y vuelve a los colores del ERP. De cinco diseños, Raúl eligió «Baldosas»: fondo gris y todo en fichas blancas grandes,
+   tokens dentro, así que todo lo de dentro (tablas, dibujos, botones) se pinta en claro sin tocarlo. En oscuro, `.sop-grafito` (más abajo):
+   de primeras sale como esté el ERP (components/sops/Hoja.tsx). De cinco diseños, Raúl eligió «Baldosas»: fondo gris y todo en fichas blancas grandes,
    como el tablero del Sellerboard (más abajo, «LAS BALDOSAS»).
    ====================================================================================================================== */
 .sop.sop-papel {
@@ -105,11 +105,48 @@ html.light .sop input[type='checkbox'] { color-scheme: light; }
   min-height: calc(100dvh - var(--cab-hueco, 0px));
 }
 .sop.sop-papel input[type='checkbox'] { color-scheme: light; }
+/* EN OSCURO, que es como sale de primeras con el ERP en oscuro: las mismas fichas en gris grafito, con más contraste que el negro del ERP */
+.sop.sop-grafito {
+  color-scheme: dark;
+  --ls-fondo: #1D2025;
+  --ls-sup: #262A31;
+  --ls-sup2: #2C3038;
+  --ls-sup3: #343943;
+  --ls-sel: #3A2A1C;
+  --ls-linea: #363B44;
+  --ls-linea2: #474D58;
+  --ls-t1: #F6F7F9;
+  --ls-t2: #DADEE4;
+  --ls-t3: #B6BDC7;
+  --ls-t4: #9BA3AF;
+  --ls-acc: #FF8A3D;
+  --ls-acc-graf: #FF7A1A;
+  --ls-acc-suave: rgba(255, 122, 26, 0.16);
+  --ls-sombra-1: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 12px 30px -18px rgba(0, 0, 0, 0.65);
+  --ls-sombra-2: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 22px 44px -20px rgba(0, 0, 0, 0.75);
+  --ls-sombra-3: 0 28px 64px -20px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --ls-esqueleto-a: #2A2E35;
+  --ls-esqueleto-b: #343943;
+  --sop-o: #FF7A1A;
+  --sop-o2: #C74E00;
+  --sop-g3: #6B7280;
+  --sop-c: #3A3F48;
+  --sop-negro: #121417;
+  --sop-negro-linea: #3A3F48;
+  --sop-marcador: rgba(255, 122, 26, 0.3);
+  background: var(--ls-fondo);
+  color: var(--ls-t1);
+  margin: -16px -16px 0;
+  padding: 22px 16px 48px;
+  min-height: calc(100dvh - var(--cab-hueco, 0px));
+}
+.sop.sop-grafito input[type='checkbox'] { color-scheme: dark; }
+.sop.sop-grafito .sop-paso { background: var(--ls-acc-graf); color: #14161A; }
 @media (min-width: 640px) {
-  .sop.sop-papel { margin: 0; padding: 32px 32px 56px; border-radius: 24px; border: 1px solid var(--ls-linea); box-shadow: 0 40px 90px -50px rgba(0, 0, 0, 0.75); min-height: calc(100dvh - 48px); }
+  .sop:is(.sop-papel, .sop-grafito) { margin: 0; padding: 32px 32px 56px; border-radius: 24px; border: 1px solid var(--ls-linea); box-shadow: 0 40px 90px -50px rgba(0, 0, 0, 0.75); min-height: calc(100dvh - 48px); }
   html.light .sop.sop-papel { box-shadow: 0 30px 70px -50px rgba(18, 20, 23, 0.35); }
 }
-@media (min-width: 1024px) { .sop.sop-papel { padding: 40px 44px 64px; min-height: calc(100dvh - 64px); } }
+@media (min-width: 1024px) { .sop:is(.sop-papel, .sop-grafito) { padding: 40px 44px 64px; min-height: calc(100dvh - 64px); } }
 /* Al cambiar de hoja, el fondo cambia suave */
 .sop { transition: background-color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease; }
 
