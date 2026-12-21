@@ -45,8 +45,9 @@ const inter = localFont({
 })
 
 export const metadata: Metadata = {
-  title: "Liberty Seller Hub - ERP",
-  description: "ERP interno para Liberty Seller",
+  // Se lee en la pestaña y en la vista previa del enlace, también cuando lo abre un cliente
+  title: "Liberty Seller Hub",
+  description: "Tu cuenta de Amazon con Liberty Seller: ventas, stock, informes y facturas",
   icons: {
     icon: [
       { url: '/pwa/icono-32.png', sizes: '32x32', type: 'image/png' },

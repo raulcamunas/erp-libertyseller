@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, type CSSProperties } from 'react'
-import { AlertCircle, ArrowRight, CalendarDays, Clock, Eye, EyeOff, Gauge, Loader2, Lock, Mail, PhoneCall } from 'lucide-react'
+import { AlertCircle, ArrowRight, Boxes, ChartNoAxesColumn, Clock, Eye, EyeOff, FileText, Loader2, Lock, Mail, ReceiptText } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,15 +12,17 @@ import { enviarLote, idDeSesion } from '@/lib/actividad/cliente'
 import { mensajeDeErrorDeAcceso } from '@/lib/inicio/acceso'
 
 /**
- * La pantalla de inicio de sesión: a la izquierda (solo en pantallas anchas) qué hay dentro del ERP, a la derecha el formulario.
+ * La pantalla de inicio de sesión: a la izquierda (solo en pantallas anchas) qué hay dentro, a la derecha el formulario.
+ * LA VEN EL EQUIPO Y LOS CLIENTES, y antes de entrar no se sabe quién es quién: aquí solo va lo que un cliente encuentra al entrar en su portal
+ * (lib/portal). Nada de llamadas, correo o rendimiento, que es lo de dentro de la agencia (Raúl, 21 dic 2026).
  * Todo el aspecto y el movimiento es CSS (clases `acceso-*` en el bloque «Inicio y acceso» de app/globals.css); aquí solo hay estructura. El escalón de
  * cada pieza al entrar se pone con `--d`, igual que en el resto del ERP.
  */
 const MODULOS = [
-  { icono: PhoneCall, titulo: 'Cold Calling', texto: 'Cartera, llamadas y resumen automático' },
-  { icono: CalendarDays, titulo: 'Agenda', texto: 'Citas sincronizadas con Google Calendar' },
-  { icono: Mail, titulo: 'Correo', texto: 'Tu bandeja dentro del ERP' },
-  { icono: Gauge, titulo: 'Rendimiento', texto: 'Tus cifras del día, al momento' },
+  { icono: ChartNoAxesColumn, titulo: 'Ventas y beneficio', texto: 'Lo que vendes y lo que te queda, día a día' },
+  { icono: Boxes, titulo: 'Stock en Amazon', texto: 'Lo que hay, lo que va de camino y cuánto dura' },
+  { icono: FileText, titulo: 'Informes', texto: 'Cómo va la cuenta, explicado' },
+  { icono: ReceiptText, titulo: 'Facturas', texto: 'Todas juntas, para verlas o descargarlas' },
 ]
 
 const paso = (n: number) => ({ '--d': n }) as CSSProperties
@@ -86,10 +88,10 @@ export default function LoginPage() {
         </div>
         <div>
           <p className="acceso-titular acceso-entra" style={paso(1)}>
-            Todo el equipo, <span className="acceso-acento">un solo sitio.</span>
+            Tu cuenta de Amazon, <span className="acceso-acento">en un solo sitio.</span>
           </p>
           <p className="acceso-sub acceso-entra" style={paso(2)}>
-            Llamadas, citas, correo y resultados en el mismo lugar. Entra y sigue donde lo dejaste.
+            Ventas, stock, informes y facturas en el mismo lugar. Entra y míralo cuando quieras.
           </p>
           <ul className="acceso-modulos">
             {MODULOS.map((m, i) => {
@@ -111,7 +113,7 @@ export default function LoginPage() {
           </ul>
         </div>
         <p className="acceso-pie acceso-entra" style={paso(8)}>
-          Acceso solo para el equipo de Liberty Seller
+          Acceso para clientes y equipo de Liberty Seller
         </p>
       </section>
 
@@ -124,7 +126,7 @@ export default function LoginPage() {
             <Lock className="h-5 w-5" />
           </div>
           <h1 className="acceso-h1">Iniciar sesión</h1>
-          <p className="acceso-lead">Accede a tu cuenta de Liberty Seller Hub</p>
+          <p className="acceso-lead">Accede a tu cuenta de Liberty Seller</p>
 
           {porInactividad && (
             <div className="acceso-aviso acceso-aviso-ambar" role="status">

@@ -1275,13 +1275,9 @@ html.light .inicio-tarjeta {
   text-wrap: balance;
   color: var(--ls-t1);
 }
-/* El fondo es el doble de ancho y tiene el dibujo repetido dos veces: al desplazarlo medio fondo el bucle no se nota */
 .acceso-acento {
-  background: linear-gradient(100deg, var(--ini-acc-a) 0%, var(--ini-acc-b) 25%, var(--ini-acc-a) 50%, var(--ini-acc-b) 75%, var(--ini-acc-a) 100%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-          background-clip: text;
-  color: transparent;
+  display: block; /* en su línea: si no, «en» se queda solo al final de la de arriba */
+  color: var(--ls-acc);
 }
 .acceso-sub {
   max-width: 30rem;
@@ -1318,9 +1314,10 @@ html.light .inicio-tarjeta {
   justify-content: center;
   width: 38px;
   height: 38px;
+  border: 1px solid var(--ls-linea2);
   border-radius: 12px;
   color: var(--ls-acc);
-  background: var(--ls-acc-suave);
+  background: var(--ls-sup2);
 }
 .acceso-modulo b {
   display: block;
@@ -1906,10 +1903,6 @@ html.light .inicio-tarjeta:focus-visible {
   0%, 100% { translate: 0 0; }
   50%      { translate: 0 -6px; }
 }
-@keyframes acceso-brillo {
-  from { background-position: 0% 0; }
-  to   { background-position: 100% 0; }
-}
 @keyframes acceso-sacude {
   0%, 100% { translate: 0 0; }
   20%      { translate: -7px 0; }
@@ -1963,7 +1956,6 @@ html.light .inicio-tarjeta:focus-visible {
   .acceso-luz-1  { animation: acceso-deriva-1 22s ease-in-out infinite alternate; }
   .acceso-luz-2  { animation: acceso-deriva-2 26s ease-in-out infinite alternate; }
   .acceso-flota  { animation: acceso-flota 7s ease-in-out infinite; animation-delay: calc(var(--d, 0) * -1.7s); }
-  .acceso-acento { animation: acceso-brillo 9s linear infinite; }
   .acceso-sacude { animation: acceso-sacude 0.45s ease-in-out; }
   .acceso-sello::after { animation: acceso-pulso 2.6s ease-out infinite; }
 
