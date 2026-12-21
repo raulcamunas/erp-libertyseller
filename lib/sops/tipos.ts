@@ -29,7 +29,7 @@ export type Bloque =
 export interface Seccion { id: string; kicker: string; titulo: string; b: Bloque[]; /** «01», «02»…: lo pone el servidor */ n?: string }
 export interface Parte { titulo: string; sub: string; s: Seccion[] }
 
-export type AreaDeSop = 'cuentas' | 'marketing' | 'logistica'
+export type AreaDeSop = 'cuentas' | 'growth' | 'marketing' | 'logistica'
 export interface Manual {
   id: string
   area: AreaDeSop

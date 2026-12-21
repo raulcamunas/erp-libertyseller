@@ -4,7 +4,8 @@ import { BLACK, BOX, CAP, CHECK, CITA, COPIAR, FLOW, H2, OL, P, PARTE, QA, S, T,
 /**
  * CÓMO GESTIONAR UNA CUENTA DE MARCA PRIVADA (21 dic 2026). Dictado por Raúl: de principio a fin, de la fábrica a la reposición. Los objetivos de Seller Central se
  * leyeron en la propia página de «Estado de la cuenta» ese día; los plazos y las esperas son los que usa el ERP (lib/fba/planificador.ts, lib/seo/tareas.ts,
- * lib/cuentas/ciclo.ts): si cambian allí, se cambian aquí. El arbitraje irá en su propio manual, y la planificación de remesas, en otro.
+ * lib/cuentas/ciclo.ts): si cambian allí, se cambian aquí. El arbitraje, la Buy Box y el growth
+ * tienen sus propios manuales; la planificación de remesas irá en otro.
  */
 export const MARCA_PRIVADA: Parte[] = [
   PARTE('Entender el proyecto', 'Qué es una marca privada, por qué fases pasa y quién hace cada cosa', [
@@ -18,7 +19,7 @@ export const MARCA_PRIVADA: Parte[] = [
         ['El stock', 'Tarda meses en llegar. Hay que pedir con mucha antelación.', 'Se compra a un distribuidor en días.'],
         ['Lo que más duele', 'Quedarse sin stock y perder la posición.', 'Quedarse con stock que ya no da margen.'],
       ]),
-      BOX('Hay cuentas con las dos cosas', 'Si un cliente vende su marca y además revende otras, cada producto se trata según lo que es. Este manual vale para los suyos. El de arbitraje irá aparte.'),
+      BOX('Hay cuentas con las dos cosas', 'Si un cliente vende su marca y además revende otras, cada producto se trata según lo que es. Este manual vale para los suyos. Para lo que revende está {m:arbitraje/que|el manual de arbitraje}.'),
     ]),
     S('recorrido', 'De principio a fin', 'Las fases de un proyecto', [
       P('Todo producto de marca privada pasa por el mismo camino. Lo primero al coger una cuenta es saber **en qué fase está cada producto**, porque lo que toca hacer es distinto.'),
@@ -46,7 +47,7 @@ export const MARCA_PRIVADA: Parte[] = [
     S('primerdia', 'Al empezar', 'Coger una cuenta por primera vez', [
       P('Antes de tocar nada, una hora para entenderla. Con esto tienes la foto completa:'),
       CHECK([
-        'Entro en su Seller Central y veo todos los países en los que vende.',
+        'Entro en su Seller Central y veo todos los países en los que vende ({s:paises}).',
         'Sé qué productos son de su marca y cuáles revende, si hay de los dos.',
         'La marca está registrada en Amazon. Sin registro no hay contenido A+ ni Brand Analytics.',
         'Sé qué envía Amazon y qué envía el cliente ({s:fbafbm}).',
@@ -168,6 +169,27 @@ export const MARCA_PRIVADA: Parte[] = [
         'Pedidos abiertos, para quien envía por su cuenta.',
         'Compara con otras fechas: una cifra suelta no dice nada.',
       ]),
+    ]),
+    S('paises', 'No solo España', 'Cada país es un mundo', [
+      P('Muchos clientes venden también en Francia, Italia o Alemania desde la misma cuenta. ==Todo lo de este manual se hace en cada país en el que venda==, no solo en España. El producto es el mismo; casi todo lo demás cambia:'),
+      T([22, 40, 38], ['Qué cambia', 'Por qué', 'Qué miras'], [
+        ['La ficha', 'Se busca con otras palabras. Una traducción literal no aparece.', 'Título, puntos clave y fotos, en su idioma y con sus búsquedas ({s:seo}).'],
+        ['El precio', 'Otro IVA, otro envío y otros rivales.', 'Que deje margen **allí**, con las cuentas de allí.'],
+        ['La publicidad', 'Campañas, archivos de Helium 10 y ACoS propios.', 'Que las cinco estén activas en ese país ({s:ppc}).'],
+        ['El stock', 'Puede haber en España y no poder enviarse fuera.', 'Que el producto salga disponible y con una entrega razonable.'],
+        ['La normativa', 'Alemania y Francia piden registros que España no.', 'Fichas caídas de ese país ({s:caidas}).'],
+        ['El estado de la cuenta', 'Cada país lleva sus avisos.', 'El nivel y lo que haya abierto ({s:estado}).'],
+        ['La Buy Box', 'Se puede tener en España y no en Italia.', 'La de los que más venden ({s:ventas}).'],
+      ]),
+      BLACK('El error de siempre', 'Mirar España, ver que va bien y cerrar. El producto que lleva tres semanas caído en Italia no avisa a nadie: simplemente deja de vender, y en el total casi no se nota.'),
+      H2('Cómo se hace sin perder la mañana'),
+      UL([
+        'En la vuelta rápida se pasa por **todos los países**, pero solo a tres cosas: estado, fichas caídas y ventas de ayer.',
+        'La publicidad, el stock y la Buy Box se miran a fondo por países una vez a la semana, empezando por el que más vende.',
+        'Al hablar con el cliente, las cifras van separadas. «Ha subido un 5 %» puede ser España subiendo un 15 y Alemania hundiéndose.',
+        'Si un país no vende casi nada desde hace meses, se decide: o se trabaja de verdad o se cierra. A medias, solo da problemas.',
+      ]),
+      P('Abrir un país en el que todavía no vende es otro trabajo. Está en {m:growth-marca-privada/abrir|growth: marca privada}.'),
     ]),
     S('estado', 'Lo primero', 'El estado de la cuenta', [
       P('Está en **Rendimiento › Estado de la cuenta**. Dice si Amazon está contento con el vendedor. ==Si esto va mal, da igual lo bien que vaya el resto:== Amazon puede parar la cuenta entera.'),
@@ -437,11 +459,11 @@ export const MARCA_PRIVADA: Parte[] = [
     S('ritmo', 'El calendario', 'Qué se hace y cada cuánto', [
       T([20, 80], ['Cada cuánto', 'Qué'], [
         ['**Cada día**', 'La vuelta rápida por todas las cuentas ({s:manana}). Contestar al cliente. Dejar apuntado lo que queda a medias.'],
-        ['**Cada semana**', 'La auditoría del PPC ({s:ppc}). Los envíos con diferencias ({m:reclamar-fba/rutina|cómo se revisan}). Los casos que no se mueven. El informe que toque.'],
+        ['**Cada semana**', 'La auditoría del PPC ({s:ppc}). Cada país, a fondo ({s:paises}). Los envíos con diferencias ({m:reclamar-fba/rutina|cómo se revisan}). Los casos que no se mueven. El informe que toque.'],
         ['**Cada 10 o 15 días**', 'La propuesta de reposición ({s:reponer}). Las tres fechas de cada producto importante ({s:anticiparse}).'],
         ['**Cada 21 días**', 'La revisión de SEO de cada producto: resultado del último cambio y siguiente mejora ({s:seo}).'],
         ['**Cada mes**', 'Beneficio por producto. Opiniones y devoluciones para la fábrica ({s:opinion}). Stock parado. Documentos que caducan. Archivos de Helium 10 con más de un mes.'],
-        ['**Cada trimestre**', 'Con el cliente: qué productos siguen, cuáles se dejan, qué se prepara para la próxima temporada y si el camino de la mercancía sigue teniendo sentido ({s:camino}).'],
+        ['**Cada trimestre**', 'Con el cliente: qué productos siguen, cuáles se dejan, qué se prepara para la próxima temporada y si el camino de la mercancía sigue teniendo sentido ({s:camino}). Y cómo hacerla crecer ({m:growth-marca-privada/palancas|growth}).'],
       ]),
       BOX('Todas un poco, una a fondo', 'La mañana es para que no arda nada. El resto del día, una o dos cuentas en profundidad, por turnos, para que ninguna pase dos semanas sin que alguien la mire de verdad.'),
     ]),
@@ -484,6 +506,7 @@ export const MARCA_PRIVADA: Parte[] = [
         ['Un comprador pregunta dónde está su pedido. Es FBM. ¿Qué haces?', 'No contesto yo: aviso al cliente, que es quien tiene el envío. Y miro que lo conteste en menos de 24 horas.'],
         ['¿Y si es FBA?', 'De la entrega se encarga Amazon. Solo se contestan las dudas sobre el producto.'],
         ['Una marca privada pierde la Buy Box. ¿Qué miras primero?', 'Si el producto está más barato fuera de Amazon, si hay otro vendedor en la ficha y si queda stock que se pueda vender.'],
+        ['En España todo va bien. ¿Has terminado la vuelta de esa cuenta?', 'No, si vende en más países. En cada uno se miran al menos el estado, las fichas caídas y las ventas de ayer.'],
         ['Has cambiado un título hace 12 días y las ventas no suben. ¿Lo cambias otra vez?', 'No. Se juzga a los 21 días. Sí compruebo que el título nuevo se ve en la web.'],
         ['Un producto vende 8 al día. Fábrica y viaje, 80 días; de su almacén a la venta, 30. ¿Con cuántas unidades en total ya vas justo?', 'Con 880: 8 × 110 días. Por debajo de eso habrá días sin stock.'],
         ['El nivel del estado es 250, en verde, pero hay una exclamación roja en propiedad intelectual. ¿Se deja?', 'No. Se abre y se lee hoy. Y antes de contestar a Amazon, se consulta.'],

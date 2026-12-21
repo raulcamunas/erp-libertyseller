@@ -157,7 +157,7 @@ export function PestanaCompetencia({ cliente, filas, porEuro, onIr }: { cliente:
                       <td className="px-2 py-3"><Pastilla tono={c.canal === 'FBA' ? 'cian' : c.canal === 'FBM' ? 'violeta' : 'gris'}>{c.canal}</Pastilla></td>
                       <td className="px-2 py-3 text-right text-[12px] tabular-nums">
                         <span className="text-[var(--ls-e-azul)]">↓{c.bajadas}</span> <span className="text-[var(--ls-e-verde)]">↑{c.subidas}</span>
-                        {c.reacciones > 0 && <span className="mt-0.5 block text-[11px] text-[var(--ls-e-ambar)]">{c.reacciones} reacción{c.reacciones === 1 ? '' : 'es'}</span>}
+                        {c.reacciones > 0 && <span className="mt-0.5 block text-[11px] text-[var(--ls-e-ambar)]">{c.reacciones} {c.reacciones === 1 ? 'reacción' : 'reacciones'}</span>}
                       </td>
                       <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><HorasFuertes horas={c.horas} /></td>
                       <td className="max-w-[280px] px-4 py-3">

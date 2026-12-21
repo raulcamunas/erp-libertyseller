@@ -209,5 +209,22 @@ F.escalones = () => {
   return svg(680, 158, b)
 }
 
+/** Las dos palancas del growth: hacia arriba, el mismo producto vende más; hacia la derecha, más productos */
+const palancas = (arriba: [string, string][], derecha: [string, string][], esquina: string[]) => {
+  const x0 = 40, y0 = 206, w = 151, h = 58, px = 161, py = 68
+  const caja = (x: number, y: number, [t, s]: [string, string], f: string, st: string, c: string, cs: string) => re(x, y, w, h, f, { st, r: 5 }) + tx(x + w / 2, y + 26, t, { a: 'middle', b: 700, z: 12.5, c }) + tx(x + w / 2, y + 42, s, { a: 'middle', z: 11, c: cs })
+  let b = tx(x0, 28, 'Crecimiento vertical', { b: 700, z: 13, c: C.o }) + tx(x0, 45, 'Lo mismo, vendido más', { z: 11.5, c: C.g })
+  b += fl(`M18 ${y0 + h} V62`, C.o, 2) + fl(`M${x0} ${y0 + h + 20} H672`, C.n, 2)
+  b += tx(672, y0 + h + 42, 'Crecimiento horizontal', { a: 'end', b: 700, z: 13 }) + tx(x0, y0 + h + 42, 'Más productos que vender', { z: 11.5, c: C.g })
+  b += re(x0 + px, y0 - 2 * py, 3 * px - 10, 2 * py - 10, 'none', { st: C.g2, r: 5, d: '4 4' }) + mtx(x0 + px + (3 * px - 10) / 2, y0 - 2 * py + 56, esquina, { a: 'middle', z: 12, c: C.g, h: 18 })
+  b += caja(x0, y0, ['Lo que vende hoy', 'sano y con stock'], C.n, C.n, C.w, C.g3)
+  arriba.forEach((t, i) => (b += caja(x0, y0 - (i + 1) * py, t, C.ob, C.o, C.n, C.g)))
+  derecha.forEach((t, i) => (b += caja(x0 + (i + 1) * px, y0, t, C.s, C.l, C.n, C.g)))
+  return svg(680, 312, b)
+}
+F.palancas = () => palancas([['Más en su país', 'más visitas, más compras'], ['En más países', 'el mismo producto']], [['Más opciones', 'color, tamaño, pack'], ['Algo que le pega', 'lo compra la misma gente'], ['Catálogo nuevo', 'otra línea, otra marca']], ['Después se juntan:', 'lo nuevo también sale a otros países'])
+F.palancasmarca = () => palancas([['Más en su país', 'ficha, fotos y anuncios'], ['En más países', 'con su ficha y su tienda']], [['Una variación', 'otro color o tamaño'], ['Un complemento', 'se compra con el primero'], ['Otro producto', 'de su tienda o su fábrica']], ['Después se juntan:', 'el producto nuevo también sale a otros países'])
+F.palancasarbitraje = () => palancas([['Más Buy Box', 'precio, coste y entrega'], ['En más países', 'con la marca autorizada']], [['Más referencias', 'de lo que ya tiene'], ['Más de sus marcas', 'lo que aún no compra'], ['Marcas nuevas', 'otros proveedores']], ['Después se juntan:', 'cada marca nueva se mira en todos los países'])
+
 export const HAY_FIGURA = (id: string) => id in F
 export const figura = (id: string) => (F[id] ? F[id]().replaceAll('@@', `sop-${id}`) : '')

@@ -204,7 +204,7 @@ function UnBloque({ b, marcado, capturas }: { b: Bloque; marcado: Pieza[][] | un
     case 'fig':
       return (
         <figure className="my-9">
-          <div className="overflow-x-auto rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-5 sm:p-7">
+          <div className="sop-marco overflow-x-auto rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-5 sm:p-7">
             {/* SVG nuestro, dibujado en el servidor (lib/sops/figuras.ts): no lleva nada que haya escrito un usuario */}
             <div className="sop-figura mx-auto min-w-[560px]" dangerouslySetInnerHTML={{ __html: b.svg ?? '' }} />
           </div>

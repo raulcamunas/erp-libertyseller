@@ -40,6 +40,8 @@ html.light .sop input[type='checkbox'] { color-scheme: light; }
 /* EL ANCHO: la sección llega hasta el borde. Se mide el hueco que tiene de verdad (con el menú abierto o cerrado), no la pantalla: con sitio de sobra sube la letra, la explicación de cada
    captura pasa a su derecha y las preguntas se leen en dos columnas */
 .sop-ancho { container: sop / inline-size; }
+/* En un portátil con el índice al lado, menos margen y el dibujo entra entero */
+@container sop (min-width: 560px) and (max-width: 640px) { .sop-marco { padding: 20px 8px; } }
 @container sop (min-width: 1080px) {
   .sop-texto { font-size: 17px; }
   .sop-texto.sop-celda { font-size: 15.5px; }
