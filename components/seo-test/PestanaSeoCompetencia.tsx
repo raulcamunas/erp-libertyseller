@@ -29,7 +29,7 @@ const SEMANA_MS = 7 * 86_400_000
 const precio = (n: number | null | undefined, moneda?: string | null) => (n == null ? '—' : n.toLocaleString('es-ES', { style: 'currency', currency: moneda || 'EUR' }))
 
 /**
- * LA COMPETENCIA QUE SE SIGUE CADA DÍA: el alta de ASIN rivales (a mano, desde el Top 3 de Brand Analytics o desde el Cerebro), el feed de lo que han
+ * LA COMPETENCIA QUE SE SIGUE CADA DÍA: el alta de ASIN rivales (a mano, desde el Top 3 de Brand Analytics, desde el Cerebro o desde el ASIN Grabber), el feed de lo que han
  * cambiado esta semana (ideas para nuestras fichas) y, por rival, su línea de tiempo con el antes y el después resaltados.
  */
 export function PestanaSeoCompetencia({ cuentaId, datos, asin, setAsin, irAProductos, recargarCuenta }: { cuentaId: string; datos: DatosSeo; asin: string | null; setAsin: (a: string) => void; irAProductos: () => void; /** Para que las búsquedas se vuelvan a juzgar con la lista de marcas nueva */ recargarCuenta?: () => void }) {
@@ -61,6 +61,9 @@ export function PestanaSeoCompetencia({ cuentaId, datos, asin, setAsin, irAProdu
   }, [top.datos, propios, seguidos])
   const sugerenciasCerebro = useMemo(() => [...new Set((helium.datos?.importaciones ?? []).flatMap((i) => i.asinsRivales))].filter((a) => !propios.has(a) && !seguidos.has(a)).slice(0, 10), [helium.datos, propios, seguidos])
 
+  // Los del ASIN Grabber (subido aquí o en PPC): primero los que más valoraciones tienen, que son los que mandan en la primera página
+  const sugerenciasGrabber = useMemo(() => (helium.datos?.productosGrabber ?? []).filter((g) => !propios.has(g.asin) && !seguidos.has(g.asin)).sort((a, b) => (b.resenas ?? 0) - (a.resenas ?? 0)).slice(0, 10), [helium.datos, propios, seguidos])
+
   if (datos.productos.length === 0) return <EstadoVacio icono={Radar} titulo="Primero hay que seguir algún producto" descripcion="La competencia se sigue por producto propio." accion={{ texto: 'Ir a Productos', onClick: irAProductos }} acento="seo" />
   if (r.datos?.sinMigracion) return <EstadoVacio icono={Radar} titulo="Falta lanzar la migración 312" descripcion="Sin ella no hay dónde guardar la competencia que se sigue." acento="seo" />
 
@@ -69,7 +72,7 @@ export function PestanaSeoCompetencia({ cuentaId, datos, asin, setAsin, irAProdu
     try {
       const x = await llamar<{ nuevos: number; pedidos: number }>('/api/seo/rivales', { metodo: 'POST', cuerpo: { cuenta: cuentaId, accion: 'alta', asins, asinPropio: asin, origen } })
       toast.success(x.nuevos > 0 ? `${x.nuevos} ${x.nuevos === 1 ? 'rival nuevo' : 'rivales nuevos'}. Su primera foto sale en la próxima pasada (cada hora) o con «Hacer la foto ahora».` : 'Ya los seguías.')
-      if (origen === 'manual') setTexto('')
+      if (asins === texto) setTexto('')
       await r.recargar()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se ha podido añadir.')
@@ -219,6 +222,16 @@ export function PestanaSeoCompetencia({ cuentaId, datos, asin, setAsin, irAProdu
                 </div>
               </div>
             )}
+            {sugerenciasGrabber.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <span className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[var(--ls-t4)]">Del ASIN Grabber de Helium 10</span>
+                <div className="flex flex-wrap gap-2">
+                  {sugerenciasGrabber.map((g) => (
+                    <Sugerencia key={g.asin} asin={g.asin} marca={g.marca} detalle={[g.titulo, g.precio != null ? g.precio.toLocaleString('es-ES', { minimumFractionDigits: 2 }) : null, g.valoracion ? `${g.valoracion.toLocaleString('es-ES')}★` : null, g.resenas ? `${g.resenas.toLocaleString('es-ES')} valoraciones` : null].filter(Boolean).join(' · ')} onClick={() => alta(g.asin, 'manual')} />
+                  ))}
+                </div>
+              </div>
+            )}
             <p className="text-[12px] leading-[1.45] text-[var(--ls-t4)]">Cada día: título, viñetas, imágenes y BSR (Catalog Items) y precio y Buy Box (Amazon, con cupo). No se gastan tokens de Keepa.</p>
           </div>
         </Tarjeta>
@@ -233,7 +246,7 @@ export function PestanaSeoCompetencia({ cuentaId, datos, asin, setAsin, irAProdu
         filaActiva={abierto}
         cargando={r.cargando && !r.datos}
         ordenInicial={{ id: 'cambios', sentido: 'desc' }}
-        vacio={{ icono: Radar, titulo: 'Sin rivales para este producto', descripcion: 'Añádelos arriba: a mano, desde el Top 3 de Brand Analytics o desde el Cerebro.' }}
+        vacio={{ icono: Radar, titulo: 'Sin rivales para este producto', descripcion: 'Añádelos arriba: a mano, desde el Top 3 de Brand Analytics, desde el Cerebro o desde el ASIN Grabber.' }}
       />
 
       <PanelLateral abierto={!!elegido} onCambio={(v) => !v && setAbierto(null)} titulo={elegido?.ultima?.titulo ?? elegido?.asinRival ?? ''} descripcion={elegido ? `${elegido.asinRival}${elegido.ultima?.marca ? ` · ${elegido.ultima.marca}` : ''}` : undefined} icono={Radar} acento="seo" ancho={560} pie={elegido ? <Boton variante="peligro" icono={Trash2} onClick={() => baja(elegido.id)}>Dejar de seguir</Boton> : undefined}>
@@ -258,10 +271,10 @@ function Miniatura({ src, tamano = 40 }: { src?: string | null; tamano?: number 
   )
 }
 
-function Sugerencia({ asin, detalle, onClick }: { asin: string; detalle: string; onClick: () => void }) {
+function Sugerencia({ asin, marca, detalle, onClick }: { asin: string; marca?: string | null; detalle: string; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} title={detalle} className="ls-elevar inline-flex min-h-[32px] items-center gap-2 rounded-full border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 text-[12.5px] text-[var(--ls-t2)] transition-colors hover:text-[var(--ls-t1)] [@media(pointer:coarse)]:min-h-[44px]">
-      <Plus className="h-3 w-3" style={{ color: ACENTO.seo }} /> {asin}
+      <Plus className="h-3 w-3" style={{ color: ACENTO.seo }} /> {asin}{marca ? <span className="max-w-[110px] truncate text-[var(--ls-t4)]">{marca}</span> : null}
     </button>
   )
 }

@@ -12,9 +12,10 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { isMissingSchema } from '@/lib/plataforma/eventos'
 import type { TextosDeFicha } from './cobertura'
 import { cruzarConBrandAnalytics, juntarImportaciones, type KeywordCruzada, type KeywordH10 } from './helium'
-import type { FilaCerebro } from '@/lib/ads/helium10'
+import type { FilaCerebro, FilaGrabber } from '@/lib/ads/helium10'
 
-export type TipoImportacion = 'cerebro' | 'magnet' | 'keyword_tracker'
+/** 'grabber' (los productos rivales de la primera página) desde la migración 403 */
+export type TipoImportacion = 'cerebro' | 'magnet' | 'keyword_tracker' | 'grabber'
 
 export interface Importacion {
   id: string
@@ -79,6 +80,70 @@ export async function guardarImportacion(c: { connectionId: string; marketplaceI
   return { id, filas: registros.length }
 }
 
+const texto = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
+
+/** Guarda un ASIN Grabber (migración 403): los productos van con la importación, no en seo_helium_keywords */
+export async function guardarGrabber(c: { connectionId: string; marketplaceId: string }, e: { asin: string; fichero: string | null; filas: readonly FilaGrabber[]; userId: string }): Promise<{ id: string; filas: number }> {
+  const productos = [...new Map(e.filas.filter((f) => typeof f?.asin === 'string' && /^B0[A-Z0-9]{8}$/i.test(f.asin)).map((f) => [f.asin.toUpperCase(), f])).entries()]
+    .slice(0, 500)
+    .map(([asin, f]) => ({ asin, titulo: texto(f.titulo, 250), marca: texto(f.marca, 100), precio: decimal(f.precio), valoracion: decimal(f.valoracion), resenas: entero(f.resenas) }))
+  if (productos.length === 0) throw new Error('El fichero no trae ningún producto.')
+  const { data, error } = await createServiceClient()
+    .from('seo_helium_importaciones')
+    .insert({ connection_id: c.connectionId, marketplace_id: c.marketplaceId, asin: e.asin, tipo: 'grabber', fichero: e.fichero?.slice(0, 200) ?? null, filas: productos.length, productos, subido_por: e.userId })
+    .select('id')
+    .single()
+  if (error) throw error
+  return { id: String((data as { id: string }).id), filas: productos.length }
+}
+
+/** El último ASIN Grabber guardado de un producto. null si nunca se ha subido o sin la migración 403 */
+export async function ultimoGrabber(c: { connectionId: string; marketplaceId: string }, asin: string): Promise<{ subidoAt: string; fichero: string | null; filas: FilaGrabber[] } | null> {
+  const { data, error } = await createServiceClient().from('seo_helium_importaciones').select('fichero, subido_at, productos').eq('connection_id', c.connectionId).eq('marketplace_id', c.marketplaceId).eq('asin', asin).eq('tipo', 'grabber').order('subido_at', { ascending: false }).limit(1)
+  if (error) {
+    if (isMissingSchema(error)) return null
+    throw error
+  }
+  const f = ((data ?? []) as Array<{ fichero: string | null; subido_at: string; productos: FilaGrabber[] | null }>)[0]
+  return f ? { subidoAt: f.subido_at, fichero: f.fichero, filas: Array.isArray(f.productos) ? f.productos : [] } : null
+}
+
+/** Un fichero de Helium 10 ya guardado, sin sus filas: lo justo para enseñar que está subido */
+export interface HeliumGuardado {
+  id: string
+  fichero: string | null
+  filas: number
+  subidoAt: string
+  subidoPor: string | null
+}
+
+/** El último Cerebro (o Magnet) y el último ASIN Grabber de cada producto de una cuenta y país, sin las filas. Vacío sin la migración 312 */
+export async function heliumGuardadoDe(c: { connectionId: string; marketplaceId: string }, asin?: string): Promise<Record<string, { cerebro?: HeliumGuardado; grabber?: HeliumGuardado }>> {
+  const service = createServiceClient()
+  let q = service.from('seo_helium_importaciones').select('id, asin, tipo, fichero, filas, subido_at, subido_por').eq('connection_id', c.connectionId).eq('marketplace_id', c.marketplaceId).in('tipo', ['cerebro', 'magnet', 'grabber'])
+  if (asin) q = q.eq('asin', asin)
+  // Los más nuevos primero: 1000 importaciones de una cuenta y país son años de subidas
+  const { data, error } = await q.order('subido_at', { ascending: false }).limit(1000)
+  if (error) {
+    if (isMissingSchema(error)) return {}
+    throw error
+  }
+  const ultimas = new Map<string, Record<string, unknown>>()
+  for (const f of (data ?? []) as Array<Record<string, unknown>>) {
+    const k = `${String(f.asin).toUpperCase()}|${f.tipo === 'grabber' ? 'grabber' : 'cerebro'}`
+    if (!ultimas.has(k)) ultimas.set(k, f)
+  }
+  const ids = [...new Set([...ultimas.values()].map((f) => f.subido_por).filter((x): x is string => typeof x === 'string'))]
+  const { data: perfiles } = ids.length > 0 ? await service.from('profiles').select('id, full_name').in('id', ids) : { data: [] }
+  const nombres = new Map(((perfiles ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [p.id, p.full_name]))
+  const salida: Record<string, { cerebro?: HeliumGuardado; grabber?: HeliumGuardado }> = {}
+  for (const [k, f] of ultimas) {
+    const [a, tipo] = k.split('|') as [string, 'cerebro' | 'grabber']
+    ;(salida[a] ??= {})[tipo] = { id: String(f.id), fichero: (f.fichero as string | null) ?? null, filas: Number(f.filas ?? 0), subidoAt: String(f.subido_at), subidoPor: typeof f.subido_por === 'string' ? (nombres.get(f.subido_por) ?? null) : null }
+  }
+  return salida
+}
+
 export async function borrarImportacion(c: { connectionId: string; marketplaceId: string }, id: string): Promise<void> {
   const { error } = await createServiceClient().from('seo_helium_importaciones').delete().eq('id', id).eq('connection_id', c.connectionId).eq('marketplace_id', c.marketplaceId)
   if (error) throw error
@@ -132,6 +197,8 @@ export interface DatosDeHelium {
   palabras: KeywordCruzada[]
   /** Cuántas búsquedas de Brand Analytics tiene el producto (para decir si el cruce vale) */
   busquedasBA: number
+  /** Los productos del último ASIN Grabber (los pone la ruta: solo hacen falta en pantalla) */
+  productosGrabber?: FilaGrabber[]
   sinMigracion?: boolean
 }
 

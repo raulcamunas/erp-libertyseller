@@ -1,14 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { fail } from '@/lib/amazon/api'
 import { isMissingSchema } from '@/lib/plataforma/eventos'
-import { borrarImportacion, guardarImportacion, heliumDe, type FilaRecibida, type TipoImportacion } from '@/lib/seo/helium-servidor'
+import type { FilaGrabber } from '@/lib/ads/helium10'
+import { borrarImportacion, guardarGrabber, guardarImportacion, heliumDe, ultimoGrabber, type FilaRecibida, type TipoImportacion } from '@/lib/seo/helium-servidor'
 import { abrirCuentaSeo, errorDeRutaSeo } from '@/lib/seo/ruta'
 
 /**
  * SEO TEST · HELIUM 10 DE UN PRODUCTO. No toca Amazon.
  *
  *   GET  ?cuenta=&asin=                                              → las importaciones y las palabras cruzadas con Brand Analytics y la ficha
- *   POST {cuenta, asin, accion: 'importar', tipo, fichero, filas[], asinsRivales[]}  → guarda un CSV ya leído en el navegador
+ *   POST {cuenta, asin, accion: 'importar', tipo, fichero, filas[], asinsRivales[]}  → guarda un CSV ya leído en el navegador (tipo 'grabber': las filas son productos)
  *   POST {cuenta, accion: 'borrar', id}
  */
 export const dynamic = 'force-dynamic'
@@ -16,7 +17,8 @@ export const runtime = 'nodejs'
 export const maxDuration = 60
 
 const SIN_MIGRACION = 'Falta lanzar la migración 312 en Supabase: sin ella no hay dónde guardar los CSV de Helium 10.'
-const TIPOS: TipoImportacion[] = ['cerebro', 'magnet', 'keyword_tracker']
+const SIN_403 = 'Falta lanzar la migración 403 en Supabase: sin ella no hay dónde guardar el ASIN Grabber.'
+const TIPOS: TipoImportacion[] = ['cerebro', 'magnet', 'keyword_tracker', 'grabber']
 const asinDe = (v: unknown) => (typeof v === 'string' && /^[A-Z0-9]{10}$/.test(v.trim().toUpperCase()) ? v.trim().toUpperCase() : null)
 
 export async function GET(request: NextRequest) {
@@ -25,7 +27,8 @@ export async function GET(request: NextRequest) {
     if (a instanceof NextResponse) return a
     const asin = asinDe(request.nextUrl.searchParams.get('asin'))
     if (!asin) return fail(400, 'Falta el ASIN.')
-    return NextResponse.json(await heliumDe(a, asin))
+    const [h, g] = await Promise.all([heliumDe(a, asin), ultimoGrabber(a, asin)])
+    return NextResponse.json({ ...h, productosGrabber: g?.filas ?? [] })
   } catch (error) {
     return errorDeRutaSeo(error, 'SEO: leer Helium 10')
   }
@@ -46,6 +49,14 @@ export async function POST(request: NextRequest) {
     const asin = asinDe(body.asin)
     const tipo = TIPOS.find((t) => t === body.tipo)
     if (!asin || !tipo) return fail(400, 'Faltan el producto o el tipo de fichero.')
+    if (tipo === 'grabber') {
+      try {
+        return NextResponse.json({ ok: true, ...(await guardarGrabber(a, { asin, fichero: typeof body.fichero === 'string' ? body.fichero : null, filas: Array.isArray(body.filas) ? (body.filas as FilaGrabber[]) : [], userId: a.sesion.userId })) })
+      } catch (error) {
+        if (isMissingSchema(error)) return fail(409, SIN_403)
+        throw error
+      }
+    }
     const filas = (Array.isArray(body.filas) ? body.filas : []).filter((f): f is FilaRecibida => !!f && typeof f === 'object' && typeof (f as FilaRecibida).keyword === 'string')
     if (filas.length === 0) return fail(400, 'El fichero no trae ninguna palabra.')
     const asinsRivales = (Array.isArray(body.asinsRivales) ? body.asinsRivales : []).filter((x): x is string => typeof x === 'string').map((x) => x.toUpperCase())

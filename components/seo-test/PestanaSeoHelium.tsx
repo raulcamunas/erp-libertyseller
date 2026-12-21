@@ -6,25 +6,28 @@ import { toast } from 'sonner'
 import { FileSpreadsheet, KeyRound, Lightbulb, Search, Trash2, Trophy, UploadCloud } from 'lucide-react'
 import { Boton, EstadoVacio, FilaDeKpis, Insignia, Kpi, Segmentado, TablaAdaptable, Tarjeta, ACENTO, mezcla, formatoEntero, type Columna } from '@/components/ui-ls'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
-import { asinsDelCerebro, detectarTipoH10, leerCerebro, leerKeywordTracker, type TipoH10 } from '@/lib/ads/helium10'
+import { asinsDelCerebro, detectarTipoH10, leerCerebro, leerGrabber, leerKeywordTracker, type FilaGrabber } from '@/lib/ads/helium10'
 import type { KeywordCruzada } from '@/lib/seo/helium'
-import type { DatosDeHelium, FilaRecibida } from '@/lib/seo/helium-servidor'
+import type { DatosDeHelium, FilaRecibida, TipoImportacion } from '@/lib/seo/helium-servidor'
 import { llamar } from '@/components/marketing-test/llamar'
 import { SelectorDeProducto } from './comun'
 import type { DatosSeo } from './useCuentaSeo'
 import { useDelProducto } from './useDelProducto'
 
-const NOMBRE_TIPO: Record<TipoH10, string> = { cerebro: 'Cerebro', magnet: 'Magnet', keyword_tracker: 'Keyword Tracker' }
+const NOMBRE_TIPO: Record<TipoImportacion, string> = { cerebro: 'Cerebro', magnet: 'Magnet', keyword_tracker: 'Keyword Tracker', grabber: 'ASIN Grabber' }
+const cuantas = (tipo: TipoImportacion, n: number) => `${n.toLocaleString('es-ES')} ${tipo === 'grabber' ? (n === 1 ? 'producto' : 'productos') : n === 1 ? 'palabra' : 'palabras'}`
 
 interface Leido {
   fichero: string
-  tipo: TipoH10
-  filas: FilaRecibida[]
+  tipo: TipoImportacion
+  /** Palabras o, en un ASIN Grabber, productos */
+  filas: FilaRecibida[] | FilaGrabber[]
   rivales: string[]
 }
 
 /**
- * HELIUM 10 DE UN PRODUCTO: se arrastran los CSV de Cerebro, Magnet o Keyword Tracker, se leen en el navegador y se guardan con su fecha. Las palabras se
+ * HELIUM 10 DE UN PRODUCTO: se arrastran los CSV de Cerebro, Magnet, Keyword Tracker o ASIN Grabber, se leen en el navegador y se guardan con su fecha. El
+ * Cerebro y el ASIN Grabber son los mismos que en PPC: subidos en un sitio, salen en el otro (lib/ads/helium-guardado.ts). Las palabras se
  * cruzan con Brand Analytics: lo que tiene volumen en Helium 10 y el producto no sale en Brand Analytics es la oportunidad, y la propuesta con IA la recibe.
  */
 export function PestanaSeoHelium({ cuentaId, datos, asin, setAsin, irAProductos }: { cuentaId: string; datos: DatosSeo; asin: string | null; setAsin: (a: string) => void; irAProductos: () => void }) {
@@ -68,7 +71,12 @@ export function PestanaSeoHelium({ cuentaId, datos, asin, setAsin, irAProductos 
       return
     }
     const r = leerCerebro(texto, asin)
-    if (!r.ok) return toast.error(r.error)
+    if (!r.ok) {
+      const g = leerGrabber(texto)
+      if (!g.ok) return toast.error('No parece un Cerebro, un Magnet, un Keyword Tracker ni un ASIN Grabber de Helium 10.')
+      setLeido({ fichero: f.name, tipo: 'grabber', filas: g.filas, rivales: [] })
+      return
+    }
     setLeido({
       fichero: f.name,
       tipo,
@@ -82,7 +90,7 @@ export function PestanaSeoHelium({ cuentaId, datos, asin, setAsin, irAProductos 
     setGuardando(true)
     try {
       const r = await llamar<{ filas: number }>('/api/seo/helium', { metodo: 'POST', cuerpo: { cuenta: cuentaId, asin, accion: 'importar', tipo: leido.tipo, fichero: leido.fichero, filas: leido.filas, asinsRivales: leido.rivales } })
-      toast.success(`Guardadas ${r.filas.toLocaleString('es-ES')} palabras de ${NOMBRE_TIPO[leido.tipo]}.`)
+      toast.success(`${NOMBRE_TIPO[leido.tipo]} subido: ${cuantas(leido.tipo, r.filas)}.${leido.tipo === 'keyword_tracker' ? '' : ' También queda en PPC.'}`)
       setLeido(null)
       await h.recargar()
     } catch (e) {
@@ -193,7 +201,7 @@ export function PestanaSeoHelium({ cuentaId, datos, asin, setAsin, irAProductos 
                 </motion.span>
                 <div className="min-w-0 flex-1">
                   <div className="text-[14px] font-semibold text-[var(--ls-t1)]">Arrastra aquí un CSV de Helium 10</div>
-                  <div className="text-[12.5px] text-[var(--ls-t3)]">Cerebro, Magnet o Keyword Tracker de este producto. Se reconoce solo; se lee en tu navegador y se guarda con la fecha de hoy.</div>
+                  <div className="text-[12.5px] text-[var(--ls-t3)]">Cerebro, Magnet, Keyword Tracker o ASIN Grabber de este producto. Se reconoce solo y se guarda con la fecha de hoy. El Cerebro y el ASIN Grabber valen también para PPC: no hay que subirlos dos veces.</div>
                 </div>
                 <Boton variante="secundario" icono={FileSpreadsheet} onClick={() => input.current?.click()}>
                   Elegir fichero
@@ -207,7 +215,7 @@ export function PestanaSeoHelium({ cuentaId, datos, asin, setAsin, irAProductos 
                     <Insignia tono="azul" tamano="sm">{NOMBRE_TIPO[leido.tipo]}</Insignia>
                   </div>
                   <div className="mt-1 text-[12.5px] text-[var(--ls-t3)]">
-                    {leido.filas.length.toLocaleString('es-ES')} palabras{leido.rivales.length > 0 ? ` · rango de ${leido.rivales.length} ASIN rivales (se pueden seguir en «Competencia»)` : ''}
+                    {cuantas(leido.tipo, leido.filas.length)}{leido.tipo === 'grabber' ? ' de la competencia (se pueden seguir en «Competencia»)' : ''}{leido.rivales.length > 0 ? ` · rango de ${leido.rivales.length} ASIN rivales (se pueden seguir en «Competencia»)` : ''}
                   </div>
                 </div>
                 <div className="flex gap-2">
@@ -219,7 +227,7 @@ export function PestanaSeoHelium({ cuentaId, datos, asin, setAsin, irAProductos 
           </div>
 
           {palabras.length === 0 && !h.cargando ? (
-            <EstadoVacio icono={KeyRound} titulo="Sin datos de Helium 10 para este producto" descripcion="Sube un Cerebro (o Magnet) para ver qué palabras con volumen no salen en Brand Analytics, y un Keyword Tracker para el rango orgánico por palabra, que Amazon no da." acento="seo" compacto />
+            <EstadoVacio icono={KeyRound} titulo="Sin palabras de Helium 10 para este producto" descripcion="Sube un Cerebro (o Magnet) para ver qué palabras con volumen no salen en Brand Analytics, y un Keyword Tracker para el rango orgánico por palabra, que Amazon no da." acento="seo" compacto />
           ) : (
             <>
               <FilaDeKpis>
@@ -238,13 +246,13 @@ export function PestanaSeoHelium({ cuentaId, datos, asin, setAsin, irAProductos 
           )}
 
           {importaciones.length > 0 && (
-            <Tarjeta titulo="Ficheros subidos" subtitulo="Para cruzar se usan el último Cerebro/Magnet y el último Keyword Tracker" icono={FileSpreadsheet} acento="seo">
+            <Tarjeta titulo="Ficheros subidos" subtitulo="Vale el último de cada tipo. El Cerebro y el ASIN Grabber son los mismos que en PPC" icono={FileSpreadsheet} acento="seo">
               <ul className="flex flex-col divide-y divide-[var(--ls-linea)]">
                 {importaciones.map((i) => (
                   <li key={i.id} className="flex items-center gap-3 py-2 text-[13px]">
                     <Insignia tono="azul" tamano="sm">{NOMBRE_TIPO[i.tipo]}</Insignia>
                     <span className="min-w-0 flex-1 truncate text-[var(--ls-t2)]">{i.fichero ?? 'sin nombre'}</span>
-                    <span className="hidden text-[12px] text-[var(--ls-t4)] sm:inline">{i.filas.toLocaleString('es-ES')} palabras · {new Date(i.subidoAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}{i.subidoPor ? ` · ${i.subidoPor}` : ''}</span>
+                    <span className="hidden text-[12px] text-[var(--ls-t4)] sm:inline">{cuantas(i.tipo, i.filas)} · {new Date(i.subidoAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}{i.subidoPor ? ` · ${i.subidoPor}` : ''}</span>
                     <Boton variante="fantasma" tamano="sm" soloIcono icono={Trash2} aria-label="Borrar este fichero" onClick={() => borrar(i.id)} />
                   </li>
                 ))}

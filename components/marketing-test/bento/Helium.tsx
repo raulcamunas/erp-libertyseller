@@ -7,8 +7,10 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { toast } from 'sonner'
-import { FileUp, X } from 'lucide-react'
+import { Check, FileUp, X } from 'lucide-react'
 import { Foto, cx } from './comun'
+import { PERFIL_ID } from './datos'
+import { diaCorto, useSubido } from './heliumGuardado'
 import { Semillas, leerHelium, useSoltar, type Helium } from './Semillas'
 
 export interface PedidoHelium { productoId: string; asin: string; nombre: string; pujaBase: number; inicial?: Helium }
@@ -20,7 +22,7 @@ const usePedido = () => useSyncExternalStore((cb) => { subs.add(cb); return () =
 
 export function abrirHelium(p: PedidoHelium) { ACTUAL = { ...p, n: ++contador }; avisar() }
 
-/** Los CSV soltados sobre un producto: se leen aquí y se abre el panel con ellos ya cargados (con los dos, ya propone) */
+/** Los CSV soltados sobre un producto: se leen aquí y se abre el panel, que los guarda (con los dos, ya propone; vale que el otro estuviera subido de antes) */
 export async function soltarHelium(fs: File[], p: Omit<PedidoHelium, 'inicial'>) {
   const h = await leerHelium(fs, p.asin)
   h.errores.forEach((x) => toast.error(x))
@@ -28,18 +30,26 @@ export async function soltarHelium(fs: File[], p: Omit<PedidoHelium, 'inicial'>)
   abrirHelium({ ...p, inicial: { cerebro: h.cerebro, grabber: h.grabber } })
 }
 
-/** El icono de un producto donde se suelta el Cerebro o el ASIN Grabber (o se pulsa para abrir el panel). `compacto`: solo el icono (en la cabecera de cada producto de Campañas) */
+/**
+ * El icono de un producto donde se suelta el Cerebro o el ASIN Grabber (o se pulsa para abrir el panel). `compacto`: solo el icono (en la cabecera de cada producto de Campañas). Dice lo que ya
+ * está subido, desde aquí o desde SEO: con uno, un punto verde; con los dos, la marca de hecho.
+ */
 export function IconoHelium({ pedido, compacto = false }: { pedido: Omit<PedidoHelium, 'inicial'>; compacto?: boolean }) {
   const { encima, props } = useSoltar((fs) => void soltarHelium(fs, pedido))
+  const s = useSubido(PERFIL_ID, pedido.asin)
+  const n = Number(Boolean(s.cerebro)) + Number(Boolean(s.grabber))
+  const que = [s.cerebro ? `Cerebro del ${diaCorto(s.cerebro.subidoAt)}` : 'sin Cerebro', s.grabber ? `ASIN Grabber del ${diaCorto(s.grabber.subidoAt)}` : 'sin ASIN Grabber'].join(' · ')
   return (
     <button {...props} type="button" onClick={(e) => { e.stopPropagation(); abrirHelium(pedido) }}
-      title={`Helium 10 de ${pedido.nombre}: suelta aquí el Cerebro o el ASIN Grabber (CSV), o pulsa para subirlos`}
+      title={`Helium 10 de ${pedido.nombre}: ${que}. Suelta aquí un CSV o pulsa para abrirlo`}
       aria-label={`Cargar el Cerebro o el ASIN Grabber de ${pedido.nombre}`}
-      className={cx('group/h flex shrink-0 items-center gap-2 rounded-xl border border-dashed transition',
+      className={cx('group/h relative flex shrink-0 items-center gap-2 rounded-xl border transition', n === 2 && !encima ? 'border-solid' : 'border-dashed',
         compacto ? 'h-9 w-9 justify-center' : 'px-3 py-2',
         encima ? 'scale-110 border-[#F26212] bg-[#F26212]/15 text-[#FFB27A]' : 'border-white/[0.2] text-[var(--ls-t3)] hover:border-[#F26212]/70 hover:bg-white/[0.04] hover:text-[#FF8A3D]')}>
       <FileUp size={16} />
-      {!compacto && <span className="text-left text-[11.5px] font-bold leading-tight">Helium 10<span className="block text-[10px] font-medium text-[var(--ls-t4)] group-hover/h:text-[var(--ls-t3)]">Cerebro · Grabber</span></span>}
+      {compacto && n === 1 && <i className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[var(--ls-e-verde)] ring-2 ring-[#15171B]" />}
+      {compacto && n === 2 && <i className="absolute -right-1.5 -top-1.5 grid h-4 w-4 place-items-center rounded-full bg-[var(--ls-e-verde)] text-[#0E1012] ring-2 ring-[#15171B]"><Check size={10} strokeWidth={4} /></i>}
+      {!compacto && <span className="text-left text-[11.5px] font-bold leading-tight">Helium 10<span className="flex gap-2 text-[10px] font-medium text-[var(--ls-t4)] group-hover/h:text-[var(--ls-t3)]">{([['Cerebro', s.cerebro], ['Grabber', s.grabber]] as const).map(([k, x]) => <span key={k} className={cx('flex items-center gap-0.5', x && 'text-[var(--ls-e-verde)]')}>{x && <Check size={10} strokeWidth={3.5} />}{k}</span>)}</span></span>}
     </button>
   )
 }
@@ -87,7 +97,7 @@ export function PanelHelium({ perfilId, moneda, alCambiar }: { perfilId: string;
               </div>
               <div className="sin-barra flex-1 overflow-y-auto px-5 py-5">
                 <Semillas key={p.n} perfilId={perfilId} productoId={p.productoId} asin={p.asin} pujaBase={p.pujaBase} moneda={moneda} inicial={p.inicial}
-                  proponerYa={!!(p.inicial?.cerebro && p.inicial?.grabber)} titulo="Qué se carga en sus campañas" alAplicar={() => { aplicado.current = true }} />
+                  titulo="Qué se carga en sus campañas" alAplicar={() => { aplicado.current = true }} />
               </div>
             </motion.aside>
           </>

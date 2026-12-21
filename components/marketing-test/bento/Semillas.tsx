@@ -1,7 +1,8 @@
 'use client'
 
 /* MARKETING TEST · BALDOSAS · CON QUÉ SE LLENAN LAS CAMPAÑAS DE UN PRODUCTO: palabras exactas y de frase, productos a atacar y negativas. La misma lógica que PanelDeSemillas (que sigue en la
-   vista clásica): el ERP propone con los términos de búsqueda y Brand Analytics; el Cerebro de Helium 10 lo clasifica la IA leyendo la ficha y el ASIN Grabber dice a qué competencia atacar. Se
+   vista clásica): el ERP propone con los términos de búsqueda y Brand Analytics; el Cerebro de Helium 10 lo clasifica la IA leyendo la ficha y el ASIN Grabber dice a qué competencia atacar. Los dos se
+   guardan por producto y son los mismos que en SEO: se suben una vez, en cualquiera de los dos sitios (lib/ads/helium-guardado.ts). Se
    desmarca lo que no convenza y se aplica en las campañas del producto (POST /api/ads/cuenta/semillas, con confirmación). Lo usan «Lanzar un producto» (paso 4) y el panel de Helium 10 que se
    abre desde cada producto en Campañas. */
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
@@ -9,11 +10,13 @@ import { toast } from 'sonner'
 import { Check, FileSpreadsheet, ListChecks, Loader2, Minus, Target } from 'lucide-react'
 import { leerCerebro, leerGrabber, type FilaCerebro, type FilaGrabber } from '@/lib/ads/helium10'
 import { NOMBRE_DESTINO, type DestinoDeSemilla, type Semilla } from '@/lib/ads/semillas'
+import type { HeliumDelProducto } from '@/lib/ads/helium-guardado'
 import type { ResultadoDeAplicar } from '@/lib/ads/semillas-servidor'
 import { llamar } from '../llamar'
 import { cx } from './comun'
 import { Aviso, T } from './tema'
-import { ROL_CORTO, eur2, type Rol } from './datos'
+import { ROL_CORTO, eur2, num, type Rol } from './datos'
+import { cargarSubidos, diaCorto, ponerSubido, subidoDe, useSubido } from './heliumGuardado'
 
 export interface Helium {
   cerebro?: { nombre: string; filas: FilaCerebro[] }
@@ -64,16 +67,22 @@ const COLOR_DESTINO: Record<DestinoDeSemilla, string> = { exacta: 'var(--rol-dom
 const nombreRol = (r: string) => ROL_CORTO[r as Rol] ?? r
 type Propuesta = { semillas: Semilla[]; fuentes: Array<{ fuente: string; estado: string; detalle: string }> }
 
-export function Semillas({ perfilId, productoId, asin, pujaBase, moneda, alAplicar, inicial, proponerYa = false, titulo = 'Con qué arrancan las campañas' }: {
-  perfilId: string; productoId: string; asin?: string | null; pujaBase: number; moneda: string | null; alAplicar: () => void
-  /** Los CSV ya leídos (se han soltado sobre el producto) */
+type Cual = 'cerebro' | 'grabber'
+const NOMBRE: Record<Cual, string> = { cerebro: 'Cerebro', grabber: 'ASIN Grabber' }
+const cuantos = (cual: Cual, n: number) => `${num(n)} ${cual === 'cerebro' ? (n === 1 ? 'keyword' : 'keywords') : n === 1 ? 'producto' : 'productos'}`
+
+export function Semillas({ perfilId, productoId, asin, pujaBase, moneda, alAplicar, inicial, titulo = 'Con qué arrancan las campañas' }: {
+  perfilId: string; productoId: string; asin: string; pujaBase: number; moneda: string | null; alAplicar: () => void
+  /** Los CSV ya leídos (se han soltado sobre el producto): se guardan al abrir y, si con ellos ya están los dos, se propone sin pedirlo */
   inicial?: Helium
-  /** Proponer nada más abrir (cuando llegan el Cerebro y el ASIN Grabber juntos) */
-  proponerYa?: boolean
   titulo?: string
 }) {
-  const [cerebro, setCerebro] = useState(inicial?.cerebro ?? null)
-  const [grabber, setGrabber] = useState(inicial?.grabber ?? null)
+  // Lo ya subido del producto (desde aquí o desde SEO), y lo leído ahora que aún no está guardado (se está guardando, o no se ha podido)
+  const subido = useSubido(perfilId, asin)
+  const [suelto, setSuelto] = useState<Helium>(inicial ?? {})
+  const sueltoRef = useRef<Helium>(inicial ?? {})
+  const ponerSuelto = (h: Helium) => { sueltoRef.current = h; setSuelto(h) }
+  const [guardando, setGuardando] = useState(0)
   const [propuesta, setPropuesta] = useState<Propuesta | null>(null)
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set())
   const [ocupado, setOcupado] = useState<'proponer' | 'aplicar' | null>(null)
@@ -83,18 +92,60 @@ export function Semillas({ perfilId, productoId, asin, pujaBase, moneda, alAplic
     if (fs.length === 0) return
     const h = await leerHelium(fs, asin)
     h.errores.forEach((x) => toast.error(x))
-    if (h.cerebro) { setCerebro(h.cerebro); toast.success(`${h.cerebro.nombre}: ${h.cerebro.filas.length} keywords leídas (Cerebro).`) }
-    if (h.grabber) { setGrabber(h.grabber); toast.success(`${h.grabber.nombre}: ${h.grabber.filas.length} productos leídos (ASIN Grabber).`) }
-    if (h.cerebro || h.grabber) setPropuesta(null)
+    await guardar({ cerebro: h.cerebro, grabber: h.grabber })
   }
 
-  async function proponer(c = cerebro, g = grabber) {
+  /** Deja subido lo leído, para PPC y para SEO. Si no se puede, sirve igual para esta propuesta y se dice */
+  async function guardar(h: Helium) {
+    const cuales = (['cerebro', 'grabber'] as const).filter((c) => h[c])
+    if (cuales.length === 0) return
+    ponerSuelto({ ...sueltoRef.current, ...Object.fromEntries(cuales.map((c) => [c, h[c]])) })
+    setPropuesta(null)
+    setGuardando((n) => n + 1)
+    try {
+      const r = await llamar<{ guardados: Cual[]; errores: string[]; producto: HeliumDelProducto }>('/api/ads/cuenta/semillas', {
+        metodo: 'POST',
+        cuerpo: { perfilId, productoId, accion: 'guardar', cerebro: h.cerebro?.filas, ficheroCerebro: h.cerebro?.nombre, grabber: h.grabber?.filas, ficheroGrabber: h.grabber?.nombre },
+      })
+      ponerSubido(perfilId, asin, r.producto)
+      const queda = { ...sueltoRef.current }
+      for (const c of r.guardados) if (queda[c] === h[c]) delete queda[c]
+      ponerSuelto(queda)
+      if (r.guardados.length) toast.success(`${r.guardados.map((c) => `${NOMBRE[c]}: ${cuantos(c, h[c]!.filas.length)}`).join(' · ')}. ${r.guardados.length === 1 ? 'Subido' : 'Subidos'}, también en SEO.`)
+      r.errores.forEach((x) => toast.error(`No ha quedado subido (${x}). Puedes proponer con él ahora, pero habrá que volver a subirlo.`))
+    } catch (e) {
+      toast.error(`No ha quedado subido (${e instanceof Error ? e.message : 'error desconocido'}). Puedes proponer con él ahora, pero habrá que volver a subirlo.`)
+    } finally {
+      setGuardando((n) => n - 1)
+    }
+  }
+
+  async function quitar(cual: Cual) {
+    if (sueltoRef.current[cual]) { const queda = { ...sueltoRef.current }; delete queda[cual]; ponerSuelto(queda); setPropuesta(null); return }
+    const g = subido[cual]
+    if (!g || !window.confirm(`¿Quitar el ${NOMBRE[cual]} del ${diaCorto(g.subidoAt)}${g.fichero ? ` (${g.fichero})` : ''}?\n\nSe quita también de SEO. Si había uno anterior de este producto, vuelve a ser el que se usa.`)) return
+    setGuardando((n) => n + 1)
+    try {
+      const r = await llamar<{ producto: HeliumDelProducto }>('/api/ads/cuenta/semillas', { metodo: 'POST', cuerpo: { perfilId, productoId, accion: 'quitar', id: g.id } })
+      ponerSubido(perfilId, asin, r.producto)
+      setPropuesta(null)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se ha podido quitar.')
+      void cargarSubidos(perfilId, true)
+    } finally {
+      setGuardando((n) => n - 1)
+    }
+  }
+
+  async function proponer() {
     setOcupado('proponer')
     setResultado(null)
     try {
+      // Lo subido lo lee el servidor; de aquí solo viaja lo que no se ha podido guardar
+      const s = sueltoRef.current
       const r = await llamar<Propuesta>('/api/ads/cuenta/semillas', {
         metodo: 'POST',
-        cuerpo: { perfilId, productoId, accion: 'proponer', pujaBase, cerebro: c?.filas, ficheroCerebro: c?.nombre, grabber: g?.filas },
+        cuerpo: { perfilId, productoId, accion: 'proponer', pujaBase, cerebro: s.cerebro?.filas, ficheroCerebro: s.cerebro?.nombre, grabber: s.grabber?.filas, ficheroGrabber: s.grabber?.nombre },
       })
       setPropuesta(r)
       setMarcadas(new Set(r.semillas.map((s) => s.id)))
@@ -104,13 +155,20 @@ export function Semillas({ perfilId, productoId, asin, pujaBase, moneda, alAplic
       setOcupado(null)
     }
   }
-  // Solo leer: proponer no escribe nada en Amazon
-  const yaPropuesto = useRef(false)
+  // Al abrir se vuelve a mirar lo subido (puede ser de hace un momento, en SEO) y se guarda lo que se haya soltado. Proponer no escribe nada en Amazon
+  const abierto = useRef(false)
   useEffect(() => {
-    if (!proponerYa || yaPropuesto.current) return
-    yaPropuesto.current = true
-    void proponer(inicial?.cerebro ?? null, inicial?.grabber ?? null)
+    if (abierto.current) return
+    abierto.current = true
+    void (async () => {
+      await cargarSubidos(perfilId, true)
+      if (!inicial) return
+      await guardar(inicial)
+      const s = subidoDe(perfilId, asin)
+      if ((sueltoRef.current.cerebro || s.cerebro) && (sueltoRef.current.grabber || s.grabber)) await proponer()
+    })()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const hayCerebro = Boolean(suelto.cerebro || subido.cerebro)
 
   const elegidas = useMemo(() => (propuesta?.semillas ?? []).filter((s) => marcadas.has(s.id)), [propuesta, marcadas])
 
@@ -145,14 +203,14 @@ export function Semillas({ perfilId, productoId, asin, pujaBase, moneda, alAplic
           <span className="text-[16px] font-black">{titulo}</span>
           <span className="text-[12px] text-[var(--ls-t4)]">Helium 10 es opcional</span>
         </div>
-        <p className="mt-1 max-w-[880px] text-[12.5px] leading-relaxed text-[var(--ls-t3)]">El ERP propone con tus términos de búsqueda y con Brand Analytics. Si subes el Cerebro, la IA lo clasifica leyendo la ficha (y se guarda también para SEO); el ASIN Grabber dice a qué competencia atacar. Lo que las campañas ya tienen no se vuelve a proponer.</p>
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          <Subir icono={FileSpreadsheet} nombre="Cerebro" detalle="Las búsquedas de tu producto y de la competencia" hecho={cerebro ? `${cerebro.filas.length} keywords · ${cerebro.nombre}` : null} recibir={(fs) => void recibir(fs)} />
-          <Subir icono={Target} nombre="ASIN Grabber" detalle="Los productos rivales de la primera página" hecho={grabber ? `${grabber.filas.length} productos · ${grabber.nombre}` : null} recibir={(fs) => void recibir(fs)} />
+        <p className="mt-1 max-w-[880px] text-[12.5px] leading-relaxed text-[var(--ls-t3)]">El ERP propone con tus términos de búsqueda y con Brand Analytics. El Cerebro lo clasifica la IA leyendo la ficha y el ASIN Grabber dice a qué competencia atacar. Se suben una vez: lo que subas aquí queda también en SEO, y lo de SEO sale aquí. Lo que las campañas ya tienen no se vuelve a proponer.</p>
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Subir icono={FileSpreadsheet} cual="cerebro" detalle="Las búsquedas de tu producto y de la competencia" suelto={suelto.cerebro} subido={subido.cerebro} guardando={guardando > 0} recibir={(fs) => void recibir(fs)} quitar={() => void quitar('cerebro')} />
+          <Subir icono={Target} cual="grabber" detalle="Los productos rivales de la primera página" suelto={suelto.grabber} subido={subido.grabber} guardando={guardando > 0} recibir={(fs) => void recibir(fs)} quitar={() => void quitar('grabber')} />
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button disabled={ocupado !== null} onClick={() => void proponer()} className={cx(T.boton, 'px-5 py-2.5 disabled:opacity-60')}>
-            {ocupado === 'proponer' ? <><Loader2 size={15} className="mr-2 animate-spin" />{cerebro ? 'Leyendo y clasificando (hasta un minuto)…' : 'Leyendo la cuenta…'}</> : <><ListChecks size={15} className="mr-2" />{propuesta ? 'Volver a proponer' : 'Proponer'}</>}
+          <button disabled={ocupado !== null || guardando > 0} onClick={() => void proponer()} className={cx(T.boton, 'px-5 py-2.5 disabled:opacity-60')}>
+            {ocupado === 'proponer' ? <><Loader2 size={15} className="mr-2 animate-spin" />{hayCerebro ? 'Leyendo y clasificando (hasta un minuto)…' : 'Leyendo la cuenta…'}</> : <><ListChecks size={15} className="mr-2" />{propuesta ? 'Volver a proponer' : 'Proponer'}</>}
           </button>
           <span className="text-[12px] text-[var(--ls-t4)]">Puja de partida {eur2(pujaBase)}{moneda && moneda !== 'EUR' ? ` ${moneda}` : ''} (la del Cerebro, si la trae)</span>
         </div>
@@ -225,17 +283,35 @@ export function Semillas({ perfilId, productoId, asin, pujaBase, moneda, alAplic
   )
 }
 
-/** Un hueco para un CSV de Helium 10: se pulsa para elegirlo o se suelta encima (el que caiga en el hueco equivocado va a su sitio igual) */
-function Subir({ icono: Icono, nombre, detalle, hecho, recibir }: { icono: typeof FileSpreadsheet; nombre: string; detalle: string; hecho: string | null; recibir: (fs: File[]) => void }) {
+/**
+ * Un hueco para un CSV de Helium 10: se pulsa para elegirlo o se suelta encima (el que caiga en el hueco equivocado va a su sitio igual). En verde si ya está subido, con quién y cuándo (aquí o en
+ * SEO); en ámbar si solo se ha leído en este navegador porque no se ha podido guardar.
+ */
+function Subir({ icono: Icono, cual, detalle, suelto, subido, guardando, recibir, quitar }: {
+  icono: typeof FileSpreadsheet; cual: Cual; detalle: string; suelto?: { nombre: string; filas: unknown[] }; subido?: HeliumDelProducto[Cual]; guardando: boolean; recibir: (fs: File[]) => void; quitar: () => void
+}) {
   const { encima, props } = useSoltar(recibir)
+  const color = suelto && !guardando ? 'var(--ls-e-ambar)' : 'var(--ls-e-verde)'
+  const hay = Boolean(suelto || subido)
+  const fichero = suelto?.nombre ?? subido?.fichero ?? null
+  const linea = suelto
+    ? `${cuantos(cual, suelto.filas.length)} · ${guardando ? 'guardando…' : 'solo para esta vez'}`
+    : subido ? `${cuantos(cual, subido.filas)} · subido el ${diaCorto(subido.subidoAt)}${subido.subidoPor ? ` por ${subido.subidoPor.split(' ')[0]}` : ''}` : detalle
   return (
-    <label {...props} className={cx('flex cursor-pointer items-center gap-4 rounded-2xl border-2 p-4 transition', encima ? 'border-dashed border-[#F26212] bg-[#F26212]/[0.07]' : hecho ? 'border-solid border-[color-mix(in_srgb,var(--ls-e-verde)_55%,transparent)] bg-[color-mix(in_srgb,var(--ls-e-verde)_6%,transparent)]' : 'border-dashed border-white/[0.12] hover:border-white/[0.25] hover:bg-white/[0.02]')}>
-      <span className={cx('grid h-11 w-11 shrink-0 place-items-center rounded-xl', hecho ? 'bg-[color-mix(in_srgb,var(--ls-e-verde)_15%,transparent)] text-[var(--ls-e-verde)]' : 'bg-white/[0.05] text-[var(--ls-t3)]')}>{hecho ? <Check size={20} /> : <Icono size={20} />}</span>
+    <label {...props} className={cx('flex min-w-0 cursor-pointer items-center gap-4 rounded-2xl border-2 p-4 transition', encima ? 'border-dashed border-[#F26212] bg-[#F26212]/[0.07]' : hay ? 'border-solid' : 'border-dashed border-white/[0.12] hover:border-white/[0.25] hover:bg-white/[0.02]')}
+      style={hay && !encima ? { borderColor: `color-mix(in srgb, ${color} 55%, transparent)`, background: `color-mix(in srgb, ${color} 6%, transparent)` } : undefined}>
+      <span className={cx('grid h-11 w-11 shrink-0 place-items-center rounded-xl', !hay && 'bg-white/[0.05] text-[var(--ls-t3)]')} style={hay ? { background: `color-mix(in srgb, ${color} 15%, transparent)`, color } : undefined}>
+        {suelto && guardando ? <Loader2 size={20} className="animate-spin" /> : hay ? <Check size={20} /> : <Icono size={20} />}
+      </span>
       <div className="min-w-0 flex-1">
-        <div className="text-[14px] font-black">{nombre}</div>
-        <div className="truncate text-[12px] text-[var(--ls-t3)]">{encima ? 'Suéltalo aquí' : (hecho ?? detalle)}</div>
+        <div className="text-[14px] font-black">{NOMBRE[cual]}</div>
+        <div className="text-[12px] leading-snug text-[var(--ls-t3)]">{encima ? 'Suéltalo aquí' : linea}</div>
+        {hay && !encima && fichero && <div className="truncate text-[11px] text-[var(--ls-t4)]" title={fichero}>{fichero}</div>}
       </div>
-      <span className="shrink-0 text-[12px] font-semibold text-[#FF8A3D]">{hecho ? 'Cambiar' : 'Subir o soltar el CSV'}</span>
+      <span className="flex shrink-0 flex-col items-end gap-1 text-[12px] font-semibold">
+        <span className="text-[#FF8A3D]">{hay ? 'Cambiar' : 'Subir CSV'}</span>
+        {hay && <button type="button" disabled={guardando} onClick={(e) => { e.preventDefault(); e.stopPropagation(); quitar() }} aria-label={`Quitar el ${NOMBRE[cual]}`} className="text-[var(--ls-t4)] hover:text-[var(--ls-t1)] disabled:opacity-50">Quitar</button>}
+      </span>
       <input type="file" accept=".csv,text/csv" multiple className="hidden" onChange={(e) => { recibir(Array.from(e.target.files ?? [])); e.target.value = '' }} />
     </label>
   )

@@ -242,7 +242,7 @@ export function leerGrabber(texto: string): ResultadoCsv<FilaGrabber> {
   if (i < 0) return { ok: false, error: 'No parece un export de ASIN Grabber: no encuentro la columna «ASIN».' }
   const cab = filas[i]
   const a = columna(cab, 'asin')
-  const t = columna(cab, 'product name', 'title', 'titulo', 'nombre del producto')
+  const t = columna(cab, 'product details', 'product name', 'detalles del producto', 'nombre del producto', 'title', 'titulo')
   const m = columna(cab, 'brand', 'marca')
   const p = columna(cab, 'price', 'precio')
   const r = columna(cab, 'ratings', 'rating', 'valoracion', 'estrellas')
@@ -253,7 +253,9 @@ export function leerGrabber(texto: string): ResultadoCsv<FilaGrabber> {
     const asin = (f[a] ?? '').trim().toUpperCase()
     if (!/^B0[A-Z0-9]{8}$/.test(asin) || vistas.has(asin)) continue
     vistas.add(asin)
-    salida.push({ asin, titulo: t >= 0 ? (f[t] ?? '').trim() || null : null, marca: m >= 0 ? (f[m] ?? '').trim() || null : null, precio: p >= 0 ? numero(f[p]) : null, valoracion: r >= 0 ? numero(f[r]) : null, resenas: n >= 0 ? numero(f[n]) : null })
+    // Sin valoraciones, el Grabber pone -1: no es un producto mal valorado, es que no se sabe
+    const nota = r >= 0 ? numero(f[r]) : null
+    salida.push({ asin, titulo: t >= 0 ? (f[t] ?? '').trim() || null : null, marca: m >= 0 ? (f[m] ?? '').trim() || null : null, precio: p >= 0 ? numero(f[p]) : null, valoracion: nota != null && nota > 0 ? nota : null, resenas: n >= 0 ? numero(f[n]) : null })
   }
   if (salida.length === 0) return { ok: false, error: 'El fichero no trae ningún ASIN.' }
   return { ok: true, filas: salida.slice(0, 500), columnas: cab }

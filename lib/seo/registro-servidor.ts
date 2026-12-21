@@ -104,8 +104,8 @@ export async function registroDeLaCuenta(c: { connectionId: string; marketplaceI
   for (const r of propuestas)
     otros.push({ id: `prop-${r.id}`, at: String(r.creada_at), quien: nombre(r.creada_por), tipo: 'ia', asin: str(r.asin), accion: 'Pidió una propuesta de ficha a la IA', detalle: null, tono: 'neutro' })
   for (const r of helium) {
-    const tipo = r.tipo === 'cerebro' ? 'Cerebro' : r.tipo === 'magnet' ? 'Magnet' : 'Keyword Tracker'
-    otros.push({ id: `hel-${r.id}`, at: String(r.subido_at), quien: nombre(r.subido_por), tipo: 'helium', asin: str(r.asin), accion: `Subió un ${tipo} de Helium 10`, detalle: `${Number(r.filas ?? 0).toLocaleString('es-ES')} palabras${str(r.fichero) ? ` · ${str(r.fichero)}` : ''}`, tono: 'neutro' })
+    const tipo = r.tipo === 'cerebro' ? 'Cerebro' : r.tipo === 'magnet' ? 'Magnet' : r.tipo === 'grabber' ? 'ASIN Grabber' : 'Keyword Tracker'
+    otros.push({ id: `hel-${r.id}`, at: String(r.subido_at), quien: nombre(r.subido_por), tipo: 'helium', asin: str(r.asin), accion: `Subió un ${tipo} de Helium 10`, detalle: `${Number(r.filas ?? 0).toLocaleString('es-ES')} ${r.tipo === 'grabber' ? 'productos' : 'palabras'}${str(r.fichero) ? ` · ${str(r.fichero)}` : ''}`, tono: 'neutro' })
   }
   for (const r of busquedas)
     otros.push({
