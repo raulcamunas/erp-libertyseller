@@ -22,7 +22,7 @@ export const MARCA_PRIVADA: Parte[] = [
       BOX('Hay cuentas con las dos cosas', 'Si un cliente vende su marca y además revende otras, cada producto se trata según lo que es. Este manual vale para los suyos. Para lo que revende está {m:arbitraje/que|el manual de arbitraje}.'),
     ]),
     S('recorrido', 'De principio a fin', 'Las fases de un proyecto', [
-      P('Todo producto de marca privada pasa por el mismo camino. Lo primero al coger una cuenta es saber **en qué fase está cada producto**, porque lo que toca hacer es distinto.'),
+      P('Todo producto de marca privada pasa por el mismo camino. Lo primero al empezar con una cuenta es saber **en qué fase está cada producto**, porque lo que toca hacer es distinto.'),
       FLOW(['Pedido a fábrica', 'Viaje', 'Almacén o Amazon', 'Ficha', 'Lanzamiento', 'Estabilidad', 'Reposición']),
       T([19, 41, 40], ['Fase', 'Qué está pasando', 'Qué haces tú'], [
         ['1. Pedido a fábrica', 'Se decide cuánto se fabrica y se encarga.', 'Avisas de lo que hace falta, con cifras ({s:fabrica}).'],
@@ -44,7 +44,7 @@ export const MARCA_PRIVADA: Parte[] = [
       ]),
       CITA('El cliente no tiene que enterarse de un problema por Amazon. Tiene que enterarse por nosotros, y con la solución al lado.'),
     ]),
-    S('primerdia', 'Al empezar', 'Coger una cuenta por primera vez', [
+    S('primerdia', 'Al empezar', 'Empezar con una cuenta nueva', [
       P('Antes de tocar nada, una hora para entenderla. Con esto tienes la foto completa:'),
       CHECK([
         'Entro en su Seller Central y veo todos los países en los que vende ({s:paises}).',

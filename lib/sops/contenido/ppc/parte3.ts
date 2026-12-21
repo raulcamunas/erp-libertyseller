@@ -44,7 +44,7 @@ export const PARTE_3: Parte[] = [
     CITA('Subir el presupuesto a una campaña que pierde solo consigue que pierda más rápido.'),
     H2('Lo que hace el motor'),
     UL([
-      '**Sube un 20 %** cuando la campaña se queda corta en varios días y vende dentro del objetivo. Si la suma de la cuenta no da para más, coge el dinero de campañas que no gastan el suyo.',
+      '**Sube un 20 %** cuando la campaña se queda corta en varios días y vende dentro del objetivo. Si la suma de la cuenta no da para más, pásale el dinero de las campañas que no gastan el suyo.',
       '**Baja las pujas** cuando se agota antes de las 18:00 y su ACoS es malo.',
       '**Sube las pujas** cuando gasta menos de la mitad de lo que tiene y vende muy barato.',
       '**Baja el presupuesto** cuando lleva dos semanas usando menos del 40 %. Ese dinero no estaba trabajando.',

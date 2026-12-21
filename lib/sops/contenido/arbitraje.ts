@@ -33,7 +33,7 @@ export const ARBITRAJE: Parte[] = [
       ]),
       CITA('Un catálogo de mil productos no se mira producto a producto. Se mira qué ha cambiado desde ayer.'),
     ]),
-    S('primerdia', 'Al empezar', 'Coger una cuenta por primera vez', [
+    S('primerdia', 'Al empezar', 'Empezar con una cuenta nueva', [
       CHECK([
         'He entrado en su Seller Central y he anotado en qué países vende y cuántos productos activos hay en cada uno.',
         'Sé qué marcas trabaja y con cuáles tiene ya autorización en Amazon ({s:marcas}).',
