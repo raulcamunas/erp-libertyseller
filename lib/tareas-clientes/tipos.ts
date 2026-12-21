@@ -46,6 +46,9 @@ export interface Portada {
 
 export type GrupoDeCliente = 'agencia' | 'marcas_eeuu' | 'otros'
 
+/** El orden de los grupos de clientes en cualquier lista (la barra de la izquierda, el selector del móvil, elegir cliente) */
+export const ORDEN_DE_GRUPOS: readonly GrupoDeCliente[] = ['agencia', 'marcas_eeuu', 'otros']
+
 export const ETIQUETA_DE_GRUPO: Record<GrupoDeCliente, string> = {
   agencia: 'Cliente Gestión Agencia',
   marcas_eeuu: 'Marcas Privadas EEUU',

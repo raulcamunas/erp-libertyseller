@@ -6,7 +6,7 @@ import { EnLinea, Presentes } from './PresenciaVisual'
 import { usePresencia } from './PresenciaProvider'
 import { cuentaEnElMarcador } from '@/lib/tareas-clientes/marcador'
 import { ChevronsLeft, ChevronsRight, Home, KanbanSquare, LayoutGrid, Search, Star, Sun, UserCheck } from 'lucide-react'
-import { ETIQUETA_DE_GRUPO, estadosDe, type ClienteTC, type GrupoDeCliente, type PersonaTC } from '@/lib/tareas-clientes/tipos'
+import { ETIQUETA_DE_GRUPO, ORDEN_DE_GRUPOS, type ClienteTC, type PersonaTC } from '@/lib/tareas-clientes/tipos'
 import type { TareaLigera } from '@/lib/tareas-clientes/servidor'
 import { colorValido } from '@/lib/tareas-clientes/colores'
 import type { Ambito } from '@/lib/tareas-clientes/ambito'
@@ -17,8 +17,6 @@ import type { Ambito } from '@/lib/tareas-clientes/ambito'
  */
 
 export type { Ambito }
-
-const ORDEN_DE_GRUPOS: GrupoDeCliente[] = ['agencia', 'marcas_eeuu', 'otros']
 
 /**
  * EL SELECTOR DEL MÓVIL: por debajo de 860 px la columna de clientes se esconde (no cabe), y esto es su sustituto: una lista desplegable con el inicio, «Todas», «Mis tareas» y

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { AlertCircle, AtSign, CheckCircle2, ChevronLeft, ChevronRight, Eye, ListChecks, Loader2, Lock, MessageSquare, NotebookPen, Plus, Sun, Trash2, UserPlus, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Avatar } from './AvatarTC'
+import { columnaDelApunte, fechaDelApunte, textoDelPunto } from '@/lib/tareas-clientes/apunte'
 import { hoyEnEspana } from '@/lib/tareas-clientes/filtros'
 import { idNuevoDePunto, progresoDelPlan, repartirPorFecha, saludoDeLaHora, sumarDiasA, type PuntoDelPlan } from '@/lib/tareas-clientes/mi-dia'
 import type { DatosDeMiDia } from '@/lib/tareas-clientes/mi-dia-servidor'
@@ -12,6 +13,7 @@ import type { TareaLigera } from '@/lib/tareas-clientes/servidor'
 import type { ClienteTC, PersonaTC } from '@/lib/tareas-clientes/tipos'
 import { BASE, pedir } from './api'
 import { CalendarioDelBriefing } from './CalendarioDelBriefing'
+import { NuevoApunte } from './NuevoApunte'
 import { useBloqueadas } from './contexto'
 import { fechaCorta } from './ui'
 import { estaHechaLaTarea, type MapaDeClientes } from './vistas'
@@ -50,6 +52,8 @@ export interface PropsDeMiDia {
   abierta: string | null
   onAbrir: (id: string) => void
   onCambiar: (id: string, cambios: Record<string, unknown>) => void
+  /** Crea una tarea en el tablero de un cliente; null = no se ha podido (y ya se ha dicho por qué) */
+  onCrear: (clienteId: string, estado: string | null, titulo: string, extra: Record<string, unknown>) => Promise<TareaLigera | null>
 }
 
 function Anillo({ porcentaje, tamano = 54 }: { porcentaje: number; tamano?: number }) {
@@ -82,7 +86,7 @@ function FilaDeTarea({ t, mapa, activa, onAbrir, alPlan }: { t: TareaLigera; map
   )
 }
 
-export function MiDia({ miId, esAdmin, personas, tareas, mapa, abierta, onAbrir }: PropsDeMiDia) {
+export function MiDia({ miId, esAdmin, personas, tareas, clientes, mapa, abierta, onAbrir, onCrear }: PropsDeMiDia) {
   const [hoy, setHoy] = useState(hoyEnEspana())
   const [dia, setDia] = useState(hoyEnEspana())
   const [usuario, setUsuario] = useState<string | null>(null)
@@ -91,7 +95,6 @@ export function MiDia({ miId, esAdmin, personas, tareas, mapa, abierta, onAbrir 
   const [plan, setPlan] = useState<PuntoDelPlan[]>([])
   const [revision, setRevision] = useState('')
   const [notas, setNotas] = useState('')
-  const [nuevo, setNuevo] = useState('')
   const [guardado, setGuardado] = useState<'ok' | 'guardando' | 'error'>('ok')
   const sucioPlan = useRef(false)
   const sucioRevision = useRef(false)
@@ -101,6 +104,15 @@ export function MiDia({ miId, esAdmin, personas, tareas, mapa, abierta, onAbrir 
   diaActual.current = dia
   const usuarioActual = useRef(usuario)
   usuarioActual.current = usuario
+  const ultimo = useRef({ plan, revision, notas })
+  ultimo.current = { plan, revision, notas }
+  const enPantalla = useRef(true)
+  useEffect(() => {
+    enPantalla.current = true
+    return () => {
+      enPantalla.current = false
+    }
+  }, [])
 
   const de = usuario ?? miId
   const soloLectura = usuario !== null && usuario !== miId
@@ -161,6 +173,7 @@ export function MiDia({ miId, esAdmin, personas, tareas, mapa, abierta, onAbrir 
   const guardarPlan = useCallback(
     (nuevoPlan: PuntoDelPlan[]) => {
       setPlan(nuevoPlan)
+      ultimo.current = { ...ultimo.current, plan: nuevoPlan }
       sucioPlan.current = true
       const delDia = diaActual.current
       programar('plan', async () => {
@@ -195,8 +208,6 @@ export function MiDia({ miId, esAdmin, personas, tareas, mapa, abierta, onAbrir 
   )
 
   // Al irse de la pantalla no se pierde lo último escrito
-  const ultimo = useRef({ plan, revision, notas })
-  ultimo.current = { plan, revision, notas }
   useEffect(
     () => () => {
       for (const t of Object.values(temporizador.current)) clearTimeout(t)
@@ -214,6 +225,26 @@ export function MiDia({ miId, esAdmin, personas, tareas, mapa, abierta, onAbrir 
     if (!limpio || soloLectura) return
     if (tarea && plan.some((p) => p.tarea_id === tarea.id)) return toast.message('Esa tarea ya está en el plan')
     guardarPlan([...plan, { id: idNuevoDePunto(), texto: limpio, hecho: false, tarea_id: tarea?.id ?? null, cliente_id: tarea?.cliente_id ?? null }])
+  }
+  /**
+   * Una tarea escrita en el plan con «/»: se crea en el tablero del cliente, para ese día y con quien la apunta de responsable, y queda enlazada en el plan del día en que se
+   * escribió. Crearla tarda un momento: si mientras tanto se ha pasado a otro día (o a otra pantalla), se apunta en el suyo, no en el que se está viendo.
+   */
+  const crearTareaDelPlan = async (cliente: ClienteTC, titular: string, delDia: string): Promise<boolean> => {
+    const tarea = await onCrear(cliente.id, columnaDelApunte(cliente), titular, { responsables: [miId], fecha_inicio: fechaDelApunte(delDia, hoy) })
+    if (!tarea) return false
+    const punto: PuntoDelPlan = { id: idNuevoDePunto(), texto: textoDelPunto(cliente.nombre, titular), hecho: false, tarea_id: tarea.id, cliente_id: cliente.id }
+    if (enPantalla.current && diaActual.current === delDia && (usuarioActual.current === null || usuarioActual.current === miId)) {
+      guardarPlan([...ultimo.current.plan, punto])
+      return true
+    }
+    try {
+      const suyo = await pedir<DatosDeMiDia>(`${BASE}/mi-dia?${new URLSearchParams({ dia: delDia })}`)
+      await pedir(`${BASE}/mi-dia`, { metodo: 'PUT', cuerpo: { dia: delDia, plan: [...suyo.briefing.plan, punto] } })
+    } catch {
+      toast.error('La tarea está creada en el tablero, pero no se ha podido apuntar en el plan', { description: punto.texto })
+    }
+    return true
   }
   const cambiarPunto = (id: string, cambios: Partial<PuntoDelPlan>) => guardarPlan(plan.map((p) => (p.id === id ? { ...p, ...cambios } : p)))
   const quitarPunto = (id: string) => guardarPlan(plan.filter((p) => p.id !== id))
@@ -335,14 +366,9 @@ export function MiDia({ miId, esAdmin, personas, tareas, mapa, abierta, onAbrir 
                   </li>
                 )
               })}
-              {datos && plan.length === 0 && <li className="px-1 py-2 text-[12.5px] text-[var(--ls-t4)]">{soloLectura ? 'No hay plan este día.' : 'Escribe qué vas a hacer, o añade tareas con el «+» de «Mis tareas».'}</li>}
+              {datos && plan.length === 0 && <li className="px-1 py-2 text-[12.5px] text-[var(--ls-t4)]">{soloLectura ? 'No hay plan este día.' : 'Escribe qué vas a hacer, crea una tarea empezando por «/», o añade las que ya tienes con el «+» de «Mis tareas».'}</li>}
             </ul>
-            {!soloLectura && (
-              <div className="mt-1 flex items-center gap-2">
-                <Plus className="h-3.5 w-3.5 text-[var(--ls-t4)]" />
-                <input value={nuevo} onChange={(e) => setNuevo(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { añadirPunto(nuevo); setNuevo('') } }} maxLength={300} placeholder="Añadir al plan… (Enter)" aria-label="Nuevo punto del plan" className="tc-subtarea-titulo" />
-              </div>
-            )}
+            {!soloLectura && <NuevoApunte dia={dia} hoy={hoy} clientes={clientes} responsable={miNombre} onNota={añadirPunto} onTarea={crearTareaDelPlan} />}
           </section>
 
           {/* Administradores: debajo de su plan, el de cada uno del equipo ese día (solo leer; un clic en el nombre abre su día entero) */}

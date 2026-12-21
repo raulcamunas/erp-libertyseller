@@ -769,7 +769,7 @@ export function EspacioDeTrabajo({ ambito: ambitoInicial, miId, esAdmin, tareaIn
         <div className="tc-movil-barra"><SelectorMovil clientes={datos.clientes} ambito={ambito} onNavegar={navegar} /><button type="button" onClick={() => setBuscadorAbierto(true)} aria-label="Buscar en todo" className="tc-movil-buscar"><Search className="h-4 w-4" /></button></div>
         {ambito.tipo === 'dia' ? (
           <div className="tc-vista" key="mi-dia">
-            <MiDia miId={miId} esAdmin={esAdmin} personas={personas} tareas={datos.tareas} clientes={datos.clientes} mapa={mapa} abierta={abierta} onAbrir={abrir} onCambiar={(id, c) => void cambiar(id, c)} />
+            <MiDia miId={miId} esAdmin={esAdmin} personas={personas} tareas={datos.tareas} clientes={datos.clientes} mapa={mapa} abierta={abierta} onAbrir={abrir} onCambiar={(id, c) => void cambiar(id, c)} onCrear={crear} />
           </div>
         ) : (
           <>
