@@ -8,7 +8,9 @@ const lista = (v: string | null): string[] => { try { const x: unknown = JSON.pa
 
 export const leidasDe = (manual: string) => lista(leer(`sops:leido:${manual}`))
 export const ultimaDe = (manual: string) => leer(`sops:ultima:${manual}`)
-export const guardarUltima = (manual: string, seccion: string) => escribir(`sops:ultima:${manual}`, seccion)
+export const guardarUltima = (manual: string, seccion: string) => { escribir(`sops:ultima:${manual}`, seccion); escribir('sops:reciente', manual) }
+/** El último manual que se abrió, para «Seguir donde lo dejaste» en la portada */
+export const recienteDe = () => leer('sops:reciente')
 
 export function useLeidas(manual: string) {
   const [leidas, setLeidas] = useState<Set<string>>(new Set())

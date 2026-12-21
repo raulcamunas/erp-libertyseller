@@ -18,11 +18,11 @@ function Numeros({ medida, activo, onActivo, grande }: { medida: MedidaDeCaptura
           onMouseEnter={() => onActivo(i)}
           onMouseLeave={() => onActivo(null)}
           className={cn(
-            'absolute flex items-center justify-center rounded-full bg-[#FF6600] font-bold tabular-nums text-[#14161A] shadow-[0_0_0_2px_#14161A,0_3px_10px_rgba(0,0,0,0.5)] transition-transform duration-150',
+            'sop-num absolute flex items-center justify-center rounded-full bg-[#FF6600] font-bold tabular-nums text-[#14161A] shadow-[0_0_0_2px_#14161A,0_3px_10px_rgba(0,0,0,0.5)] transition-transform duration-150',
             grande ? 'h-[21px] w-[21px] text-[12px] [--hueco:14px] sm:h-7 sm:w-7 sm:text-[14px] sm:[--hueco:18px]' : 'h-[18px] w-[18px] text-[10.5px] [--hueco:12px] sm:h-[21px] sm:w-[21px] sm:text-[12px] sm:[--hueco:14px]',
           )}
           // Con tercer valor, `m[0]` es donde empieza el texto señalado y el número se pone justo delante, se vea la captura al tamaño que se vea
-          style={{ left: m[2] ? `max(4px, calc(${m[0]}% - var(--hueco)))` : `${m[0]}%`, top: `${m[1]}%`, transform: `translate(-50%, -50%) scale(${activo === i ? 1.35 : 1})`, zIndex: activo === i ? 2 : 1 }}
+          style={{ ['--i' as string]: i, left: m[2] ? `max(4px, calc(${m[0]}% - var(--hueco)))` : `${m[0]}%`, top: `${m[1]}%`, transform: `translate(-50%, -50%) scale(${activo === i ? 1.35 : 1})`, zIndex: activo === i ? 2 : 1 }}
         >
           {i + 1}
         </span>
@@ -75,7 +75,7 @@ export function CapturaDeSop({ b, medida }: { b: Captura; medida: MedidaDeCaptur
   return (
     <figure className={cn('my-9', pequena ? 'sm:flex sm:items-center sm:gap-8' : 'sop-captura')}>
       <div className="relative" style={pequena ? { width: medida.w, maxWidth: '100%', flexShrink: 1 } : undefined}>
-        <button type="button" onClick={() => !falla && setGrande(true)} aria-label={`Ver en grande: ${b.pie}`} className={cn('group relative block w-full cursor-zoom-in overflow-hidden rounded-[14px] border border-[var(--ls-linea2)] bg-[#101215] shadow-[var(--ls-sombra-2)]', FOCO)}>
+        <button type="button" onClick={() => !falla && setGrande(true)} aria-label={`Ver en grande: ${b.pie}`} className={cn('sop-foto group relative block w-full cursor-zoom-in overflow-hidden rounded-[14px] border border-[var(--ls-linea2)] bg-[#101215] shadow-[var(--ls-sombra-2)]', FOCO)}>
           {falla
             ? <span className="flex min-h-[9rem] items-center justify-center p-6 text-[13.5px] text-[#CBD0D8]">No se ha podido cargar la captura. Recarga la página.</span>
             // eslint-disable-next-line @next/next/no-img-element -- sale de una ruta con sesión; next/image no la puede pedir

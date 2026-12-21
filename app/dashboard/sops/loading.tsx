@@ -1,12 +1,16 @@
+import { cookies } from 'next/headers'
 import { Esqueleto, EsqueletoTexto } from '@/components/ui-ls'
+import { COOKIE_DE_HOJA } from '@/components/sops/Hoja'
 
+/** Mientras carga, la misma hoja que luego se va a ver (sops.css): así no hay un salto de oscuro a claro */
 export default function CargandoSops() {
+  const papel = cookies().get(COOKIE_DE_HOJA)?.value !== 'oscuro'
   return (
-    <div role="status" aria-label="Cargando">
-      <div className="mb-8 flex items-center gap-4"><Esqueleto className="h-11 w-11 rounded-[12px]" /><div><Esqueleto className="h-5 w-56" /><Esqueleto className="mt-2.5 h-3 w-80 max-w-[60vw]" /></div></div>
-      <div className="lg:grid lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-16">
+    <div role="status" aria-label="Cargando" className={papel ? 'sop sop-papel' : 'sop'}>
+      <Esqueleto className="h-3 w-48" /><Esqueleto className="mt-4 h-9 w-[28rem] max-w-[80vw]" /><Esqueleto className="mt-3 h-3 w-64" />
+      <div className="mt-10 lg:grid lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-12">
         <EsqueletoTexto lineas={9} className="hidden gap-4 lg:flex" />
-        <div className="max-w-[700px]"><Esqueleto className="h-9 w-4/5" /><EsqueletoTexto lineas={5} className="mt-8 gap-3" /><EsqueletoTexto lineas={4} className="mt-8 gap-3" /></div>
+        <div className="max-w-[760px]"><Esqueleto className="h-10 w-4/5" /><EsqueletoTexto lineas={5} className="mt-8 gap-3" /><EsqueletoTexto lineas={4} className="mt-8 gap-3" /></div>
       </div>
     </div>
   )

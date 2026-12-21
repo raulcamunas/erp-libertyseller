@@ -35,7 +35,7 @@ function TablaDeSop({ b }: { b: Tabla }) {
           ))}
         </ul>
       )}
-      <div className={cn('overflow-hidden rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]', apilar && 'hidden sm:block')}>
+      <div className={cn('sop-tabla overflow-hidden rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] shadow-[var(--ls-sombra-1)]', apilar && 'hidden sm:block')}>
         <table className="w-full table-fixed border-collapse text-left">
           <colgroup>{b.w.map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           {b.head && (
@@ -47,7 +47,7 @@ function TablaDeSop({ b }: { b: Tabla }) {
           )}
           <tbody>
             {b.rows.map((r, i) => (
-              <tr key={i} className={cn('[&:not(:last-child)>td]:border-b [&>td]:border-[var(--ls-linea)]', b.fuerte?.includes(i) && 'bg-[var(--ls-sup2)]')}>
+              <tr key={i} className={cn('transition-colors hover:bg-[var(--ls-sup2)] [&:not(:last-child)>td]:border-b [&>td]:border-[var(--ls-linea)]', b.fuerte?.includes(i) && 'bg-[var(--ls-sup2)]')}>
                 {r.map((c, j) => (
                   <td key={j} className={cn(
                     'sop-texto sop-celda px-3.5 py-3 align-top !leading-[1.52] [overflow-wrap:break-word] sm:px-4',
@@ -105,7 +105,7 @@ function ParaCopiar({ h, l }: { h: string; l: string[] }) {
     reloj.current = window.setTimeout(() => setEstado(''), 2500)
   }
   return (
-    <div className="my-7 overflow-hidden rounded-[14px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)]">
+    <div className="sop-copiar my-7 overflow-hidden rounded-[14px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] shadow-[var(--ls-sombra-1)]">
       <div className="flex items-center justify-between gap-3 border-b border-[var(--ls-linea)] bg-[var(--ls-sup2)] py-2 pl-5 pr-2.5">
         <p className="text-[14px] font-semibold text-[var(--ls-t1)]">{h}</p>
         <Boton tamano="sm" icono={estado === 'copiado' ? Check : Copy} onClick={copiar}>{estado === 'copiado' ? 'Copiado' : estado === 'fallo' ? 'Selecciónalo a mano' : 'Copiar'}</Boton>
@@ -125,7 +125,7 @@ function Comprobaciones({ l }: { l: string[] }) {
   const alternar = (i: number) => setHechas((p) => { const n = new Set(p); if (n.has(i)) n.delete(i); else n.add(i); return n })
   return (
     <div className="my-6">
-      <ul className="overflow-hidden rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]">
+      <ul className="sop-lista-check overflow-hidden rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] shadow-[var(--ls-sombra-1)]">
         {l.map((x, i) => (
           <li key={i} className="[&:not(:last-child)]:border-b border-[var(--ls-linea)]">
             <label className="flex cursor-pointer items-start gap-3.5 px-4 py-3 hover:bg-[var(--ls-sup2)]">
@@ -157,7 +157,7 @@ function UnBloque({ b, marcado, capturas }: { b: Bloque; marcado: Pieza[][] | un
         <ol className="sop-texto my-6 space-y-3.5">
           {b.l.map((_, i) => (
             <li key={i} className="relative pl-10">
-              <span aria-hidden className="absolute left-0 top-[0.14em] flex h-[26px] w-[26px] items-center justify-center rounded-full border border-[var(--ls-linea2)] text-[13px] font-semibold leading-none tabular-nums text-[var(--ls-t1)]">{i + 1}</span>
+              <span aria-hidden className="sop-paso absolute left-0 top-[0.14em] flex h-[26px] w-[26px] items-center justify-center rounded-full bg-[var(--ls-t1)] text-[12.5px] font-semibold leading-none tabular-nums text-[var(--ls-sup)]">{i + 1}</span>
               <Piezas de={marcado?.[i] ?? []} />
             </li>
           ))}
@@ -167,14 +167,14 @@ function UnBloque({ b, marcado, capturas }: { b: Bloque; marcado: Pieza[][] | un
       return <TablaDeSop b={b} />
     case 'box':
       return (
-        <aside className="my-7 rounded-[14px] bg-[var(--ls-sup3)] px-5 py-4 sm:px-6 sm:py-5">
+        <aside className="sop-caja-nota my-7 rounded-[14px] border border-[var(--ls-linea)] border-l-[3px] border-l-[var(--ls-acc-graf)] bg-[var(--ls-sup)] px-5 py-4 shadow-[var(--ls-sombra-1)] sm:px-6 sm:py-5">
           <p className="text-[15.5px] font-semibold text-[var(--ls-t1)]"><Texto t={b.h} /></p>
           {b.t.map((x, i) => <p key={i} className="sop-texto sop-caja mt-1.5"><Texto t={x} /></p>)}
         </aside>
       )
     case 'black':
       return (
-        <aside className="my-8 rounded-[14px] border border-[var(--sop-negro-linea)] bg-[var(--sop-negro)] px-5 py-5 sm:px-7 sm:py-6">
+        <aside className="sop-caja-negra my-8 rounded-[16px] border border-[var(--sop-negro-linea)] bg-[var(--sop-negro)] px-5 py-5 shadow-[var(--ls-sombra-2)] sm:px-7 sm:py-6">
           <p className="text-[17px] font-semibold tracking-[-0.01em] text-[#FF8A3D]"><Texto t={b.h} /></p>
           {b.t.map((x, i) => <p key={i} className="sop-texto sop-caja mt-2 !text-[#DDE1E7] [&_mark]:!bg-none [&_mark]:!text-white [&_strong]:!text-white [&_u]:!text-white"><Texto t={x} /></p>)}
         </aside>
@@ -185,18 +185,18 @@ function UnBloque({ b, marcado, capturas }: { b: Bloque; marcado: Pieza[][] | un
           {b.l.map((x, i) => (
             <li key={i} className="flex items-center gap-2">
               {i > 0 && <ChevronRight className="h-4 w-4 shrink-0 text-[var(--ls-t4)]" aria-hidden />}
-              <span className="rounded-[9px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-3 py-1.5 text-[14px] font-medium text-[var(--ls-t1)]">{x}</span>
+              <span className="sop-paso-flujo rounded-[9px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-3 py-1.5 text-[14px] font-medium text-[var(--ls-t1)] shadow-[var(--ls-sombra-1)]">{x}</span>
             </li>
           ))}
         </ol>
       )
     case 'kpi':
       return (
-        <dl className="my-7 flex flex-wrap gap-y-5 divide-x divide-[var(--ls-linea2)] max-sm:grid max-sm:grid-cols-2 max-sm:divide-x-0">
+        <dl className="my-7 grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]">
           {b.l.map(([v, n], i) => (
-            <div key={i} className="flex flex-1 flex-col-reverse px-5 first:pl-0 max-sm:px-0">
-              <dt className="mt-0.5 text-[13.5px] text-[var(--ls-t3)]">{n}</dt>
-              <dd className="text-[25px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-[var(--ls-t1)]">{v}</dd>
+            <div key={i} className="sop-cifra flex flex-col-reverse rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-4 py-3.5 shadow-[var(--ls-sombra-1)]">
+              <dt className="mt-1 text-[13px] leading-snug text-[var(--ls-t3)]">{n}</dt>
+              <dd className="text-[26px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-[var(--ls-t1)]">{v}</dd>
             </div>
           ))}
         </dl>
@@ -204,7 +204,7 @@ function UnBloque({ b, marcado, capturas }: { b: Bloque; marcado: Pieza[][] | un
     case 'fig':
       return (
         <figure className="my-9">
-          <div className="sop-marco overflow-x-auto rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-5 sm:p-7">
+          <div className="sop-marco overflow-x-auto rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] p-5 shadow-[var(--ls-sombra-1)] sm:p-7">
             {/* SVG nuestro, dibujado en el servidor (lib/sops/figuras.ts): no lleva nada que haya escrito un usuario */}
             <div className="sop-figura mx-auto min-w-[560px]" dangerouslySetInnerHTML={{ __html: b.svg ?? '' }} />
           </div>
@@ -213,7 +213,7 @@ function UnBloque({ b, marcado, capturas }: { b: Bloque; marcado: Pieza[][] | un
       )
     case 'cita':
       return (
-        <blockquote className="my-10 border-l-2 border-[var(--sop-o)] pl-6 text-[21px] font-medium leading-[1.42] tracking-[-0.018em] text-[var(--ls-t1)] [text-wrap:balance] sm:text-[24px]">
+        <blockquote className="sop-cita my-10 border-l-[3px] border-[var(--ls-acc-graf)] pl-6 text-[22px] font-medium leading-[1.4] tracking-[-0.02em] text-[var(--ls-t1)] [text-wrap:balance] sm:text-[26px]">
           <Texto t={b.t} />
         </blockquote>
       )
@@ -236,5 +236,5 @@ export function Bloques({ seccion, capturas }: { seccion: Seccion; capturas: Rec
     const aqui = `${manual}/${seccion.id}`
     return seccion.b.map((b) => (b.k === 'p' ? [b.t] : b.k === 'ul' || b.k === 'ol' ? b.l : null)?.map((t) => conGlosario(piezas(t, numero), TERMINOS, usados, aqui)))
   }, [manual, numero, seccion])
-  return <>{seccion.b.map((b, i) => <UnBloque key={`${seccion.id}-${i}`} b={b} marcado={marcados[i]} capturas={capturas} />)}</>
+  return <>{seccion.b.map((b, i) => <div key={`${seccion.id}-${i}`} className="sop-revela"><UnBloque b={b} marcado={marcados[i]} capturas={capturas} /></div>)}</>
 }

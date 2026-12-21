@@ -1,4 +1,6 @@
+import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { COOKIE_DE_HOJA } from '@/components/sops/Hoja'
 import { LectorDeManual } from '@/components/sops/LectorDeManual'
 import { apps } from '@/lib/config/apps'
 import { manualPorId } from '@/lib/sops/manuales'
@@ -17,5 +19,6 @@ export default async function PaginaDeManual({ params, searchParams }: { params:
   const inicial = secciones.some((s) => s.id === searchParams.s) ? (searchParams.s as string) : secciones[0].id
   const suApp = apps.find((a) => a.id === manual.app)
   const tiene = suApp ? (await susApps(quien)).includes(suApp.id) : false
-  return <LectorDeManual key={manual.id} manual={manual} capturas={capturas} inicial={inicial} app={suApp && tiene ? { nombre: suApp.nombreCorto ?? suApp.name, ruta: suApp.route } : null} />
+  const hoja = cookies().get(COOKIE_DE_HOJA)?.value === 'oscuro' ? 'oscuro' : 'papel'
+  return <LectorDeManual key={manual.id} manual={manual} capturas={capturas} inicial={inicial} hoja={hoja} app={suApp && tiene ? { nombre: suApp.nombreCorto ?? suApp.name, ruta: suApp.route } : null} />
 }

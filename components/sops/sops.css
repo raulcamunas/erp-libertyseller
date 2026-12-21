@@ -60,3 +60,124 @@ html.light .sop input[type='checkbox'] { color-scheme: light; }
 }
 @media (max-width: 639px) { .sop-texto { font-size: 16px; line-height: 1.66; } }
 @media print { .sop-no-imprimir { display: none !important; } }
+
+/* ======================================================================================================================
+   LA HOJA (21 dic 2026, Raúl: «se ve muy oscuro todo»). SOP's se lee en claro aunque el ERP esté en oscuro: se redefinen los
+   tokens dentro, así que todo lo de dentro (tablas, dibujos, botones) se pinta en claro sin tocarlo. Con «Leer en oscuro» se quita
+   la clase y vuelve a los colores del ERP. De cinco diseños, Raúl eligió «Baldosas»: fondo gris y todo en fichas blancas grandes,
+   como el tablero del Sellerboard (más abajo, «LAS BALDOSAS»).
+   ====================================================================================================================== */
+.sop.sop-papel {
+  color-scheme: light;
+  --ls-fondo: #ECEEF1;
+  --ls-sup: #FFFFFF;
+  --ls-sup2: #F6F7F9;
+  --ls-sup3: #EEF0F3;
+  --ls-sel: #FFF1E5;
+  --ls-linea: #E2E5EA;
+  --ls-linea2: #CDD2D9;
+  --ls-t1: #121417;
+  --ls-t2: #363B44;
+  --ls-t3: #555C67;
+  --ls-t4: #646B76;
+  --ls-acc: #B84900;
+  --ls-acc-graf: #E25A00;
+  --ls-acc-relleno: #FF6600;
+  --ls-acc-tinta: #14161A;
+  --ls-acc-borde: #D25400;
+  --ls-acc-suave: rgba(210, 84, 0, 0.1);
+  --ls-sombra-1: 0 1px 2px rgba(18, 20, 23, 0.04), 0 14px 34px -22px rgba(18, 20, 23, 0.3);
+  --ls-sombra-2: 0 2px 6px rgba(18, 20, 23, 0.05), 0 26px 50px -26px rgba(18, 20, 23, 0.38);
+  --ls-sombra-3: 0 28px 64px -24px rgba(18, 20, 23, 0.4), 0 0 0 1px rgba(18, 20, 23, 0.05);
+  --ls-esqueleto-a: #E4E7EB;
+  --ls-esqueleto-b: #F6F7F9;
+  --sop-o: #C74E00;
+  --sop-o2: #FF8A3D;
+  --sop-g3: #AEB4BD;
+  --sop-c: #E5E7EB;
+  --sop-negro: #141414;
+  --sop-negro-linea: #141414;
+  --sop-marcador: rgba(255, 138, 61, 0.3);
+  background: var(--ls-fondo);
+  color: var(--ls-t1);
+  margin: -16px -16px 0;
+  padding: 22px 16px 48px;
+  min-height: calc(100dvh - var(--cab-hueco, 0px));
+}
+.sop.sop-papel input[type='checkbox'] { color-scheme: light; }
+@media (min-width: 640px) {
+  .sop.sop-papel { margin: 0; padding: 32px 32px 56px; border-radius: 24px; border: 1px solid var(--ls-linea); box-shadow: 0 40px 90px -50px rgba(0, 0, 0, 0.75); min-height: calc(100dvh - 48px); }
+  html.light .sop.sop-papel { box-shadow: 0 30px 70px -50px rgba(18, 20, 23, 0.35); }
+}
+@media (min-width: 1024px) { .sop.sop-papel { padding: 40px 44px 64px; min-height: calc(100dvh - 64px); } }
+/* Al cambiar de hoja, el fondo cambia suave */
+.sop { transition: background-color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease; }
+
+/* ---------------------------------------------------------------------------------------------------- LAS BALDOSAS
+   La cabecera, cada manual y el texto de la sección van en fichas blancas grandes sobre el fondo gris. Dentro de la ficha del texto,
+   las tablas y los recuadros pasan a gris claro para que se distingan */
+.sop-cabecera { background: var(--ls-sup); border-radius: 24px; padding: 22px 20px; box-shadow: var(--ls-sombra-1); }
+@media (min-width: 640px) { .sop-cabecera { padding: 26px 30px; } }
+.sop-tarjeta { border-radius: 24px; border-color: transparent; }
+.sop-portada { margin: 10px 10px 0; border-radius: 16px; border: 0; }
+.sop-indice-activa { background: var(--ls-sup); box-shadow: var(--ls-sombra-1); }
+/* En el móvil el texto no va en ficha: le quitaría ancho a las tablas */
+@media (min-width: 640px) {
+  .sop article.sop-ancho { background: var(--ls-sup); border-radius: 24px; padding: 18px 40px 44px; box-shadow: var(--ls-sombra-1); }
+  .sop article .sop-barra-pegada { background: var(--ls-sup); }
+  .sop article :is(.sop-tabla, .sop-caja-nota, .sop-copiar, .sop-lista-check, .sop-cifra, .sop-marco, .sop-pasar) { background: var(--ls-sup2); box-shadow: none; }
+}
+
+/* El rótulo de encima de los títulos: número naranja, punto medio y el texto en versalitas, como en los documentos de la agencia */
+.sop-rotulo { font-size: 11.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ls-t3); }
+/* La regla naranja de debajo de los títulos */
+.sop-regla { height: 3px; width: 44px; border-radius: 3px; background: var(--ls-acc-graf); transform-origin: left; }
+
+/* ---------------------------------------------------------------------------------------------------- Las animaciones */
+@keyframes sop-sube { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes sop-desde-der { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes sop-desde-izq { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@keyframes sop-regla { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes sop-pop { 0% { scale: 0.2; opacity: 0; } 60% { scale: 1.18; opacity: 1; } 100% { scale: 1; opacity: 1; } }
+@keyframes sop-barra { from { transform: scaleX(0); } }
+@keyframes sop-despliega { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes sop-check { from { scale: 0.3; opacity: 0; } to { scale: 1; opacity: 1; } }
+
+.sop-entra { animation: sop-sube 0.5s cubic-bezier(0.2, 0.75, 0.2, 1) both; animation-delay: var(--d, 0ms); }
+.sop-adelante { animation: sop-desde-der 0.42s cubic-bezier(0.2, 0.75, 0.2, 1) both; }
+.sop-atras { animation: sop-desde-izq 0.42s cubic-bezier(0.2, 0.75, 0.2, 1) both; }
+.sop-adelante .sop-regla, .sop-atras .sop-regla, .sop-entra .sop-regla { animation: sop-regla 0.6s 0.12s cubic-bezier(0.2, 0.75, 0.2, 1) both; }
+.sop-despliega { animation: sop-despliega 0.28s cubic-bezier(0.2, 0.75, 0.2, 1) both; }
+.sop-barra-entra { transform-origin: left; animation: sop-barra 0.9s 0.2s cubic-bezier(0.2, 0.75, 0.2, 1) both; }
+.sop-check { animation: sop-check 0.3s cubic-bezier(0.2, 0.75, 0.2, 1) both; }
+
+/* Lo que entra al bajar. Solo se esconde si hay JS (`sop-anima` la pone el lector) y el bloque no se ha visto todavía: sin JS, al imprimir
+   o si el navegador no sabe mirar qué hay en pantalla, se ve todo desde el principio */
+.sop-anima .sop-revela { transition: opacity 0.55s cubic-bezier(0.2, 0.75, 0.2, 1), transform 0.65s cubic-bezier(0.2, 0.75, 0.2, 1); transition-delay: var(--d, 0ms); }
+.sop-anima .sop-revela:not(.sop-visto) { opacity: 0; transform: translateY(18px); }
+/* Los números de una captura salen uno detrás de otro cuando la captura aparece */
+.sop-anima .sop-visto .sop-num { animation: sop-pop 0.45s cubic-bezier(0.2, 0.75, 0.2, 1) backwards; animation-delay: calc(320ms + var(--i, 0) * 70ms); }
+
+/* La marca del índice: una raya naranja que viaja a la sección en la que estás */
+.sop-marca-indice { transition: transform 0.38s cubic-bezier(0.3, 0.8, 0.2, 1), height 0.38s cubic-bezier(0.3, 0.8, 0.2, 1), opacity 0.2s ease; }
+/* La barra de lectura de arriba avanza con el scroll, sin retraso */
+.sop-lectura { transition: none !important; }
+
+/* La portada de cada manual: la captura asoma por la esquina y se mueve un poco al pasar por encima */
+.sop-tarjeta { transition: transform 0.35s cubic-bezier(0.2, 0.75, 0.2, 1), box-shadow 0.35s ease, border-color 0.35s ease; }
+.sop-tarjeta:hover { transform: translateY(-3px); box-shadow: var(--ls-sombra-2); border-color: var(--ls-linea2); }
+.sop-tarjeta .sop-asoma { transition: transform 0.8s cubic-bezier(0.2, 0.75, 0.2, 1); }
+.sop-tarjeta:hover .sop-asoma { transform: translate(-6px, -6px); }
+.sop-flecha { transition: transform 0.25s ease; }
+:is(a, button):hover > .sop-flecha, :is(a, button):hover .sop-flecha { transform: translateX(3px); }
+:is(a, button):hover > .sop-flecha-atras { transform: translateX(-3px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .sop *, .sop { animation: none !important; }
+  .sop-anima .sop-revela { opacity: 1 !important; transform: none !important; transition: none !important; }
+  .sop-tarjeta:hover, .sop-tarjeta:hover .sop-asoma { transform: none; }
+}
+@media print {
+  .sop-revela { opacity: 1 !important; transform: none !important; }
+  .sop.sop-papel { margin: 0; padding: 0; border: 0; box-shadow: none; background: #fff; }
+}

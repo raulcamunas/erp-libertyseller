@@ -1,4 +1,6 @@
+import { cookies } from 'next/headers'
 import { AppSops, type Vista } from '@/components/sops/AppSops'
+import { COOKIE_DE_HOJA } from '@/components/sops/Hoja'
 import { GLOSARIO } from '@/lib/sops/glosario'
 import { AREAS, MANUALES, manualPorId } from '@/lib/sops/manuales'
 import { exigirEquipo } from '@/lib/sops/servidor'
@@ -22,5 +24,6 @@ const DONDE = Object.fromEntries([...new Set(GLOSARIO.flatMap((t) => t.ver ?? []
 export default async function PaginaDeSops({ searchParams }: { searchParams: { v?: string } }) {
   await exigirEquipo()
   const vista: Vista = searchParams.v === 'glosario' ? 'glosario' : 'manuales'
-  return <AppSops inicial={vista} areas={AREAS} manuales={RESUMENES} fichas={FICHAS} donde={DONDE} />
+  const hoja = cookies().get(COOKIE_DE_HOJA)?.value === 'oscuro' ? 'oscuro' : 'papel'
+  return <AppSops inicial={vista} areas={AREAS} manuales={RESUMENES} fichas={FICHAS} donde={DONDE} hoja={hoja} />
 }
