@@ -399,6 +399,10 @@ export function EspacioRemesas({ sesion, clientes, clienteInicial, remesa, panel
             cliente={clienteIa}
             hoy={hoy}
             onCerrar={() => setIaDe(null)}
+            onFicha={() => {
+              setIaDe(null)
+              irA('cliente', 'ficha', { cliente: clienteIa.id })
+            }}
             onCreada={(id) => {
               const de = clienteIa.id
               setIaDe(null)

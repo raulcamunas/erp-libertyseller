@@ -48,6 +48,7 @@ export async function GET(request: NextRequest) {
         ajustes: delCliente.ajustes,
         mercadoRemesa: delCliente.mercadoRemesa,
         faltaMigracion316: delCliente.faltaMigracion316,
+        coberturaGuardada: delCliente.coberturaGuardada,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     )

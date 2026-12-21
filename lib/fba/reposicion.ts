@@ -141,6 +141,16 @@ export function parametrosDesdeAjustes(ajustes: AjustesReposicion, plazo: PlazoE
   }
 }
 
+/**
+ * QUÉ FALTA EN LA FICHA DEL CLIENTE para poder proponer sin preguntar nada. PURA.
+ * La cobertura está si alguien la ha puesto; el plazo, si ninguna de sus tres etapas es un número «de partida» (puesto a mano o medido con sus envíos vale).
+ * Lo que ya está en la ficha no se vuelve a preguntar en la propuesta a medida (Raúl, 21 dic 2026).
+ */
+export function faltaEnLaFicha(c: { coberturaGuardada?: boolean; plazoEtapas?: PlazoEtapas | null } | null): { cobertura: boolean; plazo: boolean } {
+  const o = c?.plazoEtapas?.origen
+  return { cobertura: c?.coberturaGuardada !== true, plazo: !o || [o.preparacion, o.transporte, o.recepcion].includes('partida') }
+}
+
 /* ------------------------------------------------------------------ */
 /* Lo comprometido en remesas que aún no han salido                    */
 /* ------------------------------------------------------------------ */

@@ -7,6 +7,7 @@ import {
   comprometidoQueCuenta,
   normalizarParametros,
   notaDeComprometido,
+  faltaEnLaFicha,
   parametrosDesdeAjustes,
   plazoDeEnvios,
   seleccionarCandidatas,
@@ -334,6 +335,16 @@ console.log('\n=== los parámetros de partida salen del cliente (spec §3) ===')
   ok('A6.2: lista de 100 con entranteAmazon 100 = sin él', conAmazon.enLlegada === sinAmazon.enLlegada)
   const erpDeCamino = calcularBase(sku({ sku: 'W', vendibles: 10, entrante: 50, entranteErp: 50, entranteAmazon: 0 }), P, 100, 100)
   ok('A6.2: lo que el ERP sabe de camino no se resta', erpDeCamino.enLlegada > sinAmazon.enLlegada)
+}
+
+{
+  // Lo que la ficha ya tiene no se pregunta en la propuesta a medida
+  const plazo = (a: string, b: string, c: string): PlazoEtapas => ({ preparacion: 7, transporte: 2, recepcion: 3, margen: 2, origen: { preparacion: a, transporte: b, recepcion: c, margen: 'partida' } as PlazoEtapas['origen'], hastaLaVenta: 12, sinConfirmar: false, transporteUrgente: null })
+  const f = (g: boolean, p: PlazoEtapas | null) => JSON.stringify(faltaEnLaFicha({ coberturaGuardada: g, plazoEtapas: p }))
+  ok('ficha completa: no falta nada (el margen de partida no cuenta)', f(true, plazo('manual', 'manual', 'manual')) === '{"cobertura":false,"plazo":false}')
+  ok('plazos puestos y sin cobertura: solo falta la cobertura', f(false, plazo('manual', 'medido', 'medido')) === '{"cobertura":true,"plazo":false}')
+  ok('la preparación de partida es que falta', f(true, plazo('partida', 'medido', 'medido')) === '{"cobertura":false,"plazo":true}')
+  ok('sin poder leer la ficha falta todo', JSON.stringify(faltaEnLaFicha(null)) === '{"cobertura":true,"plazo":true}')
 }
 
 console.log(fallos === 0 ? '\nTODO BIEN\n' : `\n${fallos} FALLOS\n`)

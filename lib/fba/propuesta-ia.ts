@@ -261,6 +261,8 @@ export interface ParametrosDelCliente {
   mercadoRemesa: string
   /** Sin la tabla `fba_reposicion_config` (316) los ajustes son los de partida */
   faltaMigracion316: boolean
+  /** Alguien ha puesto la cobertura objetivo en la ficha (si no, son los 45 días de partida) */
+  coberturaGuardada: boolean
 }
 
 /** Una pasada guardada vale como fuente del plazo durante este tiempo (el mismo umbral que las alertas, D30) */
@@ -344,15 +346,18 @@ async function medidasParaPropuesta(service: Servicio, clienteId: string, hoy: s
  * LOS PARÁMETROS DE PARTIDA DE LA PROPUESTA A MEDIDA (spec §3, cambio de comportamiento anotado): el plazo es el del planificador
  * (`plazoDelCliente`: manual > medido > de partida) y la cobertura, la caja y el mínimo, los ajustes del cliente (`ajustesDesdeFila`).
  * Si hay una pasada del planificador de las últimas 36 h se toma su plazo tal cual (el mismo número que enseña el plan); si no, se
- * calcula aquí con la misma función y las mismas medidas. Sin la migración 316 los ajustes son los de partida. Solo lectura.
+ * calcula aquí con la misma función y las mismas medidas (también si la ficha se ha tocado después de esa pasada). Sin la migración 316 los ajustes son los de partida. Solo lectura.
  */
 export async function parametrosDelCliente(clienteId: string, hoy: string, service: Servicio = createServiceClient()): Promise<ParametrosDelCliente> {
   let faltaMigracion316 = false
-  const [filaR, pasadaR, mercadoRemesa] = await Promise.all([
+  const [filaR, pasadaR, configR, mercadoRemesa] = await Promise.all([
     service.from('fba_reposicion_config').select('*').eq('client_id', clienteId).maybeSingle(),
     service.from('fba_plan_pasadas').select('plazo, calculado_at').eq('client_id', clienteId).order('calculado_at', { ascending: false }).limit(1),
+    service.from('fba_alertas_config').select('*').eq('client_id', clienteId).maybeSingle(),
     mercadoDeRemesaDe(clienteId, service),
   ])
+  if (configR.error && !faltaLaTabla(configR.error)) throw configR.error
+  const c = (configR.error ? null : configR.data) as Record<string, unknown> | null
   let fila: FilaReposicionConfig | null = null
   if (filaR.error) {
     if (!faltaLaTabla(filaR.error)) throw filaR.error
@@ -360,7 +365,9 @@ export async function parametrosDelCliente(clienteId: string, hoy: string, servi
   } else fila = (filaR.data as FilaReposicionConfig | null) ?? null
 
   const pasada = !pasadaR.error ? ((pasadaR.data ?? []) as Array<{ plazo: unknown; calculado_at: string }>)[0] ?? null : null
-  const reciente = pasada && Date.now() - Date.parse(pasada.calculado_at) <= VIDA_PASADA_MS && esPlazo(pasada.plazo)
+  // Unos plazos cambiados en la ficha DESPUÉS de la pasada mandan sobre ella: si no, la propuesta saldría con los de antes hasta la siguiente
+  const fichaCambiada = pasada !== null && typeof c?.actualizado_at === 'string' && Date.parse(c.actualizado_at) > Date.parse(pasada.calculado_at)
+  const reciente = pasada && !fichaCambiada && Date.now() - Date.parse(pasada.calculado_at) <= VIDA_PASADA_MS && esPlazo(pasada.plazo)
 
   let plazoEtapas: PlazoEtapas
   let ajustes: AjustesReposicion
@@ -369,12 +376,7 @@ export async function parametrosDelCliente(clienteId: string, hoy: string, servi
     ajustes = ajustesDesdeFila(fila, null)
     plazoEtapas = pasada!.plazo as PlazoEtapas
   } else {
-    const [medidas, configR] = await Promise.all([
-      medidasParaPropuesta(service, clienteId, hoy),
-      service.from('fba_alertas_config').select('*').eq('client_id', clienteId).maybeSingle(),
-    ])
-    if (configR.error && !faltaLaTabla(configR.error)) throw configR.error
-    const c = (configR.error ? null : configR.data) as Record<string, unknown> | null
+    const medidas = await medidasParaPropuesta(service, clienteId, hoy)
     const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
     const config = c
       ? { diasPreparacion: n(c.dias_preparacion), diasTransporte: n(c.dias_transporte), diasRecepcion: n(c.dias_recepcion), diasMargen: n(c.margen_dias), total: n(c.plazo_reposicion_dias) }
@@ -390,5 +392,6 @@ export async function parametrosDelCliente(clienteId: string, hoy: string, servi
     origenPlazo: reciente ? 'pasada' : 'calculado',
     mercadoRemesa,
     faltaMigracion316,
+    coberturaGuardada: (fila?.cobertura_objetivo_dias ?? null) !== null,
   }
 }

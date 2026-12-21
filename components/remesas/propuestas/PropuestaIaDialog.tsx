@@ -2,7 +2,7 @@
 
 import { Producto } from '../comun/Producto'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, Info, Loader2, Sparkles, Undo2 } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ClipboardList, Info, Loader2, Sparkles, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialogo } from '@/components/plataforma/comun'
 import { Boton } from '@/components/ui-ls'
@@ -10,7 +10,7 @@ import { AVISO, CAMPO, CELDA, COLOR_ESTADO, TABLA } from '@/lib/estilo/denso'
 import type { AnalisisIa } from '@/lib/fba/analisis-ia'
 import type { PlazoEtapas } from '@/lib/fba/plan-tipos'
 import type { PropuestaGenerada } from '@/lib/fba/propuesta-ia'
-import type { LineaGenerada, Nivel, ParametrosReposicion } from '@/lib/fba/reposicion'
+import { faltaEnLaFicha, type LineaGenerada, type Nivel, type ParametrosReposicion } from '@/lib/fba/reposicion'
 import { marketplaceById } from '@/lib/types/amazon'
 import { sinRespuestaDe } from '../comun/errores'
 import type { ClienteRemesas, SesionRemesas } from '../comun/tipos-ui'
@@ -28,10 +28,10 @@ import { EnPortal } from './NuevaPropuestaDialog'
  *
  * Tres pasos y ninguno escribe en la base hasta el último clic:
  *
- *   AJUSTES    cuántos días debe aguantar el envío, cuánto tarda en estar a la venta, cuántas unidades como
- *              mucho, y lo que la agencia quiera decirle a la IA («Black Friday en seis semanas, no mandes la
- *              REF 8412»). Arrancan con los AJUSTES DEL CLIENTE (cobertura, caja, mínimo) y su plazo por etapas
- *              del planificador, no con números sueltos.
+ *   AJUSTES    nombre, fecha, el máximo de unidades y lo que la agencia quiera decirle a la IA («Black Friday en seis semanas, no mandes la
+ *              REF 8412»). Cuántos días debe aguantar y cuánto tarda en estar a la venta salen de la FICHA DEL CLIENTE y
+ *              NO se preguntan (Raúl, 21 dic 2026: «ya he rellenado la ficha»): se dicen en una línea. Solo se pregunta lo
+ *              que la ficha no tenga, y todo se puede cambiar para esta propuesta sin tocar la ficha.
  *   GENERANDO  se lee el inventario, se calcula qué hace falta de cada referencia —restando lo que ya está en
  *              propuestas sin enviar— y la IA lo revisa con criterio. Tarda entre medio minuto y un minuto.
  *   REVISAR    la propuesta entera, referencia a referencia, con el porqué de cada línea. Todo se puede
@@ -61,6 +61,8 @@ interface DelCliente {
   origenPlazo?: 'pasada' | 'calculado'
   mercadoRemesa?: string
   faltaMigracion316?: boolean
+  /** Alguien ha puesto la cobertura en la ficha */
+  coberturaGuardada?: boolean
 }
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
@@ -75,6 +77,12 @@ const TONO_PRIORIDAD: Record<Nivel, { texto: string; color: string }> = {
   baja: { texto: 'Baja', color: COLOR_ESTADO.gris },
 }
 
+const ENLACE = 'inline-flex min-h-[32px] shrink-0 items-center gap-1 text-[12px] text-[var(--ls-t3)] underline-offset-2 hover:text-[var(--ls-t1)] hover:underline'
+
+function Cifra({ children }: { children: React.ReactNode }) {
+  return <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{children}</b>
+}
+
 const ORIGEN_ETAPA: Record<string, string> = { manual: 'puesto a mano', medido: 'medido', partida: 'de partida' }
 
 export function PropuestaIaDialog({
@@ -84,6 +92,7 @@ export function PropuestaIaDialog({
   marketplaceId,
   onCerrar,
   onCreada,
+  onFicha,
 }: {
   sesion: SesionRemesas
   cliente: ClienteRemesas
@@ -92,14 +101,18 @@ export function PropuestaIaDialog({
   marketplaceId?: string
   onCerrar: () => void
   onCreada: (id: string) => void
+  /** Cierra y abre la ficha del cliente */
+  onFicha?: () => void
 }) {
   const clienteId = cliente.id
   const [fase, setFase] = useState<Fase>('ajustes')
   const [nombre, setNombre] = useState(`Reposición de ${MESES[Number(hoy.slice(5, 7)) - 1]}`)
-  const [fecha_, setFecha] = useState(() => sumarDias(hoy, 3))
+  // null = la que sale sola: hoy más los días que su ficha dice que tardan en preparar
+  const [fechaPuesta, setFecha] = useState<string | null>(null)
   const [cobertura, setCobertura] = useState(60)
   const [plazo, setPlazo] = useState('10')
   const [delCliente, setDelCliente] = useState<DelCliente | null>(null)
+  const [leyendoFicha, setLeyendoFicha] = useState(true)
   const [margen, setMargen] = useState('7')
   const [multiplo, setMultiplo] = useState('1')
   const [minimo, setMinimo] = useState('2')
@@ -115,6 +128,8 @@ export function PropuestaIaDialog({
   const [verFuera, setVerFuera] = useState(false)
   const control = useRef<AbortController | null>(null)
 
+  const preparacion = delCliente?.plazoEtapas
+  const fecha_ = fechaPuesta ?? sumarDias(hoy, preparacion && preparacion.origen.preparacion !== 'partida' ? preparacion.preparacion : 3)
   const mercado = marketplaceId ?? propuesta?.mercadoRemesa ?? delCliente?.mercadoRemesa ?? cliente.mercadoRemesa
   const infoMercado = marketplaceById(mercado)
 
@@ -134,6 +149,9 @@ export function PropuestaIaDialog({
         if (p.parametros.topeUnidades) setTope(String(p.parametros.topeUnidades))
       })
       .catch(() => undefined)
+      .finally(() => {
+        if (vivo) setLeyendoFicha(false)
+      })
     return () => {
       vivo = false
     }
@@ -158,7 +176,10 @@ export function PropuestaIaDialog({
         body: JSON.stringify({
           clienteId,
           usarIa,
-          parametros: { coberturaObjetivo: cobertura, plazoDias: plazo, margenDias: margen, multiplo, minimoLinea: minimo, topeUnidades: tope, notas: usarIa ? notas : '' },
+          // Si la ficha aún no ha llegado no se manda ningún número: el servidor pone los suyos, en vez de los sueltos con los que arranca la pantalla
+          parametros: leyendoFicha
+            ? { notas: usarIa ? notas : '' }
+            : { coberturaObjetivo: cobertura, plazoDias: plazo, margenDias: margen, multiplo, minimoLinea: minimo, topeUnidades: tope, notas: usarIa ? notas : '' },
         }),
       })
       const cuerpo = (await res.json().catch(() => null)) as { propuesta?: PropuestaGenerada; error?: string } | null
@@ -297,7 +318,59 @@ export function PropuestaIaDialog({
     )
 
   const etapas = delCliente?.plazoEtapas
+  const falta = faltaEnLaFicha(delCliente)
+  const preguntaCobertura = !leyendoFicha && falta.cobertura
+  const preguntaPlazo = !leyendoFicha && falta.plazo
+  const delServidor = delCliente?.parametros
+  // Lo que se ha cambiado solo para esta propuesta, para que la línea de la ficha no diga lo que ya no es
+  const cambiado = !!delServidor && (cobertura !== delServidor.coberturaObjetivo || plazo !== String(delServidor.plazoDias) || margen !== String(delServidor.margenDias) || multiplo !== String(delServidor.multiplo || 1) || minimo !== String(delServidor.minimoLinea || 1))
   const coberturas = COBERTURAS.includes(cobertura) ? COBERTURAS : [...COBERTURAS, cobertura].sort((a, b) => a - b)
+
+  /* ---------- lo que sale de la ficha: se pregunta arriba solo si falta; si no, se puede cambiar para esta propuesta ---------- */
+  const campoCobertura = (
+    <div>
+      <span className={CAMPO.etiqueta}>Cuántos días de venta debe aguantar el envío cuando llegue</span>
+      <div className="-mx-[2px] overflow-x-auto [contain:inline-size] px-[2px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <Segmentado valor={cobertura} onCambio={setCobertura} etiqueta="Cobertura objetivo" opciones={coberturas.map((d) => ({ id: d, texto: <>{d} días</> }))} />
+      </div>
+      <p className={CAMPO.nota}>
+        Más días es más seguro frente a roturas de stock, y más almacenaje y más dinero parado. De octubre a diciembre el almacenaje cuesta casi el doble.
+      </p>
+    </div>
+  )
+  const campoPlazo = (
+    <div>
+      <label className={CAMPO.etiqueta} htmlFor="pia-plazo">
+        Días hasta que está a la venta
+      </label>
+      <input id="pia-plazo" inputMode="numeric" value={plazo} onChange={(e) => setPlazo(e.target.value)} className={cx(CAMPO.input, CAMPO.numero, '[@media(pointer:coarse)]:h-11')} />
+      <p className={CAMPO.nota}>
+        Lo que tarda un envío en prepararse, llegar y recibirse. Mientras tanto se sigue vendiendo.
+        {etapas && (
+          <>
+            {' '}
+            Del plazo del cliente: preparación {etapas.preparacion} ({ORIGEN_ETAPA[etapas.origen.preparacion] ?? etapas.origen.preparacion}), transporte {etapas.transporte} (
+            {ORIGEN_ETAPA[etapas.origen.transporte] ?? etapas.origen.transporte}) y recepción {etapas.recepcion} ({ORIGEN_ETAPA[etapas.origen.recepcion] ?? etapas.origen.recepcion}).
+          </>
+        )}
+        {delCliente?.plazo && delCliente.plazo.mediana !== null && (
+          <>
+            {' '}
+            Sus envíos tardan {n0(delCliente.plazo.mediana)} días en llegar (medido con {delCliente.plazo.envios}).
+          </>
+        )}
+      </p>
+    </div>
+  )
+  const campoTope = (
+    <div>
+      <label className={CAMPO.etiqueta} htmlFor="pia-tope">
+        Máximo de unidades (opcional)
+      </label>
+      <input id="pia-tope" inputMode="numeric" value={tope} onChange={(e) => setTope(e.target.value)} placeholder="Sin tope" className={cx(CAMPO.input, CAMPO.numero, '[@media(pointer:coarse)]:h-11')} />
+      <p className={CAMPO.nota}>Lo que tiene en su almacén o cabe en el envío. Si se pasa, se deja fuera lo menos urgente.</p>
+    </div>
+  )
 
   return (
     <EnPortal>
@@ -321,7 +394,7 @@ export function PropuestaIaDialog({
               </div>
             )}
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label className={CAMPO.etiqueta} htmlFor="pia-nombre">
                   Nombre
@@ -335,50 +408,24 @@ export function PropuestaIaDialog({
                 <input id="pia-fecha" type="date" value={fecha_} onChange={(e) => setFecha(e.target.value)} className={cx(CAMPO.input, '[@media(pointer:coarse)]:h-11')} />
                 {infoMercado && <p className={CAMPO.nota}>Va a {infoMercado.label}.</p>}
               </div>
+              {campoTope}
             </div>
 
-            <div>
-              <span className={CAMPO.etiqueta}>Cuántos días de venta debe aguantar el envío cuando llegue</span>
-              <div className="-mx-[2px] overflow-x-auto [contain:inline-size] px-[2px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <Segmentado valor={cobertura} onCambio={setCobertura} etiqueta="Cobertura objetivo" opciones={coberturas.map((d) => ({ id: d, texto: <>{d} días</> }))} />
-              </div>
-              <p className={CAMPO.nota}>
-                Más días es más seguro frente a roturas de stock, y más almacenaje y más dinero parado. De octubre a diciembre el almacenaje cuesta casi el doble.
-                {delCliente?.parametros && <> Arranca con la cobertura de los ajustes de reposición del cliente.</>}
-              </p>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className={CAMPO.etiqueta} htmlFor="pia-plazo">
-                  Días hasta que está a la venta
-                </label>
-                <input id="pia-plazo" inputMode="numeric" value={plazo} onChange={(e) => setPlazo(e.target.value)} className={cx(CAMPO.input, CAMPO.numero, '[@media(pointer:coarse)]:h-11')} />
-                <p className={CAMPO.nota}>
-                  Lo que tarda un envío en prepararse, llegar y recibirse. Mientras tanto se sigue vendiendo.
-                  {etapas && (
-                    <>
-                      {' '}
-                      Del plazo del cliente: preparación {etapas.preparacion} ({ORIGEN_ETAPA[etapas.origen.preparacion] ?? etapas.origen.preparacion}), transporte {etapas.transporte} (
-                      {ORIGEN_ETAPA[etapas.origen.transporte] ?? etapas.origen.transporte}) y recepción {etapas.recepcion} ({ORIGEN_ETAPA[etapas.origen.recepcion] ?? etapas.origen.recepcion}).
-                    </>
-                  )}
-                  {delCliente?.plazo && delCliente.plazo.mediana !== null && (
-                    <>
-                      {' '}
-                      Sus envíos tardan {n0(delCliente.plazo.mediana)} días en llegar (medido con {delCliente.plazo.envios}).
-                    </>
+            {(preguntaCobertura || preguntaPlazo) && (
+              <div className="space-y-3 rounded-[10px] border border-[var(--ls-linea2)] px-3 py-3">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] leading-[1.5] text-[var(--ls-t2)]">
+                  <Info className="h-3.5 w-3.5 shrink-0" style={{ color: COLOR_ESTADO.ambar }} aria-hidden />
+                  <span className="min-w-0 flex-1">{delCliente ? 'Esto no está en su ficha. Si lo pones allí, no se vuelve a preguntar.' : 'No se ha podido leer su ficha: revisa estos números antes de generar.'}</span>
+                  {onFicha && delCliente && (
+                    <button type="button" onClick={onFicha} className={ENLACE}>
+                      Abrir la ficha
+                    </button>
                   )}
                 </p>
+                {preguntaCobertura && campoCobertura}
+                {preguntaPlazo && campoPlazo}
               </div>
-              <div>
-                <label className={CAMPO.etiqueta} htmlFor="pia-tope">
-                  Máximo de unidades (opcional)
-                </label>
-                <input id="pia-tope" inputMode="numeric" value={tope} onChange={(e) => setTope(e.target.value)} placeholder="Sin tope" className={cx(CAMPO.input, CAMPO.numero, '[@media(pointer:coarse)]:h-11')} />
-                <p className={CAMPO.nota}>Lo que tiene el cliente en su almacén, o las cajas que caben. Si se pasa, se deja fuera lo menos urgente.</p>
-              </div>
-            </div>
+            )}
 
             {delCliente?.faltaMigracion316 && (
               <p className="flex items-start gap-2 text-[12px] leading-[1.5] text-[var(--ls-t3)]">
@@ -403,35 +450,54 @@ export function PropuestaIaDialog({
               />
             </div>
 
-            <button type="button" onClick={() => setMasOpciones((v) => !v)} className="inline-flex min-h-[32px] items-center gap-1 text-[12px] text-[var(--ls-t3)] hover:text-[var(--ls-t1)]" aria-expanded={masOpciones}>
-              <ChevronDown className={cx('h-3 w-3 transition-transform motion-reduce:transition-none', masOpciones && 'rotate-180')} aria-hidden />
-              Más ajustes
-            </button>
-            {masOpciones && (
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div>
-                  <label className={CAMPO.etiqueta} htmlFor="pia-margen">
-                    Margen de seguridad (días)
-                  </label>
-                  <input id="pia-margen" inputMode="numeric" value={margen} onChange={(e) => setMargen(e.target.value)} className={cx(CAMPO.input, CAMPO.numero, '[@media(pointer:coarse)]:h-11')} />
-                  <p className={CAMPO.nota}>Un colchón de días de venta sobre la cobertura.</p>
-                </div>
-                <div>
-                  <label className={CAMPO.etiqueta} htmlFor="pia-multiplo">
-                    Se manda de N en N
-                  </label>
-                  <input id="pia-multiplo" inputMode="numeric" value={multiplo} onChange={(e) => setMultiplo(e.target.value)} className={cx(CAMPO.input, CAMPO.numero, '[@media(pointer:coarse)]:h-11')} />
-                  <p className={CAMPO.nota}>Cajas de N unidades. 1 = sin múltiplo.</p>
-                </div>
-                <div>
-                  <label className={CAMPO.etiqueta} htmlFor="pia-minimo">
-                    Mínimo por línea
-                  </label>
-                  <input id="pia-minimo" inputMode="numeric" value={minimo} onChange={(e) => setMinimo(e.target.value)} className={cx(CAMPO.input, CAMPO.numero, '[@media(pointer:coarse)]:h-11')} />
-                  <p className={CAMPO.nota}>Por debajo, solo si es urgente.</p>
-                </div>
+            {/* Lo de la ficha, dicho en una línea; y lo mismo, abierto, para cambiarlo solo esta vez */}
+            <div className="rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)]">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-[9px] text-[12.5px] leading-[1.5] text-[var(--ls-t2)]">
+                <ClipboardList className="h-3.5 w-3.5 shrink-0 text-[var(--ls-t4)]" aria-hidden />
+                {leyendoFicha ? (
+                  <span className="min-w-0 flex-1 text-[var(--ls-t3)]">Leyendo la ficha de {cliente.nombre}…</span>
+                ) : (
+                  <span className="min-w-0 flex-1 basis-[260px]">
+                    {cambiado ? 'Solo para esta propuesta' : falta.cobertura || falta.plazo ? 'Se calcula con' : 'Según su ficha'}: <Cifra>{cobertura}</Cifra> días de venta, <Cifra>{plazo || '—'}</Cifra> hasta que está a la venta y{' '}
+                    <Cifra>{margen || '0'}</Cifra> de margen.
+                  </span>
+                )}
+                <button type="button" onClick={() => setMasOpciones((v) => !v)} className={ENLACE} aria-expanded={masOpciones}>
+                  {masOpciones ? 'Ocultar' : 'Cambiar solo esta vez'}
+                  <ChevronDown className={cx('h-3 w-3 transition-transform motion-reduce:transition-none', masOpciones && 'rotate-180')} aria-hidden />
+                </button>
               </div>
-            )}
+              {masOpciones && !leyendoFicha && (
+                <div className="space-y-3 border-t border-[var(--ls-linea)] px-3 py-3">
+                  {!preguntaCobertura && campoCobertura}
+                  {!preguntaPlazo && campoPlazo}
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className={CAMPO.etiqueta} htmlFor="pia-margen">
+                        Margen de seguridad (días)
+                      </label>
+                      <input id="pia-margen" inputMode="numeric" value={margen} onChange={(e) => setMargen(e.target.value)} className={cx(CAMPO.input, CAMPO.numero, '[@media(pointer:coarse)]:h-11')} />
+                      <p className={CAMPO.nota}>Un colchón de días de venta sobre la cobertura.</p>
+                    </div>
+                    <div>
+                      <label className={CAMPO.etiqueta} htmlFor="pia-multiplo">
+                        Se manda de N en N
+                      </label>
+                      <input id="pia-multiplo" inputMode="numeric" value={multiplo} onChange={(e) => setMultiplo(e.target.value)} className={cx(CAMPO.input, CAMPO.numero, '[@media(pointer:coarse)]:h-11')} />
+                      <p className={CAMPO.nota}>Cajas de N unidades. 1 = sin múltiplo.</p>
+                    </div>
+                    <div>
+                      <label className={CAMPO.etiqueta} htmlFor="pia-minimo">
+                        Mínimo por línea
+                      </label>
+                      <input id="pia-minimo" inputMode="numeric" value={minimo} onChange={(e) => setMinimo(e.target.value)} className={cx(CAMPO.input, CAMPO.numero, '[@media(pointer:coarse)]:h-11')} />
+                      <p className={CAMPO.nota}>Por debajo, solo si es urgente.</p>
+                    </div>
+                  </div>
+                  <p className={CAMPO.nota}>Lo que cambies aquí vale para esta propuesta; la ficha se queda como está.</p>
+                </div>
+              )}
+            </div>
 
             <label className="flex cursor-pointer items-start gap-2 rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-[10px]">
               <input type="checkbox" checked={usarIa} onChange={(e) => setUsarIa(e.target.checked)} className="mt-[3px] h-4 w-4" />
