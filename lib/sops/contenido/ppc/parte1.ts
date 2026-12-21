@@ -13,7 +13,7 @@ export const PARTE_1: Parte[] = [
     ]),
     P('El contenido sale de tres sitios: el SOP de Amazon Ads v5, lo que se ha explicado en las formaciones y reuniones de octubre a diciembre de 2026, y el motor del ERP tal y como funciona hoy. Donde lo que enseñábamos y lo que hace hoy el ERP no coincide, se dice claramente en {l:cambios}.'),
     BOX('Sobre los números', 'Casi todos los umbrales de este manual son **valores de partida**: cada cuenta puede tener los suyos en su ficha. Los ejemplos con cifras redondas están inventados para que se siga la cuenta. No son de ningún cliente.'),
-    BOX('Sobre las capturas', 'Son pantallas reales de Marketing Test, pero con una tienda inventada, «Casa Norte». Ni los productos ni las cifras son de un cliente. Los números naranjas de cada captura se explican justo debajo, y pulsando la imagen se amplía.'),
+    BOX('Sobre las capturas', 'Son pantallas reales de Marketing Test, pero con una tienda inventada, «Casa Norte». Ni los productos ni las cifras son de un cliente. Los números naranjas de cada captura se explican al lado o debajo, y pulsando la imagen se amplía.'),
     P('Documento interno. No se comparte con clientes.'),
   ]),
   S('pagina', 'Lo esencial', 'El PPC en una página', [

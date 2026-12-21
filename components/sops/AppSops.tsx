@@ -89,12 +89,12 @@ function TarjetaDeManual({ m }: { m: ResumenDeManual }) {
 /* ------------------------------------------------------------------ Glosario */
 function DefinicionDeTermino({ t, donde }: { t: Termino; donde: Record<string, string> }) {
   return (
-    <div className="grid gap-x-8 gap-y-1 border-t border-[var(--ls-linea)] py-4 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]">
+    <div className="grid content-start gap-x-8 gap-y-1 border-t border-[var(--ls-linea)] py-4 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]">
       <dt>
         <span className="text-[16px] font-semibold leading-snug text-[var(--ls-t1)]">{t.t}</span>
         <span className="block text-[12.5px] text-[var(--ls-t4)]">{TEMAS.find((x) => x.id === t.tema)?.texto}</span>
       </dt>
-      <dd className="max-w-[620px]">
+      <dd className="min-w-0">
         <p className="text-[15px] leading-[1.6] text-[var(--ls-t2)]">{t.d}</p>
         {t.ej && <p className="mt-1.5 text-[14.5px] leading-[1.55] text-[var(--ls-t3)]">{t.ej}</p>}
         {t.ver && donde[t.ver] && (
@@ -111,6 +111,9 @@ const ORDENADO = [...GLOSARIO].sort((a, b) => a.t.localeCompare(b.t, 'es', { sen
 const letraDe = (t: Termino) => normal(t.t)[0].toUpperCase()
 const chip = (activo: boolean) => cn('shrink-0 rounded-[9px] border px-3 py-1.5 text-[13.5px] transition-colors [@media(pointer:coarse)]:min-h-[44px]', FOCO, activo ? 'border-[var(--ls-t1)] bg-[var(--ls-t1)] font-semibold text-[var(--ls-fondo)]' : 'border-[var(--ls-linea2)] text-[var(--ls-t2)] hover:bg-[var(--ls-sup2)]')
 
+/** Con pantalla ancha, las palabras van en dos columnas */
+const DOS = '2xl:grid 2xl:grid-cols-2 2xl:gap-x-14'
+
 function Glosario({ donde }: { donde: Record<string, string> }) {
   const [tema, setTema] = useState<TemaDelGlosario | 'todo'>('todo')
   const vistos = tema === 'todo' ? ORDENADO : ORDENADO.filter((t) => t.tema === tema)
@@ -124,11 +127,11 @@ function Glosario({ donde }: { donde: Record<string, string> }) {
       <nav aria-label="Ir a una letra" className="mt-5 flex flex-wrap gap-x-1 gap-y-0.5">
         {letras.map((l) => <a key={l} href={`#letra-${l}`} onClick={(e) => { e.preventDefault(); document.getElementById(`letra-${l}`)?.scrollIntoView({ block: 'start' }) }} className={cn('flex h-8 w-8 items-center justify-center rounded-[8px] text-[14px] font-medium text-[var(--ls-t3)] hover:bg-[var(--ls-sup3)] hover:text-[var(--ls-t1)] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10', FOCO)}>{l}</a>)}
       </nav>
-      <div className="mt-6 max-w-[900px] space-y-9">
+      <div className="mt-6 space-y-9">
         {letras.map((l) => (
           <section key={l} id={`letra-${l}`} aria-label={l} className="scroll-mt-20 lg:scroll-mt-6">
             <h2 className="mb-2 text-[26px] font-semibold tracking-[-0.03em] text-[var(--ls-acc)]">{l}</h2>
-            <dl>{vistos.filter((t) => letraDe(t) === l).map((t) => <DefinicionDeTermino key={t.t} t={t} donde={donde} />)}</dl>
+            <dl className={DOS}>{vistos.filter((t) => letraDe(t) === l).map((t) => <DefinicionDeTermino key={t.t} t={t} donde={donde} />)}</dl>
           </section>
         ))}
       </div>
@@ -151,12 +154,12 @@ function Resultados({ q, fichas, donde }: { q: string; fichas: FichaDeBusqueda[]
   }
   const h2 = 'mb-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--ls-t1)]'
   return (
-    <div className="max-w-[900px] space-y-10" aria-live="polite">
-      {terminos.length > 0 && <section aria-label="En el glosario"><h2 className={cn(h2, 'mb-3')}>En el glosario</h2><dl>{terminos.map((t) => <DefinicionDeTermino key={t.t} t={t} donde={donde} />)}</dl></section>}
+    <div className="space-y-10" aria-live="polite">
+      {terminos.length > 0 && <section aria-label="En el glosario"><h2 className={cn(h2, 'mb-3')}>En el glosario</h2><dl className={DOS}>{terminos.map((t) => <DefinicionDeTermino key={t.t} t={t} donde={donde} />)}</dl></section>}
       {secciones.length > 0 && (
         <section aria-label="En los manuales">
           <h2 className={h2}>En los manuales</h2>
-          <ul>
+          <ul className={DOS}>
             {secciones.map((s) => (
               <li key={`${s.manual}-${s.id}`}>
                 <Link href={`/dashboard/sops/${s.manual}?s=${s.id}`} className={cn('-mx-3 block rounded-[12px] px-3 py-3 hover:bg-[var(--ls-sup2)]', FOCO)}>
@@ -214,7 +217,7 @@ export function AppSops({ inicial, areas, manuales, fichas, donde }: {
         subtitulo="Cómo se hacen las cosas aquí, paso a paso, y lo que significa cada palabra."
         debajo={<Pestanas etiqueta="Apartados" opciones={VISTAS} valor={vista} onCambio={irA} />}
       />
-      <label className="mb-9 flex h-[52px] max-w-[700px] items-center gap-3 rounded-[14px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-4 shadow-[var(--ls-sombra-1)] focus-within:border-[var(--ls-acc-graf)]">
+      <label className="mb-9 flex h-[52px] items-center gap-3 rounded-[14px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-4 shadow-[var(--ls-sombra-1)] focus-within:border-[var(--ls-acc-graf)]">
         <Search className="h-5 w-5 shrink-0 text-[var(--ls-t4)]" aria-hidden />
         <input ref={campo} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ('') }} placeholder="Busca una palabra o una duda" aria-label="Buscar en los manuales y el glosario" className="min-w-0 flex-1 bg-transparent text-[16px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)]" />
         {q
@@ -224,7 +227,7 @@ export function AppSops({ inicial, areas, manuales, fichas, donde }: {
       {buscando ? <Resultados q={buscado} fichas={fichas} donde={donde} />
         : vista === 'glosario' ? <Glosario donde={donde} />
         : (
-          <div className="max-w-[1180px] space-y-14">
+          <div className="space-y-14">
             {areas.map((a) => {
               const deEsta = manuales.filter((m) => m.area === a.id)
               return deEsta.length > 0 && (

@@ -1,5 +1,5 @@
 'use client'
-/** Una captura del ERP con sus números encima y la leyenda debajo. Al pulsarla se abre grande; en el móvil se puede arrastrar para verla entera */
+/** Una captura del ERP con sus números encima y la leyenda debajo, o a su derecha si hay sitio (sops.css). Al pulsarla se abre grande; en el móvil se puede arrastrar para verla entera */
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Maximize2, X } from 'lucide-react'
@@ -73,7 +73,7 @@ export function CapturaDeSop({ b, medida }: { b: Captura; medida: MedidaDeCaptur
   // Una captura pequeña (un trozo de pantalla) va al lado de su leyenda, no estirada
   const pequena = medida.w <= 560
   return (
-    <figure className={cn('my-9', pequena && 'sm:flex sm:items-center sm:gap-8')}>
+    <figure className={cn('my-9', pequena ? 'sm:flex sm:items-center sm:gap-8' : 'sop-captura')}>
       <div className="relative" style={pequena ? { width: medida.w, maxWidth: '100%', flexShrink: 1 } : undefined}>
         <button type="button" onClick={() => !falla && setGrande(true)} aria-label={`Ver en grande: ${b.pie}`} className={cn('group relative block w-full cursor-zoom-in overflow-hidden rounded-[14px] border border-[var(--ls-linea2)] bg-[#101215] shadow-[var(--ls-sombra-2)]', FOCO)}>
           {falla
@@ -90,7 +90,7 @@ export function CapturaDeSop({ b, medida }: { b: Captura; medida: MedidaDeCaptur
       </div>
       <figcaption className={cn('min-w-0 flex-1', pequena ? 'mt-4 sm:mt-0' : 'mt-4')}>
         <p className="text-[14px] font-semibold text-[var(--ls-t1)]"><Texto t={b.pie} /></p>
-        <ol className={cn('mt-3 grid gap-x-8 gap-y-2.5', !pequena && 'sm:grid-cols-2')}>
+        <ol className={cn('mt-3 grid gap-x-8 gap-y-2.5', !pequena && 'sop-leyenda sm:grid-cols-2')}>
           {b.marcas.map((m, i) => (
             <li key={i} onMouseEnter={() => setActivo(i)} onMouseLeave={() => setActivo(null)} className="flex gap-3 text-[14px] leading-[1.55] text-[var(--ls-t2)]">
               <span className="mt-[1px] flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#FF6600] text-[11.5px] font-bold tabular-nums text-[#14161A]">{i + 1}</span>

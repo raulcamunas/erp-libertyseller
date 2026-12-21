@@ -189,16 +189,16 @@ export function LectorDeManual({ manual, capturas, inicial, app }: {
             </>
           }
         />
-        <div className="lg:grid lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-12 xl:gap-16">
+        <div className="lg:grid lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-12">
           <Indice {...indice} className="sop-no-imprimir sticky top-6 hidden max-h-[calc(100vh-3rem)] self-start lg:flex" />
-          <article ref={articulo} aria-labelledby="titulo-de-la-seccion" className="min-w-0 max-w-[860px] pb-16">
-            <div className="h-[3px] max-w-[700px] overflow-hidden rounded-full bg-[var(--ls-sup3)]" role="progressbar" aria-label="Por dónde vas en el manual" aria-valuemin={1} aria-valuemax={todas.length} aria-valuenow={i + 1}>
+          <article ref={articulo} aria-labelledby="titulo-de-la-seccion" className="sop-ancho min-w-0 pb-16">
+            <div className="h-[3px] overflow-hidden rounded-full bg-[var(--ls-sup3)]" role="progressbar" aria-label="Por dónde vas en el manual" aria-valuemin={1} aria-valuemax={todas.length} aria-valuenow={i + 1}>
               <div className="h-full rounded-full bg-[var(--ls-acc-graf)] transition-[width] duration-500" style={{ width: `${((i + 1) / todas.length) * 100}%` }} />
             </div>
             <p className="mt-7 text-[14px] text-[var(--ls-t3)]"><span className="font-semibold tabular-nums text-[var(--ls-acc)]">{s.n}</span><span className="mx-2 text-[var(--ls-t4)]">/</span>{parte.titulo}<span className="mx-2 text-[var(--ls-t4)]">/</span>{minutosDe([s])} min</p>
-            <h1 id="titulo-de-la-seccion" className="mb-7 mt-2 max-w-[700px] text-[29px] font-semibold leading-[1.14] tracking-[-0.032em] text-[var(--ls-t1)] [text-wrap:balance] sm:text-[37px]">{s.titulo}</h1>
+            <h1 id="titulo-de-la-seccion" className="mb-7 mt-2 text-[29px] font-semibold leading-[1.14] tracking-[-0.032em] text-[var(--ls-t1)] [text-wrap:balance] sm:text-[37px]">{s.titulo}</h1>
             <Bloques seccion={s} capturas={capturas} />
-            <div ref={pie} className="sop-no-imprimir mt-14 flex max-w-[700px] flex-col-reverse gap-3 sm:flex-row">
+            <div ref={pie} className="sop-no-imprimir mt-14 flex flex-col-reverse gap-3 sm:flex-row">
               {antes && (
                 <button type="button" onClick={() => irA(antes.id)} className={cn(pasar, FOCO)}>
                   <span className="flex items-center gap-1.5 text-[13px] text-[var(--ls-t4)]"><ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Anterior</span>
@@ -217,7 +217,7 @@ export function LectorDeManual({ manual, capturas, inicial, app }: {
                 </Link>
               )}
             </div>
-            <p className="mt-4 hidden max-w-[700px] text-[13px] text-[var(--ls-t4)] lg:block">También puedes pasar de sección con las flechas <kbd>←</kbd> <kbd>→</kbd> del teclado.</p>
+            <p className="mt-4 hidden text-[13px] text-[var(--ls-t4)] lg:block">También puedes pasar de sección con las flechas <kbd>←</kbd> <kbd>→</kbd> del teclado.</p>
           </article>
         </div>
         <PanelLateral abierto={hoja} onCambio={setHoja} titulo="Índice" descripcion={manual.titulo} icono={List}>

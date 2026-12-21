@@ -27,11 +27,34 @@ html.light .sop input[type='checkbox'] { color-scheme: light; }
 /* El rotulador: ocupa la mitad de abajo de la letra, como en papel */
 .sop-texto mark { background: linear-gradient(to top, var(--sop-marcador) 0, var(--sop-marcador) 46%, transparent 46%); color: var(--ls-t1); padding: 0 1px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .sop-texto u { text-decoration-line: underline; text-decoration-color: var(--sop-o); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+/* Tablas y recuadros: un punto menos que el texto corrido */
+.sop-texto.sop-celda { font-size: 14.5px; }
+.sop-texto.sop-caja { font-size: 15.5px; }
 .sop-enlace { color: var(--ls-acc); text-decoration-line: underline; text-decoration-color: color-mix(in srgb, var(--ls-acc) 40%, transparent); text-underline-offset: 3px; }
 .sop-enlace:hover { text-decoration-color: var(--ls-acc); }
 .sop-termino { cursor: help; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline dotted var(--ls-t4) 1.5px; text-underline-offset: 4px; }
 .sop-termino:hover, .sop-termino[data-state='open'] { color: var(--ls-t1); text-decoration-color: var(--sop-o); }
+.sop-figura { max-width: 720px; }
 .sop-figura svg { display: block; width: 100%; height: auto; overflow: visible; }
 .sop-indice { scrollbar-width: thin; scrollbar-color: var(--ls-linea2) transparent; }
+/* EL ANCHO: la sección llega hasta el borde. Se mide el hueco que tiene de verdad (con el menú abierto o cerrado), no la pantalla: con sitio de sobra sube la letra, la explicación de cada
+   captura pasa a su derecha y las preguntas se leen en dos columnas */
+.sop-ancho { container: sop / inline-size; }
+@container sop (min-width: 1080px) {
+  .sop-texto { font-size: 17px; }
+  .sop-texto.sop-celda { font-size: 15.5px; }
+  .sop-texto.sop-caja { font-size: 16.5px; }
+  .sop-figura { max-width: 900px; }
+  .sop-captura { display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, 24%); column-gap: 32px; align-items: start; }
+  .sop-captura > figcaption { position: sticky; top: 24px; margin-top: 4px; }
+  .sop-captura .sop-leyenda { grid-template-columns: minmax(0, 1fr); }
+  .sop-pregunta { display: grid; grid-template-columns: minmax(0, 32%) minmax(0, 1fr); column-gap: 40px; align-items: baseline; }
+  .sop-pregunta > dd { margin-top: 0; }
+}
+@container sop (min-width: 1600px) {
+  .sop-texto { font-size: 18px; }
+  .sop-texto.sop-celda { font-size: 16.5px; }
+  .sop-texto.sop-caja { font-size: 17.5px; }
+}
 @media (max-width: 639px) { .sop-texto { font-size: 16px; line-height: 1.66; } }
 @media print { .sop-no-imprimir { display: none !important; } }
