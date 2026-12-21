@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers'
 import { Esqueleto, EsqueletoTexto } from '@/components/ui-ls'
-import { claseDeHoja, COOKIE_DE_HOJA, hojaDeCookie } from '@/components/sops/Hoja'
+import { claseDeHoja, COOKIE_DE_HOJA, hojaDeCookie } from '@/components/sops/hoja-comun'
 
 /** Mientras carga, la misma hoja que luego se va a ver (sops.css): así no hay un salto de un color a otro */
 export default function CargandoSops() {

@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers'
 import { AppSops, type Vista } from '@/components/sops/AppSops'
-import { COOKIE_DE_HOJA, hojaDeCookie } from '@/components/sops/Hoja'
+import { COOKIE_DE_HOJA, hojaDeCookie } from '@/components/sops/hoja-comun'
 import { GLOSARIO } from '@/lib/sops/glosario'
 import { AREAS, MANUALES, manualPorId } from '@/lib/sops/manuales'
 import { exigirEquipo } from '@/lib/sops/servidor'

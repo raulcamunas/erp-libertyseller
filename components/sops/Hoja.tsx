@@ -8,11 +8,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { Moon, Sun } from 'lucide-react'
 import { Boton } from '@/components/ui-ls'
 
-export type Hoja = 'papel' | 'oscuro'
-export const COOKIE_DE_HOJA = 'sops_hoja'
-/** Lo que se guardó en la cookie, o nada si quien lee no ha elegido */
-export const hojaDeCookie = (v: string | undefined): Hoja | undefined => (v === 'papel' || v === 'oscuro' ? v : undefined)
-export const claseDeHoja = (h: Hoja) => (h === 'papel' ? 'sop-papel' : 'sop-grafito')
+import { claseDeHoja, COOKIE_DE_HOJA, type Hoja } from './hoja-comun'
+
+export type { Hoja }
 
 export function useHoja(elegida?: Hoja) {
   const [hoja, setHoja] = useState<Hoja>(elegida ?? 'oscuro')

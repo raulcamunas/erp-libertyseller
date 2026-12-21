@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { COOKIE_DE_HOJA, hojaDeCookie } from '@/components/sops/Hoja'
+import { COOKIE_DE_HOJA, hojaDeCookie } from '@/components/sops/hoja-comun'
 import { LectorDeManual } from '@/components/sops/LectorDeManual'
 import { apps } from '@/lib/config/apps'
 import { manualPorId } from '@/lib/sops/manuales'
