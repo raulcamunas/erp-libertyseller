@@ -1,4 +1,4 @@
-import { claveDeLectura, planDeLectura, type ConexionParaLeer, type RemesaParaLeer } from '@/lib/fba/lectura-plan'
+import { anotarFaltaDeTiempo, claveDeLectura, planDeLectura, type ConexionParaLeer, type RemesaParaLeer } from '@/lib/fba/lectura-plan'
 
 let fallos = 0
 const ok = (n: string, bien: boolean, d = '') => {
@@ -120,6 +120,11 @@ console.log('\n=== 24 nov 2026: una cuenta con remesas ya no se queda fuera toda
   ok('y va primero la más atrasada', p[0].mercado === 'APJ6JRA9NG5V4')
   const inactiva = planDeLectura({ remesas: [], conexiones: [], leidoHasta: new Map([['z|APJ6JRA9NG5V4', '2026-11-20']]), hoy: '2026-11-27' })
   ok('la de una cuenta que ya no está activa, no', inactiva.length === 0)
+}
+
+{
+  ok('sin tiempo y leída hasta ayer: no se anota (le toca en la siguiente de hoy)', !anotarFaltaDeTiempo('2026-12-20', '2026-12-21') && !anotarFaltaDeTiempo('2026-12-21', '2026-12-21'))
+  ok('sin tiempo y con dos días de atraso, o sin leer nunca: sí', anotarFaltaDeTiempo('2026-12-19', '2026-12-21') && anotarFaltaDeTiempo(null, '2026-12-21'))
 }
 
 console.log(fallos === 0 ? '\nTODO BIEN\n' : `\n${fallos} FALLOS\n`)

@@ -49,7 +49,7 @@ export function VistaVentas({ sesion, cliente, onLeerAmazon, leyendo }: VistaVen
   const moneda = ventas?.moneda ?? cliente.moneda ?? 'EUR'
   const mercado = ventas?.mercado ?? cliente.mercadoLectura
   const comparar = kpis?.anterior ?? null
-  const notaComparacion = (ventas && !ventas.anteriorCompleto) ? 'el libro no llega tan atrás' : `frente a los ${dias === 365 ? '365' : dias} días anteriores`
+  const notaComparacion = (ventas && !ventas.anteriorCompleto) ? (sesion.actor === 'agencia' ? 'el libro no llega tan atrás' : 'sin ventas anteriores con las que comparar') : `frente a los ${dias === 365 ? '365' : dias} días anteriores`
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -60,6 +60,7 @@ export function VistaVentas({ sesion, cliente, onLeerAmazon, leyendo }: VistaVen
           hoy={hoy}
           onLeerAmazon={sesion.esAdmin ? onLeerAmazon : undefined}
           leyendo={leyendo}
+          paraCliente={sesion.actor !== 'agencia'}
         />
       )}
 
@@ -69,7 +70,7 @@ export function VistaVentas({ sesion, cliente, onLeerAmazon, leyendo }: VistaVen
           <h2 className="truncate text-[16px] font-semibold tracking-[-0.01em] text-[var(--ls-t1)]">Ventas FBA de {cliente.nombre}</h2>
           <p className="truncate text-[12px] text-[var(--ls-t4)]">
             {ventas ? `${textoPeriodo(dias)}, ${textoHasta(ventas, hoy)}` : textoPeriodo(dias)}
-            {mercado ? ` · libro de Amazon ${nombreDelAmbito(mercado, cliente.paneuropeo)}` : ''}
+            {mercado ? ` · ${sesion.actor === 'agencia' ? 'libro de Amazon' : 'Amazon'} ${nombreDelAmbito(mercado, cliente.paneuropeo)}` : ''}
             {' · € a precio actual de Amazon'}
           </p>
         </div>

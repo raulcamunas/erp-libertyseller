@@ -90,6 +90,20 @@ function desempate(a: LecturaCandidata, b: LecturaCandidata): number {
   return a.marketplaceId < b.marketplaceId ? -1 : a.marketplaceId > b.marketplaceId ? 1 : 0
 }
 
+/**
+ * LO QUE TARDA EN APARECER EL PRIMER ENVÍO. El libro de Amazon empieza cuando el primer envío LLEGA, no cuando sale: ShoesF mandó el primero el
+ * 18 nov 2025, entró el 24 y el libro empieza ese día. No faltaba nada, pero la pantalla (también la del cliente) decía «falta historia» (21 dic 2026).
+ * Solo decide si se AVISA; qué copia se elige sigue igual.
+ */
+const MARGEN_DE_LLEGADA_DIAS = 30
+
+/** Un día de diferencia entre dos copias es lo normal: se leen por turnos a lo largo del día. A partir de dos, se dice */
+const DIFERENCIA_NORMAL_DIAS = 1
+
+function hayOtraMasAlDia(todas: readonly LecturaCandidata[], elegida: LecturaCandidata): boolean {
+  return todas.some((l) => l.leidoHasta !== null && elegida.leidoHasta !== null && diasEntre(elegida.leidoHasta, l.leidoHasta) > DIFERENCIA_NORMAL_DIAS)
+}
+
 function cubre(l: LecturaCandidata, desdeNecesario: string): boolean {
   return l.leidoDesde !== null && dia(l.leidoDesde) <= dia(desdeNecesario)
 }
@@ -114,8 +128,7 @@ export function elegirLectura<T extends LecturaCandidata>(lecturas: T[], desdeNe
     const elegida = [...queCubren].sort(masReciente)[0]
     // ¿Hay otra copia más al día que no se ha cogido por falta de historia? Se dice, porque la banda
     // enseñará «leído hasta el 6 nov» y alguien verá en Amazon ventas del 14.
-    const otraMasReciente = conFecha.some((l) => cmpFecha(l.leidoHasta, elegida.leidoHasta) > 0)
-    const aviso = otraMasReciente
+    const aviso = hayOtraMasAlDia(conFecha, elegida)
       ? `Ventas hasta el ${fechaCorta(elegida.leidoHasta!)}: es la única copia del libro de Amazon con historia suficiente`
       : null
     return { elegida, aviso }
@@ -128,6 +141,11 @@ export function elegirLectura<T extends LecturaCandidata>(lecturas: T[], desdeNe
     return cmpFecha(a.leidoDesde, b.leidoDesde) || masReciente(a, b)
   }
   const elegida = [...conFecha].sort(masHistoria)[0]
+  // Empieza al poco del primer envío: es que antes no había nada que leer
+  if (elegida.leidoDesde && diasEntre(desdeNecesario, elegida.leidoDesde) <= MARGEN_DE_LLEGADA_DIAS) {
+    const aviso = hayOtraMasAlDia(conFecha, elegida) ? `Ventas hasta el ${fechaCorta(elegida.leidoHasta!)}: es la única copia del libro de Amazon con historia suficiente` : null
+    return { elegida, aviso }
+  }
   const aviso = elegida.leidoDesde
     ? `Las ventas solo están leídas desde el ${fechaCorta(elegida.leidoDesde, elegida.leidoHasta ?? undefined)}: falta historia para el ritmo y la estacionalidad`
     : 'El libro de Amazon está vacío: falta historia para el ritmo y la estacionalidad'

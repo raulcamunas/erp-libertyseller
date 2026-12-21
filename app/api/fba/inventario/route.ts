@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { UUID, errorResponse, fail } from '@/lib/amazon/api'
-import { requireFbaAccess } from '@/lib/fba/acceso'
+import { esAgencia, requireFbaAccess } from '@/lib/fba/acceso'
 import { diaEnEspana } from '@/lib/fba/fechas'
 import { inventarioDeCliente } from '@/lib/fba/inventario-datos'
+import { inventarioParaCliente } from '@/lib/fba/recorte-cliente'
 
 /**
  * EL INVENTARIO FBA DE UN CLIENTE, ENTERO.
@@ -28,7 +29,7 @@ export async function GET(request: NextRequest) {
     if (sesion instanceof NextResponse) return sesion
 
     const inventario = await inventarioDeCliente(clienteId, { hoy: diaEnEspana() })
-    return NextResponse.json({ inventario }, { headers: { 'Cache-Control': 'no-store' } })
+    return NextResponse.json({ inventario: esAgencia(sesion) ? inventario : inventarioParaCliente(inventario) }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     return errorResponse(error, 'No se ha podido leer el inventario')
   }

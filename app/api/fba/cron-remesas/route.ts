@@ -9,7 +9,7 @@ import { anotarSeguimiento } from '@/lib/fba/seguimiento'
 import { leerLedger } from '@/lib/fba/ledger'
 import { desdeParaLeerAhora, fechasPorCubrir } from '@/lib/fba/ventana-lectura'
 import { claveDeCuenta, haceCuanto, pedirTurnoDeLectura } from '@/lib/fba/lectura-en-curso'
-import { claveDeLectura, planDeLectura, type ConexionParaLeer } from '@/lib/fba/lectura-plan'
+import { anotarFaltaDeTiempo, claveDeLectura, planDeLectura, type ConexionParaLeer } from '@/lib/fba/lectura-plan'
 import { esperarPlanificacion, leerYGuardarPlanificacion } from '@/lib/fba/planificacion-amazon'
 import { diaEnEspana } from '@/lib/fba/fechas'
 import { fechaCorta } from '@/lib/fba/lectura-elegida'
@@ -62,7 +62,7 @@ import { createServiceClient } from '@/lib/supabase/service'
  * La pasada se quedaba sin tiempo (568-657 s con un presupuesto de 540) y las cuentas que se saltaban no dejaban rastro:
  * ninguna pantalla decía por qué iban atrasadas. Ahora una cuenta saltada «sin tiempo» escribe en su fila de `fba_lecturas`
  * `ultimo_error = 'No dio tiempo en la pasada del 15 nov; se lee la próxima'`, con un UPDATE sobre la fila que ya existe
- * (nunca upsert: no se crea una lectura que no ha existido). La próxima lectura buena lo borra (su upsert pone
+ * (nunca upsert: no se crea una lectura que no ha existido). Desde el 21 dic 2026, solo si la cuenta lleva dos días o más sin leerse. La próxima lectura buena lo borra (su upsert pone
  * `ultimo_error: null`, como siempre). Leer el libro una vez por conexión y no por mercado NO entra aquí (siguiente paso).
  */
 export const dynamic = 'force-dynamic'
@@ -153,6 +153,11 @@ export async function POST(request: NextRequest) {
         // Que quede rastro (spec §0.3 y D35): UPDATE sobre la fila que ya existe, NUNCA upsert. Una cuenta que no se ha leído
         // nunca no tiene fila y no se le inventa una. No se toca `updated_at` ni `ultimo_intento_at`: no ha habido intento, y el
         // planificador mira `updated_at` para saber si hay algo nuevo. La lectura buena de la próxima pasada lo borra.
+        // Si la cuenta va al día no se anota: le toca en la siguiente pasada de hoy y no hay nada que avisar (anotarFaltaDeTiempo).
+        if (!anotarFaltaDeTiempo(leidoHasta.get(claveDeLectura(u.conexion, u.mercado)) ?? null, diaEnEspana())) {
+          resultados.push({ conexion: u.conexion, saltado: 'sin tiempo en esta pasada', rastro: 'va al día: se lee en la siguiente' })
+          continue
+        }
         const { error: errRastro } = await service
           .from('fba_lecturas')
           .update({ ultimo_error: `No dio tiempo en la pasada del ${fechaCorta(diaEnEspana())}; se lee la próxima` })

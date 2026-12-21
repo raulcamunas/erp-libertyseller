@@ -55,6 +55,16 @@ console.log('\n=== caso 39: elegir la lectura ===')
   const tres = elegirLectura([lectura(ES, '2026-11-10', '2025-01-01'), lectura(IT, '2026-11-15', '2025-01-01'), lectura(DE, '2026-11-20', '2026-11-01')], '2025-10-11')
   ok('entre las que cubren gana la más reciente (IT), aunque DE esté más al día', tres?.elegida.marketplaceId === IT && !!tres.aviso, JSON.stringify(tres))
 
+  // ShoesF, 21 dic 2026: el primer envío salió el 18 nov 2025 y entró el 24. El libro empieza el 24 y no falta nada
+  const shoesf = elegirLectura([lectura(ES, '2026-12-21', '2026-05-03'), lectura(IT, '2026-12-20', '2025-11-24')], '2025-11-18')
+  ok('el libro empieza al llegar el primer envío → la de más historia y sin aviso', shoesf?.elegida.marketplaceId === IT && shoesf.aviso === null, JSON.stringify(shoesf))
+  const parada = elegirLectura([lectura(ES, '2026-12-21', '2026-05-03'), lectura(IT, '2026-12-10', '2025-11-24')], '2025-11-18')
+  ok('pero si esa copia se queda parada, se dice', !!parada?.aviso && parada.aviso.includes('10 dic'), String(parada?.aviso))
+  const corta = elegirLectura([lectura(ES, '2026-12-21', '2026-01-10')], '2025-11-18')
+  ok('y si faltan de verdad casi dos meses, también', !!corta?.aviso && corta.aviso.includes('falta historia'), String(corta?.aviso))
+  const turno = elegirLectura([lectura(ES, '2026-12-20', '2025-01-01'), lectura(IT, '2026-12-21', '2026-05-03')], '2025-11-18')
+  ok('un día de diferencia entre copias (van por turnos) no es un aviso', turno?.elegida.marketplaceId === ES && turno.aviso === null, String(turno?.aviso))
+
   // conserva el resto de campos de quien llama
   const ext = elegirLectura([{ ...lectura(ES, '2026-11-06', '2025-01-01'), connectionId: 'c1' }], '2025-10-11')
   ok('devuelve el mismo objeto que se le pasa (con sus campos)', ext?.elegida.connectionId === 'c1')

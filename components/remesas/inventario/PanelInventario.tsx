@@ -700,6 +700,8 @@ function Contenido({
   for (const [i, a] of datos.avisos.entries()) {
     if (a.startsWith(AVISO_VENTAS_ATRASADAS) || a.startsWith(AVISO_LIBRO_SIN_LEER)) continue
     if (ea && a.includes(AVISO_ANTERIOR_AL_LIBRO)) continue
+    // El de la copia del libro llega dos veces, por el plan y por el inventario (con un punto al final)
+    if (calidad.avisos?.some((b) => b.replace(/\.$/, '') === a.replace(/\.$/, ''))) continue
     extraBanda.push({ id: `inv_${i}`, tono: 'ambar', texto: a })
   }
   if (planError && !plan) extraBanda.push({ id: 'plan_error', tono: 'gris', texto: `El plan no se ha podido leer (${planError}): ritmo, cobertura y rotura salen del inventario` })
@@ -729,8 +731,8 @@ function Contenido({
         <div className="min-w-0">
           <h2 className="truncate text-[17px] font-semibold tracking-[-0.015em] text-[var(--ls-t1)]">Stock en Amazon {nombreDelAmbito(mercado, cliente.paneuropeo)}</h2>
           <p className="text-[12px] text-[var(--ls-t3)]">
-            {cliente.nombre} · {datos.leidoHasta ? `ventas y devoluciones leídas hasta el ${fechaCorta(datos.leidoHasta, hoy)}` : 'libro mayor sin leer'}
-            {datos.libroDesde && <span className="text-[var(--ls-t4)]"> · libro desde el {fechaCorta(datos.libroDesde, hoy)}</span>}
+            {cliente.nombre} · {datos.leidoHasta ? `ventas y devoluciones ${esAgencia ? 'leídas ' : ''}hasta el ${fechaCorta(datos.leidoHasta, hoy)}` : esAgencia ? 'libro mayor sin leer' : 'ventas pendientes de leer'}
+            {esAgencia && datos.libroDesde && <span className="text-[var(--ls-t4)]"> · libro desde el {fechaCorta(datos.libroDesde, hoy)}</span>}
           </p>
         </div>
         {botonesCabecera}
@@ -747,6 +749,7 @@ function Contenido({
         confirmando={plazos.confirmando}
         onPonerPlazos={puedeEditar && callbacks?.onIrA ? () => callbacks.onIrA?.('cliente', 'ficha') : undefined}
         extra={extraBanda}
+        paraCliente={!esAgencia}
       />
 
       {datos.skus.length === 0 ? (

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { UUID, errorResponse, fail } from '@/lib/amazon/api'
 import { diaEnEspana } from '@/lib/fba/fechas'
+import { avisoParaCliente } from '@/lib/fba/recorte-cliente'
 import { puedeVerCliente, sesionDeRemesas } from '@/lib/fba/resumen-servidor'
 import type { DiasVentas } from '@/lib/fba/ventas-fba'
 import { DIAS_VALIDOS, ventasDeCliente } from '@/lib/fba/ventas-servidor'
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
 
     const refrescar = request.nextUrl.searchParams.get('refrescar') === '1'
     const ventas = await ventasDeCliente(clienteId, diasPedidos as DiasVentas, diaEnEspana(), { refrescar })
-    return NextResponse.json(ventas)
+    return NextResponse.json(sesion.actor === 'agencia' ? ventas : { ...ventas, aviso: avisoParaCliente(ventas.aviso) })
   } catch (error) {
     return errorResponse(error, 'No se han podido leer las ventas FBA')
   }

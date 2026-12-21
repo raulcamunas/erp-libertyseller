@@ -222,6 +222,18 @@ const YA_CUBIERTOS = [
 ]
 
 /**
+ * LO ÚNICO QUE SE LE DICE A UN CLIENTE DE SUS DATOS. Los avisos de la banda son del equipo («la última lectura ha fallado», «falta historia», «migración…»):
+ * al cliente le asustan y no puede hacer nada con ellos (ShoesF los veía al entrar, 21 dic 2026). null = todo al día, no se pinta nada.
+ */
+export function notaParaCliente(c: CalidadParaBanda | null, opciones: { hoy?: string | null } = {}): string | null {
+  if (!c) return null
+  if (c.sinConexion) return 'Tu cuenta de Amazon no está conectada: todavía no podemos leer tus ventas.'
+  if (c.libro === 'sin_leer' || !c.leidoHasta) return 'Estamos leyendo tus ventas de Amazon por primera vez: aparecerán aquí en cuanto terminemos.'
+  if ((c.diasAtraso ?? 0) > ATRASO_AVISO) return `Tus ventas están actualizadas hasta el ${fechaCorta(c.leidoHasta, opciones.hoy)}. Las de los últimos días aparecerán en la próxima actualización.`
+  return null
+}
+
+/**
  * Los avisos de la banda, de más a menos grave. Cada uno con su tono y, si la tiene, su acción:
  *   leer     → «Leer de Amazon» (solo admin; los demás leen «Pide a un administrador que lea las ventas»)
  *   plazos   → «Confirmar plazos» / «Poner plazos»

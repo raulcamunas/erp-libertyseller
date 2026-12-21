@@ -5,7 +5,7 @@ import { AlertTriangle, CheckCheck, ChevronDown, Info, Loader2, RefreshCw, Timer
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { mezcla } from '@/components/ui-ls/utilidades'
 import { TACTIL } from '@/components/ui-ls/Boton'
-import { avisosDeBanda, type AvisoDeBanda, type CalidadParaBanda } from './estilo-plan'
+import { avisosDeBanda, notaParaCliente, type AvisoDeBanda, type CalidadParaBanda } from './estilo-plan'
 import { cx } from './ui'
 
 /**
@@ -27,7 +27,7 @@ import { cx } from './ui'
  *
  * API
  *   <BandaDeCalidad calidad esAdmin puedeEditar? hoy? onLeerAmazon? leyendo? onConfirmarPlazos? confirmando?
- *                   onPonerPlazos? extra? className? />
+ *                   onPonerPlazos? extra? paraCliente? className? />
  *   `calidad`: el `CalidadDatos` del plan, o el recorte del cliente externo (libro, leidoHasta, diasAtraso, avisos…)
  *   `extra`: avisos propios de la pantalla (p. ej. «Hay 3 envíos nuevos en Amazon… [Importar]» en Envíos, D41)
  */
@@ -45,6 +45,8 @@ export interface BandaDeCalidadProps {
   onPonerPlazos?: () => void
   /** Avisos más, ya montados (van después de los de calidad) */
   extra?: Array<{ id: string; tono: AvisoDeBanda['tono']; texto: string; accion?: { texto: string; onClick: () => void } }>
+  /** Quien mira es el cliente: solo una frase suya si los datos van atrasados, y ningún aviso del equipo (notaParaCliente) */
+  paraCliente?: boolean
   className?: string
 }
 
@@ -70,9 +72,20 @@ export function BandaDeCalidad({
   confirmando = false,
   onPonerPlazos,
   extra = [],
+  paraCliente = false,
   className,
 }: BandaDeCalidadProps) {
   const [abierta, setAbierta] = useState(false)
+  if (paraCliente) {
+    const nota = notaParaCliente(calidad ?? null, { hoy })
+    if (!nota) return null
+    return (
+      <p className={cx('flex min-w-0 items-start gap-2 rounded-[14px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-4 py-[10px] text-[12.5px] leading-[1.5] text-[var(--ls-t2)]', className)}>
+        <Info aria-hidden className="mt-[2px] h-[14px] w-[14px] shrink-0 text-[var(--ls-t4)]" />
+        {nota}
+      </p>
+    )
+  }
   const avisos = avisosDeBanda(calidad ?? null, { hoy })
   const todos = [
     ...avisos.map((a) => ({ ...a, propia: null as null | { texto: string; onClick: () => void } })),

@@ -63,6 +63,16 @@ export interface ConexionParaLeer {
   conStockFba: boolean
 }
 
+/**
+ * ¿SE ANOTA QUE NO DIO TIEMPO? Solo si la cuenta va atrasada de verdad (dos días o más). La pasada se lanza cada 4 horas y lo que no cabe en una entra
+ * en la siguiente del mismo día: anotarlo siempre ponía «la última lectura de Amazon ha fallado» cada mañana en cuentas que estaban al día, a la
+ * vista del cliente, y una tarea «revisa la lectura» al equipo (ShoesF, 21 dic 2026). Sin leer nunca (null), sí.
+ */
+export function anotarFaltaDeTiempo(leidoHasta: string | null, hoy: string): boolean {
+  if (!leidoHasta) return true
+  return Math.round((Date.parse(`${hoy.slice(0, 10)}T00:00:00Z`) - Date.parse(`${leidoHasta.slice(0, 10)}T00:00:00Z`)) / 86_400_000) >= 2
+}
+
 export const claveDeLectura = (conexion: string, mercado: string): string => `${conexion}|${mercado}`
 
 export function planDeLectura(entrada: {

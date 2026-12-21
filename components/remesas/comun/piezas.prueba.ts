@@ -6,7 +6,7 @@
  */
 import type { CalidadDatos, LineaPlan } from '@/lib/fba/plan-tipos'
 import { colorDeCobertura, decimal, dias, diasEntre, dinero, dineroPorMoneda, entero, fecha, fechaCorta, porcentaje, ritmo, sumarDias, unidades } from '../formato'
-import { CONFIANZA, ESTADO_ENVIO, ESTADO_STOCK, PRIORIDAD, SALUD, avisosDeBanda, compararPrioridad, estadoDeStock } from './estilo-plan'
+import { CONFIANZA, ESTADO_ENVIO, ESTADO_STOCK, PRIORIDAD, SALUD, avisosDeBanda, compararPrioridad, estadoDeStock, notaParaCliente } from './estilo-plan'
 import { animarGraficos, filasDeVentas, mediaMovil } from './graficos'
 import { diasDeProyeccion, proyectarStock } from './ProyeccionStock'
 import { MEMORIA_MS, claveAfecta, guardarEnMemoria, invalidarRemesas, leerDeMemoria } from './useAgencia'
@@ -140,6 +140,15 @@ ok('no baja de 0', proyectarStock({ hoy: '2026-11-15', vendibles: 3, consumoDia:
 ok('con el envío propuesto', proyectarStock({ hoy: '2026-11-15', vendibles: 0, consumoDia: 1, dias: 3, llegadas: [], extra: { fecha: '2026-11-17', unidades: 10 } })[2].stock === 10)
 ok('consumo por fecha', proyectarStock({ hoy: '2026-11-15', vendibles: 10, consumoDia: (f) => (f === '2026-11-16' ? 5 : 1), dias: 2, llegadas: [] })[2].stock === 4)
 ok('horizonte 60-180', diasDeProyeccion('2026-11-15', [null]) === 60 && diasDeProyeccion('2026-11-15', ['2027-02-01']) === 99 && diasDeProyeccion('2026-11-15', ['2027-12-01']) === 180)
+
+console.log('\n=== lo que ve el cliente de sus datos ===')
+{
+  const base = { libro: 'ok' as const, leidoHasta: '2026-12-20', diasAtraso: 1, avisos: ['falta historia'], ultimoError: 'No dio tiempo en la pasada' }
+  ok('al día, aunque haya avisos del equipo: nada', notaParaCliente(base, { hoy: '2026-12-21' }) === null)
+  const tarde = notaParaCliente({ ...base, leidoHasta: '2026-12-15', diasAtraso: 6 }, { hoy: '2026-12-21' })
+  ok('atrasado: hasta qué día, sin decir fallo', !!tarde && tarde.includes('15 dic') && !/fall|error|plan/i.test(tarde), String(tarde))
+  ok('sin leer y sin conexión: su frase', !!notaParaCliente({ ...base, libro: 'sin_leer', leidoHasta: null, diasAtraso: null }) && !!notaParaCliente({ ...base, sinConexion: true }) && notaParaCliente(null) === null)
+}
 
 console.log(fallos === 0 ? '\nTODO BIEN\n' : `\n${fallos} FALLOS\n`)
 process.exit(fallos === 0 ? 0 : 1)

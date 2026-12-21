@@ -1,4 +1,5 @@
-import { planParaCliente } from '@/lib/fba/recorte-cliente'
+import type { InventarioDeCliente } from '@/lib/fba/inventario'
+import { avisoParaCliente, inventarioParaCliente, planParaCliente } from '@/lib/fba/recorte-cliente'
 import type { LineaPlan, PlanCliente, RitmoSku, EnvioPropuestoCalculado } from '@/lib/fba/plan-tipos'
 
 let fallos = 0
@@ -101,7 +102,12 @@ console.log('\nLo que SÍ llega')
   ok('envíos de camino', r.enCamino.length === 1 && r.enCamino[0].referenciaEnvio === 'FBA15MH74MQB' && r.enCamino[0].unidades === 300)
   ok('resumen sin €', JSON.stringify(r.resumen) === JSON.stringify({ referencias: 2, vendibles: 80, deCamino: 40, primeraRotura: '2026-12-30', coberturaMediana: 19 }))
   ok('calidad: libro, leído hasta, atraso y mercado', r.calidad.libro === 'ok' && r.calidad.leidoHasta === '2026-11-14' && r.calidad.diasAtraso === 1 && r.calidad.mercado === 'A1RKKUPIHCS9HS')
-  ok('avisos de calidad sin los que hablan de dinero', JSON.stringify(r.calidad.avisos) === JSON.stringify(['Ventas leídas hasta el 14 nov']), JSON.stringify(r.calidad.avisos))
+  ok('ningún aviso del equipo', r.calidad.avisos.length === 0, JSON.stringify(r.calidad.avisos))
+  const inv = { avisos: ['Las ventas solo están leídas desde el 24 nov 2025: falta historia'], lectura: { leidoHasta: '2026-12-20', leidoDesde: '2025-11-24', intentoAt: null, error: 'No dio tiempo' }, planificacion: { tabla: false, leidoAt: '2026-12-20', error: 'QuotaExceeded' }, leidoHasta: '2026-12-20', skus: [{ sku: 'A' }] } as unknown as InventarioDeCliente
+  const ri = inventarioParaCliente(inv)
+  ok('inventario sin avisos ni errores, con sus datos', ri.avisos.length === 0 && ri.lectura?.error === null && ri.planificacion.error === null && ri.planificacion.leidoAt === '2026-12-20' && ri.leidoHasta === '2026-12-20' && ri.skus.length === 1, JSON.stringify(ri))
+  ok('y no toca el original', inv.avisos.length === 1 && inv.lectura?.error === 'No dio tiempo')
+  ok('ventas: solo pasa «Sin API de Amazon»', avisoParaCliente('Ventas hasta el 6 nov: es la única copia') === null && avisoParaCliente('Sin API de Amazon: nada') !== null && avisoParaCliente(null) === null)
   ok('no toca el plan de entrada', plan.calidad.avisos.length === 3 && plan.lineas[0].eurosEnRiesgo === 1900)
 }
 
