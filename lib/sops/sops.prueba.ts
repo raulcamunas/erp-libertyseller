@@ -39,7 +39,8 @@ for (const m of MANUALES) {
   ok(`${m.id}: las secciones van numeradas seguidas`, ss.every((s, i) => Number(s.n) === i + 1))
   const textos = ss.flatMap((s) => [s.titulo, ...s.b.flatMap(textosDe)].map((t) => ({ s: s.id, t })))
   nada(`${m.id}: todos los enlaces llevan a una sección que existe`, textos.flatMap(({ s, t }) => piezas(t).filter((p) => p.a && !ids.includes(p.a)).map((p) => `${s} → ${p.a}`)))
-  nada(`${m.id}: no queda ninguna marca suelta en el texto`, textos.filter(({ t }) => /\*\*|==|__|\{[sl]:/.test(plano(t))).map(({ s, t }) => `${s}: ${t.slice(0, 60)}`))
+  nada(`${m.id}: todos los enlaces a otro manual existen`, textos.flatMap(({ s, t }) => piezas(t).filter((p) => p.m && (!existe(p.m) || p.m.startsWith(`${m.id}/`))).map((p) => `${s} → ${p.m}`)))
+  nada(`${m.id}: no queda ninguna marca suelta en el texto`, textos.filter(({ t }) => /\*\*|==|__|\{[slm]:/.test(plano(t))).map(({ s, t }) => `${s}: ${t.slice(0, 60)}`))
   nada(`${m.id}: ninguna sección vacía`, ss.filter((s) => s.b.length === 0).map((s) => s.id))
   for (const s of ss) for (const b of s.b) {
     if (b.k === 't') ok(`${m.id}/${s.id}: la tabla cuadra`, b.rows.every((r) => r.length === b.w.length) && (!b.head || b.head.length === b.w.length))

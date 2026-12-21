@@ -1,9 +1,9 @@
 import type { Bloque, Manual, Parte, Seccion, Termino } from './tipos'
 
-/** Un trozo de texto ya marcado: n negrita, i cursiva, c código, r resaltado, u subrayado, a = id de la sección a la que enlaza, g = término del glosario */
-export interface Pieza { t: string; n?: boolean; i?: boolean; c?: boolean; r?: boolean; u?: boolean; a?: string; g?: string }
+/** Un trozo de texto ya marcado: n negrita, i cursiva, c código, r resaltado, u subrayado, a = id de la sección a la que enlaza, m = «manual/seccion» de otro manual, g = término del glosario */
+export interface Pieza { t: string; n?: boolean; i?: boolean; c?: boolean; r?: boolean; u?: boolean; a?: string; m?: string; g?: string }
 
-const MARCAS = /==(.+?)==|__(.+?)__|\*\*(.+?)\*\*|`([^`]+)`|\{([sl]):(\w+)\}|\*([^*\s][^*]*?)\*/g
+const MARCAS = /==(.+?)==|__(.+?)__|\*\*(.+?)\*\*|`([^`]+)`|\{([sl]):(\w+)\}|\{m:([\w-]+\/\w+)\|([^}|]+)\}|\*([^*\s][^*]*?)\*/g
 
 /** Trocea un texto con marcas. `numero` da el número de una sección del mismo manual («14»); si no existe, el enlace se queda en su id y la prueba lo caza. */
 export function piezas(txt: string, numero: (id: string) => string | undefined = () => undefined): Pieza[] {
@@ -20,7 +20,8 @@ export function piezas(txt: string, numero: (id: string) => string | undefined =
     else if (m[5] !== undefined) {
       if (m[5] === 'l') out.push({ t: 'la ' })
       out.push({ t: `${m.index === 0 && m[5] === 's' ? 'Sección' : 'sección'} ${numero(m[6]) ?? m[6]}`, a: m[6] })
-    } else out.push({ t: m[7], i: true })
+    } else if (m[7] !== undefined) out.push({ t: m[8], m: m[7] })
+    else out.push({ t: m[9], i: true })
     u = re.lastIndex
   }
   if (u < txt.length) out.push({ t: txt.slice(u) })
@@ -100,7 +101,7 @@ export function buscadorDeTerminos(terminos: Termino[]): { re: RegExp; de: Map<s
 /** Marca los términos del glosario dentro de unas piezas ya troceadas: solo en el texto corriente (ni negritas, ni código, ni enlaces) y una vez por sección (`usados`) */
 export function conGlosario(ps: Pieza[], b: { re: RegExp; de: Map<string, Termino> }, usados: Set<string>, aqui: string): Pieza[] {
   return ps.flatMap((p) => {
-    if (p.n || p.c || p.a || p.r || p.i) return [p]
+    if (p.n || p.c || p.a || p.m || p.r || p.i) return [p]
     const out: Pieza[] = []
     let u = 0
     for (const m of p.t.matchAll(b.re)) {

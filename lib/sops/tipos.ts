@@ -5,6 +5,7 @@
  * MARCAS DENTRO DEL TEXTO (lib/sops/texto.ts las trocea):
  *   **negrita** · *cursiva* · `código` · ==resaltado== · __subrayado__
  *   {s:id} → «sección 14» enlazada, {l:id} → «la sección 14» (dentro del mismo manual)
+ *   {m:manual/seccion|lo que se lee} → enlace a otro manual
  */
 export interface Lista { k: 'ul' | 'ol'; l: string[]; junta?: boolean }
 export interface Tabla { k: 't'; w: number[]; head: string[] | null; rows: string[][]; kv?: boolean; /** La primera columna en naranja (números) */ naranja0?: boolean; /** Filas destacadas (totales) */ fuerte?: number[] }
@@ -28,7 +29,7 @@ export type Bloque =
 export interface Seccion { id: string; kicker: string; titulo: string; b: Bloque[]; /** «01», «02»…: lo pone el servidor */ n?: string }
 export interface Parte { titulo: string; sub: string; s: Seccion[] }
 
-export type AreaDeSop = 'marketing' | 'logistica'
+export type AreaDeSop = 'cuentas' | 'marketing' | 'logistica'
 export interface Manual {
   id: string
   area: AreaDeSop

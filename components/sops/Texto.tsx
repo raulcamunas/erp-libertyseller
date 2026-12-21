@@ -55,6 +55,7 @@ export function Piezas({ de }: { de: Pieza[] }) {
         if (p.n) x = <strong>{x}</strong>
         if (p.g) x = <TerminoConDefinicion termino={p.g}>{x}</TerminoConDefinicion>
         if (p.a) x = <EnlaceASeccion id={p.a}>{x}</EnlaceASeccion>
+        if (p.m) x = <Link href={`/dashboard/sops/${p.m.replace('/', '?s=')}`} className="sop-enlace">{x}</Link>
         if (p.u) x = <u>{x}</u>
         if (p.r) x = <mark>{x}</mark>
         return <Fragment key={i}>{x}</Fragment>

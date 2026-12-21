@@ -4,14 +4,28 @@ import { PARTE_2 } from './contenido/ppc/parte2'
 import { PARTE_3 } from './contenido/ppc/parte3'
 import { PARTE_4 } from './contenido/ppc/parte4'
 import { FBA } from './contenido/fba'
+import { MARCA_PRIVADA } from './contenido/marca-privada'
 
 /** Las áreas de la biblioteca, en orden. Una sin manuales no se enseña */
 export const AREAS: { id: AreaDeSop; texto: string; que: string }[] = [
+  { id: 'cuentas', texto: 'Gestión de cuentas', que: 'Cómo se lleva la cuenta de un cliente, de principio a fin' },
   { id: 'marketing', texto: 'Marketing', que: 'La publicidad de Amazon y nuestro motor' },
   { id: 'logistica', texto: 'Logística', que: 'Envíos a Amazon y lo que se pierde por el camino' },
 ]
 
 const crudos: Manual[] = [
+  {
+    id: 'marca-privada',
+    area: 'cuentas',
+    titulo: 'Gestionar una cuenta de marca privada',
+    corto: 'Marca privada',
+    entradilla: 'El proyecto entero, de la fábrica a la reposición: qué se mira cada día, qué cada 21, qué avisa antes de romperse y qué no se decide solo.',
+    para: 'Administrativos y gestores de cuenta.',
+    version: 'Diciembre de 2026',
+    app: 'cuentas',
+    portada: 'mp-cuentas',
+    partes: MARCA_PRIVADA,
+  },
   {
     id: 'ppc',
     area: 'marketing',
