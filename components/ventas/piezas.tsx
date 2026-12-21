@@ -122,6 +122,15 @@ export function Chip({ actual, anterior, inverso = false }: { actual: number; an
 
 type FilaDesglose = { texto: string; valor: string; fuerte?: boolean; signo?: 'mas' | 'menos'; hijos?: Array<{ texto: string; valor: string }>; nota?: string; gris?: boolean }
 
+/** Por qué no hay coste de envío propio: para que un 0 no parezca un olvido */
+function notaDeEnvio(t: Totales): string {
+  const deAmazon = t.unidades - t.unidadesFbm
+  return [
+    deAmazon > 0 ? (t.fba ? `Lo envía Amazon (FBA): ${euros(-t.fba)}, ya contados en sus tarifas` : 'Lo envía Amazon (FBA), que no ha cobrado la logística de estas ventas') : '',
+    t.unidadesFbm > 0 ? `${t.unidadesFbm === 1 ? 'Una unidad enviada' : `${entero(t.unidadesFbm)} unidades enviadas`} por el vendedor, sin coste de envío puesto` : '',
+  ].filter(Boolean).join(' · ')
+}
+
 export function filasDeDesglose(t: Totales, sesiones?: number | null): FilaDesglose[] {
   const organico = t.ventas - t.ventasPpc
   const conSesiones: FilaDesglose[] =
@@ -185,8 +194,8 @@ export function filasDeDesglose(t: Totales, sesiones?: number | null): FilaDesgl
           signo: 'menos' as const,
           nota: t.envioEnOtro ? `${t.envioEnOtro === 1 ? 'Una unidad salió' : `${entero(t.envioEnOtro)} unidades salieron`} en el paquete de otro producto del mismo pedido: ese envío está apuntado en el otro` : undefined,
         }]
-      : t.fba
-        ? [{ texto: 'Costo de envío', valor: euros(0), nota: `Lo envía Amazon (FBA): ${euros(-t.fba)}, ya contados en sus tarifas` }]
+      : t.unidades
+        ? [{ texto: 'Costo de envío', valor: euros(0), nota: notaDeEnvio(t) }]
         : []),
     ...(t.pickpack ? [{ texto: 'FBM Pick & Pack', valor: euros(-t.pickpack), signo: 'menos' as const }] : []),
     { texto: 'Ajustes y reembolsos de Amazon', valor: euros(t.ajustes), signo: 'mas' },

@@ -351,6 +351,7 @@ export async function filasDelPanel(connectionId: string, desde: string, hasta: 
       if (r.devueltas_inservibles) f.devueltasInservibles = n(r.devueltas_inservibles)
       if (r.iva_amazon != null) f.ivaAmazon = n(r.iva_amazon)
     }
+    if (n(r.unidades_fbm)) f.unidadesFbm = n(r.unidades_fbm)
     filas.push(f)
     fbm.push({ unidades: n(r.unidades_fbm), pedidos: n(r.pedidos_fbm), cobrado: n(r.envio_cobrado), lineas: n(r.lineas_fbm) })
   }
@@ -873,6 +874,7 @@ export async function pedidoDelPanel(connectionId: string, pedido: string): Prom
       referral: t.referral, fba: t.fba, otras: t.otras, estimadas: l.tarifas_reales ? 0 : t.referral + t.fba + t.otras,
       reembolsos: 0, reembolsado: 0, comisionReembolso: 0, ajustes: 0, publicidad: 0, ventasPpc: 0, unidadesPpc: 0,
     }
+    if (l.canal === 'fbm') f.unidadesFbm = l.unidades
     if (l.iva_amazon != null) f.ivaAmazon = l.iva_amazon
     // Enviado a otro país que el del mercado (Amazon.es → Portugal): sin IVA con «IVA solo en el país de la cuenta»
     const paisMercado = paisDeMercado(l.marketplace_id)
