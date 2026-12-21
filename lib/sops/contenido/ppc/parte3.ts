@@ -290,7 +290,7 @@ export const PARTE_3: Parte[] = [
       ['Próximos cambios', '¿Qué va a tocar el agente y por qué? En su historial se puede deshacer lo ya aplicado.'],
       ['Agente', '¿Está encendido? Su parte del día, sus límites y su actitud con cada producto.'],
       ['Resultados', '¿Ha servido lo que ha hecho? Los cambios con su nota.'],
-      ['Flujo', '¿Qué palabras se mueven y a dónde? El recorrido de la parte IV, dibujado.'],
+      ['Flujo', '¿Qué palabras se mueven y a dónde? Es la parte «El recorrido de una palabra», dibujada.'],
       ['Productos', '¿Qué se anuncia, con qué margen y con cuánto stock?'],
       ['Ficha de cuenta', '¿Cuáles son los objetivos y umbrales de esta cuenta?'],
       ['Log de cambios', '¿Quién ha cambiado qué, cuándo y por qué? Está todo, también lo hecho a mano.'],

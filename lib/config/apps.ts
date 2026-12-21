@@ -385,12 +385,12 @@ export const apps: AppConfig[] = [
     category: 'core'
   },
   {
-    // SOP'S (21 dic 2026): los manuales de la casa (PPC, reclamar a FBA…), el glosario y para qué sirve cada herramienta. Lo lee todo el equipo —administradores, CEO y empleados— SIN
+    // SOP'S (21 dic 2026): los manuales de la casa (PPC, reclamar a FBA…) y el glosario, para administrativos. Lo lee todo el equipo —administradores, CEO y empleados— SIN
     // casilla (lib/sops/acceso.ts): es lo que se le da a quien entra nuevo. Un partner, un cliente o un jugador no entran. El contenido vive en el repositorio (lib/sops/contenido).
     id: 'sops',
     name: "SOP's",
     nombreCorto: "SOP's",
-    description: 'Los manuales del equipo, el glosario y para qué sirve cada herramienta',
+    description: 'Los manuales del equipo y el glosario',
     icon: BookOpen,
     route: '/dashboard/sops',
     status: 'new',

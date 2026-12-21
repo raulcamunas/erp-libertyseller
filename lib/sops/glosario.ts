@@ -99,8 +99,6 @@ export const GLOSARIO: Termino[] = [
   { t: 'Registro de casos', tema: 'cuenta', d: 'La lista de casos abiertos con el soporte de Amazon, en Seller Central.', ver: 'reclamar-fba/seguimiento' },
   { t: 'Marca propia', alias: ['marca blanca', 'private label'], tema: 'cuenta', d: 'Vender un producto con la marca del cliente. Lo contrario es revender la marca de otro, compitiendo por la Buy Box.' },
   /* ---- agencia y ERP ---- */
-  { t: 'Lead', alias: ['leads'], tema: 'agencia', d: 'Un posible cliente. Todavía no ha contratado nada.' },
-  { t: 'Cita cualificada', tema: 'agencia', d: 'Una reunión con alguien que encaja como cliente. Hay también semi-cualificadas y no cualificadas.' },
   { t: 'Gestor de cuenta', tema: 'agencia', d: 'La persona que lleva a un cliente: mira sus cifras, sus tareas y sus avisos.', mudo: true },
   { t: 'Ciclo S1–S4', alias: ['S1', 'S2', 'S3', 'S4'], tema: 'agencia', d: 'El calendario de cada cuenta en cuatro semanas. Marca lo que toca revisar y qué informe se manda.' },
   { t: 'Casilla', tema: 'agencia', d: 'El permiso para abrir una aplicación del ERP. Las reparte un administrador en Gestión de Usuarios.', mudo: true },

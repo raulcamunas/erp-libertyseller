@@ -2,15 +2,14 @@ import type { Parte } from '../../tipos'
 import { P, H2, UL, OL, T, KV, BOX, BLACK, KPI, FIG, CITA, S, PARTE } from '../../dsl'
 
 export const PARTE_1: Parte[] = [
-  PARTE('Antes de empezar', 'Para quién es esto y el PPC contado en una página', [
+  PARTE('Antes de empezar', 'Cómo usar el manual y el PPC contado en una página', [
   S('uso', 'El manual', 'Cómo usar este manual', [
-    P('Este manual explica qué es el PPC de Amazon, para qué sirve cada campaña y por qué nuestro motor hace lo que hace. Está escrito para que lo entienda alguien que no ha tocado Amazon Ads en su vida, y para que a quien ya mira cuentas cada día le quede por escrito lo que hasta ahora se ha contado en reuniones.'),
+    P('Este manual explica qué es el PPC de Amazon, para qué sirve cada campaña y por qué nuestro motor hace lo que hace. Es para los administrativos: está escrito para que lo entienda alguien que no ha tocado Amazon Ads en su vida, y para que a quien ya mira cuentas cada día le quede por escrito lo que hasta ahora se ha contado en reuniones.'),
     BOX('No hay que memorizar pasos', 'Aquí no hay pasos que ejecutar. Las campañas las crea y las ajusta el ERP. Lo que se te pide es entender lo que hace: si una palabra pasa de la automática a la exacta, saber por qué; si una campaña tiene un ACoS feo, saber si es un problema o si está haciendo su trabajo.'),
-    T([30,70], ['Si eres…', 'Lee'], [
-      ['Administrativo o gestor de cuenta', 'Todo, en orden. Las partes II a V son la base; la VI explica qué hace el ERP solo y la VII es lo que vas a mirar cada día.'],
-      ['Comercial', 'Las partes I, II y III enteras y, de la IV, {l:porque}. La parte VIII está escrita para ti.'],
-      ['Alguien que acaba de entrar', '{s:pagina} y la parte II. El resto, cuando tengas una cuenta delante.'],
-      ['Alguien con diez minutos', '{s:pagina} y {s:resumen}.'],
+    T([30,70], ['Si…', 'Lee'], [
+      ['Acabas de entrar', '{s:pagina} y la parte «Fundamentos». El resto, cuando tengas una cuenta delante.'],
+      ['Ya miras cuentas', 'Todo, en orden. De «Fundamentos» a «Pujas, presupuesto y tiempo» está la base; «El motor del ERP» explica lo que hace solo, y «Leer una cuenta» es lo que vas a mirar cada día.'],
+      ['Tienes diez minutos', '{s:pagina} y {s:resumen}.'],
     ]),
     P('El contenido sale de tres sitios: el SOP de Amazon Ads v5, lo que se ha explicado en las formaciones y reuniones de octubre a diciembre de 2026, y el motor del ERP tal y como funciona hoy. Donde lo que enseñábamos y lo que hace hoy el ERP no coincide, se dice claramente en {l:cambios}.'),
     BOX('Sobre los números', 'Casi todos los umbrales de este manual son **valores de partida**: cada cuenta puede tener los suyos en su ficha. Los ejemplos con cifras redondas están inventados para que se siga la cuenta. No son de ningún cliente.'),

@@ -1,16 +1,14 @@
 /**
  * El contenido de los SOP's no tiene quien lo valide al guardar: se escribe aquí y se sube. Esta prueba caza lo que se rompe al escribir: enlaces a secciones que
- * no existen, capturas sin fichero o con más números que explicaciones, tablas descuadradas, palabras del glosario repetidas y apps del menú sin explicar.
+ * no existen, capturas sin fichero o con más números que explicaciones, tablas descuadradas y palabras del glosario repetidas.
  *   npx tsx lib/sops/sops.prueba.ts
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { apps, APPS_DEL_PORTAL, APPS_SOLO_ADMIN } from '@/lib/config/apps'
+import { apps } from '@/lib/config/apps'
 import { esDelEquipo } from './acceso'
-import { CAMINOS } from './empezar'
 import { figura, HAY_FIGURA } from './figuras'
 import { GLOSARIO, TEMAS } from './glosario'
-import { gruposDeHerramientas, HERRAMIENTAS, sinContar } from './herramientas'
 import { AREAS, MANUALES, manualPorId } from './manuales'
 import { buscadorDeTerminos, buscar, conGlosario, indiceDeBusqueda, minutosDe, normal, piezas, plano, recorte, seccionesDe, textosDe } from './texto'
 import type { MedidaDeCaptura } from './tipos'
@@ -75,15 +73,11 @@ nada('«dónde se explica» lleva a una sección que existe', GLOSARIO.filter((t
   ok('no se subraya dentro de otra palabra', marcar('SKUPERO').length === 0)
 }
 
-console.log('Por dónde empezar y herramientas')
-nada('cada paso existe', CAMINOS.flatMap((c) => c.pasos).filter((p) => p !== 'glosario' && p !== 'herramientas' && !existe(p)))
-nada('ninguna herramienta repetida', repetidos(HERRAMIENTAS.map((h) => h.id)))
-nada('todas son apps del ERP', HERRAMIENTAS.filter((h) => !apps.some((a) => a.id === h.id)).map((h) => h.id))
-nada('las del ERP están todas explicadas (menos el portal de clientes)', sinContar().filter((i) => !APPS_DEL_PORTAL.has(i as never)))
-{
-  const suyas = gruposDeHerramientas(false).flatMap((g) => g.ids)
-  nada('a un empleado no se le enseñan las de solo administradores', suyas.filter((i) => APPS_SOLO_ADMIN.has(i) || i === 'users' || i === 'actividad'))
-}
+console.log('Para administrativos')
+nada('nada escrito para comerciales (Raúl, 21 dic 2026)', [
+  ...MANUALES.flatMap((m) => [m.para, m.entradilla, ...m.partes.flatMap((p) => [p.titulo, p.sub, ...p.s.flatMap((s) => [s.titulo, ...s.b.flatMap(textosDe)])])]),
+  ...GLOSARIO.flatMap((t) => [t.t, t.d]),
+].filter((t) => /comerciales|\bleads?\b|cold calling|cualificada|objecion/i.test(t)).map((t) => t.slice(0, 70)))
 
 console.log('Buscar')
 const fichas = indiceDeBusqueda(MANUALES)

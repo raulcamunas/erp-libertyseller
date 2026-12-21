@@ -1,32 +1,27 @@
 'use client'
 /**
- * SOP'S · la portada: los manuales, el glosario y para qué sirve cada herramienta, en tres pestañas de una misma página (?v=glosario), con un buscador que mira en las tres a la vez.
+ * SOP'S · la portada: los manuales y el glosario, en dos pestañas de una misma página (?v=glosario), con un buscador que mira en las dos a la vez.
  */
 import Link from 'next/link'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, BookOpen, BookText, LayoutGrid, Library, Search, X } from 'lucide-react'
+import { ArrowRight, BookOpen, BookText, Library, Search, X } from 'lucide-react'
 import { Boton, CabeceraDeModulo, EstadoVacio, FOCO, Pestanas } from '@/components/ui-ls'
-import { apps } from '@/lib/config/apps'
 import { cn } from '@/lib/utils'
 import { GLOSARIO, TEMAS } from '@/lib/sops/glosario'
-import type { GrupoDeHerramientas } from '@/lib/sops/herramientas'
-import { POR_ID } from '@/lib/sops/herramientas'
 import { buscar, contiene, normal, recorte, type FichaDeBusqueda } from '@/lib/sops/texto'
 import type { AreaDeSop, TemaDelGlosario, Termino } from '@/lib/sops/tipos'
 import { leidasDe, ultimaDe } from './progreso'
 
-export type Vista = 'manuales' | 'glosario' | 'herramientas'
+export type Vista = 'manuales' | 'glosario'
 export interface ResumenDeManual {
   id: string; area: AreaDeSop; titulo: string; corto: string; entradilla: string; para: string; version: string; min: number
   /** Id de la captura que hace de portada */
   portada?: string
   partes: { titulo: string; sub: string; min: number; s: { id: string; n: string; titulo: string; min: number }[] }[]
 }
-const APP = new Map(apps.map((a) => [a.id, a]))
 const VISTAS = [
   { id: 'manuales' as const, texto: 'Manuales', icono: Library },
   { id: 'glosario' as const, texto: 'Glosario', icono: BookText },
-  { id: 'herramientas' as const, texto: 'Herramientas', icono: LayoutGrid },
 ]
 const tiempo = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60 ? `${min % 60} min` : ''}`.trim())
 
@@ -91,38 +86,6 @@ function TarjetaDeManual({ m }: { m: ResumenDeManual }) {
   )
 }
 
-export interface PasoListo { texto: string; sub: string; href: string }
-function Caminos({ caminos, irA }: { caminos: { id: string; titulo: string; texto: string; pasos: PasoListo[] }[]; irA: (v: Vista) => void }) {
-  return (
-    <section aria-labelledby="por-donde">
-      <h2 id="por-donde" className="text-[19px] font-semibold tracking-[-0.018em] text-[var(--ls-t1)]">Por dónde empezar</h2>
-      <div className="mt-4 grid gap-x-10 gap-y-9 md:grid-cols-3">
-        {caminos.map((c) => (
-          <div key={c.id} className="border-t border-[var(--ls-linea2)] pt-4">
-            <h3 className="text-[16px] font-semibold text-[var(--ls-t1)]">{c.titulo}</h3>
-            <p className="mt-1 text-[14px] leading-[1.5] text-[var(--ls-t3)]">{c.texto}</p>
-            <ol className="mt-3">
-              {c.pasos.map((p, i) => (
-                <li key={p.href}>
-                  <Link
-                    href={p.href}
-                    onClick={(e) => { const v = new URL(p.href, window.location.href).searchParams.get('v'); if (v && !e.metaKey && !e.ctrlKey) { e.preventDefault(); irA(v as Vista) } }}
-                    className={cn('-mx-2 flex gap-3 rounded-[9px] px-2 py-2 text-[14.5px] leading-[1.4] text-[var(--ls-t2)] transition-colors hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)]', FOCO)}
-                  >
-                    <span className="w-3 shrink-0 tabular-nums text-[var(--ls-t4)]">{i + 1}</span>
-                    <span className="min-w-0 flex-1">{p.texto}</span>
-                    <span className="shrink-0 text-[12.5px] leading-[1.6] text-[var(--ls-t4)]">{p.sub}</span>
-                  </Link>
-                </li>
-              ))}
-            </ol>
-          </div>
-        ))}
-      </div>
-    </section>
-  )
-}
-
 /* ------------------------------------------------------------------ Glosario */
 function DefinicionDeTermino({ t, donde }: { t: Termino; donde: Record<string, string> }) {
   return (
@@ -173,77 +136,17 @@ function Glosario({ donde }: { donde: Record<string, string> }) {
   )
 }
 
-/* ------------------------------------------------------------------ Herramientas */
-function FichaDeHerramienta({ id, tiene, manuales }: { id: string; tiene: boolean; manuales: ResumenDeManual[] }) {
-  const a = APP.get(id), h = POR_ID.get(id)
-  if (!a || !h) return null
-  const Icono = a.icon
-  const manual = manuales.find((m) => m.id === h.manual)
-  return (
-    <article id={`h-${id}`} className="scroll-mt-20 gap-x-10 border-t border-[var(--ls-linea)] py-7 md:grid md:grid-cols-[13.5rem_minmax(0,1fr)] lg:scroll-mt-6">
-      <div className="flex items-start gap-3 md:block">
-        <Icono className="mt-0.5 h-5 w-5 shrink-0 text-[var(--ls-acc)] md:mb-3 md:mt-0" strokeWidth={1.9} aria-hidden />
-        <div>
-          <h3 className="text-[17px] font-semibold leading-snug tracking-[-0.012em] text-[var(--ls-t1)]">{a.name}</h3>
-          {tiene && id !== 'sops'
-            ? <Link href={a.route} className={cn('mt-1 inline-flex items-center gap-1.5 rounded-[4px] text-[13.5px] font-medium text-[var(--ls-acc)] hover:underline', FOCO)}>Abrir <ArrowRight className="h-3.5 w-3.5" aria-hidden /></Link>
-            : !tiene && <p className="mt-1 text-[13px] text-[var(--ls-t4)]">No la tienes en tu menú</p>}
-        </div>
-      </div>
-      <div className="mt-3 max-w-[640px] md:mt-0">
-        <p className="text-[16px] font-medium leading-[1.55] text-[var(--ls-t1)]">{h.para}</p>
-        <ul className="mt-3 space-y-1.5">
-          {h.haces.map((x) => <li key={x} className="relative pl-5 text-[15px] leading-[1.55] text-[var(--ls-t2)]"><span aria-hidden className="absolute left-0.5 top-[0.62em] h-[5px] w-[5px] rounded-full bg-[var(--ls-t4)]" />{x}</li>)}
-        </ul>
-        <p className="mt-3 text-[14.5px] leading-[1.55] text-[var(--ls-t3)]"><span className="font-semibold text-[var(--ls-t2)]">Cuándo.</span> {h.cuando}</p>
-        {manual && <Link href={`/dashboard/sops/${manual.id}`} className={cn('mt-3 inline-flex items-center gap-1.5 rounded-[4px] text-[14px] font-medium text-[var(--ls-acc)] hover:underline', FOCO)}><BookOpen className="h-4 w-4" aria-hidden /> Leer el manual: {manual.titulo}</Link>}
-      </div>
-    </article>
-  )
-}
-
-function Herramientas({ grupos, tiene, manuales, soloMias, onSoloMias }: { grupos: GrupoDeHerramientas[]; tiene: Set<string>; manuales: ResumenDeManual[]; soloMias: boolean; onSoloMias: (v: boolean) => void }) {
-  const faltan = grupos.some((g) => g.ids.some((id) => !tiene.has(id)))
-  const vistos = grupos.map((g) => ({ ...g, ids: soloMias ? g.ids.filter((id) => tiene.has(id)) : g.ids })).filter((g) => g.ids.length)
-  return (
-    <div className="lg:grid lg:grid-cols-[210px_minmax(0,1fr)] lg:gap-14">
-      <nav aria-label="Grupos de herramientas" className="ls-sin-barra -mx-4 mb-6 flex gap-2 overflow-x-auto px-4 lg:sticky lg:top-6 lg:mx-0 lg:mb-0 lg:block lg:space-y-0.5 lg:self-start lg:px-0">
-        {vistos.map((g) => (
-          <a key={g.id} href={`#g-${g.id}`} onClick={(e) => { e.preventDefault(); document.getElementById(`g-${g.id}`)?.scrollIntoView({ block: 'start' }) }} className={cn('flex shrink-0 items-center justify-between gap-3 rounded-[9px] px-3 py-2 text-[14px] text-[var(--ls-t2)] hover:bg-[var(--ls-sup2)] hover:text-[var(--ls-t1)] max-lg:border max-lg:border-[var(--ls-linea2)] [@media(pointer:coarse)]:min-h-[44px]', FOCO)}>
-            {g.nombre}<span className="text-[12.5px] tabular-nums text-[var(--ls-t4)]">{g.ids.length}</span>
-          </a>
-        ))}
-        {faltan && (
-          <label className="hidden cursor-pointer items-center gap-2.5 px-3 pt-5 text-[13.5px] text-[var(--ls-t3)] lg:flex">
-            <input type="checkbox" checked={soloMias} onChange={(e) => onSoloMias(e.target.checked)} className="h-4 w-4 accent-[#FF6600]" /> Solo las de mi menú
-          </label>
-        )}
-      </nav>
-      <div className="max-w-[900px] space-y-12">
-        {vistos.map((g) => (
-          <section key={g.id} id={`g-${g.id}`} aria-label={g.nombre} className="scroll-mt-20 lg:scroll-mt-6">
-            <h2 className="mb-4 text-[22px] font-semibold tracking-[-0.024em] text-[var(--ls-t1)]">{g.nombre}</h2>
-            {g.ids.map((id) => <FichaDeHerramienta key={id} id={id} tiene={tiene.has(id)} manuales={manuales} />)}
-          </section>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 /* ------------------------------------------------------------------ Resultados */
-function Resultados({ q, fichas, grupos, donde, irAHerramienta }: { q: string; fichas: FichaDeBusqueda[]; grupos: GrupoDeHerramientas[]; donde: Record<string, string>; irAHerramienta: (id: string) => void }) {
-  const { secciones, terminos, tools } = useMemo(() => {
+function Resultados({ q, fichas, donde }: { q: string; fichas: FichaDeBusqueda[]; donde: Record<string, string> }) {
+  const { secciones, terminos } = useMemo(() => {
     const n = normal(q.trim())
     const peso = (t: Termino) => (normal(t.t) === n ? 0 : normal(t.t).startsWith(n) || t.alias?.some((a) => normal(a) === n) ? 1 : normal(t.t).includes(n) ? 2 : 3)
-    const ids = grupos.flatMap((g) => g.ids)
     return {
       secciones: buscar(fichas, q, 14),
       terminos: ORDENADO.filter((t) => contiene([t.t, ...(t.alias ?? []), t.d].join(' '), q)).sort((a, b) => peso(a) - peso(b)).slice(0, 6),
-      tools: ids.filter((id) => { const h = POR_ID.get(id), a = APP.get(id); return h && a && contiene([a.name, h.para, ...h.haces].join(' '), q) }).slice(0, 6),
     }
-  }, [q, fichas, grupos])
-  if (!secciones.length && !terminos.length && !tools.length) {
+  }, [q, fichas])
+  if (!secciones.length && !terminos.length) {
     return <EstadoVacio icono={Search} titulo={`Nada con «${q.trim()}»`} descripcion="Prueba con menos palabras o con otra forma de decirlo. Si crees que debería estar, dilo: se escribe y se añade." />
   }
   const h2 = 'mb-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--ls-t1)]'
@@ -266,44 +169,23 @@ function Resultados({ q, fichas, grupos, donde, irAHerramienta }: { q: string; f
           </ul>
         </section>
       )}
-      {tools.length > 0 && (
-        <section aria-label="Herramientas">
-          <h2 className={h2}>Herramientas</h2>
-          <ul>
-            {tools.map((id) => (
-              <li key={id}>
-                <button type="button" onClick={() => irAHerramienta(id)} className={cn('-mx-3 block w-[calc(100%+1.5rem)] rounded-[12px] px-3 py-3 text-left hover:bg-[var(--ls-sup2)]', FOCO)}>
-                  <span className="block text-[16px] font-semibold leading-snug text-[var(--ls-t1)]">{APP.get(id)?.name}</span>
-                  <span className="mt-0.5 block text-[14px] leading-[1.5] text-[var(--ls-t3)]">{POR_ID.get(id)?.para}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
     </div>
   )
 }
 
 /* ------------------------------------------------------------------ La página */
-export function AppSops({ inicial, areas, manuales, fichas, grupos, tiene, caminos, donde }: {
+export function AppSops({ inicial, areas, manuales, fichas, donde }: {
   inicial: Vista
   areas: { id: AreaDeSop; texto: string; que: string }[]
   manuales: ResumenDeManual[]
   fichas: FichaDeBusqueda[]
-  grupos: GrupoDeHerramientas[]
-  /** Ids de las aplicaciones que esta persona tiene en su menú */
-  tiene: string[]
-  caminos: { id: string; titulo: string; texto: string; pasos: PasoListo[] }[]
   /** «manual/sección» → «PPC, sección 07» */
   donde: Record<string, string>
 }) {
   const [vista, setVista] = useState<Vista>(inicial)
   const [q, setQ] = useState('')
-  const [soloMias, setSoloMias] = useState(false)
   const buscado = useDeferredValue(q)
   const campo = useRef<HTMLInputElement>(null)
-  const mias = useMemo(() => new Set(tiene), [tiene])
   const direccion = (v: Vista) => (v === 'manuales' ? '/dashboard/sops' : `/dashboard/sops?v=${v}`)
   const irA = (v: Vista) => {
     setQ('')
@@ -312,7 +194,7 @@ export function AppSops({ inicial, areas, manuales, fichas, grupos, tiene, camin
     window.scrollTo({ top: 0 })
   }
   useEffect(() => {
-    const alVolver = () => { const v = new URLSearchParams(window.location.search).get('v'); setVista(v === 'glosario' || v === 'herramientas' ? v : 'manuales') }
+    const alVolver = () => { const v = new URLSearchParams(window.location.search).get('v'); setVista(v === 'glosario' ? v : 'manuales') }
     // «/» lleva al buscador
     const tecla = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || (e.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
@@ -323,33 +205,26 @@ export function AppSops({ inicial, areas, manuales, fichas, grupos, tiene, camin
     document.addEventListener('keydown', tecla)
     return () => { window.removeEventListener('popstate', alVolver); document.removeEventListener('keydown', tecla) }
   }, [])
-  const irAHerramienta = (id: string) => {
-    irA('herramientas')
-    setSoloMias(false)
-    window.setTimeout(() => document.getElementById(`h-${id}`)?.scrollIntoView({ block: 'start' }), 60)
-  }
   const buscando = buscado.trim().length > 1
   return (
     <div className="sop pb-16">
       <CabeceraDeModulo
         icono={BookOpen}
         titulo="SOP's"
-        subtitulo="Cómo se hacen las cosas aquí: los manuales, el glosario y para qué sirve cada herramienta."
+        subtitulo="Cómo se hacen las cosas aquí, paso a paso, y lo que significa cada palabra."
         debajo={<Pestanas etiqueta="Apartados" opciones={VISTAS} valor={vista} onCambio={irA} />}
       />
       <label className="mb-9 flex h-[52px] max-w-[700px] items-center gap-3 rounded-[14px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-4 shadow-[var(--ls-sombra-1)] focus-within:border-[var(--ls-acc-graf)]">
         <Search className="h-5 w-5 shrink-0 text-[var(--ls-t4)]" aria-hidden />
-        <input ref={campo} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ('') }} placeholder="Busca una palabra, una duda o una herramienta" aria-label="Buscar en los manuales, el glosario y las herramientas" className="min-w-0 flex-1 bg-transparent text-[16px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)]" />
+        <input ref={campo} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ('') }} placeholder="Busca una palabra o una duda" aria-label="Buscar en los manuales y el glosario" className="min-w-0 flex-1 bg-transparent text-[16px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)]" />
         {q
           ? <button type="button" onClick={() => { setQ(''); campo.current?.focus() }} aria-label="Borrar la búsqueda" className={cn('rounded-full p-1.5 text-[var(--ls-t4)] hover:text-[var(--ls-t1)]', FOCO)}><X className="h-[18px] w-[18px]" aria-hidden /></button>
           : <kbd className="hidden sm:inline-block">/</kbd>}
       </label>
-      {buscando ? <Resultados q={buscado} fichas={fichas} grupos={grupos} donde={donde} irAHerramienta={irAHerramienta} />
+      {buscando ? <Resultados q={buscado} fichas={fichas} donde={donde} />
         : vista === 'glosario' ? <Glosario donde={donde} />
-        : vista === 'herramientas' ? <Herramientas grupos={grupos} tiene={mias} manuales={manuales} soloMias={soloMias} onSoloMias={setSoloMias} />
         : (
           <div className="max-w-[1180px] space-y-14">
-            <Caminos caminos={caminos} irA={irA} />
             {areas.map((a) => {
               const deEsta = manuales.filter((m) => m.area === a.id)
               return deEsta.length > 0 && (

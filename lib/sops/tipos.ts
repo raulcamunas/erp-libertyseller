@@ -62,5 +62,3 @@ export interface Termino {
   /** No se subraya en los manuales (palabras demasiado comunes o que ya salen explicadas) */
   mudo?: boolean
 }
-
-export interface Herramienta { id: string; para: string; haces: string[]; cuando: string; /** Manual relacionado */ manual?: string }
