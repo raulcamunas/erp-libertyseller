@@ -10,6 +10,7 @@ import { haceCuanto, mezcla } from '@/components/ui-ls/utilidades'
 import { CAMPO, COLOR_ESTADO } from '@/lib/estilo/denso'
 import { MAX_NOTA, puedeTocarNota, type NotaCliente } from '@/lib/fba/notas-cliente'
 import { AjustesReposicion } from '../comun/AjustesReposicion'
+import { RecogidaUps } from '../recogida/RecogidaUps'
 import { leerRespuesta } from '../comun/errores'
 import type { ClienteRemesas, SesionRemesas } from '../comun/tipos-ui'
 import { cx } from '../comun/ui'
@@ -23,6 +24,8 @@ import { invalidarRemesas, useAgencia } from '../comun/useAgencia'
  *                        borrar (su autor o un admin). Ctrl/⌘ + Enter guarda.
  *   Tiempos de envío     el editor de siempre (AjustesReposicion: preparación, transporte, recepción y margen, con lo medido al lado, y lo que se
  *                        manda cada vez). Es el mismo que había en «Reponer» y en el diálogo de plazos: aquí, a la vista.
+ *   Recogida UPS         sus datos para el formulario de recogida de UPS (migración 405) y, con ellos, pegar la tabla de Amazon y copiar
+ *                        cada dato (22 dic 2026). La misma tarjeta sale en el paso «Lista» del pedido.
  */
 
 const TARJETA = 'min-w-0 overflow-hidden rounded-[22px] border border-[var(--ls-linea)] shadow-[var(--ls-sombra-1)] [background:var(--ls-velo),var(--ls-sup)]'
@@ -31,10 +34,15 @@ export function FichaCliente({ sesion, cliente }: { sesion: SesionRemesas; clien
   return (
     <MotionConfig reducedMotion="user">
       <div className="grid min-w-0 gap-4 pb-16 xl:grid-cols-[minmax(0,1fr)_minmax(360px,440px)] xl:items-start">
-        {/* Los tiempos: el editor de siempre, que ya es una tarjeta con su título y su total */}
-        <section className="order-2 min-w-0 xl:order-1" aria-label="Tiempos de envío">
-          <AjustesReposicion clienteId={cliente.id} clienteNombre={cliente.nombre} puedeEditar={cliente.puedeEditar} alGuardar={() => invalidarRemesas(cliente.id)} />
-        </section>
+        <div className="order-2 grid min-w-0 gap-4 xl:order-1">
+          {/* Los tiempos: el editor de siempre, que ya es una tarjeta con su título y su total */}
+          <section className="min-w-0" aria-label="Tiempos de envío">
+            <AjustesReposicion clienteId={cliente.id} clienteNombre={cliente.nombre} puedeEditar={cliente.puedeEditar} alGuardar={() => invalidarRemesas(cliente.id)} />
+          </section>
+          <section className="min-w-0" aria-label="Recogida UPS">
+            <RecogidaUps clienteId={cliente.id} clienteNombre={cliente.nombre} puedeEditar={cliente.puedeEditar} />
+          </section>
+        </div>
 
         <div className="order-1 xl:sticky xl:top-4 xl:order-2">
           <Notas sesion={sesion} cliente={cliente} />

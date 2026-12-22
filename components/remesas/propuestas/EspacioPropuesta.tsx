@@ -27,6 +27,7 @@ import { esDelPlan } from './ListaPropuestas'
 import { RevisionPropuesta } from './RevisionPropuesta'
 import { ImprimirEtiquetas } from './ImprimirEtiquetas'
 import { KG_CARGA_PESADA, PlantillasAmazon } from './PlantillasAmazon'
+import { RecogidaUps } from '../recogida/RecogidaUps'
 import { TarjetaAnalisisIa } from './TarjetaAnalisisIa'
 
 /**
@@ -367,6 +368,8 @@ export function EspacioPropuesta({
                 />
               )}
               <ImprimirEtiquetas remesa={remesa} agencia={sesion.esAgencia} />
+              {/* Creado el envío en Seller Central: pedir que UPS pase a recogerlo, copiando y pegando */}
+              {agenciaEdita && <RecogidaUps clienteId={cliente.id} clienteNombre={cliente.nombre} puedeEditar={puedeEditar} ancha />}
               {actor === 'agencia' && puedeEditar && <EnlaceParaElCliente remesaId={remesa.id} estado="lista" />}
             </>
           )}
@@ -446,13 +449,14 @@ const PASOS_SELLER_CENTRAL = [
   { t: 'Manifiesto', d: 'Descárgalo aquí y súbelo en Seller Central → Envíos → Enviar a Amazon → Empezar de cero → «Subir archivo».' },
   { t: 'Embalaje', d: 'Amazon pide cuántas cajas (te lo decimos abajo) y da su plantilla: súbela aquí, descarga la rellena y súbela allí.' },
   { t: 'Crear el envío', d: 'Confirma el envío en Seller Central e imprime allí las etiquetas de caja.' },
+  { t: 'Recogida UPS', d: 'Pega abajo la tabla «Números de seguimiento» de Amazon y copia cada dato en la web de UPS.' },
   { t: 'Marcar como enviada', d: 'Con el botón de abajo: se enlaza con el envío de Amazon y pasa a Enviados.' },
 ]
 
 function PasosSellerCentral() {
   return (
     <section aria-label="Pasos para crear el envío en Seller Central" className="overflow-hidden rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]">
-      <ol className="grid divide-y divide-[var(--ls-linea)] sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4">
+      <ol className="grid divide-y divide-[var(--ls-linea)] sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-5">
         {PASOS_SELLER_CENTRAL.map((p, i) => (
           <li key={p.t} className="flex min-w-0 gap-2.5 px-4 py-3 sm:[&:nth-child(n+3)]:border-t sm:[&:nth-child(n+3)]:border-[var(--ls-linea)] xl:[&:nth-child(n+3)]:border-t-0 xl:[&:not(:first-child)]:border-l xl:[&:not(:first-child)]:border-[var(--ls-linea)]">
             <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[12px] font-semibold text-[var(--ls-mod-remesas)]" style={{ background: 'color-mix(in srgb, var(--ls-mod-remesas) 14%, transparent)' }}>
