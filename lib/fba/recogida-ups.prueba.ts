@@ -115,5 +115,15 @@ ok('dirección con la línea 2', s.direccion1 === 'Polígono Sur, nave 4, Puerta
 ok('teléfono limpio', s.telefono === '+34965123456')
 ok('el correo, como aviso', s.correos === 'almacen@x.es')
 
+// Un envío repartido en dos centros (Abril, 22 dic 2026): dos tablas, una debajo de otra, en la misma recogida
+{
+  const t1 = '1\tFBA15AAAAAAAU000001\t1ZK4574F6866595301\tConfirmado\t7\t50 x 40 x 50\n2\tFBA15AAAAAAAU000002\t1ZK4574F6866595302\tConfirmado\t7\t50 x 40 x 50'
+  const t2 = '1\tFBA15BBBBBBBU000001\t1ZK4574F6866595401\tConfirmado\t12\t40 x 30 x 30'
+  const r = leerTablaDeAmazon(`${t1}\n${t2}`)
+  ok('dos tablas seguidas: 3 cajas', r.cajas.length === 3, String(r.cajas.length))
+  ok('dos tablas seguidas: los dos envíos', r.envios.join() === 'FBA15AAAAAAA,FBA15BBBBBBB', r.envios.join())
+  ok('dos tablas seguidas: cada caja con su peso', r.cajas.map((c) => c.pesoKg).join() === '7,7,12', r.cajas.map((c) => c.pesoKg).join())
+}
+
 console.log(fallos ? `\n${fallos} FALLAN\n` : '\nTodo bien\n')
 process.exit(fallos ? 1 : 0)

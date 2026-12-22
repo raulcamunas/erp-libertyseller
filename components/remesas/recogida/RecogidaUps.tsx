@@ -107,7 +107,16 @@ export function RecogidaUps({ clienteId, clienteNombre, puedeEditar, ancha = fal
   async function pegarDelPortapapeles() {
     try {
       const t = await navigator.clipboard.readText()
-      if (t.trim()) return cambiarPegado(t)
+      if (!t.trim()) throw new Error('vacío')
+      // UN ENVÍO REPARTIDO EN VARIOS CENTROS (22 dic 2026, Abril: ZAZ1 y MAD6): Amazon da una tabla por envío y UPS recoge todas las cajas a la
+      // vez. Si lo pegado no comparte ningún seguimiento con lo que ya hay, es la tabla del otro envío: se AÑADE. Si comparte, es la misma: se cambia
+      const nueva = leerTablaDeAmazon(t)
+      const yaHay = new Set(tabla.cajas.map((c) => c.seguimiento))
+      if (tabla.cajas.length > 0 && nueva.cajas.length > 0 && !nueva.cajas.some((c) => yaHay.has(c.seguimiento))) {
+        toast.success(`Añadidas las ${nueva.cajas.length} cajas del otro envío`)
+        return cambiarPegado(`${pegado.trimEnd()}\n${t}`)
+      }
+      return cambiarPegado(t)
     } catch {}
     document.getElementById(`pegado-${clienteId}`)?.focus()
     toast.message('Pega la tabla con ⌘V (Ctrl+V)')
@@ -181,7 +190,7 @@ export function RecogidaUps({ clienteId, clienteNombre, puedeEditar, ancha = fal
   if (pegado.trim() && !tabla.cajas.length) avisos.push('No encuentro números de seguimiento de UPS (empiezan por 1Z). Copia la tabla desde el «1» de la primera caja hasta la última dimensión.')
   if (actual?.sinPeso.length) avisos.push(`${actual.sinPeso.length === 1 ? 'A la caja' : 'A las cajas'} ${actual.sinPeso.join(', ')} le${actual.sinPeso.length === 1 ? '' : 's'} falta el peso: el total no ${actual.sinPeso.length === 1 ? 'la' : 'las'} cuenta.`)
   if (tandas.length > 1) avisos.push(`UPS admite ${MAX_PAQUETES_UPS} paquetes por recogida: son ${tandas.length} recogidas. Pide una con cada tanda.`)
-  if (tabla.envios.length > 1) avisos.push(`Hay cajas de ${tabla.envios.length} envíos distintos (${tabla.envios.join(', ')}).`)
+  if (tabla.envios.length > 1) avisos.push(`Hay cajas de ${tabla.envios.length} envíos de Amazon (${tabla.envios.join(', ')}): UPS las recoge todas en la misma recogida.`)
   if (tabla.repetidos) avisos.push(`${tabla.repetidos} número${tabla.repetidos === 1 ? '' : 's'} de seguimiento repetido${tabla.repetidos === 1 ? '' : 's'}: se cuenta${tabla.repetidos === 1 ? '' : 'n'} una vez.`)
 
   return (
@@ -204,7 +213,7 @@ export function RecogidaUps({ clienteId, clienteNombre, puedeEditar, ancha = fal
         <div className="flex min-w-0 flex-col gap-3 p-4">
           <div className="flex items-start justify-between gap-3">
             <p className="text-[12px] leading-[1.5] text-[var(--ls-t3)]">
-              En Seller Central, en el envío, la tabla <b className="font-semibold text-[var(--ls-t2)]">«Números de seguimiento»</b>: selecciona desde el «1» de la primera caja hasta la última dimensión, cópiala y pégala aquí.
+              En Seller Central, en el envío, la tabla <b className="font-semibold text-[var(--ls-t2)]">«Números de seguimiento»</b>: selecciona desde el «1» de la primera caja hasta la última dimensión, cópiala y pégala aquí. Si Amazon lo ha repartido en varios envíos, pega la tabla de cada uno: se suman.
             </p>
             {pegado ? (
               <Boton variante="fantasma" tamano="sm" icono={X} onClick={() => cambiarPegado('')}>
