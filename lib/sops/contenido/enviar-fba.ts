@@ -14,6 +14,7 @@ import { BOX, CAP, CHECK, FLOW, H2, OL, P, PARTE, S, T, UL } from '../dsl'
 export const ENVIAR_FBA: Parte[] = [
   PARTE('Del pedido a las cajas', 'La propuesta, las etiquetas y el encajado', [
     S('fases', 'El camino', 'Las cinco fases de un envío', [
+      P('**FBA** es la Logística de Amazon: el cliente manda su mercancía a los almacenes de Amazon, y Amazon la guarda, la envía a cada comprador, atiende sus dudas sobre la entrega y gestiona las devoluciones. A cada uno de esos envíos del cliente a Amazon lo llamamos **remesa**. Si una remesa llega tarde o mal, el producto se queda sin stock y deja de venderse, así que es de los trabajos que más se notan.'),
       P('Este manual es para los envíos en **paquetes individuales**: cajas sueltas, cada una con su etiqueta, que recoge UPS en el almacén del cliente. Los envíos en palés tendrán su propio manual.'),
       P('Un envío a FBA pasa por cinco fases y en cada una el turno es de alguien: de la agencia o del cliente. El ERP las enseña arriba de cada propuesta, en **Remesas a FBA**, y no deja avanzar hasta que la fase anterior está bien hecha.'),
       FLOW(['Propuesta', 'Aprobada', 'Encajando', 'Lista para enviar', 'Envío en Amazon']),
@@ -40,6 +41,7 @@ export const ENVIAR_FBA: Parte[] = [
         'En la tarjeta **«Mándale la propuesta por enlace»**, pulsa «Copiar enlace público» y pásaselo al cliente. Con él ve lo que proponemos, cambia cantidades, añade productos de su catálogo y pulsa **«Acepto»**.',
         'Cuando acepta, la propuesta sale como «El cliente ha aceptado: revisa y aprueba». Mira qué ha cambiado y pulsa **«Aprobar lo que pide el cliente»**.',
       ]),
+      P('Las cantidades no se ponen a ojo. Salen de lo que vende cada producto y de cuántos días de stock queremos que tenga en Amazon: {m:marca-privada/reponer|La reposición a FBA} explica de dónde salen los 45 y los 90 días. Y los **múltiplos** existen porque el cliente prepara por cajas: si mete las zapatillas de 6 en 6, una propuesta de 7 pares le obliga a abrir una caja y rehacerla.'),
       BOX('Si el OK llega por teléfono', 'Se puede aprobar sin el «Acepto» del cliente: el ERP lo pregunta antes con «¿Aprobar sin el «Acepto» del cliente?». Hazlo solo si te lo ha confirmado por otra vía.'),
       P('Si después de su «Acepto» hay que cambiar algo, «Volver a mandar la propuesta» toma lo que hay ahora como propuesta nueva y le vuelve a pedir el «Acepto».'),
     ]),
@@ -50,6 +52,7 @@ export const ENVIAR_FBA: Parte[] = [
         'Mándaselas al cliente.',
         'El cliente pega una en cada unidad, tapando cualquier otro código de barras que lleve el producto.',
       ]),
+      P('El **FNSKU** es el código con el que Amazon sabe que esa unidad es de este cliente y no de otro vendedor del mismo producto. Si el escáner de Amazon lee otro código (el EAN de la caja, por ejemplo), la unidad puede quedarse sin identificar y tardar semanas en aparecer, o no aparecer. Por eso la etiqueta va en una cara plana, sin arrugas, sin cinta brillante encima y tapando cualquier otro código.'),
       BOX('Amazon ya no etiqueta', 'Desde el 1 de julio de 2026 Amazon dejó de preparar y etiquetar. Todo lo que llega a FBA tiene que ir etiquetado y preparado por el cliente.'),
       BOX('Si la propuesta cambia, etiquetas nuevas', 'Al volver a borrador, las impresas dejan de valer y el ERP avisa: «Las etiquetas impresas son de una versión anterior». Hay que imprimirlas otra vez.'),
     ]),
@@ -66,6 +69,7 @@ export const ENVIAR_FBA: Parte[] = [
         'Ninguna caja vacía.',
         'Todas las cajas con largo, ancho, alto y peso.',
       ]),
+      P('Las medidas y los pesos no son un trámite. Con ellos Amazon calcula lo que cobra por el transporte y decide a qué almacén va cada caja. Si las cajas de verdad pesan o miden otra cosa, el transportista puede cobrar la diferencia o rechazarlas. Se miden con la caja ya cerrada y se pesan en báscula, sin redondear a ojo.'),
       P('Si falta algo, el ERP no deja terminar y dice qué es. También se puede encajar desde el ERP: cada caja enseña lo que lleva y lo que aún queda por repartir, con un botón «+N» para meter lo que falta.'),
       H2('Las cajas que Amazon no acepta'),
       UL([
@@ -223,6 +227,7 @@ export const ENVIAR_FBA: Parte[] = [
         'Desde ahí el ERP sigue solo su estado y las unidades que Amazon va recibiendo.',
         'Si cuando Amazon lo cierra falta algo, sigue el manual {m:reclamar-fba/erp|Reclamar lo que no llega a FBA}.',
       ]),
+      P('Después de la recogida, Amazon tarda unos días en recibir: primero llegan las cajas y luego se cuentan las unidades. De octubre a diciembre todo va más despacio, porque los almacenes reciben mucho más, y en el ERP contamos con la mitad de tiempo más. Mientras tanto, lo que va en camino no se puede vender: por eso la propuesta se hace antes de que el stock se acabe, no cuando ya se ha acabado.'),
       BOX('Si se marcó por error', '«Volver atrás» la devuelve a «Lista para enviar» mientras no haya salido.'),
       P('Cuando Amazon termina de recibir, «Cerrar» la deja quieta.'),
     ]),
