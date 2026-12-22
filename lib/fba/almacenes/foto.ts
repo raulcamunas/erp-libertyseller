@@ -91,7 +91,7 @@ export interface ProductoDeAlmacen {
 }
 
 export interface FotoAlmacenes {
-  /** Qué mapa: Europa (las regiones son países) o EE. UU. (estados, «US-TX») */
+  /** Qué mapa: Europa (las regiones son países), EE. UU. o México (estados, «US-TX», «MX-JAL») */
   zona: ZonaAlmacenes
   /** ISO: cuándo se pidió a Amazon */
   leidoEn: string
@@ -147,8 +147,8 @@ const sumar = (o: Record<string, number>, k: string, n: number) => {
   if (n) o[k] = (o[k] ?? 0) + n
 }
 
-/** Un país («ES») o un estado de EE. UU. («US-TX»; «US» solo, sin ubicar) */
-const PAIS = /^[A-Z]{2}(-[A-Z]{2})?$/
+/** Un país («ES») o un estado de EE. UU. o México («US-TX», «MX-JAL»; «US» solo, sin ubicar) */
+const PAIS = /^[A-Z]{2}(-[A-Z]{2,3})?$/
 
 /** GET_AFN_INVENTORY_DATA_BY_COUNTRY → el stock vendible de ahora en cada país, de más a menos */
 export function stockPorPais(texto: string): { paises: StockDePais[]; productos: ProductoDeAlmacen[] } {
@@ -516,4 +516,25 @@ export function historialAgrupado(movimientos: ReadonlyArray<MovimientoDeAlmacen
       vendidas: d.vendidas,
     }))
     .filter((d) => d.apuntes.length > 0 || Object.keys(d.vendidas).length > 0)
+}
+
+/**
+ * El informe del libro solo con las filas de los almacenes que son de México (el de Amazon.com.mx trae también los de EE. UU. que le
+ * envían). `fuera` = lo vendible en los demás (los de EE. UU.): si no queda ninguna fila de México y `fuera` > 0, México se sirve desde EE. UU.
+ */
+export function soloAlmacenesDeMexico(texto: string, deMexico: (centro: string) => string | null): { texto: string | null; fuera: number } {
+  const lineas = texto.split('\n').filter((l) => l.trim())
+  const cab = (lineas[0] ?? '').split('\t').map((c) => c.replace(/"/g, '').trim())
+  const iL = cab.indexOf('Location')
+  const iE = cab.indexOf('Ending Warehouse Balance')
+  const iD = cab.indexOf('Disposition')
+  if (iL < 0) return { texto: null, fuera: 0 }
+  const dentro: string[] = []
+  let fuera = 0
+  for (const l of lineas.slice(1)) {
+    const c = l.split('\t').map((x) => x.replace(/"/g, '').trim())
+    if (deMexico(c[iL] ?? '')) dentro.push(l)
+    else if ((c[iD] ?? '').toUpperCase() === 'SELLABLE') fuera += Math.max(0, Number(c[iE]) || 0)
+  }
+  return { texto: dentro.length ? [lineas[0], ...dentro].join('\n') : null, fuera }
 }

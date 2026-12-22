@@ -1,8 +1,9 @@
 /** npx tsx lib/fba/almacenes/foto.prueba.ts */
-import { almacenesDelLibro, armarFoto, diaDelLibro, diasDeStock, filasDeInforme, historialAgrupado, marcaComun, nombreResumido, stockPorPais, trasladosEntrePaises, ventasPorPais, type MovimientoDeAlmacen } from './foto'
+import { almacenesDelLibro, armarFoto, soloAlmacenesDeMexico, diaDelLibro, diasDeStock, filasDeInforme, historialAgrupado, marcaComun, nombreResumido, stockPorPais, trasladosEntrePaises, ventasPorPais, type MovimientoDeAlmacen } from './foto'
 import { LIENZO_MAPA, PAISES_MAPA } from './mapa-europa'
 import { ESTADOS_MAPA } from './mapa-eeuu'
-import { codigoCorto, estadoDelAlmacen, nombreDeRegion } from './mapas'
+import { ESTADOS_MEXICO } from './mapa-mexico'
+import { codigoCorto, estadoDeMexico, estadoDelAlmacen, nombreDeRegion, regionDelMapa } from './mapas'
 
 let fallos = 0
 const ok = (n: string, bien: boolean, d = '') => {
@@ -174,6 +175,30 @@ function mov(fecha: string, sku: string, cantidad: number, centro: string, pais:
   const foto = armarFoto({ zona: 'eeuu', leidoEn: '2026-12-22T17:00:00Z', hoy: '2026-12-22', informePaises: null, informeAlmacenes: libro, movimientos: [], paisesConocidos: new Map(['IAH1', 'BNV1', 'ONT8'].map((c) => [c, estadoDelAlmacen(c)])) })
   ok('eeuu: la foto dice su zona', foto.zona === 'eeuu')
   ok('eeuu: los estados del cierre, «sin ubicar» al final aunque tenga más', foto.paises.map((p) => `${p.pais}${p.unidades}`).join() === 'US-TX3,US-CA2,US9', foto.paises.map((p) => `${p.pais}${p.unidades}`).join())
+}
+
+{
+  // México (22 dic 2026): sus almacenes por el aeropuerto; los de EE. UU. (que el libro de Amazon.com.mx también trae) se quedan fuera
+  ok('mexico: 32 estados', Object.keys(ESTADOS_MEXICO).length === 32, String(Object.keys(ESTADOS_MEXICO).length))
+  ok('mexico: MEX1 en Ciudad de México, GDL1 en Jalisco, MTY1 en Nuevo León', estadoDeMexico('MEX1') === 'MX-CMX' && estadoDeMexico('gdl1') === 'MX-JAL' && estadoDeMexico('MTY1') === 'MX-NLE', JSON.stringify([estadoDeMexico('MEX1'), estadoDeMexico('GDL1'), estadoDeMexico('MTY1')]))
+  ok('mexico: QRO, PBC y TIJ', estadoDeMexico('QRO1') === 'MX-QUE' && estadoDeMexico('PBC1') === 'MX-PUE' && estadoDeMexico('TIJ1') === 'MX-BCN', JSON.stringify([estadoDeMexico('QRO1'), estadoDeMexico('PBC1'), estadoDeMexico('TIJ1')]))
+  // Los de Portico en el libro de México (todos de EE. UU.) y otros conocidos de EE. UU.
+  const deEeuu = ['LFT1', 'BNV1', 'IAH1', 'GYR2', 'EWR9', 'DET3', 'ONT8', 'PHL7', 'MQJ1', 'TCY2', 'SBD1', 'LAS1', 'ELP1', 'SAT1', 'AUS2', 'DFW7', 'PHX6', 'TEB9']
+  const colados = deEeuu.filter((c) => estadoDeMexico(c))
+  ok('mexico: ningún almacén de EE. UU. sale en México', colados.length === 0, colados.join())
+  ok('mexico: nombres, códigos y siluetas', nombreDeRegion('MX-JAL') === 'Jalisco' && nombreDeRegion('MX-CMX') === 'Ciudad de México' && codigoCorto('MX-NLE') === 'NLE' && !!regionDelMapa('MX-ROO'), JSON.stringify([nombreDeRegion('MX-JAL'), nombreDeRegion('MX-CMX')]))
+  const libro = ['Date\tFNSKU\tASIN\tMSKU\tTitle\tDisposition\tStarting Warehouse Balance\tIn Transit Between Warehouses\tReceipts\tCustomer Shipments\tCustomer Returns\tVendor Returns\tWarehouse Transfer In/Out\tFound\tLost\tDamaged\tDisposed\tOther Events\tEnding Warehouse Balance\tUnknown Events\tLocation', '12/21/2026\tX\tB\tA\tT\tSELLABLE\t5\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t5\t0\tGDL1', '12/21/2026\tX\tB\tA\tT\tSELLABLE\t3\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t3\t0\tMEX5'].join('\n')
+  const foto = armarFoto({ zona: 'mexico', leidoEn: '2026-12-22T17:00:00Z', hoy: '2026-12-22', informePaises: null, informeAlmacenes: libro, movimientos: [], paisesConocidos: new Map(['GDL1', 'MEX5'].map((c) => [c, estadoDeMexico(c)!])) })
+  // El libro de Amazon.com.mx de Portico: solo almacenes de EE. UU. → México se sirve desde allí (6 vendibles; lo dañado no cuenta)
+  const cab = '"Date"\t"MSKU"\t"Disposition"\t"Ending Warehouse Balance"\t"Location"'
+  const soloEeuu = [cab, '"12/21/2026"\t"A"\t"SELLABLE"\t"4"\t"IAH1"', '"12/21/2026"\t"A"\t"SELLABLE"\t"2"\t"BNV1"', '"12/21/2026"\t"A"\t"DEFECTIVE"\t"3"\t"LFT1"'].join('\r\n')
+  const r1 = soloAlmacenesDeMexico(soloEeuu, estadoDeMexico)
+  ok('mexico: solo almacenes de EE. UU. → remoto con lo vendible', r1.texto === null && r1.fuera === 6, JSON.stringify(r1))
+  const mezcla = [cab, '"12/21/2026"\t"A"\t"SELLABLE"\t"4"\t"IAH1"', '"12/21/2026"\t"A"\t"SELLABLE"\t"7"\t"GDL1"'].join('\n')
+  const r2 = soloAlmacenesDeMexico(mezcla, estadoDeMexico)
+  ok('mexico: con un almacén de México se queda solo esa fila', !!r2.texto && r2.texto.split('\n').length === 2 && r2.texto.includes('GDL1') && !r2.texto.includes('IAH1'), JSON.stringify(r2))
+  ok('mexico: libro vacío', soloAlmacenesDeMexico(cab, estadoDeMexico).texto === null && soloAlmacenesDeMexico(cab, estadoDeMexico).fuera === 0)
+  ok('mexico: la foto suma por estado', foto.zona === 'mexico' && foto.paises.find((p) => p.pais === 'MX-JAL')?.unidades === 5 && foto.paises.find((p) => p.pais === 'MX-CMX')?.unidades === 3, JSON.stringify(foto.paises.map((p) => [p.pais, p.unidades])))
 }
 
 console.log(fallos ? `\n${fallos} FALLAN\n` : '\nTodo bien\n')

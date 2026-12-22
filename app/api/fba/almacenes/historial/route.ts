@@ -15,8 +15,8 @@ export async function GET(request: NextRequest) {
     const clienteId = request.nextUrl.searchParams.get('cliente') ?? ''
     const pais = (request.nextUrl.searchParams.get('pais') ?? '').toUpperCase()
     if (!UUID.test(clienteId)) return fail(400, 'Hay que decir de qué cliente')
-    // Un país («ES») o un estado de EE. UU. («US-TX»; «US», los almacenes sin ubicar)
-    if (!/^[A-Z]{2}(-[A-Z]{2})?$/.test(pais)) return fail(400, 'Hay que decir de qué país o estado')
+    // Un país («ES») o un estado de EE. UU. o México («US-TX», «MX-JAL»; «US», los almacenes sin ubicar)
+    if (!/^[A-Z]{2}(-[A-Z]{2,3})?$/.test(pais)) return fail(400, 'Hay que decir de qué país o estado')
 
     const sesion = await requireFbaAccess('ver', clienteId)
     if (sesion instanceof NextResponse) return sesion

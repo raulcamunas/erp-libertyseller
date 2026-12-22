@@ -1,13 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, ChevronDown, Globe2, Loader2, RefreshCcw, Warehouse, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, Globe2, Loader2, Maximize2, Minimize2, RefreshCcw, Search, Warehouse, X } from 'lucide-react'
 import { Boton } from '@/components/ui-ls/Boton'
 import { EstadoVacio } from '@/components/ui-ls/EstadoVacio'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
 import { diasDeStock, type DiaDeHistorial, type EnvioDeCamino, type FotoAlmacenes, type TipoDeHistorial } from '@/lib/fba/almacenes/foto'
-import type { EstadoAlmacenes } from '@/lib/fba/almacenes/servidor'
-import { MAPAS, codigoCorto, nombreDeRegion, regionDelMapa, type TextosDeZona } from '@/lib/fba/almacenes/mapas'
+import type { RespuestaAlmacenes } from '@/lib/fba/almacenes/servidor'
+import { MAPAS, codigoCorto, nombreDeRegion, regionDelMapa, type TextosDeZona, type ZonaAlmacenes } from '@/lib/fba/almacenes/mapas'
 import { ESTADO_INBOUND_TEXTO } from '@/lib/fba/inbound-estados'
 import { entero } from '../formato'
 import type { ClienteRemesas } from '../comun/tipos-ui'
@@ -24,7 +24,10 @@ import { MapaAlmacenes } from './MapaAlmacenes'
  * Historial), un almacén o una ruta. Debajo, la tabla producto × país como mapa de calor. El historial de un país se pide al abrir su
  * pestaña (/api/fba/almacenes/historial). Solo la agencia. Estética de la casa: fichas neutras con borde fino; el color, solo en los datos.
  * Las cuentas de Norteamérica salen en el mapa de EE. UU., por estados (Raúl: «lo de Estados Unidos, que se vea en EE. UU.»): los
- * textos dicen «estado» en vez de «país» (`ctx.t`).
+ * textos dicen «estado» en vez de «país» (`ctx.t`). Y con un selector, en el de México («y México también»): si Amazon no tiene
+ * almacenes allí con stock del cliente, lo dice (lo de Amazon.com.mx sale de EE. UU.) en vez de un mapa vacío.
+ * «Mejórame la interfaz de todo el panel» (mismo día): fichas al pasar el ratón por el mapa, mapa ampliado a pantalla completa,
+ * «Se acaba pronto» (producto y región con menos de dos semanas) y buscador y orden en la tabla.
  */
 
 const nombreDe = nombreDeRegion
@@ -47,12 +50,14 @@ const haceCuanto = (iso: string) => {
 
 /** El color de los días de stock: rojo por debajo de 14, ámbar por debajo de 30 */
 const colorDias = (d: number | null) => (d === null ? 'text-[var(--ls-t4)]' : d < 14 ? 'text-[var(--ls-e-rojo)]' : d < 30 ? 'text-[var(--ls-e-ambar)]' : 'text-[var(--ls-t2)]')
-const textoDias = (d: number | null) => (d === null ? 'sin ventas' : d > 365 ? '+1 año' : d === 1 ? '1 día' : `${d} días`)
+const textoDias = (d: number | null) => (d === null ? 'sin ventas' : d > 365 ? '+1 año' : d < 1 ? 'menos de 1 día' : d === 1 ? '1 día' : `${d} días`)
 
 /** Los tonos de cada país en la barra de reparto (del que más tiene al que menos) */
 const tonoDePuesto = (i: number) => `color-mix(in srgb, var(--ls-mod-remesas) ${Math.max(22, 100 - i * 20)}%, #1b2128)`
 
 /** El cristal de lo que flota sobre el mapa */
+const TEXTO_ZONA: Record<ZonaAlmacenes, string> = { europa: 'Europa', eeuu: 'EE. UU.', mexico: 'México' }
+
 const CRISTAL: CSSProperties = {
   background: 'color-mix(in srgb, var(--ls-sup) 78%, transparent)',
   backdropFilter: 'blur(10px)',
@@ -63,7 +68,10 @@ type Periodo = 'semana' | 'mes'
 type Seleccion = { pais: string | null; almacen: string | null; ruta: string | null }
 
 export function VistaAlmacenes({ cliente }: { cliente: Pick<ClienteRemesas, 'id' | 'nombre'> }) {
-  const [resp, setResp] = useState<EstadoAlmacenes | null>(null)
+  const [resp, setResp] = useState<RespuestaAlmacenes | null>(null)
+  /** El mapa pedido (null = el primero de la cuenta); las zonas que tiene, de la última respuesta */
+  const [zona, setZona] = useState<ZonaAlmacenes | null>(null)
+  const [zonas, setZonas] = useState<ZonaAlmacenes[]>([])
   const [error, setError] = useState<string | null>(null)
   const [periodo, setPeriodo] = useState<Periodo>('semana')
   const [sel, setSel] = useState<Seleccion>({ pais: null, almacen: null, ruta: null })
@@ -74,18 +82,25 @@ export function VistaAlmacenes({ cliente }: { cliente: Pick<ClienteRemesas, 'id'
     async (actualizar = false) => {
       if (temporizador.current) window.clearTimeout(temporizador.current)
       try {
-        const r = await fetch(`/api/fba/almacenes?cliente=${cliente.id}${actualizar ? '&actualizar=1' : ''}`, { cache: 'no-store' })
-        const j = (await r.json().catch(() => null)) as (EstadoAlmacenes & { error?: string }) | null
+        const r = await fetch(`/api/fba/almacenes?cliente=${cliente.id}${zona ? `&zona=${zona}` : ''}${actualizar ? '&actualizar=1' : ''}`, { cache: 'no-store' })
+        const j = (await r.json().catch(() => null)) as (RespuestaAlmacenes & { error?: string }) | null
         if (!r.ok || !j) throw new Error(j?.error ?? `Error ${r.status}`)
         setResp(j)
+        if (j.zonas) setZonas(j.zonas)
         setError(null)
         if (j.estado === 'leyendo' || (j.estado === 'listo' && j.leyendo)) temporizador.current = window.setTimeout(() => void pedir(), 3000)
       } catch (e) {
         setError(e instanceof Error ? e.message : 'No se han podido leer los almacenes')
       }
     },
-    [cliente.id]
+    [cliente.id, zona]
   )
+
+  // Otro cliente: vuelve a su primer mapa
+  useEffect(() => {
+    setZona(null)
+    setZonas([])
+  }, [cliente.id])
 
   useEffect(() => {
     setResp(null)
@@ -105,39 +120,124 @@ export function VistaAlmacenes({ cliente }: { cliente: Pick<ClienteRemesas, 'id'
     return () => window.clearInterval(t)
   }, [leyendoDesde])
 
-  if (error && !resp) return <EstadoVacio icono={Warehouse} titulo="No se han podido leer los almacenes" descripcion={error} accion={{ texto: 'Probar otra vez', onClick: () => void pedir() }} acento="remesas" />
-  if (!resp || resp.estado === 'leyendo') return <Leyendo segundos={resp ? segundos : 0} />
+  const zonaVista: ZonaAlmacenes = resp?.zona ?? zona ?? (zonas[0] as ZonaAlmacenes | undefined) ?? 'europa'
+  const cambiarZona = (z: ZonaAlmacenes) => {
+    if (z === zonaVista) return
+    setSel({ pais: null, almacen: null, ruta: null })
+    setZona(z)
+  }
+  const selector =
+    zonas.length > 1 ? (
+      <Segmentado
+        tamano="sm"
+        etiqueta="Qué mapa"
+        valor={zonaVista}
+        onCambio={cambiarZona}
+        opciones={zonas.map((z) => ({ id: z, texto: TEXTO_ZONA[z] }))}
+      />
+    ) : null
+  // Lo que no es la foto, con el selector de mapa encima (para poder volver)
+  const marco = (contenido: ReactNode) =>
+    selector ? (
+      <div className="space-y-3">
+        <div className="flex justify-end">{selector}</div>
+        {contenido}
+      </div>
+    ) : (
+      contenido
+    )
+
+  if (error && !resp) return marco(<EstadoVacio icono={Warehouse} titulo="No se han podido leer los almacenes" descripcion={error} accion={{ texto: 'Probar otra vez', onClick: () => void pedir() }} acento="remesas" />)
+  if (!resp || resp.estado === 'leyendo') return marco(<Leyendo zona={zonaVista} segundos={resp ? segundos : 0} />)
   if (resp.estado === 'sin_conexion') return <EstadoVacio icono={Warehouse} titulo="Sin cuenta de Amazon" descripcion={`${cliente.nombre} no tiene una conexión de Amazon activa.`} acento="remesas" />
-  if (resp.estado === 'fuera_de_zona') return <EstadoVacio icono={Globe2} titulo="Solo para cuentas de Europa y EE. UU." descripcion="Los almacenes se leen de las cuentas de Amazon Europa y Norteamérica." acento="remesas" />
+  if (resp.estado === 'fuera_de_zona') return <EstadoVacio icono={Globe2} titulo="Solo para cuentas de Europa y Norteamérica" descripcion="Los almacenes se leen de las cuentas de Amazon Europa y Norteamérica (EE. UU. y México)." acento="remesas" />
+  if (resp.estado === 'remoto')
+    return marco(
+      <SobreElMapa zona="mexico" claro>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--ls-t4)]">México</p>
+        <p className="mt-1.5 text-[17px] font-semibold text-[var(--ls-t1)]">Lo de México sale de los almacenes de EE. UU.</p>
+        <p className="mt-2 text-[13px] leading-relaxed text-[var(--ls-t3)]">
+          Amazon no tiene stock de {cliente.nombre} en ningún almacén de México. Lo que se vende en Amazon.com.mx lo envía Amazon desde EE. UU.
+          (envío remoto), con las {entero(resp.unidades)} uds vendibles que hay allí.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Boton variante="secundario" tamano="sm" onClick={() => cambiarZona('eeuu')}>
+            Ver los almacenes de EE. UU.
+          </Boton>
+          <Boton variante="fantasma" tamano="sm" icono={RefreshCcw} onClick={() => void pedir(true)}>
+            Mirar otra vez
+          </Boton>
+        </div>
+      </SobreElMapa>
+    )
   if (resp.estado === 'sin_fba')
-    return (
+    return marco(
       <EstadoVacio
         icono={Warehouse}
-        titulo="Nada en los almacenes de Amazon"
-        descripcion={`Amazon no tiene stock de ${cliente.nombre} en ninguno de sus almacenes: esta cuenta no usa FBA (o lo ha vaciado todo).`}
+        titulo={zonaVista === 'mexico' ? 'Nada en los almacenes de México' : 'Nada en los almacenes de Amazon'}
+        descripcion={
+          zonaVista === 'mexico'
+            ? `Amazon no tiene stock de ${cliente.nombre} en México, ni lo manda desde EE. UU.`
+            : `Amazon no tiene stock de ${cliente.nombre} en ninguno de sus almacenes: esta cuenta no usa FBA (o lo ha vaciado todo).`
+        }
         accion={{ texto: 'Mirar otra vez', onClick: () => void pedir(true) }}
         acento="remesas"
       />
     )
-  if (resp.estado === 'error') return <EstadoVacio icono={Warehouse} titulo="Amazon no ha dado los almacenes" descripcion={resp.mensaje} accion={{ texto: 'Probar otra vez', onClick: () => void pedir(true) }} acento="remesas" />
+  if (resp.estado === 'error') return marco(<EstadoVacio icono={Warehouse} titulo="Amazon no ha dado los almacenes" descripcion={resp.mensaje} accion={{ texto: 'Probar otra vez', onClick: () => void pedir(true) }} acento="remesas" />)
 
-  return <Foto clienteId={cliente.id} foto={resp.foto} leyendo={resp.leyendo} periodo={periodo} onPeriodo={setPeriodo} sel={sel} onSel={setSel} onActualizar={() => void pedir(true)} />
+  return <Foto clienteId={cliente.id} foto={resp.foto} leyendo={resp.leyendo} periodo={periodo} onPeriodo={setPeriodo} sel={sel} onSel={setSel} onActualizar={() => void pedir(true)} selector={selector} />
 }
 
-function Leyendo({ segundos }: { segundos: number }) {
+/** Un aviso encima del mapa de la zona, plano y apagado (lo que se ve mientras se lee, o cuando no hay nada que pintar) */
+function SobreElMapa({ zona, claro = false, children }: { zona: ZonaAlmacenes; claro?: boolean; children: ReactNode }) {
+  const m = MAPAS[zona] ?? MAPAS.europa
+  // Europa: sin el Atlántico y el norte de Escandinavia; los otros dos, enteros
+  const caja = zona === 'europa' ? `120 360 ${m.lienzo.ancho - 240} ${m.lienzo.alto - 420}` : `0 0 ${m.lienzo.ancho} ${m.lienzo.alto}`
   return (
-    <div className="relative overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[#0a0c0f]">
-      <svg viewBox={`120 360 ${MAPAS.europa.lienzo.ancho - 240} ${MAPAS.europa.lienzo.alto - 420}`} className="absolute inset-0 h-full w-full opacity-[0.22]" preserveAspectRatio="xMidYMid slice" aria-hidden>
-        <path d={MAPAS.europa.fondo} fill="#1d232b" stroke="#2a313a" strokeWidth={0.8} />
+    <div className={cx('relative overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[#090b0e]', claro && 'min-h-[520px]')}>
+      <svg
+        viewBox={caja}
+        // Claro: el mapa entero con su proporción, centrado y con los bordes difuminados (los cortes del lienzo no se ven)
+        className={cx('absolute top-0 h-full', claro ? 'left-1/2 max-w-none -translate-x-1/2' : 'inset-0 w-full opacity-[0.35]')}
+        preserveAspectRatio={claro ? 'xMidYMid meet' : 'xMidYMid slice'}
+        style={
+          claro
+            ? {
+                aspectRatio: `${m.lienzo.ancho} / ${m.lienzo.alto}`,
+                maskImage: 'radial-gradient(ellipse 50% 50% at center, #000 55%, transparent 100%)',
+                WebkitMaskImage: 'radial-gradient(ellipse 50% 50% at center, #000 55%, transparent 100%)',
+              }
+            : undefined
+        }
+        aria-hidden
+      >
+        <path d={m.fondo} fill="#171b21" stroke="#22272f" strokeWidth={0.8} />
+        {zona !== 'europa' &&
+          Object.entries(m.regiones).map(([k, r]) => <path key={k} d={r.d} fill={claro ? 'color-mix(in srgb, var(--ls-mod-remesas) 14%, #1b2027)' : '#1b2027'} stroke={claro ? 'color-mix(in srgb, var(--ls-mod-remesas) 30%, #2e3640)' : '#2e3640'} strokeWidth={0.9} />)}
       </svg>
-      <div className="relative flex flex-col items-center justify-center gap-3 px-6 py-24 text-center">
-        <Loader2 className="h-6 w-6 animate-spin text-[var(--ls-t3)]" aria-hidden />
-        <p className="text-[15px] font-medium text-[var(--ls-t1)]">Pidiendo a Amazon el stock de cada almacén…</p>
-        <p className="text-[12.5px] text-[var(--ls-t3)]">
-          Suele tardar menos de dos minutos{segundos > 3 ? ` · ${segundos} s` : ''}. Después se guarda media hora.
-        </p>
-      </div>
+      {!claro && <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse at center, rgba(10,12,15,0.35) 0%, rgba(10,12,15,0.85) 75%)' }} aria-hidden />}
+      {claro ? (
+        // El aviso en una esquina, para que el mapa se vea entero
+        <div className="absolute bottom-4 left-4 right-4 max-w-[440px] rounded-[14px] border border-[var(--ls-linea)] p-5 sm:right-auto" style={CRISTAL}>
+          {children}
+        </div>
+      ) : (
+        <div className="relative flex flex-col items-center justify-center px-6 py-24 text-center">{children}</div>
+      )}
     </div>
+  )
+}
+
+function Leyendo({ zona, segundos }: { zona: ZonaAlmacenes; segundos: number }) {
+  return (
+    <SobreElMapa zona={zona}>
+      <Loader2 className="h-6 w-6 animate-spin text-[var(--ls-t3)]" aria-hidden />
+      <p className="mt-3 text-[15px] font-medium text-[var(--ls-t1)]">Pidiendo a Amazon el stock de cada almacén{zona === 'europa' ? '' : ` de ${TEXTO_ZONA[zona]}`}…</p>
+      <p className="mt-2 text-[12.5px] text-[var(--ls-t3)]">
+        Suele tardar menos de dos minutos{segundos > 3 ? ` · ${segundos} s` : ''}. Después se guarda media hora.
+      </p>
+    </SobreElMapa>
   )
 }
 
@@ -174,6 +274,7 @@ function Foto({
   sel,
   onSel,
   onActualizar,
+  selector,
 }: {
   clienteId: string
   foto: FotoAlmacenes
@@ -183,7 +284,24 @@ function Foto({
   sel: Seleccion
   onSel: (s: Seleccion) => void
   onActualizar: () => void
+  /** EE. UU. · México, en las cuentas de Norteamérica */
+  selector?: ReactNode
 }) {
+  // El mapa a pantalla completa (Esc lo cierra)
+  const [ampliado, setAmpliado] = useState(false)
+  useEffect(() => {
+    if (!ampliado) return
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAmpliado(false)
+    }
+    window.addEventListener('keydown', tecla)
+    const antes = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', tecla)
+      document.body.style.overflow = antes
+    }
+  }, [ampliado])
   const traslados = foto.traslados[periodo]
   const total = foto.paises.reduce((s, p) => s + p.unidades, 0)
   const entrePaises = traslados.flujos.reduce((s, f) => s + f.unidades, 0)
@@ -221,13 +339,17 @@ function Foto({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-[20px] font-semibold tracking-[-0.01em] text-[var(--ls-t1)]">Stock en Amazon {t.lugar}</h2>
-          <p className="mt-0.5 text-[12.5px] text-[var(--ls-t3)]">
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-[var(--ls-t3)]">
+            <span className={cx('h-1.5 w-1.5 rounded-full', Date.now() - new Date(foto.leidoEn).getTime() < 30 * 60_000 ? 'bg-[var(--ls-e-verde)]' : 'bg-[var(--ls-t4)]')} aria-hidden />
             Leído {haceCuanto(foto.leidoEn)} · almacenes al cierre del {fechaCorta(foto.diaAlmacenes)} · ventas de los últimos 30 días
           </p>
         </div>
-        <Boton variante="secundario" tamano="sm" icono={RefreshCcw} cargando={leyendo} onClick={onActualizar}>
-          Actualizar
-        </Boton>
+        <div className="flex flex-wrap items-center gap-2">
+          {selector}
+          <Boton variante="secundario" tamano="sm" icono={RefreshCcw} cargando={leyendo} onClick={onActualizar}>
+            Actualizar
+          </Boton>
+        </div>
       </div>
 
       {/* Las cifras */}
@@ -262,10 +384,20 @@ function Foto({
         />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div
+        className={cx(
+          ampliado
+            ? 'fixed inset-0 z-[60] grid grid-rows-[minmax(0,1fr)_minmax(0,42%)] gap-3 bg-[#06080a]/95 p-3 backdrop-blur-sm lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-[minmax(0,1fr)]'
+            : 'grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]'
+        )}
+        role={ampliado ? 'dialog' : undefined}
+        aria-modal={ampliado || undefined}
+        aria-label={ampliado ? `Mapa de ${t.lugar}` : undefined}
+      >
         {/* El mapa, con los controles flotando encima */}
-        <div className="relative overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[#090b0e]">
+        <div className={cx('relative overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[#090b0e]', ampliado && 'min-h-0')}>
           <MapaAlmacenes
+            lleno={ampliado}
             foto={foto}
             flujos={traslados.flujos}
             internos={traslados.internos}
@@ -301,7 +433,7 @@ function Foto({
                 </p>
               )}
             </div>
-            <div className="pointer-events-auto rounded-[12px] border border-[var(--ls-linea)] p-1" style={CRISTAL}>
+            <div className="pointer-events-auto flex items-center gap-1 rounded-[12px] border border-[var(--ls-linea)] p-1" style={CRISTAL}>
               <Segmentado
                 tamano="sm"
                 etiqueta="Periodo de los traslados"
@@ -312,10 +444,27 @@ function Foto({
                   { id: 'mes', texto: '30 días' },
                 ]}
               />
+              <span className="mx-0.5 h-5 w-px bg-[var(--ls-linea)]" aria-hidden />
+              <Boton
+                variante="fantasma"
+                tamano="sm"
+                soloIcono
+                icono={ampliado ? Minimize2 : Maximize2}
+                onClick={() => setAmpliado(!ampliado)}
+                aria-label={ampliado ? 'Salir de pantalla completa' : 'Ver el mapa en grande'}
+                title={ampliado ? 'Salir (Esc)' : 'Ver en grande'}
+              />
             </div>
           </div>
           <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-end justify-between gap-2">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[12px] border border-[var(--ls-linea)] px-3 py-2 text-[11.5px] text-[var(--ls-t3)]" style={CRISTAL}>
+              {!sel.pais && (
+                <span className="inline-flex items-center gap-1.5 tabular-nums">
+                  <span className="text-[var(--ls-t4)]">0</span>
+                  <span className="h-1.5 w-16 rounded-full" style={{ background: 'linear-gradient(90deg, color-mix(in srgb, var(--ls-mod-remesas) 22%, #1b2128), var(--ls-mod-remesas))' }} aria-hidden />
+                  <span className="text-[var(--ls-t4)]">{uds(Math.max(0, ...foto.paises.map((p) => p.unidades)))}</span>
+                </span>
+              )}
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-[3px] w-4 rounded-full bg-[var(--ls-acc)]" /> entre {t.regiones}
               </span>
@@ -335,8 +484,8 @@ function Foto({
         </div>
 
         {/* El panel: tan alto como el mapa, con su propio desplazamiento */}
-        <div className="relative min-h-[420px] overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]">
-          <div className="overflow-y-auto xl:absolute xl:inset-0">{panel}</div>
+        <div className={cx('relative overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]', ampliado ? 'min-h-0' : 'min-h-[420px]')}>
+          <div className={cx('overflow-y-auto', ampliado ? 'absolute inset-0' : 'xl:absolute xl:inset-0')}>{panel}</div>
         </div>
       </div>
 
@@ -348,7 +497,9 @@ function Foto({
           <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden />
         </summary>
         <p className="mt-2 text-[12px] leading-relaxed text-[var(--ls-t4)]">
-          {foto.zona === 'eeuu'
+          {foto.zona === 'mexico'
+            ? `Stock por estado: la suma de los almacenes de México al cierre del ${fechaCorta(foto.diaAlmacenes)} (los de EE. UU. que también envían a México salen en el mapa de EE. UU.). `
+            : foto.zona === 'eeuu'
             ? `Stock por estado: la suma de sus almacenes al cierre del ${fechaCorta(foto.diaAlmacenes)}. El estado de cada almacén sale de su código (Amazon los nombra por el aeropuerto más cercano: ONT8 está junto a Ontario, California); los pocos que no siguen esa regla salen como «Sin ubicar». `
             : foto.paisesDe === 'ahora'
               ? 'Stock por país: ahora mismo, lo vendible. '
@@ -442,8 +593,48 @@ function PanelEuropa({ ctx }: { ctx: Contexto }) {
   const maximo = Math.max(1, ...foto.paises.map((p) => p.unidades))
   const llegaPorPais = new Map<string, number>()
   for (const e of foto.llegando) if (!e.parado && e.pais) llegaPorPais.set(e.pais, (llegaPorPais.get(e.pais) ?? 0) + e.pendientes)
+  // Lo que se acaba en menos de dos semanas en una región (con ventas), sin contar lo que ya va de camino allí
+  const llegaSku = new Map<string, number>()
+  for (const e of foto.llegando) if (!e.parado && e.pais) for (const l of e.lineas) llegaSku.set(`${e.pais}|${l.sku}`, (llegaSku.get(`${e.pais}|${l.sku}`) ?? 0) + Math.max(0, l.enviadas - l.recibidas))
+  const pronto = foto.paises
+    .flatMap((p) =>
+      Object.entries(p.porSku).map(([sku, n]) => {
+        const v = ctx.vendidas(p.pais, sku)
+        return { pais: p.pais, sku, n, d: diasDeStock(n, v), llega: llegaSku.get(`${p.pais}|${sku}`) ?? 0 }
+      })
+    )
+    .filter((x): x is typeof x & { d: number } => x.d !== null && x.d < 14)
+    .sort((a, b) => a.d - b.d)
+  const [verPronto, setVerPronto] = useState(false)
   return (
     <div className="divide-y divide-[var(--ls-linea)]">
+      {pronto.length > 0 && (
+        <div className="px-4 py-3">
+          <Titulo>Se acaba pronto · menos de 2 semanas</Titulo>
+          <ul className="space-y-0.5">
+            {(verPronto ? pronto : pronto.slice(0, 5)).map((x) => (
+              <li key={`${x.pais}|${x.sku}`}>
+                <button type="button" onClick={() => ctx.elegir({ pais: x.pais, almacen: null, ruta: null })} className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left hover:bg-[var(--ls-sup2)]">
+                  <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', x.d < 7 ? 'bg-[var(--ls-e-rojo)]' : 'bg-[var(--ls-e-ambar)]')} aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[12.5px] text-[var(--ls-t1)]">{ctx.corto(x.sku) || x.sku}</span>
+                    <span className="block truncate text-[11px] text-[var(--ls-t4)]">
+                      {nombreDe(x.pais)} · quedan {entero(x.n)}
+                      {x.llega > 0 ? ` · +${entero(x.llega)} de camino` : ''}
+                    </span>
+                  </span>
+                  <span className={cx('shrink-0 text-[12.5px] font-semibold tabular-nums', colorDias(x.d))}>{textoDias(x.d)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {pronto.length > 5 && !verPronto && (
+            <button type="button" onClick={() => setVerPronto(true)} className="mt-1 px-2 text-[12px] text-[var(--ls-t3)] hover:text-[var(--ls-t1)]">
+              Ver los {pronto.length}
+            </button>
+          )}
+        </div>
+      )}
       <div className="px-4 py-3">
         <Titulo>Por {ctx.t.region}</Titulo>
         <ul className="space-y-0.5">
@@ -971,28 +1162,61 @@ function TablaProductos({ ctx, pais, onPais }: { ctx: Contexto; pais: string | n
   const paises = foto.paises.map((p) => p.pais)
   // Con muchos estados la tabla no cabe: las 8 regiones con más stock (y la abierta); el total sigue siendo de todas
   const columnas = paises.filter((p, i) => i < 8 || p === pais)
-  const skus = Array.from(new Set(foto.paises.flatMap((p) => Object.keys(p.porSku))))
-    .map((sku) => ({ sku, total: foto.paises.reduce((s, p) => s + (p.porSku[sku] ?? 0), 0) }))
-    .sort((a, b) => b.total - a.total)
-  const [todos, setTodos] = useState(false)
-  if (skus.length === 0) return null
-  const visibles = todos ? skus : skus.slice(0, 25)
-  const maxCelda = Math.max(1, ...foto.paises.flatMap((p) => Object.values(p.porSku)))
   const vendidasEuropa = (sku: string) => paises.reduce((s, p) => s + ctx.vendidas(p, sku), 0)
+  const [orden, setOrden] = useState<'stock' | 'dias'>('stock')
+  const [buscar, setBuscar] = useState('')
+  const [todos, setTodos] = useState(false)
+  const todas = Array.from(new Set(foto.paises.flatMap((p) => Object.keys(p.porSku)))).map((sku) => {
+    const total = foto.paises.reduce((s, p) => s + (p.porSku[sku] ?? 0), 0)
+    return { sku, total, dias: diasDeStock(total, vendidasEuropa(sku)) }
+  })
+  if (todas.length === 0) return null
+  const q = buscar.trim().toLowerCase()
+  const skus = todas
+    .filter((x) => !q || x.sku.toLowerCase().includes(q) || ctx.corto(x.sku).toLowerCase().includes(q))
+    // «Se acaba antes»: primero lo que tiene ventas, de menos días a más; lo que no se vende, al final
+    .sort((a, b) => (orden === 'dias' ? (a.dias ?? Infinity) - (b.dias ?? Infinity) || b.total - a.total : b.total - a.total))
+  const visibles = todos || q ? skus : skus.slice(0, 25)
+  const maxCelda = Math.max(1, ...foto.paises.flatMap((p) => Object.values(p.porSku)))
   return (
     <div className="overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]">
-      <div className="flex items-baseline justify-between gap-2 border-b border-[var(--ls-linea)] px-4 py-3">
-        <p className="text-[14px] font-semibold text-[var(--ls-t1)]">
-          Cada producto en cada {ctx.t.region}
-          {columnas.length < paises.length && <span className="ml-1.5 text-[12px] font-normal text-[var(--ls-t4)]">({columnas.length} de {paises.length}, los de más stock)</span>}
-        </p>
-        <p className="text-[11.5px] text-[var(--ls-t4)]">Más intenso = más stock · debajo, cuánto le dura</p>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ls-linea)] px-4 py-3">
+        <div className="min-w-0">
+          <p className="text-[14px] font-semibold text-[var(--ls-t1)]">
+            Cada producto en cada {ctx.t.region}
+            {columnas.length < paises.length && <span className="ml-1.5 text-[12px] font-normal text-[var(--ls-t4)]">({columnas.length} de {paises.length}, los de más stock)</span>}
+          </p>
+          <p className="mt-0.5 text-[11.5px] text-[var(--ls-t4)]">Más intenso = más stock · debajo, cuánto le dura</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative block">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ls-t4)]" aria-hidden />
+            <input
+              type="search"
+              value={buscar}
+              onChange={(e) => setBuscar(e.target.value)}
+              placeholder="Buscar producto o SKU"
+              aria-label="Buscar producto o SKU"
+              className="h-8 w-[210px] rounded-[9px] border border-[var(--ls-linea)] bg-[var(--ls-fondo)] pl-8 pr-2.5 text-[12.5px] text-[var(--ls-t1)] placeholder:text-[var(--ls-t4)] focus:border-[var(--ls-linea2)] focus:outline-none"
+            />
+          </label>
+          <Segmentado
+            tamano="sm"
+            etiqueta="Orden de la tabla"
+            valor={orden}
+            onCambio={setOrden}
+            opciones={[
+              { id: 'stock', texto: 'Más stock' },
+              { id: 'dias', texto: 'Se acaba antes' },
+            ]}
+          />
+        </div>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] text-[12.5px]">
           <thead>
             <tr className="border-b border-[var(--ls-linea)] text-[11px] text-[var(--ls-t4)]">
-              <th className="px-4 py-2.5 text-left font-medium uppercase tracking-[0.07em]">Producto</th>
+              <th className="sticky left-0 z-[1] bg-[var(--ls-sup)] px-4 py-2.5 text-left font-medium uppercase tracking-[0.07em]">Producto</th>
               {columnas.map((p) => (
                 <th key={p} className={cx('px-3 py-2 text-right font-medium', pais === p && 'bg-[var(--ls-sup2)]')}>
                   <button type="button" onClick={() => onPais(pais === p ? null : p)} className="inline-flex items-center gap-1.5 hover:text-[var(--ls-t1)]">
@@ -1007,11 +1231,17 @@ function TablaProductos({ ctx, pais, onPais }: { ctx: Contexto; pais: string | n
             </tr>
           </thead>
           <tbody>
-            {visibles.map(({ sku, total }) => {
-              const dTotal = diasDeStock(total, vendidasEuropa(sku))
+            {visibles.length === 0 && (
+              <tr>
+                <td colSpan={columnas.length + 2} className="px-4 py-6 text-center text-[12.5px] text-[var(--ls-t4)]">
+                  Ningún producto con «{buscar.trim()}».
+                </td>
+              </tr>
+            )}
+            {visibles.map(({ sku, total, dias: dTotal }) => {
               return (
                 <tr key={sku} className="border-b border-[var(--ls-linea)] last:border-0">
-                  <td className="max-w-[280px] px-4 py-2">
+                  <td className="sticky left-0 z-[1] max-w-[280px] bg-[var(--ls-sup)] px-4 py-2">
                     <p className="truncate text-[12.5px] text-[var(--ls-t1)]">{ctx.corto(sku) || sku}</p>
                     <p className="font-mono text-[11px] text-[var(--ls-t4)]">{sku}</p>
                   </td>

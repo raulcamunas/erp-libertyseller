@@ -3,8 +3,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { animate, useReducedMotion } from 'framer-motion'
 import { MAPAS, codigoCorto, lugarDelAlmacen, type MapaDeZona } from '@/lib/fba/almacenes/mapas'
-import type { AlmacenFba, FlujoEntreAlmacenes, FlujoEntrePaises, FotoAlmacenes } from '@/lib/fba/almacenes/foto'
+import { diasDeStock, type AlmacenFba, type FlujoEntreAlmacenes, type FlujoEntrePaises, type FotoAlmacenes } from '@/lib/fba/almacenes/foto'
 import { entero } from '../formato'
+import { cx } from '../comun/ui'
 
 /**
  * EL MAPA DE «ALMACENES» EN 3D (22 dic 2026).
@@ -18,7 +19,9 @@ import { entero } from '../formato'
  * Los camiones van de lado, en 3D, sin girar con la ruta (se dan la vuelta si van hacia la izquierda), despacio y pocos: uno por ruta (dos
  * si lleva 50 o más) y, dentro de un país, solo en sus cuatro rutas más grandes. Con «reducir movimiento», ni camiones andando ni zoom
  * animado. Las medidas van en píxeles de pantalla aproximados (`u` = unidades del lienzo por píxel), con el encuadre de destino.
- * EE. UU. (mismo día) es el mismo mapa con estados en vez de países (lib/fba/almacenes/mapas.ts): lo dice `foto.zona`.
+ * EE. UU. y México (mismo día) son el mismo mapa con estados en vez de países (lib/fba/almacenes/mapas.ts): lo dice `foto.zona`.
+ * Al pasar el ratón por un país o una nave sale una ficha (HTML, fuera de la máscara del mapa). Con `lleno`, el mapa ocupa todo el alto
+ * que le den (el modo ampliado) y la cámara encuadra con la proporción de la caja, no con la del lienzo.
  */
 
 export interface MapaAlmacenesProps {
@@ -33,6 +36,8 @@ export interface MapaAlmacenesProps {
   onRuta: (ruta: string | null) => void
   almacen: string | null
   onAlmacen: (centro: string | null) => void
+  /** Ocupa todo el alto del padre (pantalla ampliada) */
+  lleno?: boolean
 }
 
 const ANCHO_VISTO = 860
@@ -41,22 +46,28 @@ type Caja = [number, number, number, number]
 type Punto = readonly [number, number]
 
 /** Un recuadro con margen, en la proporción del lienzo y sin salirse de él */
-function ajustar(lienzo: MapaDeZona['lienzo'], x0: number, y0: number, x1: number, y1: number, minimo: number): Caja {
-  const PROPORCION = lienzo.ancho / lienzo.alto
+function ajustar(lienzo: MapaDeZona['lienzo'] & { proporcion?: number }, x0: number, y0: number, x1: number, y1: number, minimo: number): Caja {
+  const PROPORCION = lienzo.proporcion ?? lienzo.ancho / lienzo.alto
   let w = Math.max(x1 - x0, minimo)
   let h = Math.max(y1 - y0, w / PROPORCION)
   w = Math.max(w, h * PROPORCION)
   h = w / PROPORCION
-  w = Math.min(w, lienzo.ancho)
-  h = Math.min(h, lienzo.alto)
+  if (lienzo.proporcion == null) {
+    w = Math.min(w, lienzo.ancho)
+    h = Math.min(h, lienzo.alto)
+  } else if (h > lienzo.alto) {
+    // Ampliado (caja más ancha que el lienzo): se guarda la proporción de la caja y se deja ver el mar de los lados
+    h = lienzo.alto
+    w = h * PROPORCION
+  }
   const cx = (x0 + x1) / 2
   const cy = (y0 + y1) / 2
-  const x = Math.min(Math.max(cx - w / 2, 0), lienzo.ancho - w)
-  const y = Math.min(Math.max(cy - h / 2, 0), lienzo.alto - h)
+  const x = w >= lienzo.ancho ? cx - w / 2 : Math.min(Math.max(cx - w / 2, 0), lienzo.ancho - w)
+  const y = h >= lienzo.alto ? cy - h / 2 : Math.min(Math.max(cy - h / 2, 0), lienzo.alto - h)
   return [x, y, w, h]
 }
 
-function encuadreGeneral(mapa: MapaDeZona, paises: readonly string[]): Caja {
+function encuadreGeneral(mapa: MapaDeZona & { lienzo: { proporcion?: number } }, paises: readonly string[]): Caja {
   const pts = paises.map((p) => mapa.regiones[p]?.ancla).filter(Boolean) as Punto[]
   if (!pts.length) return [0, 0, mapa.lienzo.ancho, mapa.lienzo.alto]
   const xs = pts.map((p) => p[0])
@@ -64,7 +75,7 @@ function encuadreGeneral(mapa: MapaDeZona, paises: readonly string[]): Caja {
   return ajustar(mapa.lienzo, Math.min(...xs) - 150, Math.min(...ys) - 170, Math.max(...xs) + 150, Math.max(...ys) + 130, 560)
 }
 
-function encuadrePais(mapa: MapaDeZona, pais: string, puntos: readonly Punto[]): Caja {
+function encuadrePais(mapa: MapaDeZona & { lienzo: { proporcion?: number } }, pais: string, puntos: readonly Punto[]): Caja {
   const [x, y, w, h] = mapa.regiones[pais].caja
   const xs = [x, x + w, ...puntos.map((p) => p[0])]
   const ys = [y, y + h, ...puntos.map((p) => p[1])]
@@ -249,12 +260,47 @@ function puntosDeAlmacenes(mapa: MapaDeZona, pais: string, almacenes: readonly A
   return m
 }
 
-export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ruta, onRuta, almacen, onAlmacen }: MapaAlmacenesProps) {
+type Ficha = { x: number; y: number; tipo: 'region' | 'nave'; clave: string }
+
+export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ruta, onRuta, almacen, onAlmacen, lleno = false }: MapaAlmacenesProps) {
   const quieto = !!useReducedMotion()
   const [encima, setEncima] = useState<string | null>(null)
   const svg = useRef<SVGSVGElement>(null)
-  const mapa = MAPAS[foto.zona] ?? MAPAS.europa
-  const REGIONES = mapa.regiones
+  const caja = useRef<HTMLDivElement>(null)
+  const [ficha, setFicha] = useState<Ficha | null>(null)
+  const zona = MAPAS[foto.zona] ?? MAPAS.europa
+  const REGIONES = zona.regiones
+
+  // Ampliado: la cámara encuadra con la proporción de la caja (más ancha que el lienzo) para llenarla
+  const [proporcion, setProporcion] = useState<number | null>(null)
+  const [anchoVisto, setAnchoVisto] = useState(ANCHO_VISTO)
+  useEffect(() => {
+    if (!lleno || !caja.current) {
+      setProporcion(null)
+      setAnchoVisto(ANCHO_VISTO)
+      return
+    }
+    const el = caja.current
+    const medir = () => {
+      const r = el.getBoundingClientRect()
+      if (r.width > 0 && r.height > 0) {
+        setProporcion(r.width / r.height)
+        // Los carteles y las naves miden lo mismo en pantalla, se vea el mapa como se vea (sin pasar de 1,4 veces lo normal)
+        setAnchoVisto(Math.min(r.width, ANCHO_VISTO * 1.4))
+      }
+    }
+    medir()
+    const ro = new ResizeObserver(medir)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [lleno])
+  const mapa = useMemo(() => (proporcion ? { ...zona, lienzo: { ...zona.lienzo, proporcion } } : zona), [zona, proporcion])
+
+  const mover = (tipo: Ficha['tipo'], clave: string) => (e: React.MouseEvent) => {
+    const r = caja.current?.getBoundingClientRect()
+    if (r) setFicha({ x: e.clientX - r.left, y: e.clientY - r.top, tipo, clave })
+  }
+  const salir = () => setFicha(null)
 
   const stock = useMemo(() => new Map(foto.paises.map((p) => [p.pais, p.unidades])), [foto.paises])
   const maximo = Math.max(1, ...foto.paises.map((p) => p.unidades))
@@ -286,7 +332,7 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
   const puntos = useMemo(() => (pais ? puntosDeAlmacenes(mapa, pais, almacenesDelPais) : new Map<string, Punto>()), [mapa, pais, almacenesDelPais])
 
   const destino: Caja = useMemo(() => (pais && REGIONES[pais] ? encuadrePais(mapa, pais, Array.from(puntos.values())) : encuadreGeneral(mapa, conAlgo)), [mapa, REGIONES, pais, puntos, conAlgo])
-  const u = destino[2] / ANCHO_VISTO
+  const u = destino[2] / anchoVisto
 
   // La cámara: se anima el viewBox a mano (sin volver a pintar React en cada fotograma)
   const actual = useRef<Caja>(destino)
@@ -329,6 +375,34 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
   }
 
   const levantados = conAlgo.filter((p) => (stock.get(p) ?? 0) > 0).sort((a, b) => REGIONES[a].ancla[1] - REGIONES[b].ancla[1])
+
+  // Dónde va cada cartel: de más stock a menos, y si pisa a uno ya puesto, sube un piso (México: CDMX, Puebla y Querétaro están
+  // pegados). La pastilla de «N entre almacenes» se quita si no cabe.
+  const anchoCartel = (iso: string) => (24 + codigoCorto(iso).length * 11 + entero(stock.get(iso) ?? 0).length * 8.6) * u
+  const carteles = new Map<string, { cy: number; movidas: boolean }>()
+  // Lo ocupado por carteles y pastillas: el número de una ruta que caiga encima no se pinta (el camión sí)
+  const cajas: Caja[] = []
+  const choca = (b: Caja) => cajas.some((c) => b[0] < c[0] + c[2] && b[0] + b[2] > c[0] && b[1] < c[1] + c[3] && b[1] + b[3] > c[1])
+  {
+    const altoEt = 26 * u
+    const orden = conAlgo.filter((iso) => iso !== pais && (stock.get(iso) ?? 0) > 0).sort((a, b) => (stock.get(b) ?? 0) - (stock.get(a) ?? 0))
+    for (const iso of orden) {
+      const [x, y] = elevado(iso)
+      const ancho = anchoCartel(iso)
+      let cy = y - 22 * u - altoEt / 2
+      const caja = (): Caja => [x - ancho / 2 - 3 * u, cy - altoEt / 2 - 2 * u, ancho + 6 * u, altoEt + 4 * u]
+      for (let k = 0; k < 6 && choca(caja()); k++) cy -= altoEt + 6 * u
+      cajas.push(caja())
+      let movidas = !pais && (dentro[iso] ?? 0) > 0
+      if (movidas) {
+        const am = (`${entero(dentro[iso] ?? 0)} entre almacenes`.length * 5.6 + 12) * u
+        const pc: Caja = [x - am / 2, y + 14 * u - 7.5 * u, am, 15 * u]
+        if (choca(pc)) movidas = false
+        else cajas.push(pc)
+      }
+      carteles.set(iso, { cy, movidas })
+    }
+  }
   const planos = Object.keys(REGIONES).filter((p) => !levantados.includes(p))
   const maxFlujo = Math.max(1, ...flujos.map((f) => f.unidades))
   // Con muchas rutas (EE. UU.: 18 en un mes con 30 uds) solo las seis más grandes llevan cifra y camión; las demás, la línea
@@ -383,15 +457,16 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
   }
 
   return (
+    <div ref={caja} className={cx('relative', lleno && 'h-full')}>
     <div
-      className="relative overflow-hidden"
+      className={cx('relative overflow-hidden', lleno && 'h-full')}
       style={{ perspective: '1600px', maskImage: 'linear-gradient(to bottom, transparent 0, #000 10%)', WebkitMaskImage: 'linear-gradient(to bottom, transparent 0, #000 10%)' }}
     >
-      <div style={{ transform: 'rotateX(15deg) scale(1.07)', transformOrigin: '50% 46%' }}>
+      <div className={cx(lleno && 'h-full')} style={{ transform: 'rotateX(15deg) scale(1.07)', transformOrigin: '50% 46%' }}>
         <svg
           ref={svg}
           viewBox={destino.join(' ')}
-          className="block h-auto w-full select-none"
+          className={cx('block w-full select-none', lleno ? 'h-full' : 'h-auto')}
           role="img"
           aria-label={`Mapa de ${mapa.textos.lugar} con el stock de Amazon de cada ${mapa.textos.region}, sus almacenes y los traslados`}
           onClick={() => {
@@ -460,7 +535,11 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
                 opacity={enfocado(iso) ? 1 : 0.45}
                 className="cursor-pointer transition-opacity duration-500"
                 onMouseEnter={() => setEncima(iso)}
-                onMouseLeave={() => setEncima(null)}
+                onMouseMove={mover('region', iso)}
+                onMouseLeave={() => {
+                  setEncima(null)
+                  salir()
+                }}
                 onClick={pulsar(() => {
                   onRuta(null)
                   onAlmacen(null)
@@ -481,7 +560,6 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
                   <path d={p.d} fill={color(iso)} stroke={activo ? 'var(--ls-t1)' : 'color-mix(in srgb, var(--ls-mod-remesas) 55%, #ffffff)'} strokeOpacity={activo ? 0.9 : 0.35} strokeWidth={(activo ? 1.6 : 0.8) * u} />
                   <path d={p.d} fill="url(#almacenes-luz)" pointerEvents="none" />
                 </g>
-                <title>{`${p.nombre}: ${entero(stock.get(iso))} uds`}</title>
               </g>
             )
           })}
@@ -504,7 +582,7 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
                 <path d={c.d} fill="none" stroke="var(--ls-acc)" strokeOpacity={0.85} strokeWidth={grosor} strokeLinecap="round" strokeDasharray={`${5 * u} ${7 * u}`} className="almacenes-ruta" />
                 <path d={c.d} fill="none" stroke="transparent" strokeWidth={16 * u} />
                 {conRotulo && <Camiones c={c} n={f.unidades >= 50 ? 2 : 1} dur={Math.min(20, Math.max(9, c.largo / u / 32))} u={u * 0.85} color="#ff7a1f" quieto={quieto} />}
-                {conRotulo && (
+                {conRotulo && (elegida || !choca([medio[0] - anchoEt / 2, medio[1] - 27.5 * u, anchoEt, 19 * u])) && (
                   <g transform={`translate(${medio[0]},${medio[1] - 18 * u})`}>
                     <rect x={-anchoEt / 2} y={-9.5 * u} width={anchoEt} height={19 * u} rx={6 * u} fill={elegida ? 'var(--ls-acc)' : 'var(--ls-sup)'} stroke={elegida ? 'var(--ls-acc)' : 'var(--ls-linea2)'} strokeWidth={0.8 * u} />
                     <text textAnchor="middle" y={4 * u} fontSize={11 * u} fontWeight={600} fill={elegida ? '#14161a' : 'var(--ls-t1)'} className="tabular-nums">
@@ -543,9 +621,8 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
             naves.map((c) => {
               const elegida = almacen === c.a.centro
               return (
-                <g key={c.a.centro} className="cursor-pointer" opacity={!almacen || elegida ? 1 : 0.5} onClick={pulsar(() => onAlmacen(elegida ? null : c.a.centro))}>
+                <g key={c.a.centro} className="cursor-pointer" opacity={!almacen || elegida ? 1 : 0.5} onClick={pulsar(() => onAlmacen(elegida ? null : c.a.centro))} onMouseMove={mover('nave', c.a.centro)} onMouseLeave={salir}>
                   <Nave x={c.base[0]} y={c.base[1]} u={u} ancho={c.anchoNave} alto={c.alto} vacia={c.a.unidades <= 0} enTraslado={c.a.enTraslado > 0} elegida={elegida} />
-                  <title>{`${c.a.centro}: ${entero(c.a.unidades)} uds${c.a.enTraslado ? ` · ${c.a.enTraslado} en traslado` : ''}`}</title>
                 </g>
               )
             })}
@@ -553,7 +630,7 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
             naves.map((c) => {
               const elegida = almacen === c.a.centro
               return (
-                <g key={`e-${c.a.centro}`} className="cursor-pointer" opacity={!almacen || elegida ? 1 : 0.5} onClick={pulsar(() => onAlmacen(elegida ? null : c.a.centro))}>
+                <g key={`e-${c.a.centro}`} className="cursor-pointer" opacity={!almacen || elegida ? 1 : 0.5} onClick={pulsar(() => onAlmacen(elegida ? null : c.a.centro))} onMouseMove={mover('nave', c.a.centro)} onMouseLeave={salir}>
                   {c.et[1] + 9.5 * u < c.cima - 3 * u && <line x1={c.base[0]} y1={c.cima - 1 * u} x2={c.et[0]} y2={c.et[1] + 9.5 * u} stroke="var(--ls-t4)" strokeWidth={0.8 * u} />}
                   <g transform={`translate(${c.et[0]},${c.et[1]})`}>
                     <rect x={-c.ancho / 2} y={-9.5 * u} width={c.ancho} height={19 * u} rx={6 * u} fill="var(--ls-sup)" stroke={elegida ? 'var(--ls-acc)' : 'var(--ls-linea2)'} strokeWidth={(elegida ? 1.3 : 0.8) * u} />
@@ -573,11 +650,12 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
               const n = stock.get(iso) ?? 0
               const texto = entero(n)
               const codigo = codigoCorto(iso)
-              const ancho = (24 + codigo.length * 11 + texto.length * 8.6) * u
+              const ancho = anchoCartel(iso)
               const altoEt = 26 * u
               const subir = 22 * u
-              const cy = y - subir - altoEt / 2
-              const movidas = !pais && n > 0 && (dentro[iso] ?? 0) > 0
+              const sitio = carteles.get(iso)
+              const cy = sitio?.cy ?? y - subir - altoEt / 2
+              const movidas = !!sitio?.movidas
               // Sin stock (solo sale en un traslado): un punto, sin cartel (en EE. UU. eran una docena de «0» pisándose)
               if (n <= 0)
                 return (
@@ -585,6 +663,8 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
                     key={iso}
                     opacity={enfocado(iso) ? 0.9 : 0.35}
                     className="cursor-pointer"
+                    onMouseMove={mover('region', iso)}
+                    onMouseLeave={salir}
                     onClick={pulsar(() => {
                       onRuta(null)
                       onAlmacen(null)
@@ -593,7 +673,6 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
                   >
                     <circle cx={x} cy={y} r={6 * u} fill="transparent" />
                     <circle cx={x} cy={y} r={2.6 * u} fill="var(--ls-sup)" stroke="var(--ls-t3)" strokeWidth={1 * u} />
-                    <title>{`${REGIONES[iso].nombre}: sin stock ahora${(dentro[iso] ?? 0) > 0 ? ` · ${entero(dentro[iso])} uds entre sus almacenes` : ''}`}</title>
                   </g>
                 )
               const textoMovidas = `${entero(dentro[iso] ?? 0)} entre almacenes`
@@ -609,9 +688,13 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
                     onPais(iso)
                   })}
                   onMouseEnter={() => setEncima(iso)}
-                  onMouseLeave={() => setEncima(null)}
+                  onMouseMove={mover('region', iso)}
+                  onMouseLeave={() => {
+                    setEncima(null)
+                    salir()
+                  }}
                 >
-                  <line x1={x} y1={y} x2={x} y2={y - subir} stroke="var(--ls-t3)" strokeOpacity={0.6} strokeWidth={1 * u} />
+                  <line x1={x} y1={y} x2={x} y2={cy + altoEt / 2} stroke="var(--ls-t3)" strokeOpacity={0.6} strokeWidth={1 * u} />
                   <ellipse cx={x} cy={y} rx={4 * u} ry={1.6 * u} fill="#000" opacity={0.35} />
                   <circle cx={x} cy={y} r={2 * u} fill="var(--ls-t2)" />
                   <rect x={x - ancho / 2} y={cy - altoEt / 2} width={ancho} height={altoEt} rx={8 * u} fill="var(--ls-sup)" stroke={encima === iso ? 'var(--ls-t2)' : 'var(--ls-linea2)'} strokeWidth={0.9 * u} />
@@ -629,12 +712,85 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
                       </text>
                     </g>
                   )}
-                  <title>{`${REGIONES[iso].nombre}: ${entero(n)} uds — pulsa para acercarte`}</title>
                 </g>
               )
             })}
         </svg>
       </div>
+    </div>
+      {ficha && <FichaFlotante ficha={ficha} foto={foto} ancho={caja.current?.clientWidth ?? 0} />}
+    </div>
+  )
+}
+
+/** La ficha que sigue al ratón: de un país (stock, cuánto le dura, de camino, almacenes) o de una nave (stock, en traslado, sus productos) */
+function FichaFlotante({ ficha, foto, ancho }: { ficha: Ficha; foto: FotoAlmacenes; ancho: number }) {
+  const ANCHO = 236
+  const x = ficha.x + 16 + ANCHO > ancho ? ficha.x - 16 - ANCHO : ficha.x + 16
+  const y = Math.max(8, ficha.y - 12)
+  const corto = (sku: string) => { const p = foto.productos.find((q) => q.sku === sku); return p?.corto || p?.nombre || sku }
+  let contenido: React.ReactNode = null
+  if (ficha.tipo === 'region') {
+    const r = (MAPAS[foto.zona] ?? MAPAS.europa).regiones[ficha.clave]
+    const p = foto.paises.find((q) => q.pais === ficha.clave)
+    const vendidas = Object.values(foto.ventas30[ficha.clave] ?? {}).reduce((s, n) => s + n, 0)
+    const d = diasDeStock(p?.unidades ?? 0, vendidas)
+    const llega = foto.llegando.filter((e) => e.pais === ficha.clave && !e.parado).reduce((s, e) => s + e.pendientes, 0)
+    const almacenes = foto.almacenes.filter((a) => a.pais === ficha.clave && a.unidades > 0).length
+    contenido = (
+      <>
+        <p className="text-[13px] font-semibold text-[var(--ls-t1)]">{r?.nombre ?? ficha.clave}</p>
+        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11.5px]">
+          <Dato titulo="Stock" valor={entero(p?.unidades ?? 0)} />
+          <Dato titulo="Le dura" valor={d === null ? 'sin ventas' : d > 365 ? '+1 año' : d < 1 ? 'menos de 1 día' : `${d} ${d === 1 ? 'día' : 'días'}`} tono={d === null ? undefined : d < 14 ? 'var(--ls-e-rojo)' : d < 30 ? 'var(--ls-e-ambar)' : undefined} />
+          <Dato titulo="De camino" valor={entero(llega)} />
+          <Dato titulo="Almacenes" valor={entero(almacenes)} />
+        </dl>
+        <p className="mt-2 text-[10.5px] text-[var(--ls-t4)]">Pulsa para acercarte</p>
+      </>
+    )
+  } else {
+    const a = foto.almacenes.find((q) => q.centro === ficha.clave)
+    const top = Object.entries(a?.porSku ?? {})
+      .sort((m, n) => n[1] - m[1])
+      .slice(0, 3)
+    contenido = (
+      <>
+        <p className="font-mono text-[13px] font-semibold text-[var(--ls-t1)]">{ficha.clave}</p>
+        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11.5px]">
+          <Dato titulo="Stock" valor={entero(a?.unidades ?? 0)} />
+          <Dato titulo="En traslado" valor={entero(a?.enTraslado ?? 0)} tono={a?.enTraslado ? 'var(--ls-acc)' : undefined} />
+        </dl>
+        {top.length > 0 && (
+          <ul className="mt-2 space-y-0.5 border-t border-[var(--ls-linea)] pt-2 text-[11.5px]">
+            {top.map(([sku, n]) => (
+              <li key={sku} className="flex justify-between gap-2">
+                <span className="truncate text-[var(--ls-t2)]">{corto(sku)}</span>
+                <span className="shrink-0 tabular-nums text-[var(--ls-t1)]">{entero(n)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    )
+  }
+  return (
+    <div
+      className="pointer-events-none absolute z-20 rounded-[12px] border border-[var(--ls-linea2)] px-3 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
+      style={{ left: x, top: y, width: ANCHO, background: 'color-mix(in srgb, var(--ls-sup) 90%, transparent)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)' }}
+    >
+      {contenido}
+    </div>
+  )
+}
+
+function Dato({ titulo, valor, tono }: { titulo: string; valor: string; tono?: string }) {
+  return (
+    <div>
+      <dt className="text-[10px] uppercase tracking-[0.07em] text-[var(--ls-t4)]">{titulo}</dt>
+      <dd className="mt-0.5 font-semibold tabular-nums text-[var(--ls-t1)]" style={tono ? { color: tono } : undefined}>
+        {valor}
+      </dd>
     </div>
   )
 }
