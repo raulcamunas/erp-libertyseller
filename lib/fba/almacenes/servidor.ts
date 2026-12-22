@@ -14,7 +14,7 @@ import { lecturaDeCliente } from '@/lib/fba/inventario-datos'
 import { diaEnEspana } from '@/lib/fba/fechas'
 import { esEnvioDudoso, diasRecibiendo } from '@/lib/fba/llegadas'
 import { lineasDeEnvio, type EnvioInbound } from '@/lib/fba/inbound'
-import { armarFoto, historialAgrupado, paisDeCadaAlmacen, restarDias, soloAlmacenesDeMexico, type DiaDeHistorial, type EnvioDeCamino, type FotoAlmacenes, type MovimientoDeAlmacen } from './foto'
+import { armarFoto, diaDelLibro, historialAgrupado, paisDeCadaAlmacen, restarDias, soloAlmacenesDeMexico, type DiaDeHistorial, type EnvioDeCamino, type FotoAlmacenes, type MovimientoDeAlmacen } from './foto'
 import { CIUDADES_FC } from './mapa-europa'
 import { estadoDelAlmacen, estadoDeMexico, type ZonaAlmacenes } from './mapas'
 
@@ -329,6 +329,10 @@ async function cierrePorAlmacen(creds: AmazonCredentials, marketplaceId: string,
   // se lanza: antes salía «Nada en los almacenes de Amazon» y no era verdad (Portico en México, 22 dic 2026).
   let fallo: unknown = null
   for (const d of [dia, restarDias(dia, 1)]) {
+    // Primero, uno ya hecho del mismo día: Amazon frena este informe enseguida (Portico, 22 dic 2026: 429 con 5 pedidos en 20 min entre
+    // EE. UU., México y Canadá), y el cierre de un día pasado no cambia
+    const hecho = await cierreYaPedido(creds, marketplaceId, d).catch(() => null)
+    if (hecho) return hecho
     const texto = await pedirInforme(creds, {
       reportType: 'GET_LEDGER_SUMMARY_VIEW_DATA',
       marketplaceIds: [marketplaceId],
@@ -349,6 +353,40 @@ async function cierrePorAlmacen(creds: AmazonCredentials, marketplaceId: string,
         ? 'Amazon ha frenado las peticiones de informes de esta cuenta (demasiadas seguidas). Prueba otra vez en unos minutos.'
         : `Amazon no ha dado el stock por almacén: ${texto}`
     )
+  }
+  return null
+}
+
+/**
+ * Un cierre por almacén de ese día que ya esté hecho (de las últimas 12 horas, de esta pantalla o de otro proceso). Solo vale si es por
+ * almacén: la columna Location trae códigos de almacén (IAH1), no de país (US), que es lo que sale si se pidió agregado por país.
+ */
+async function cierreYaPedido(creds: AmazonCredentials, marketplaceId: string, dia: string): Promise<string | null> {
+  const { data } = await spApiRequest<{ reports?: Array<{ processingStatus: string; createdTime: string; reportDocumentId?: string; dataStartTime?: string }> }>(creds, 'getReport', {
+    method: 'GET',
+    path: '/reports/2021-06-30/reports',
+    query: {
+      reportTypes: ['GET_LEDGER_SUMMARY_VIEW_DATA'],
+      marketplaceIds: [marketplaceId],
+      processingStatuses: ['DONE'],
+      createdSince: new Date(Date.now() - 12 * 3600_000).toISOString(),
+      pageSize: '20',
+    },
+  })
+  const candidatos = (data.reports ?? [])
+    .filter((r) => r.reportDocumentId && (r.dataStartTime ?? '').startsWith(dia))
+    .sort((a, b) => b.createdTime.localeCompare(a.createdTime))
+    .slice(0, 3)
+  for (const r of candidatos) {
+    const texto = (await descargarInforme(creds, r.reportDocumentId!)).texto
+    const lineas = texto.split('\n').filter((l) => l.trim())
+    const cab = (lineas[0] ?? '').split('\t').map((c) => c.replace(/"/g, '').trim())
+    const iL = cab.indexOf('Location')
+    const iA = cab.indexOf('Date')
+    if (iL < 0 || lineas.length < 2) continue
+    const fila = lineas[1].split('\t').map((c) => c.replace(/"/g, '').trim())
+    // Por almacén y del día pedido
+    if (/^[A-Z0-9]{3,}$/.test(fila[iL] ?? '') && (iA < 0 || diaDelLibro(fila[iA]) === dia)) return texto
   }
   return null
 }

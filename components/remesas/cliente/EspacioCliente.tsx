@@ -123,7 +123,7 @@ const AYUDA: Record<SeccionCliente, { agencia: string; cliente?: string }> = {
   como_vamos: { agencia: '¿Estamos reponiendo bien? Días con stock, ventas perdidas, si acierta la previsión, si llegan los envíos y si mejora o empeora.' },
   ficha: { agencia: 'Los tiempos de envío del cliente (de aquí salen todas las fechas) y las anotaciones del equipo.' },
   multiplos: { agencia: 'Los productos que solo se mandan de N en N (cajas cerradas, palés): el plan y las propuestas nunca mandan ni más ni menos.' },
-  almacenes: { agencia: 'El stock de Amazon en cada país y almacén de Europa, cuántos días le dura en cada país y lo que Amazon mueve de un almacén a otro.' },
+  almacenes: { agencia: 'El stock de Amazon en cada país o estado y en cada almacén (Europa, EE. UU. y México), cuántos días le dura y lo que Amazon mueve de un almacén a otro.' },
   planificador: { agencia: 'Qué mandar a Amazon, cuándo y cuánto dinero hace falta. Marca los productos y crea la propuesta en un clic.' },
   resumen: { agencia: 'Cómo está el cliente hoy: stock, ventas, envíos en marcha y lo que pide atención.', cliente: 'Cómo está tu cuenta hoy: stock, ventas y envíos en marcha.' },
   stock: { agencia: 'Lo que hay en Amazon y cuánto tiempo lleva allí (antigüedad y coste de almacenaje).', cliente: 'Lo que tienes en Amazon y cuánto tiempo lleva allí.' },
