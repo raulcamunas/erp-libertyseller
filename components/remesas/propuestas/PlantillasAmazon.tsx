@@ -123,10 +123,15 @@ function PasoManifiesto({ remesaId, referencias, unidades }: { remesaId: string;
       )}
 
       <ol className="list-decimal sm:ml-6 space-y-[2px] pl-4 text-[11.5px] leading-[1.5] text-[var(--ls-t3)]">
+        {/* El camino, como en las capturas de Raúl del 22 dic 2026 (menú clásico). En el menú nuevo es Cadena de suministro → Enviar a Amazon */}
         <li>
-          En Seller Central: <b className="font-medium text-[var(--ls-t2)]">Cadena de suministro → Enviar a Amazon → Crear envío</b> y elige subir un archivo.
+          En Seller Central: <b className="font-medium text-[var(--ls-t2)]">Inventario → Logística de Amazon → Envíos</b> (o busca «envíos» en el menú), pestaña{' '}
+          <b className="font-medium text-[var(--ls-t2)]">Enviar a Amazon</b> y <b className="font-medium text-[var(--ls-t2)]">Empezar de cero</b>.
         </li>
-        <li>Sube este Excel. Amazon carga las referencias y las cantidades.</li>
+        <li>
+          En «Paso 1», marca <b className="font-medium text-[var(--ls-t2)]">Subir archivo</b> y pulsa <b className="font-medium text-[var(--ls-t2)]">Subir fichero completado</b> con este Excel. Lo de generar y rellenar
+          la plantilla ya está hecho.
+        </li>
         <li>Cuando te pida la información de embalaje, sigue con el paso 2.</li>
       </ol>
 

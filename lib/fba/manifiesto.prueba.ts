@@ -75,6 +75,9 @@ console.log('\n=== lo escrito, leído de vuelta desde el fichero ===')
     ok('los símbolos se conservan (& < >)', celda('A11') === 'Tiburón & Co <test>', celda('A11'))
     ok('y detrás no queda nada', celda('A12') === '' && celda('B12') === '', `${celda('A12')} / ${celda('B12')}`)
     ok('prep y labeling por fila, vacíos (coinciden con el valor por defecto)', celda('C9') === '' && celda('D9') === '')
+    // Plantilla del 5 jun 2026: Amazon quitó «Prep owner» y «Labeling owner» por fila y rechaza el manifiesto que
+    // las lleva (envío de ShoesF del 18 dic). La cabecera tiene que acabar en «Quantity»
+    ok('la cabecera es solo «Merchant SKU | Quantity» (sin Prep/Labeling owner)', celda('C8') === '' && celda('D8') === '' && celda('C7') === '', `${celda('C7')} / ${celda('C8')} / ${celda('D8')}`)
   }
 }
 

@@ -34,9 +34,10 @@
  *   A, desde la fila siguiente a «Merchant SKU» = el SKU
  *   B, en esa misma fila                       = las unidades
  *
- * Las columnas C y D —prep y labeling owner por fila— se dejan VACÍAS a
- * propósito: solo se rellenan cuando difieren del valor por defecto, y aquí
- * coinciden. Rellenarlas «por claridad» es ruido que Amazon tiene que procesar.
+ * Nada más. Desde la plantilla del 5 jun 2026 la hoja solo tiene esas dos columnas:
+ * Amazon quitó «Prep owner» y «Labeling owner» por fila al dejar de preparar y
+ * etiquetar (1 jul 2026), y un manifiesto con ellas lo rechaza (22 dic 2026, ver
+ * manifiesto-plantilla.ts).
  *
  * NINGUNA DE ESAS FILAS SE DA POR SABIDA. La cabecera está hoy en la fila 8 en
  * las diecinueve plantillas que hay descargadas, pero se busca por el texto
@@ -201,7 +202,7 @@ export function rellenarManifiesto(
     .join('')
 
   xml = reemplazarFilasTras(xml, filaCabecera, filas)
-  xml = actualizarDimension(xml, 'D', filaCabecera + buenas.length)
+  xml = actualizarDimension(xml, 'B', filaCabecera + buenas.length)
 
   paquete[hoja.ruta] = encode(xml)
 
