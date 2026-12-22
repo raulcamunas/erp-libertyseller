@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { contiene, minutosDe, plano, recorte, seccionesDe, textosDe } from '@/lib/sops/texto'
 import type { Manual, MedidaDeCaptura, Seccion } from '@/lib/sops/tipos'
 import { Bloques } from './Bloques'
+import { AvisoDeBloqueo, BotonDeBloqueo, type EstadoDeBloqueo } from './Bloqueo'
 import { BotonDeHoja, useHoja, type Hoja } from './Hoja'
 import { guardarUltima, useLeidas } from './progreso'
 import { clicLimpio, ContextoDelManual } from './Texto'
@@ -135,8 +136,11 @@ function useRevelar(caja: React.RefObject<HTMLElement>, clave: string) {
 
 const tiempo = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60 ? `${min % 60} min` : ''}`.trim())
 
-export function LectorDeManual({ manual, capturas, inicial, app, hoja: hojaInicial }: {
+export function LectorDeManual({ manual, capturas, inicial, app, hoja: hojaInicial, esAdmin = false, bloqueo = null }: {
   manual: Manual
+  /** Los administradores pueden bloquearlo mientras se revisa (lib/sops/bloqueos.ts) */
+  esAdmin?: boolean
+  bloqueo?: EstadoDeBloqueo | null
   capturas: Record<string, MedidaDeCaptura>
   inicial: string
   /** La aplicación de la que habla el manual, si quien lee la tiene */
@@ -253,10 +257,12 @@ export function LectorDeManual({ manual, capturas, inicial, app, hoja: hojaInici
             <div className="sop-no-imprimir flex flex-wrap gap-2">
               <Boton icono={List} className="lg:hidden" onClick={() => setPanel(true)}>Índice</Boton>
               <BotonDeHoja {...hoja} />
+              {esAdmin && !bloqueo && <BotonDeBloqueo manual={manual.id} titulo={manual.corto} bloqueado={false} />}
               {app && <Boton asChild icono={ExternalLink}><Link href={app.ruta}>Abrir {app.nombre}</Link></Boton>}
             </div>
           </div>
         </header>
+        {esAdmin && bloqueo && <AvisoDeBloqueo manual={manual.id} titulo={manual.corto} bloqueo={bloqueo} />}
         <div className="lg:grid lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-12">
           <Indice {...indice} className="sop-no-imprimir sticky top-6 hidden max-h-[calc(100vh-3rem)] self-start lg:flex" />
           <article ref={articulo} aria-labelledby="titulo-de-la-seccion" className="sop-ancho min-w-0 pb-16">

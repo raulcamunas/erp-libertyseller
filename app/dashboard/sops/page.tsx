@@ -3,6 +3,7 @@ import { AppSops, type Vista } from '@/components/sops/AppSops'
 import { COOKIE_DE_HOJA, hojaDeCookie } from '@/components/sops/hoja-comun'
 import { GLOSARIO } from '@/lib/sops/glosario'
 import { AREAS, MANUALES, manualPorId } from '@/lib/sops/manuales'
+import { esAdminDeSops, leerBloqueos } from '@/lib/sops/bloqueos'
 import { exigirEquipo } from '@/lib/sops/servidor'
 import { indiceDeBusqueda, minutosDe, seccionesDe } from '@/lib/sops/texto'
 
@@ -22,8 +23,14 @@ const seccion = (ref: string) => { const [m, s] = ref.split('/'); const manual =
 const DONDE = Object.fromEntries([...new Set(GLOSARIO.flatMap((t) => t.ver ?? []))].flatMap((ref) => { const r = seccion(ref); return r ? [[ref, `${r.manual.corto}, sección ${r.x.n}: ${r.x.titulo}`]] : [] }))
 
 export default async function PaginaDeSops({ searchParams }: { searchParams: { v?: string } }) {
-  await exigirEquipo()
+  const { perfil } = await exigirEquipo()
   const vista: Vista = searchParams.v === 'glosario' ? 'glosario' : 'manuales'
   const hoja = hojaDeCookie(cookies().get(COOKIE_DE_HOJA)?.value)
-  return <AppSops inicial={vista} areas={AREAS} manuales={RESUMENES} fichas={FICHAS} donde={DONDE} hoja={hoja} />
+  // Los bloqueados (lib/sops/bloqueos.ts): el equipo los ve en gris y no los encuentra en el buscador ni en el glosario; un administrador, todo
+  const esAdmin = esAdminDeSops(perfil.role)
+  const { bloqueos } = await leerBloqueos()
+  const manuales = RESUMENES.map((m) => ({ ...m, bloqueo: bloqueos[m.id] ?? null }))
+  const fichas = esAdmin ? FICHAS : FICHAS.filter((f) => !bloqueos[f.manual])
+  const donde = esAdmin ? DONDE : Object.fromEntries(Object.entries(DONDE).filter(([ref]) => !bloqueos[ref.split('/')[0]]))
+  return <AppSops inicial={vista} areas={AREAS} manuales={manuales} fichas={fichas} donde={donde} hoja={hoja} esAdmin={esAdmin} />
 }

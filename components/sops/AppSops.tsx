@@ -4,12 +4,13 @@
  */
 import Link from 'next/link'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, BookOpen, BookText, Check, Library, List, Search, X } from 'lucide-react'
+import { ArrowRight, BookOpen, BookText, Check, Library, List, Lock, Search, X } from 'lucide-react'
 import { Boton, EstadoVacio, FOCO, PanelLateral, Pestanas } from '@/components/ui-ls'
 import { cn } from '@/lib/utils'
 import { GLOSARIO, TEMAS } from '@/lib/sops/glosario'
 import { buscar, contiene, normal, recorte, type FichaDeBusqueda } from '@/lib/sops/texto'
 import type { AreaDeSop, TemaDelGlosario, Termino } from '@/lib/sops/tipos'
+import { BotonDeBloqueo, cuandoYQuien, type EstadoDeBloqueo } from './Bloqueo'
 import { BotonDeHoja, useHoja, type Hoja } from './Hoja'
 import { leidasDe, recienteDe, ultimaDe } from './progreso'
 
@@ -19,6 +20,8 @@ export interface ResumenDeManual {
   /** Id de la captura que hace de portada */
   portada?: string
   partes: { titulo: string; sub: string; min: number; s: { id: string; n: string; titulo: string; min: number }[] }[]
+  /** Bloqueado mientras se revisa (lib/sops/bloqueos.ts): el equipo lo ve en gris y no lo abre */
+  bloqueo?: EstadoDeBloqueo | null
 }
 const VISTAS = [
   { id: 'manuales' as const, texto: 'Manuales', icono: Library },
@@ -74,7 +77,27 @@ function Contenido({ m, abierto, onCambio }: { m: ResumenDeManual; abierto: bool
   )
 }
 
-function TarjetaDeManual({ m, n, retraso }: { m: ResumenDeManual; n: number; retraso: number }) {
+/** Un manual bloqueado, para quien no es administrador: en gris, sin abrirse */
+function TarjetaEnRevision({ m, n, retraso }: { m: ResumenDeManual; n: number; retraso: number }) {
+  return (
+    <article aria-label={`${m.titulo} (en revisión)`} className="sop-entra flex flex-col overflow-hidden rounded-[20px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] opacity-70" style={{ ['--d' as string]: `${retraso}ms` }}>
+      <div className="sop-portada relative block h-[172px] overflow-hidden border-b border-[var(--ls-linea)] bg-[var(--ls-sup3)] sm:h-[196px]">
+        {m.portada && (
+          // eslint-disable-next-line @next/next/no-img-element -- sale de una ruta con sesión; next/image no la puede pedir
+          <img src={`/api/sops/captura/${m.portada}`} alt="" loading="lazy" decoding="async" className="absolute left-7 top-7 w-[680px] max-w-none rounded-[10px] border border-[var(--ls-linea2)] opacity-60 grayscale sm:left-8 sm:top-8" />
+        )}
+        <span className="absolute right-4 top-3.5 rounded-[6px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-2 py-0.5 text-[11.5px] font-semibold tabular-nums tracking-[0.06em] text-[var(--ls-t3)]">{String(n).padStart(2, '0')}</span>
+      </div>
+      <div className="flex flex-1 flex-col p-6 sm:p-7">
+        <p className="sop-rotulo flex items-center gap-1.5"><Lock className="h-3.5 w-3.5" aria-hidden />En revisión</p>
+        <h3 className="mt-2 text-[22px] font-semibold leading-[1.2] tracking-[-0.026em] text-[var(--ls-t2)] [text-wrap:balance] sm:text-[24px]">{m.titulo}</h3>
+        <p className="mt-2.5 text-[14.5px] leading-[1.6] text-[var(--ls-t3)]">Lo estamos revisando y ahora mismo no se puede abrir. Vuelve a estar disponible en cuanto acabemos.</p>
+      </div>
+    </article>
+  )
+}
+
+function TarjetaDeManual({ m, n, retraso, esAdmin }: { m: ResumenDeManual; n: number; retraso: number; esAdmin: boolean }) {
   const { total, hechas, primera, seguir, empezado } = useProgreso(m)
   const [contenido, setContenido] = useState(false)
   const leer = `/dashboard/sops/${m.id}?s=${(empezado ? seguir : primera)?.id}`
@@ -96,6 +119,12 @@ function TarjetaDeManual({ m, n, retraso }: { m: ResumenDeManual; n: number; ret
         <p className="mt-2.5 text-[14.5px] leading-[1.6] text-[var(--ls-t2)]">{m.entradilla}</p>
         <p className="mt-3 text-[13px] leading-[1.5] text-[var(--ls-t3)]"><span className="text-[var(--ls-t4)]">Para </span>{m.para.charAt(0).toLowerCase() + m.para.slice(1)}<span className="text-[var(--ls-t4)]"> · al día en </span><span className="lowercase">{m.version}</span></p>
         <div className="mt-auto pt-6">
+          {esAdmin && m.bloqueo && (
+            <p className="mb-4 flex items-start gap-2 text-[13px] leading-[1.5] text-[var(--ls-t2)]">
+              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ls-acc)]" aria-hidden />
+              <span><b className="font-semibold text-[var(--ls-t1)]">Bloqueado para el equipo</b> {cuandoYQuien(m.bloqueo)}. Solo lo ven los administradores.</span>
+            </p>
+          )}
           {empezado && (
             <div className="mb-4">
               <div className="mb-2 flex justify-between gap-3 text-[13px] text-[var(--ls-t3)]"><span className="truncate">Ibas por la {seguir?.n}: {seguir?.titulo}</span><span className="shrink-0 tabular-nums">{hechas} de {total}</span></div>
@@ -106,6 +135,7 @@ function TarjetaDeManual({ m, n, retraso }: { m: ResumenDeManual; n: number; ret
             <Boton asChild variante="primario"><Link href={leer}>{empezado ? 'Seguir leyendo' : 'Empezar a leer'}<ArrowRight className="sop-flecha h-4 w-4" aria-hidden /></Link></Boton>
             {empezado && seguir?.id !== primera.id && <Boton asChild variante="fantasma"><Link href={`/dashboard/sops/${m.id}?s=${primera.id}`}>Desde el principio</Link></Boton>}
             <Boton variante="fantasma" icono={List} className="ml-auto" aria-haspopup="dialog" onClick={() => setContenido(true)}>Contenido</Boton>
+            {esAdmin && <BotonDeBloqueo manual={m.id} titulo={m.corto} bloqueado={Boolean(m.bloqueo)} />}
           </div>
         </div>
       </div>
@@ -233,7 +263,7 @@ function Resultados({ q, fichas, donde }: { q: string; fichas: FichaDeBusqueda[]
 }
 
 /* ------------------------------------------------------------------ La página */
-export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaInicial }: {
+export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaInicial, esAdmin = false }: {
   inicial: Vista
   areas: { id: AreaDeSop; texto: string; que: string }[]
   manuales: ResumenDeManual[]
@@ -241,6 +271,8 @@ export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaIni
   /** «manual/sección» → «PPC, sección 07» */
   donde: Record<string, string>
   hoja?: Hoja
+  /** Los administradores bloquean y desbloquean manuales (lib/sops/bloqueos.ts) */
+  esAdmin?: boolean
 }) {
   const [vista, setVista] = useState<Vista>(inicial)
   const [q, setQ] = useState('')
@@ -267,9 +299,7 @@ export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaIni
     return () => { window.removeEventListener('popstate', alVolver); document.removeEventListener('keydown', tecla) }
   }, [])
   const buscando = buscado.trim().length > 1
-  const secciones = manuales.reduce((a, m) => a + m.partes.reduce((b, p) => b + p.s.length, 0), 0)
-  const minutos = manuales.reduce((a, m) => a + m.min, 0)
-  const cifras: [string, string][] = [[String(manuales.length), 'manuales'], [String(secciones), 'secciones'], [tiempo(minutos), 'de lectura'], [String(GLOSARIO.length), 'palabras en el glosario']]
+  const abiertos = useMemo(() => (esAdmin ? manuales : manuales.filter((m) => !m.bloqueo)), [esAdmin, manuales])
   let n = 0
   return (
     <div className={cn('sop pb-16', hoja.clase)}>
@@ -280,15 +310,6 @@ export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaIni
         </div>
         <h1 className="mt-4 text-[44px] font-semibold leading-[1] tracking-[-0.045em] text-[var(--ls-t1)] sm:text-[60px]">SOP&apos;s</h1>
         <div className="sop-regla mt-5" />
-        <p className="mt-5 max-w-[560px] text-[16.5px] leading-[1.55] text-[var(--ls-t2)] sm:text-[18px]">Cómo se hacen las cosas aquí, paso a paso, y lo que significa cada palabra.</p>
-        <dl className="mt-7 flex flex-wrap gap-x-8 gap-y-3">
-          {cifras.map(([v, t]) => (
-            <div key={t} className="flex flex-col-reverse">
-              <dt className="text-[13px] text-[var(--ls-t3)]">{t}</dt>
-              <dd className="text-[22px] font-semibold tabular-nums leading-tight tracking-[-0.02em] text-[var(--ls-t1)]">{v}</dd>
-            </div>
-          ))}
-        </dl>
         <label className="mt-8 flex h-[56px] max-w-[760px] items-center gap-3 rounded-[16px] border border-[var(--ls-linea2)] bg-[var(--ls-sup)] px-4 shadow-[var(--ls-sombra-1)] transition-[border-color,box-shadow] focus-within:border-[var(--ls-acc-graf)] focus-within:shadow-[0_0_0_4px_var(--ls-acc-suave)]">
           <Search className="h-5 w-5 shrink-0 text-[var(--ls-t4)]" aria-hidden />
           <input ref={campo} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ('') }} placeholder="Busca una palabra o una duda" aria-label="Buscar en los manuales y el glosario" className="min-w-0 flex-1 bg-transparent text-[16px] text-[var(--ls-t1)] outline-none placeholder:text-[var(--ls-t4)]" />
@@ -303,7 +324,7 @@ export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaIni
           : vista === 'glosario' ? <Glosario donde={donde} />
           : (
             <>
-              <SeguirDondeLoDejaste manuales={manuales} />
+              <SeguirDondeLoDejaste manuales={abiertos} />
               <div className="space-y-14">
                 {areas.map((a) => {
                   const deEsta = manuales.filter((m) => m.area === a.id)
@@ -316,7 +337,7 @@ export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaIni
                         </div>
                         <p className="shrink-0 text-[13px] tabular-nums text-[var(--ls-t4)]">{deEsta.length} {deEsta.length === 1 ? 'manual' : 'manuales'}</p>
                       </div>
-                      <div className="grid gap-5 md:grid-cols-2 2xl:grid-cols-3">{deEsta.map((m, i) => { n += 1; return <TarjetaDeManual key={m.id} m={m} n={n} retraso={Math.min(i, 5) * 70} /> })}</div>
+                      <div className="grid gap-5 md:grid-cols-2 2xl:grid-cols-3">{deEsta.map((m, i) => { n += 1; return m.bloqueo && !esAdmin ? <TarjetaEnRevision key={m.id} m={m} n={n} retraso={Math.min(i, 5) * 70} /> : <TarjetaDeManual key={m.id} m={m} n={n} retraso={Math.min(i, 5) * 70} esAdmin={esAdmin} /> })}</div>
                     </section>
                   )
                 })}
