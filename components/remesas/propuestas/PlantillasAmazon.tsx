@@ -31,12 +31,25 @@ interface Resultado {
   avisos?: string
 }
 
-export function PlantillasAmazon({ remesaId, referencias, unidades }: { remesaId: string; referencias: number; unidades: number }) {
+export function PlantillasAmazon({
+  remesaId,
+  referencias,
+  unidades,
+  cajas = null,
+  pesoKg = null,
+}: {
+  remesaId: string
+  referencias: number
+  unidades: number
+  /** Las cajas encajadas: Amazon pregunta cuántas antes de dar su plantilla. null = todavía no se han leído */
+  cajas?: number | null
+  pesoKg?: number | null
+}) {
   return (
     <Tarjeta icono={FileSpreadsheet} acento="remesas" titulo="Preparar el envío en Seller Central" subtitulo="Primero el manifiesto; luego, el embalaje" sinRelleno>
       <div className="grid divide-y divide-[var(--ls-linea)] md:grid-cols-2 md:divide-x md:divide-y-0">
         <PasoManifiesto remesaId={remesaId} referencias={referencias} unidades={unidades} />
-        <PasoEmbalaje remesaId={remesaId} />
+        <PasoEmbalaje remesaId={remesaId} cajas={cajas} pesoKg={pesoKg} />
       </div>
     </Tarjeta>
   )
@@ -132,7 +145,11 @@ function PasoManifiesto({ remesaId, referencias, unidades }: { remesaId: string;
           En «Paso 1», marca <b className="font-medium text-[var(--ls-t2)]">Subir archivo</b> y pulsa <b className="font-medium text-[var(--ls-t2)]">Subir fichero completado</b> con este Excel. Lo de generar y rellenar
           la plantilla ya está hecho.
         </li>
-        <li>Cuando te pida la información de embalaje, sigue con el paso 2.</li>
+        {/* Raúl, 22 dic 2026: al subir el de ShoesF, 5 SKU salieron así y se arreglan uno a uno */}
+        <li>
+          Si algún SKU sale con <b className="font-medium text-[var(--ls-t2)]">«Falta la categoría de preparación»</b>, púlsalo, elige «No necesita preparación», guarda y pulsa «Confirmar SKU».
+        </li>
+        <li>Con todos listos, «Embalaje de unidades individuales» y sigue con el paso 2.</li>
       </ol>
 
       {/* La salida para el día que Amazon cambie el formato: rellenar SU plantilla en vez de la integrada */}
@@ -189,7 +206,7 @@ function PasoManifiesto({ remesaId, referencias, unidades }: { remesaId: string;
 /* 2 · Embalaje: con la plantilla que da Amazon                        */
 /* ------------------------------------------------------------------ */
 
-function PasoEmbalaje({ remesaId }: { remesaId: string }) {
+function PasoEmbalaje({ remesaId, cajas, pesoKg }: { remesaId: string; cajas: number | null; pesoKg: number | null }) {
   const entrada = useRef<HTMLInputElement>(null)
   const [archivo, setArchivo] = useState<File | null>(null)
   const [trabajando, setTrabajando] = useState(false)
@@ -237,6 +254,22 @@ function PasoEmbalaje({ remesaId }: { remesaId: string }) {
           </p>
         </div>
       </div>
+
+      {/* CUÁNTAS CAJAS (Raúl, 22 dic 2026: «que ponga cuántas cajas tengo que poner, porque no me acuerdo»). Amazon lo pregunta antes de
+          dar la plantilla y tiene que ser el número de cajas encajadas: con otro, la plantilla sale con columnas de más o de menos */}
+      {cajas !== null && cajas > 0 && (
+        <div className="flex items-center gap-4 rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-4 py-3 sm:ml-6">
+          <div className="shrink-0 text-center">
+            <p className="text-[26px] font-semibold leading-none tabular-nums text-[var(--ls-t1)]">{cajas}</p>
+            <p className="mt-1 text-[11px] text-[var(--ls-t3)]">{cajas === 1 ? 'caja' : 'cajas'}</p>
+          </div>
+          <p className="min-w-0 text-[11.5px] leading-[1.5] text-[var(--ls-t3)]">
+            En Amazon: <b className="font-medium text-[var(--ls-t2)]">«Se necesitarán varias cajas»</b> → Confirmar → <b className="font-medium text-[var(--ls-t2)]">«Subir archivo de Excel»</b>. Cuando
+            pregunte cuántas cajas, pon <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{cajas}</b>
+            {pesoKg ? <>; pesan {pesoKg.toLocaleString('es-ES', { maximumFractionDigits: 1 })} kg en total</> : null}.
+          </p>
+        </div>
+      )}
 
       <input
         ref={entrada}

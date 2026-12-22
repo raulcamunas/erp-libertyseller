@@ -356,7 +356,9 @@ export function EspacioPropuesta({
             <>
               {/* El envío se crea en Seller Central con los dos Excel; aquí, los pasos y las descargas */}
               {agenciaEdita && <PasosSellerCentral />}
-              {agenciaEdita && <PlantillasAmazon remesaId={remesa.id} referencias={remesa.lineas.length} unidades={unidades} />}
+              {agenciaEdita && (
+                <PlantillasAmazon remesaId={remesa.id} referencias={remesa.lineas.length} unidades={unidades} cajas={cajas ? cajas.cajas.length : null} pesoKg={cajas?.pesoTotalKg ?? null} />
+              )}
               <ImprimirEtiquetas remesa={remesa} agencia={sesion.esAgencia} />
               {actor === 'agencia' && puedeEditar && <EnlaceParaElCliente remesaId={remesa.id} estado="lista" />}
             </>
@@ -434,8 +436,8 @@ function ResumenLineas({ remesa, abierto = false }: { remesa: RemesaDePanel; abi
  * los Excel para que quien prepara el envío no tenga que acordarse del orden.
  */
 const PASOS_SELLER_CENTRAL = [
-  { t: 'Manifiesto', d: 'Descárgalo aquí y súbelo en Seller Central → Enviar a Amazon → «Subir un archivo».' },
-  { t: 'Embalaje', d: 'Amazon da su plantilla de cajas: súbela aquí, descarga la rellena y súbela allí.' },
+  { t: 'Manifiesto', d: 'Descárgalo aquí y súbelo en Seller Central → Envíos → Enviar a Amazon → Empezar de cero → «Subir archivo».' },
+  { t: 'Embalaje', d: 'Amazon pide cuántas cajas (te lo decimos abajo) y da su plantilla: súbela aquí, descarga la rellena y súbela allí.' },
   { t: 'Crear el envío', d: 'Confirma el envío en Seller Central e imprime allí las etiquetas de caja.' },
   { t: 'Marcar como enviada', d: 'Con el botón de abajo: se enlaza con el envío de Amazon y pasa a Enviados.' },
 ]
