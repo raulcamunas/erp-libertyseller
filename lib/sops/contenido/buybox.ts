@@ -34,6 +34,7 @@ export const BUYBOX: Parte[] = [
         '**Usar FBA, por sí solo.** Si todo lo demás es igual, da lo mismo. Ayuda porque entrega antes, con envío gratis.',
         '**Lo que se gasta en publicidad.**',
       ]),
+      P('Amazon no publica la fórmula ni cuánto pesa cada cosa. Lo de esta tabla es lo que dice su ayuda y lo que vemos todos los días en las cuentas. En la práctica, entre ofertas que entregan igual de rápido y en cuentas que cumplen, ==el precio puesto en casa es lo que más decide==.'),
       BLACK('Bajar el precio no siempre la trae', 'Si ya somos los más baratos y la tiene otro, el problema es el envío, la entrega o la cuenta. Bajar otro euro solo sirve para ganar menos. El motor lo sabe y no lo hace. Nosotros tampoco.'),
     ]),
   ]),
@@ -49,6 +50,7 @@ export const BUYBOX: Parte[] = [
         ['Solo se vigila', 'Cada hora.'],
         ['No tiene stock', 'Cada 6 horas.'],
       ]),
+      P('Lo disputado se mira más a menudo porque es donde un rival puede quitarnos la Buy Box en cualquier momento. Lo que ya es nuestro y está tranquilo se mira menos, y lo agotado casi nada: así el cupo de lecturas que da Amazon se gasta donde importa. Las frecuencias se pueden cambiar en Ajustes.'),
       P('**Dinámico** quiere decir que el motor puede mover su precio. Un producto que no está en dinámico se lee, pero su precio no lo toca nadie.'),
     ]),
     S('margen', 'Lo primero', 'Lo que queda en cada venta', [
@@ -61,6 +63,7 @@ export const BUYBOX: Parte[] = [
         '**Lo que queda.** Hoy, 6,61 €. Ganando la Buy Box, 4,58 €.',
       ]),
       P('El porcentaje de margen se calcula sobre el precio **sin IVA**: 4,58 € son un 18,6 %.'),
+      P('Por eso el coste tiene que ser **el de una unidad, sin IVA y el de ahora**. Si el proveedor sube un 10 % y nadie lo cambia, el motor seguirá defendiendo un suelo que ya no deja dinero, y lo hará muy bien.'),
       BOX('Sin coste no hay motor', 'Si falta el coste de compra, el motor no puede saber si gana o pierde, y no toca el precio. Un coste equivocado es peor: trabajará muy bien con un número falso. Los costes se ponen en Contabilidad Amazon.'),
     ]),
     S('suelo', 'Los límites', 'El suelo y el techo', [
@@ -69,6 +72,7 @@ export const BUYBOX: Parte[] = [
         ['**Suelo**', 'El precio con el que queda justo el margen mínimo. ==Nunca se vende por debajo.==', 'Con un 10 % de mínimo, **26,31 €**.'],
         ['**Techo**', 'Hasta dónde puede subir: un 25 % por encima del precio más alto entre el nuestro, la Buy Box y lo que ha llegado a valer en 30 días.', '**41,13 €**.'],
       ]),
+      P('El techo no es un objetivo: es una barandilla. Está para que un error (un rival que desaparece, un dato raro) no ponga el producto a un precio absurdo, que además puede hacer que Amazon quite el botón de comprar.'),
       P('El margen mínimo es la decisión más importante de todas, porque mueve el suelo entero:'),
       T([34, 33, 33], ['Margen mínimo', 'Suelo', '¿Gana al rival de 29,90 €?'], [
         ['6 %', '24,91 €', 'Sí'],
@@ -81,6 +85,7 @@ export const BUYBOX: Parte[] = [
     S('baja', 'Para ganarla', 'Cuándo baja el precio', [
       P('Baja cuando se cumplen las tres cosas: **la tiene otro**, **se puede ganar bajando** y **el precio que hace falta está por encima del suelo**.'),
       P('En el ejemplo: vendemos a 32,90 € y un rival la tiene a 29,90 €. El motor pone ==29,89 €==, un céntimo menos, y la cuenta sale: 4,58 € por venta. En el registro escribe «Se baja a lo justo para ganar la Buy Box».'),
+      P('Siempre baja **lo justo**: un céntimo por debajo de lo que hace falta. Bajar más no trae más Buy Box y deja menos dinero en cada venta. Si para ganar hace falta bajar más de un 15 % de golpe, lo hace por pasos ({s:frenos}).'),
       H2('¿De dónde sale el precio para ganar?'),
       T([26, 74], ['', 'Cómo es'], [
         ['El que da Amazon', 'A veces Amazon dice a qué precio nos daría la Buy Box. En el ERP lleva la marca «Amazon» y se llama **FOEP**. Es el mejor dato, y solo se usa si es de hace menos de 45 minutos.'],
@@ -116,13 +121,23 @@ export const BUYBOX: Parte[] = [
       T([36, 38, 26], ['Lo que ves', 'Qué pasa', '¿Haces algo?'], [
         ['No es el precio', 'Ya somos los más baratos y la tiene otro, o nadie.', 'Sí. {s:sintomas}'],
         ['Bajo nuestro suelo', 'Ganarla sería perder dinero.', 'Solo si se puede comprar más barato.'],
-        ['Se la reparte', 'Amazon la va turnando con un rival casi igual. Bajar solo haría que bajara él también.', 'No.'],
+        ['Se la reparte', 'Amazon la va turnando con un rival casi igual. Bajar solo haría que bajara él también.', 'No. {s:reparto}'],
         ['Sin coste', 'No puede calcular el suelo.', 'Sí: pon el coste.'],
         ['Sin stock', 'No hay nada que vender.', 'Reponer.'],
         ['Datos raros', 'Un coste o un precio que no cuadra: por ejemplo, un coste de 1 € en algo que vale 80 €.', 'Sí: revísalo.'],
         ['Precio de Amazon', 'Lo está moviendo la herramienta «Automatizar precios» de Seller Central.', 'Sí: quítala con el botón «Amazon».'],
         ['Esperando', 'Acaba de cambiar el precio y Amazon tarda en enseñarlo.', 'No. Puede tardar más de una hora.'],
       ]),
+    ]),
+    S('reparto', 'Compartirla', 'Cuando Amazon la reparte', [
+      P('Si dos ofertas están muy cerca, Amazon no se la da entera a una: ==la va turnando==. Con un rival un 1 o 2 % más barato, es normal tenerla la mitad de las veces sin bajar nada. Si bajáramos para quedárnosla entera, su programa bajaría detrás, y los dos acabaríamos vendiendo más barato para repartirnos lo mismo.'),
+      P('Por eso el motor mira qué parte de las lecturas de hoy ha sido nuestra, con el precio de ahora:'),
+      T([40, 60], ['Lo que ve', 'Qué hace'], [
+        ['No la tenemos, pero hoy ha sido nuestra en un 30 % o más, y el rival está como mucho un 3 % más barato', '**No baja.** Ya nos toca una buena parte sin perder dinero.'],
+        ['La tenemos, pero hoy ha sido nuestra menos del 80 % y hay un rival más barato', '**No sube.** Subir haría que nos tocara menos veces.'],
+        ['El rival la lleva más de 3 horas seguidas', 'Ya no es un reparto: la ha ganado. El motor vuelve a pelearla como siempre.'],
+      ]),
+      P('Hacen falta al menos cuatro lecturas en el día y que el precio no haya cambiado hoy; si no, no hay base para saberlo y el motor actúa con normalidad.'),
     ]),
     S('frenos', 'Los seguros', 'Los frenos', [
       P('Un programa que cambia precios solo da respeto, y con razón. Por eso lleva frenos que mandan sobre todo lo demás:'),
@@ -219,9 +234,13 @@ export const BUYBOX: Parte[] = [
         ['Margen mínimo', '15 %', '10 %', '6 %'],
         ['Bajada de golpe', 'hasta un 8 %', 'hasta un 15 %', 'hasta un 20 %'],
         ['Bajadas al día', '4', '6', '10'],
+        ['Bajada total en el día', 'hasta un 15 %', 'hasta un 25 %', 'hasta un 35 %'],
         ['Entre cambios', '20 minutos', '10 minutos', '5 minutos'],
+        ['Entre subidas', '60 minutos, de 1,5 en 1,5 %', '45 minutos, de 2 en 2 %', '30 minutos, de 2,5 en 2,5 %'],
+        ['Si para ganar hay que bajar del suelo', 'Deja el precio', 'Deja el precio', 'Se queda en el suelo'],
         ['Para qué', 'Empezar, o productos delicados.', 'Lo normal.', 'Limpiar stock o entrar en una marca.'],
       ]),
+      P('Elegir un perfil cambia todos esos mandos de una vez. Después se pueden retocar uno a uno en Ajustes, pero lo normal es no hacerlo: los tres están pensados para que sus números encajen entre sí.'),
       P('La **estrategia** es de cada producto:'),
       T([28, 72], ['Estrategia', 'Qué hace'], [
         ['Ganar y subir', 'Baja lo justo para ganarla y luego sube despacio. **La de casi siempre.**'],
@@ -291,6 +310,7 @@ export const BUYBOX: Parte[] = [
         'He abierto los de «No es el precio» que más venden.',
         'El porcentaje no se ha desplomado desde ayer, en ningún país.',
       ]),
+      P('Si algo de la lista falla, no se toca el motor: se busca la causa en {s:sintomas} y, si no está ahí o es de la conexión con Amazon, se avisa al manager con el producto, el país y la hora.'),
       P('Una vez por semana, con más calma: la pestaña **Competencia** (¿hay alguien nuevo?), **FBA o FBM** (¿hay algo que mandar?) y los productos que llevan días en su suelo, para decírselo al cliente.'),
     ]),
     S('sintomas', 'Si algo no cuadra', 'Del síntoma a qué hacer', [
