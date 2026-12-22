@@ -16,6 +16,17 @@ import { esEnvioDudoso, diasRecibiendo } from '@/lib/fba/llegadas'
 import { lineasDeEnvio, type EnvioInbound } from '@/lib/fba/inbound'
 import { armarFoto, historialAgrupado, paisDeCadaAlmacen, restarDias, type DiaDeHistorial, type EnvioDeCamino, type FotoAlmacenes, type MovimientoDeAlmacen } from './foto'
 import { CIUDADES_FC } from './mapa-europa'
+import { estadoDelAlmacen, type ZonaAlmacenes } from './mapas'
+
+/** EE. UU.: el mercado de Amazon.com (con una cuenta de Norteamérica cuyo libro se lee en México, los almacenes son igual los de EE. UU.) */
+const MERCADO_EEUU = 'ATVPDKIKX0DER'
+
+/** Qué mapa y de qué mercado se leen los almacenes; null = región sin mapa (Japón, Australia…) */
+function zonaDeLectura(lectura: { region: string | null; marketplaceId: string }): { zona: ZonaAlmacenes; marketplaceId: string } | null {
+  if (!lectura.region || lectura.region === 'eu') return { zona: 'europa', marketplaceId: lectura.marketplaceId }
+  if (lectura.region === 'na') return { zona: 'eeuu', marketplaceId: MERCADO_EEUU }
+  return null
+}
 
 type Servicio = ReturnType<typeof createServiceClient>
 
@@ -30,7 +41,7 @@ export type EstadoAlmacenes =
   | { estado: 'leyendo'; desde: string }
   | { estado: 'error'; mensaje: string }
   | { estado: 'sin_conexion' }
-  | { estado: 'fuera_de_europa' }
+  | { estado: 'fuera_de_zona' }
   /** La cuenta no tiene nada en los almacenes de Amazon (no usa FBA: Entrais, Tapas Party) */
   | { estado: 'sin_fba' }
 
@@ -55,9 +66,10 @@ export async function almacenesDeCliente(clienteId: string, opciones: { actualiz
   const hoy = diaEnEspana()
   const lectura = await lecturaDeCliente(service, clienteId, hoy)
   if (!lectura) return { estado: 'sin_conexion' }
-  if (lectura.region && lectura.region !== 'eu') return { estado: 'fuera_de_europa' }
+  const z = zonaDeLectura(lectura)
+  if (!z) return { estado: 'fuera_de_zona' }
 
-  const clave = `${lectura.connectionId}|${lectura.marketplaceId}`
+  const clave = `${lectura.connectionId}|${z.marketplaceId}`
   const e: Entrada = memoria.get(clave) ?? { foto: null, en: 0, error: null, sinFba: false, enCurso: null }
   memoria.set(clave, e)
 
@@ -66,7 +78,7 @@ export async function almacenesDeCliente(clienteId: string, opciones: { actualiz
   const pideOtra = !!opciones.actualizar && ahora - e.en > MINIMO_ENTRE_LECTURAS_MS
   if (!e.enCurso && (caducada || pideOtra) && !(e.error && !opciones.actualizar && ahora - e.en < MINIMO_ENTRE_LECTURAS_MS)) {
     const desde = new Date().toISOString()
-    const promesa = leer(service, lectura.connectionId, lectura.marketplaceId, hoy)
+    const promesa = leer(service, lectura.connectionId, z.marketplaceId, hoy, z.zona)
       .then((foto) => {
         e.foto = foto
         e.error = null
@@ -98,14 +110,16 @@ export async function almacenesDeCliente(clienteId: string, opciones: { actualiz
 
 class SinFba extends Error {}
 
-async function leer(service: Servicio, connectionId: string, marketplaceId: string, hoy: string): Promise<FotoAlmacenes> {
+async function leer(service: Servicio, connectionId: string, marketplaceId: string, hoy: string, zona: ZonaAlmacenes): Promise<FotoAlmacenes> {
   const r = await connectionCredentials(connectionId)
   if (!r) throw new Error('La conexión de Amazon del cliente no tiene credenciales: hay que volver a autorizarla')
   const creds = r.credentials
   const ayer = restarDias(hoy, 1)
 
-  const [informePaises, informeAlmacenes, movimientos, envios] = await Promise.all([
-    stockPorPaisDeAmazon(creds, marketplaceId),
+  const eeuu = zona === 'eeuu'
+  const [informePaises, informeAlmacenes, guardados, envios] = await Promise.all([
+    // En EE. UU. no hay informe por país: los estados salen de sumar los almacenes del cierre
+    eeuu ? Promise.resolve(null) : stockPorPaisDeAmazon(creds, marketplaceId),
     cierrePorAlmacen(creds, marketplaceId, ayer),
     movimientosDesde(service, connectionId, marketplaceId, restarDias(hoy, 31)),
     // Lo de camino no debe tumbar la foto: sin ello, el mapa sale igual y «Llegando» lo dice
@@ -116,19 +130,29 @@ async function leer(service: Servicio, connectionId: string, marketplaceId: stri
   ])
   if (informePaises === null && informeAlmacenes === null) throw new SinFba('Amazon no tiene nada de esta cuenta en sus almacenes')
 
-  // Los almacenes que no salen en los movimientos de 30 días: su país, de los de antes
+  // En EE. UU. el libro dice «US» en todo: la región de cada movimiento es el estado de su almacén
+  const movimientos = eeuu ? guardados.map((m) => ({ ...m, pais: m.centro ? estadoDelAlmacen(m.centro) : null })) : guardados
+
+  // Los almacenes que no salen en los movimientos de 30 días: su país, de los de antes (en EE. UU., su estado por el código)
   const conocidos = new Set(movimientos.map((m) => m.centro).filter(Boolean) as string[])
   const faltan = informeAlmacenes ? centrosDelInforme(informeAlmacenes).filter((c) => !conocidos.has(c)) : []
-  const paisesConocidos = faltan.length ? await paisDeAlmacenes(service, connectionId, marketplaceId, faltan) : new Map<string, string>()
+  const paisesConocidos = !faltan.length
+    ? new Map<string, string>()
+    : eeuu
+      ? new Map(faltan.map((c) => [c, estadoDelAlmacen(c)] as [string, string]))
+      : await paisDeAlmacenes(service, connectionId, marketplaceId, faltan)
 
   // El país de cada almacén de destino: el de los movimientos y, si no sale, el de sus tres letras
   const paisDe = new Map<string, string>([...Array.from(paisesConocidos.entries()), ...Array.from(paisDeCadaAlmacen(movimientos).entries())])
-  const llegando = envios.map((e) => ({ ...e, pais: e.centro ? paisDe.get(e.centro) ?? CIUDADES_FC[e.centro.slice(0, 3)]?.pais ?? null : null }))
+  const llegando = envios.map((e) => ({
+    ...e,
+    pais: !e.centro ? null : eeuu ? estadoDelAlmacen(e.centro) : paisDe.get(e.centro) ?? CIUDADES_FC[e.centro.slice(0, 3)]?.pais ?? null,
+  }))
 
   const skus = Array.from(new Set([...movimientos.map((m) => m.sku), ...llegando.flatMap((e) => e.lineas.map((l) => l.sku))]))
   const titulos = await titulosDeFichas(service, connectionId, marketplaceId, skus).catch(() => new Map<string, string>())
 
-  return armarFoto({ leidoEn: new Date().toISOString(), hoy, informePaises, informeAlmacenes, movimientos, paisesConocidos, llegando, titulos })
+  return armarFoto({ zona, leidoEn: new Date().toISOString(), hoy, informePaises, informeAlmacenes, movimientos, paisesConocidos, llegando, titulos })
 }
 
 /** Los títulos de las fichas, para los nombres cortos: los de España (en español) y, si un SKU no está en España, el del mercado del cliente o cualquiera */
@@ -233,19 +257,24 @@ export async function historialDePais(clienteId: string, pais: string, dias = 45
   const hoy = diaEnEspana()
   const lectura = await lecturaDeCliente(service, clienteId, hoy)
   if (!lectura) return null
+  const z = zonaDeLectura(lectura)
+  if (!z) return null
+  const eeuu = z.zona === 'eeuu'
   const filas: Array<MovimientoDeAlmacen & { referencia: string | null }> = []
-  for (let a = 0; a < 30_000; a += 1000) {
+  for (let a = 0; a < 60_000; a += 1000) {
     const { data, error } = await service
       .from('fba_movimientos')
       .select('fecha, sku, tipo, cantidad, centro, pais, disposicion, referencia')
       .eq('connection_id', lectura.connectionId)
-      .eq('marketplace_id', lectura.marketplaceId)
-      .eq('pais', pais)
+      .eq('marketplace_id', z.marketplaceId)
+      // En EE. UU. el libro solo dice «US»: el estado sale del código de cada almacén (se filtra aquí abajo)
+      .eq('pais', eeuu ? 'US' : pais)
       .gte('fecha', restarDias(hoy, dias))
       .order('id', { ascending: true })
       .range(a, a + 999)
     if (error) throw error
-    filas.push(...((data ?? []) as Array<MovimientoDeAlmacen & { referencia: string | null }>))
+    const lote = (data ?? []) as Array<MovimientoDeAlmacen & { referencia: string | null }>
+    filas.push(...(eeuu ? lote.filter((f) => f.centro && estadoDelAlmacen(f.centro) === pais) : lote))
     if (!data || data.length < 1000) break
   }
   return { dias: historialAgrupado(filas), hasta: lectura.lectura?.leidoHasta ?? null }

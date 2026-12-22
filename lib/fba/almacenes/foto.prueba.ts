@@ -1,6 +1,8 @@
 /** npx tsx lib/fba/almacenes/foto.prueba.ts */
 import { almacenesDelLibro, armarFoto, diaDelLibro, diasDeStock, filasDeInforme, historialAgrupado, marcaComun, nombreResumido, stockPorPais, trasladosEntrePaises, ventasPorPais, type MovimientoDeAlmacen } from './foto'
 import { LIENZO_MAPA, PAISES_MAPA } from './mapa-europa'
+import { ESTADOS_MAPA } from './mapa-eeuu'
+import { codigoCorto, estadoDelAlmacen, nombreDeRegion } from './mapas'
 
 let fallos = 0
 const ok = (n: string, bien: boolean, d = '') => {
@@ -155,6 +157,23 @@ function mov(fecha: string, sku: string, cantidad: number, centro: string, pais:
     return !!a && a[0] > 0 && a[0] < LIENZO_MAPA.ancho && a[1] > 0 && a[1] < LIENZO_MAPA.alto
   }
   ok('mapa: los países de Amazon Europa tienen ancla dentro del lienzo', ['ES', 'FR', 'IT', 'DE', 'PL', 'CZ', 'SK', 'NL', 'BE', 'GB', 'IE', 'SE', 'AT'].every(dentro))
+}
+
+/* EE. UU.: estados por el código del almacén */
+{
+  ok('eeuu: IAH1 está en Texas y ONT8 en California', estadoDelAlmacen('IAH1') === 'US-TX' && estadoDelAlmacen('ont8') === 'US-CA')
+  ok('eeuu: PHL7 está en Delaware (no en Pensilvania, como su aeropuerto)', estadoDelAlmacen('PHL7') === 'US-DE', estadoDelAlmacen('PHL7'))
+  ok('eeuu: los aeródromos pequeños (MQJ, TCY, GYR)', estadoDelAlmacen('MQJ1') === 'US-IN' && estadoDelAlmacen('TCY2') === 'US-CA' && estadoDelAlmacen('GYR3') === 'US-AZ')
+  ok('eeuu: un código sin aeropuerto sale sin ubicar', estadoDelAlmacen('BNV1') === 'US' && nombreDeRegion('US') === 'Sin ubicar')
+  ok('eeuu: nombres y códigos cortos', nombreDeRegion('US-NY') === 'Nueva York' && codigoCorto('US-TX') === 'TX' && codigoCorto('ES') === 'ES' && nombreDeRegion('DE') === 'Alemania' && nombreDeRegion('US-DE') === 'Delaware')
+  ok('eeuu: 48 estados y Washington D. C.', Object.keys(ESTADOS_MAPA).length === 49)
+  const mov = (centro: string, cantidad: number, tipo = 'WhseTransfers'): MovimientoDeAlmacen => ({ fecha: '2026-12-20', sku: 'A', tipo, cantidad, centro, pais: estadoDelAlmacen(centro), disposicion: 'SELLABLE' })
+  const t = trasladosEntrePaises([mov('IAH1', -5), mov('ONT8', 5), mov('DFW7', -2), mov('SAT3', 2)], '2026-12-15', 7)
+  ok('eeuu: de Texas a California entre estados; DFW7→SAT3 dentro de Texas', t.flujos.length === 1 && t.flujos[0].de === 'US-TX' && t.flujos[0].a === 'US-CA' && t.flujos[0].unidades === 5 && t.dentro['US-TX'] === 2)
+  const libro = ['Date\tMSKU\tASIN\tTitle\tDisposition\tLocation\tEnding Warehouse Balance\tIn Transit Between Warehouses', '12/20/2026\tA\tB0\tCar Desk\tSELLABLE\tIAH1\t3\t0', '12/20/2026\tA\tB0\tCar Desk\tSELLABLE\tBNV1\t9\t0', '12/20/2026\tA\tB0\tCar Desk\tSELLABLE\tONT8\t2\t0'].join('\n')
+  const foto = armarFoto({ zona: 'eeuu', leidoEn: '2026-12-22T17:00:00Z', hoy: '2026-12-22', informePaises: null, informeAlmacenes: libro, movimientos: [], paisesConocidos: new Map(['IAH1', 'BNV1', 'ONT8'].map((c) => [c, estadoDelAlmacen(c)])) })
+  ok('eeuu: la foto dice su zona', foto.zona === 'eeuu')
+  ok('eeuu: los estados del cierre, «sin ubicar» al final aunque tenga más', foto.paises.map((p) => `${p.pais}${p.unidades}`).join() === 'US-TX3,US-CA2,US9', foto.paises.map((p) => `${p.pais}${p.unidades}`).join())
 }
 
 console.log(fallos ? `\n${fallos} FALLAN\n` : '\nTodo bien\n')

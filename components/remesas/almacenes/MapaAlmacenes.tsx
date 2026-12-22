@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { animate, useReducedMotion } from 'framer-motion'
-import { CIUDADES_FC, FONDO_MAPA, LIENZO_MAPA, PAISES_MAPA } from '@/lib/fba/almacenes/mapa-europa'
+import { MAPAS, codigoCorto, lugarDelAlmacen, type MapaDeZona } from '@/lib/fba/almacenes/mapas'
 import type { AlmacenFba, FlujoEntreAlmacenes, FlujoEntrePaises, FotoAlmacenes } from '@/lib/fba/almacenes/foto'
 import { entero } from '../formato'
 
@@ -18,6 +18,7 @@ import { entero } from '../formato'
  * Los camiones van de lado, en 3D, sin girar con la ruta (se dan la vuelta si van hacia la izquierda), despacio y pocos: uno por ruta (dos
  * si lleva 50 o más) y, dentro de un país, solo en sus cuatro rutas más grandes. Con «reducir movimiento», ni camiones andando ni zoom
  * animado. Las medidas van en píxeles de pantalla aproximados (`u` = unidades del lienzo por píxel), con el encuadre de destino.
+ * EE. UU. (mismo día) es el mismo mapa con estados en vez de países (lib/fba/almacenes/mapas.ts): lo dice `foto.zona`.
  */
 
 export interface MapaAlmacenesProps {
@@ -35,40 +36,40 @@ export interface MapaAlmacenesProps {
 }
 
 const ANCHO_VISTO = 860
-const PROPORCION = LIENZO_MAPA.ancho / LIENZO_MAPA.alto
 
 type Caja = [number, number, number, number]
 type Punto = readonly [number, number]
 
 /** Un recuadro con margen, en la proporción del lienzo y sin salirse de él */
-function ajustar(x0: number, y0: number, x1: number, y1: number, minimo: number): Caja {
+function ajustar(lienzo: MapaDeZona['lienzo'], x0: number, y0: number, x1: number, y1: number, minimo: number): Caja {
+  const PROPORCION = lienzo.ancho / lienzo.alto
   let w = Math.max(x1 - x0, minimo)
   let h = Math.max(y1 - y0, w / PROPORCION)
   w = Math.max(w, h * PROPORCION)
   h = w / PROPORCION
-  w = Math.min(w, LIENZO_MAPA.ancho)
-  h = Math.min(h, LIENZO_MAPA.alto)
+  w = Math.min(w, lienzo.ancho)
+  h = Math.min(h, lienzo.alto)
   const cx = (x0 + x1) / 2
   const cy = (y0 + y1) / 2
-  const x = Math.min(Math.max(cx - w / 2, 0), LIENZO_MAPA.ancho - w)
-  const y = Math.min(Math.max(cy - h / 2, 0), LIENZO_MAPA.alto - h)
+  const x = Math.min(Math.max(cx - w / 2, 0), lienzo.ancho - w)
+  const y = Math.min(Math.max(cy - h / 2, 0), lienzo.alto - h)
   return [x, y, w, h]
 }
 
-function encuadreGeneral(paises: readonly string[]): Caja {
-  const pts = paises.map((p) => PAISES_MAPA[p]?.ancla).filter(Boolean) as Punto[]
-  if (!pts.length) return [0, 0, LIENZO_MAPA.ancho, LIENZO_MAPA.alto]
+function encuadreGeneral(mapa: MapaDeZona, paises: readonly string[]): Caja {
+  const pts = paises.map((p) => mapa.regiones[p]?.ancla).filter(Boolean) as Punto[]
+  if (!pts.length) return [0, 0, mapa.lienzo.ancho, mapa.lienzo.alto]
   const xs = pts.map((p) => p[0])
   const ys = pts.map((p) => p[1])
-  return ajustar(Math.min(...xs) - 150, Math.min(...ys) - 170, Math.max(...xs) + 150, Math.max(...ys) + 130, 560)
+  return ajustar(mapa.lienzo, Math.min(...xs) - 150, Math.min(...ys) - 170, Math.max(...xs) + 150, Math.max(...ys) + 130, 560)
 }
 
-function encuadrePais(pais: string, puntos: readonly Punto[]): Caja {
-  const [x, y, w, h] = PAISES_MAPA[pais].caja
+function encuadrePais(mapa: MapaDeZona, pais: string, puntos: readonly Punto[]): Caja {
+  const [x, y, w, h] = mapa.regiones[pais].caja
   const xs = [x, x + w, ...puntos.map((p) => p[0])]
   const ys = [y, y + h, ...puntos.map((p) => p[1])]
   const mx = Math.max(w, h) * 0.22
-  return ajustar(Math.min(...xs) - mx, Math.min(...ys) - mx * 1.4, Math.max(...xs) + mx, Math.max(...ys) + mx * 0.6, 160)
+  return ajustar(mapa.lienzo, Math.min(...xs) - mx, Math.min(...ys) - mx * 1.4, Math.max(...xs) + mx, Math.max(...ys) + mx * 0.6, 160)
 }
 
 /** La curva de A a B, arqueada hacia un lado según el sentido (ida y vuelta no se pisan) y un poco hacia arriba (vuela sobre el mapa) */
@@ -209,21 +210,22 @@ function Nave({ x, y, u, ancho, alto, vacia, enTraslado, elegida }: { x: number;
 }
 
 /** Dónde se pinta cada almacén de un país: su ciudad si se conoce, y si no, en corro alrededor del centro del país */
-function puntosDeAlmacenes(pais: string, almacenes: readonly AlmacenFba[]): Map<string, Punto> {
+function puntosDeAlmacenes(mapa: MapaDeZona, pais: string, almacenes: readonly AlmacenFba[]): Map<string, Punto> {
   const m = new Map<string, Punto>()
-  const ancla = PAISES_MAPA[pais]?.ancla
+  const ancla = mapa.regiones[pais]?.ancla
   if (!ancla) return m
-  const [, , w, h] = PAISES_MAPA[pais].caja
+  const [, , w, h] = mapa.regiones[pais].caja
   const lado = Math.min(w, h)
   // Varios almacenes de la misma ciudad (MAD4, MAD6, MAD7…): alrededor de ella, sin ponerse uno encima del otro
   const CORRO: ReadonlyArray<readonly [number, number]> = [[0, 0], [1.2, 0.6], [-1.2, 0.6], [0, 1.25], [1.2, -0.6], [-1.2, -0.6], [0, -1.25]]
   const vistos = new Map<string, number>()
   const sueltos: string[] = []
   for (const a of almacenes) {
-    const ciudad = CIUDADES_FC[a.centro.slice(0, 3)]
+    const ciudad = lugarDelAlmacen(mapa, a.centro)
     if (ciudad && ciudad.pais === pais) {
-      const k = vistos.get(a.centro.slice(0, 3)) ?? 0
-      vistos.set(a.centro.slice(0, 3), k + 1)
+      const sitio = ciudad.punto.join(',')
+      const k = vistos.get(sitio) ?? 0
+      vistos.set(sitio, k + 1)
       const [ox, oy] = CORRO[k % CORRO.length]
       const paso = lado * 0.055 * (1 + Math.floor(k / CORRO.length))
       m.set(a.centro, [ciudad.punto[0] + ox * paso, ciudad.punto[1] + oy * paso])
@@ -251,6 +253,8 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
   const quieto = !!useReducedMotion()
   const [encima, setEncima] = useState<string | null>(null)
   const svg = useRef<SVGSVGElement>(null)
+  const mapa = MAPAS[foto.zona] ?? MAPAS.europa
+  const REGIONES = mapa.regiones
 
   const stock = useMemo(() => new Map(foto.paises.map((p) => [p.pais, p.unidades])), [foto.paises])
   const maximo = Math.max(1, ...foto.paises.map((p) => p.unidades))
@@ -261,8 +265,8 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
       s.add(f.a)
     }
     for (const p of Object.keys(dentro)) if (dentro[p] > 0) s.add(p)
-    return Array.from(s).filter((p) => PAISES_MAPA[p])
-  }, [foto.paises, flujos, dentro])
+    return Array.from(s).filter((p) => REGIONES[p])
+  }, [foto.paises, flujos, dentro, REGIONES])
 
   // Los almacenes del país abierto (también los que se han quedado a 0 pero salen en un traslado: sin ellos la ruta no tendría de dónde salir)
   const almacenesDelPais = useMemo(() => {
@@ -279,9 +283,9 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
     }
     return con
   }, [foto.almacenes, internos, pais])
-  const puntos = useMemo(() => (pais ? puntosDeAlmacenes(pais, almacenesDelPais) : new Map<string, Punto>()), [pais, almacenesDelPais])
+  const puntos = useMemo(() => (pais ? puntosDeAlmacenes(mapa, pais, almacenesDelPais) : new Map<string, Punto>()), [mapa, pais, almacenesDelPais])
 
-  const destino: Caja = useMemo(() => (pais && PAISES_MAPA[pais] ? encuadrePais(pais, Array.from(puntos.values())) : encuadreGeneral(conAlgo)), [pais, puntos, conAlgo])
+  const destino: Caja = useMemo(() => (pais && REGIONES[pais] ? encuadrePais(mapa, pais, Array.from(puntos.values())) : encuadreGeneral(mapa, conAlgo)), [mapa, REGIONES, pais, puntos, conAlgo])
   const u = destino[2] / ANCHO_VISTO
 
   // La cámara: se anima el viewBox a mano (sin volver a pintar React en cada fotograma)
@@ -320,13 +324,22 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
   }
   const enfocado = (iso: string) => !pais || pais === iso
   const elevado = (iso: string): Punto => {
-    const a = PAISES_MAPA[iso].ancla
+    const a = REGIONES[iso].ancla
     return [a[0], a[1] - levante(iso)]
   }
 
-  const levantados = conAlgo.filter((p) => (stock.get(p) ?? 0) > 0).sort((a, b) => PAISES_MAPA[a].ancla[1] - PAISES_MAPA[b].ancla[1])
-  const planos = Object.keys(PAISES_MAPA).filter((p) => !levantados.includes(p))
+  const levantados = conAlgo.filter((p) => (stock.get(p) ?? 0) > 0).sort((a, b) => REGIONES[a].ancla[1] - REGIONES[b].ancla[1])
+  const planos = Object.keys(REGIONES).filter((p) => !levantados.includes(p))
   const maxFlujo = Math.max(1, ...flujos.map((f) => f.unidades))
+  // Con muchas rutas (EE. UU.: 18 en un mes con 30 uds) solo las seis más grandes llevan cifra y camión; las demás, la línea
+  const rotuladas = new Set(
+    flujos
+      .filter((f) => REGIONES[f.de] && REGIONES[f.a])
+      .slice()
+      .sort((a, b) => b.unidades - a.unidades)
+      .slice(0, 6)
+      .map((f) => `P:${f.de}>${f.a}`)
+  )
   const internosDelPais = pais ? internos.filter((f) => f.pais === pais && puntos.has(f.de) && puntos.has(f.a)) : []
   const conCamion = new Set(internosDelPais.slice(0, 4).map((f) => `${f.de}>${f.a}`))
   const maxInterno = Math.max(1, ...internosDelPais.map((f) => f.unidades))
@@ -380,7 +393,7 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
           viewBox={destino.join(' ')}
           className="block h-auto w-full select-none"
           role="img"
-          aria-label="Mapa de Europa con el stock de Amazon de cada país, sus almacenes y los traslados"
+          aria-label={`Mapa de ${mapa.textos.lugar} con el stock de Amazon de cada ${mapa.textos.region}, sus almacenes y los traslados`}
           onClick={() => {
             if (ruta) onRuta(null)
             else if (almacen) onAlmacen(null)
@@ -412,32 +425,32 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
             @media (prefers-reduced-motion: reduce) { .almacenes-ruta { animation: none; } .almacenes-sube { transition: none; } }
           `}</style>
 
-          <rect x={-200} y={-200} width={LIENZO_MAPA.ancho + 400} height={LIENZO_MAPA.alto + 400} fill="url(#almacenes-mar)" />
+          <rect x={-200} y={-200} width={mapa.lienzo.ancho + 400} height={mapa.lienzo.alto + 400} fill="url(#almacenes-mar)" />
           {/* Una rejilla muy tenue: da la sensación de tablero */}
           <g stroke="#ffffff" strokeOpacity={0.022} strokeWidth={0.8 * u}>
             {Array.from({ length: 21 }, (_, i) => (
-              <line key={`v${i}`} x1={i * 50} y1={0} x2={i * 50} y2={LIENZO_MAPA.alto} />
+              <line key={`v${i}`} x1={i * 50} y1={0} x2={i * 50} y2={mapa.lienzo.alto} />
             ))}
             {Array.from({ length: 17 }, (_, i) => (
-              <line key={`h${i}`} x1={0} y1={i * 50} x2={LIENZO_MAPA.ancho} y2={i * 50} />
+              <line key={`h${i}`} x1={0} y1={i * 50} x2={mapa.lienzo.ancho} y2={i * 50} />
             ))}
           </g>
 
           {/* La tierra sin stock: un canto fino */}
           <g filter="url(#almacenes-sombra)">
-            <path d={FONDO_MAPA} fill="#0c0f13" transform={`translate(0 ${2.5 * u})`} />
+            <path d={mapa.fondo} fill="#0c0f13" transform={`translate(0 ${2.5 * u})`} />
             {planos.map((iso) => (
-              <path key={iso} d={PAISES_MAPA[iso].d} fill="#0c0f13" transform={`translate(0 ${2.5 * u})`} />
+              <path key={iso} d={REGIONES[iso].d} fill="#0c0f13" transform={`translate(0 ${2.5 * u})`} />
             ))}
           </g>
-          <path d={FONDO_MAPA} fill="#171b21" stroke="#22272f" strokeWidth={0.6 * u} />
+          <path d={mapa.fondo} fill="#171b21" stroke="#22272f" strokeWidth={0.6 * u} />
           {planos.map((iso) => (
-            <path key={iso} d={PAISES_MAPA[iso].d} fill={pais ? '#15191e' : '#1b2027'} stroke="#29303a" strokeWidth={0.7 * u} />
+            <path key={iso} d={REGIONES[iso].d} fill={pais ? '#15191e' : '#1b2027'} stroke="#29303a" strokeWidth={0.7 * u} />
           ))}
 
           {/* Los países con stock, levantados */}
           {levantados.map((iso) => {
-            const p = PAISES_MAPA[iso]
+            const p = REGIONES[iso]
             const h = levante(iso)
             const capas = Math.min(14, Math.max(3, Math.round(h / u / 2)))
             const activo = pais === iso || encima === iso
@@ -475,7 +488,7 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
 
           {/* Entre países: rutas naranjas con camiones */}
           {flujos.map((f) => {
-            if (!PAISES_MAPA[f.de] || !PAISES_MAPA[f.a]) return null
+            if (!REGIONES[f.de] || !REGIONES[f.a]) return null
             const c = curva(elevado(f.de), elevado(f.a))
             const clave = `P:${f.de}>${f.a}`
             const elegida = ruta === clave
@@ -484,18 +497,22 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
             const medio = c.en(0.5)
             const etiqueta = `${entero(f.unidades)} ${f.unidades === 1 ? 'ud' : 'uds'}`
             const anchoEt = (etiqueta.length * 6.2 + 14) * u
+            const conRotulo = elegida || rotuladas.has(clave) || (!!pais && (pais === f.de || pais === f.a))
             return (
               <g key={clave} opacity={visible ? 1 : 0.1} className="cursor-pointer transition-opacity duration-300" onClick={pulsar(() => onRuta(elegida ? null : clave))}>
                 <path d={c.d} fill="none" stroke="var(--ls-acc)" strokeOpacity={elegida ? 0.3 : 0.12} strokeWidth={grosor + 5 * u} strokeLinecap="round" />
                 <path d={c.d} fill="none" stroke="var(--ls-acc)" strokeOpacity={0.85} strokeWidth={grosor} strokeLinecap="round" strokeDasharray={`${5 * u} ${7 * u}`} className="almacenes-ruta" />
                 <path d={c.d} fill="none" stroke="transparent" strokeWidth={16 * u} />
-                <Camiones c={c} n={f.unidades >= 50 ? 2 : 1} dur={Math.min(20, Math.max(9, c.largo / u / 32))} u={u * 0.85} color="#ff7a1f" quieto={quieto} />
-                <g transform={`translate(${medio[0]},${medio[1] - 18 * u})`}>
-                  <rect x={-anchoEt / 2} y={-9.5 * u} width={anchoEt} height={19 * u} rx={6 * u} fill={elegida ? 'var(--ls-acc)' : 'var(--ls-sup)'} stroke={elegida ? 'var(--ls-acc)' : 'var(--ls-linea2)'} strokeWidth={0.8 * u} />
-                  <text textAnchor="middle" y={4 * u} fontSize={11 * u} fontWeight={600} fill={elegida ? '#14161a' : 'var(--ls-t1)'} className="tabular-nums">
-                    {etiqueta}
-                  </text>
-                </g>
+                {conRotulo && <Camiones c={c} n={f.unidades >= 50 ? 2 : 1} dur={Math.min(20, Math.max(9, c.largo / u / 32))} u={u * 0.85} color="#ff7a1f" quieto={quieto} />}
+                {conRotulo && (
+                  <g transform={`translate(${medio[0]},${medio[1] - 18 * u})`}>
+                    <rect x={-anchoEt / 2} y={-9.5 * u} width={anchoEt} height={19 * u} rx={6 * u} fill={elegida ? 'var(--ls-acc)' : 'var(--ls-sup)'} stroke={elegida ? 'var(--ls-acc)' : 'var(--ls-linea2)'} strokeWidth={0.8 * u} />
+                    <text textAnchor="middle" y={4 * u} fontSize={11 * u} fontWeight={600} fill={elegida ? '#14161a' : 'var(--ls-t1)'} className="tabular-nums">
+                      {etiqueta}
+                    </text>
+                  </g>
+                )}
+                <title>{`${REGIONES[f.de].nombre} → ${REGIONES[f.a].nombre}: ${etiqueta}`}</title>
               </g>
             )
           })}
@@ -555,11 +572,30 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
               const [x, y] = elevado(iso)
               const n = stock.get(iso) ?? 0
               const texto = entero(n)
-              const ancho = (46 + texto.length * 8.6) * u
+              const codigo = codigoCorto(iso)
+              const ancho = (24 + codigo.length * 11 + texto.length * 8.6) * u
               const altoEt = 26 * u
               const subir = 22 * u
               const cy = y - subir - altoEt / 2
-              const movidas = !pais && (dentro[iso] ?? 0) > 0
+              const movidas = !pais && n > 0 && (dentro[iso] ?? 0) > 0
+              // Sin stock (solo sale en un traslado): un punto, sin cartel (en EE. UU. eran una docena de «0» pisándose)
+              if (n <= 0)
+                return (
+                  <g
+                    key={iso}
+                    opacity={enfocado(iso) ? 0.9 : 0.35}
+                    className="cursor-pointer"
+                    onClick={pulsar(() => {
+                      onRuta(null)
+                      onAlmacen(null)
+                      onPais(iso)
+                    })}
+                  >
+                    <circle cx={x} cy={y} r={6 * u} fill="transparent" />
+                    <circle cx={x} cy={y} r={2.6 * u} fill="var(--ls-sup)" stroke="var(--ls-t3)" strokeWidth={1 * u} />
+                    <title>{`${REGIONES[iso].nombre}: sin stock ahora${(dentro[iso] ?? 0) > 0 ? ` · ${entero(dentro[iso])} uds entre sus almacenes` : ''}`}</title>
+                  </g>
+                )
               const textoMovidas = `${entero(dentro[iso] ?? 0)} entre almacenes`
               const anchoMovidas = (textoMovidas.length * 5.6 + 12) * u
               return (
@@ -580,7 +616,7 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
                   <circle cx={x} cy={y} r={2 * u} fill="var(--ls-t2)" />
                   <rect x={x - ancho / 2} y={cy - altoEt / 2} width={ancho} height={altoEt} rx={8 * u} fill="var(--ls-sup)" stroke={encima === iso ? 'var(--ls-t2)' : 'var(--ls-linea2)'} strokeWidth={0.9 * u} />
                   <text x={x - ancho / 2 + 9 * u} y={cy + 4.2 * u} fontSize={10.5 * u} fontWeight={600} fill="var(--ls-t3)" letterSpacing={0.6 * u}>
-                    {iso}
+                    {codigo}
                   </text>
                   <text x={x + ancho / 2 - 9 * u} y={cy + 4.8 * u} textAnchor="end" fontSize={13.5 * u} fontWeight={700} fill={n > 0 ? 'var(--ls-t1)' : 'var(--ls-t4)'} className="tabular-nums">
                     {texto}
@@ -593,7 +629,7 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
                       </text>
                     </g>
                   )}
-                  <title>{`${PAISES_MAPA[iso].nombre}: ${entero(n)} uds — pulsa para acercarte`}</title>
+                  <title>{`${REGIONES[iso].nombre}: ${entero(n)} uds — pulsa para acercarte`}</title>
                 </g>
               )
             })}

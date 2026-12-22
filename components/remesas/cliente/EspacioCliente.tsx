@@ -1,5 +1,6 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -26,7 +27,6 @@ import { SelectorDeCliente } from '../navegacion/SelectorDeCliente'
 import { EspacioPropuesta } from '../propuestas/EspacioPropuesta'
 import { ListaPropuestas } from '../propuestas/ListaPropuestas'
 import { VistaMultiplos } from '../multiplos/VistaMultiplos'
-import { VistaAlmacenes } from '../almacenes/VistaAlmacenes'
 import { VistaPlanificador } from '../planificador/VistaPlanificador'
 import { VistaReposicion } from '../reposicion/VistaReposicion'
 import { VistaVentas } from '../ventas/VistaVentas'
@@ -35,6 +35,12 @@ import { FichaCliente } from '../ficha/FichaCliente'
 import { ComoVamosCliente } from '../hoy/ComoVamos'
 import { HoyCliente } from '../hoy/HoyCliente'
 import { ResumenCliente } from './ResumenCliente'
+
+// Los mapas de Europa y EE. UU. pesan: solo se descargan al abrir «Almacenes»
+const VistaAlmacenes = dynamic(() => import('../almacenes/VistaAlmacenes').then((m) => m.VistaAlmacenes), {
+  ssr: false,
+  loading: () => <div className="h-[420px] animate-pulse rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]" />,
+})
 
 /**
  * LA VISTA «CLIENTE» DE REMESAS A FBA (`?vista=cliente&cliente=<id>&seccion=<s>`). Spec remesas-pro §1.2, §1.3, §8 y §11 D25, D38, D39, D41.

@@ -7,7 +7,7 @@ import { EstadoVacio } from '@/components/ui-ls/EstadoVacio'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
 import { diasDeStock, type DiaDeHistorial, type EnvioDeCamino, type FotoAlmacenes, type TipoDeHistorial } from '@/lib/fba/almacenes/foto'
 import type { EstadoAlmacenes } from '@/lib/fba/almacenes/servidor'
-import { FONDO_MAPA, LIENZO_MAPA, PAISES_MAPA } from '@/lib/fba/almacenes/mapa-europa'
+import { MAPAS, codigoCorto, nombreDeRegion, regionDelMapa, type TextosDeZona } from '@/lib/fba/almacenes/mapas'
 import { ESTADO_INBOUND_TEXTO } from '@/lib/fba/inbound-estados'
 import { entero } from '../formato'
 import type { ClienteRemesas } from '../comun/tipos-ui'
@@ -23,9 +23,11 @@ import { MapaAlmacenes } from './MapaAlmacenes'
  * a la izquierda el mapa (con los controles flotando encima); a la derecha, lo pulsado: Europa entera, un país (Stock · Llegando ·
  * Historial), un almacén o una ruta. Debajo, la tabla producto × país como mapa de calor. El historial de un país se pide al abrir su
  * pestaña (/api/fba/almacenes/historial). Solo la agencia. Estética de la casa: fichas neutras con borde fino; el color, solo en los datos.
+ * Las cuentas de Norteamérica salen en el mapa de EE. UU., por estados (Raúl: «lo de Estados Unidos, que se vea en EE. UU.»): los
+ * textos dicen «estado» en vez de «país» (`ctx.t`).
  */
 
-const nombreDe = (pais: string) => PAISES_MAPA[pais]?.nombre ?? pais
+const nombreDe = nombreDeRegion
 const uds = (n: number) => `${entero(n)} ${Math.abs(n) === 1 ? 'ud' : 'uds'}`
 const porDia = (v: number) => `${(v / 30).toFixed(1).replace('.', ',')}/día`
 
@@ -45,7 +47,7 @@ const haceCuanto = (iso: string) => {
 
 /** El color de los días de stock: rojo por debajo de 14, ámbar por debajo de 30 */
 const colorDias = (d: number | null) => (d === null ? 'text-[var(--ls-t4)]' : d < 14 ? 'text-[var(--ls-e-rojo)]' : d < 30 ? 'text-[var(--ls-e-ambar)]' : 'text-[var(--ls-t2)]')
-const textoDias = (d: number | null) => (d === null ? 'sin ventas' : d > 365 ? '+1 año' : `${d} días`)
+const textoDias = (d: number | null) => (d === null ? 'sin ventas' : d > 365 ? '+1 año' : d === 1 ? '1 día' : `${d} días`)
 
 /** Los tonos de cada país en la barra de reparto (del que más tiene al que menos) */
 const tonoDePuesto = (i: number) => `color-mix(in srgb, var(--ls-mod-remesas) ${Math.max(22, 100 - i * 20)}%, #1b2128)`
@@ -106,13 +108,13 @@ export function VistaAlmacenes({ cliente }: { cliente: Pick<ClienteRemesas, 'id'
   if (error && !resp) return <EstadoVacio icono={Warehouse} titulo="No se han podido leer los almacenes" descripcion={error} accion={{ texto: 'Probar otra vez', onClick: () => void pedir() }} acento="remesas" />
   if (!resp || resp.estado === 'leyendo') return <Leyendo segundos={resp ? segundos : 0} />
   if (resp.estado === 'sin_conexion') return <EstadoVacio icono={Warehouse} titulo="Sin cuenta de Amazon" descripcion={`${cliente.nombre} no tiene una conexión de Amazon activa.`} acento="remesas" />
-  if (resp.estado === 'fuera_de_europa') return <EstadoVacio icono={Globe2} titulo="Solo para cuentas de Europa" descripcion="Los almacenes por país se leen de las cuentas de Amazon Europa." acento="remesas" />
+  if (resp.estado === 'fuera_de_zona') return <EstadoVacio icono={Globe2} titulo="Solo para cuentas de Europa y EE. UU." descripcion="Los almacenes se leen de las cuentas de Amazon Europa y Norteamérica." acento="remesas" />
   if (resp.estado === 'sin_fba')
     return (
       <EstadoVacio
         icono={Warehouse}
         titulo="Nada en los almacenes de Amazon"
-        descripcion={`Amazon no tiene stock de ${cliente.nombre} en ningún almacén de Europa: esta cuenta no usa FBA (o lo ha vaciado todo).`}
+        descripcion={`Amazon no tiene stock de ${cliente.nombre} en ninguno de sus almacenes: esta cuenta no usa FBA (o lo ha vaciado todo).`}
         accion={{ texto: 'Mirar otra vez', onClick: () => void pedir(true) }}
         acento="remesas"
       />
@@ -125,8 +127,8 @@ export function VistaAlmacenes({ cliente }: { cliente: Pick<ClienteRemesas, 'id'
 function Leyendo({ segundos }: { segundos: number }) {
   return (
     <div className="relative overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[#0a0c0f]">
-      <svg viewBox={`120 360 ${LIENZO_MAPA.ancho - 240} ${LIENZO_MAPA.alto - 420}`} className="absolute inset-0 h-full w-full opacity-[0.22]" preserveAspectRatio="xMidYMid slice" aria-hidden>
-        <path d={FONDO_MAPA} fill="#1d232b" stroke="#2a313a" strokeWidth={0.8} />
+      <svg viewBox={`120 360 ${MAPAS.europa.lienzo.ancho - 240} ${MAPAS.europa.lienzo.alto - 420}`} className="absolute inset-0 h-full w-full opacity-[0.22]" preserveAspectRatio="xMidYMid slice" aria-hidden>
+        <path d={MAPAS.europa.fondo} fill="#1d232b" stroke="#2a313a" strokeWidth={0.8} />
       </svg>
       <div className="relative flex flex-col items-center justify-center gap-3 px-6 py-24 text-center">
         <Loader2 className="h-6 w-6 animate-spin text-[var(--ls-t3)]" aria-hidden />
@@ -139,9 +141,9 @@ function Leyendo({ segundos }: { segundos: number }) {
   )
 }
 
-/** La silueta de un país, sacada del propio mapa */
+/** La silueta de un país (o un estado), sacada del propio mapa */
 function Silueta({ pais, className, color = 'var(--ls-mod-remesas)' }: { pais: string; className?: string; color?: string }) {
-  const p = PAISES_MAPA[pais]
+  const p = regionDelMapa(pais)
   if (!p) return null
   const [x, y, w, h] = p.caja
   const m = Math.max(w, h) * 0.06
@@ -155,6 +157,8 @@ function Silueta({ pais, className, color = 'var(--ls-mod-remesas)' }: { pais: s
 /** Lo que necesitan todos los paneles */
 interface Contexto {
   foto: FotoAlmacenes
+  /** «Europa»/«país» o «EE. UU.»/«estado» */
+  t: TextosDeZona
   periodo: Periodo
   corto: (sku: string) => string
   vendidas: (pais: string, sku?: string) => number
@@ -190,8 +194,10 @@ function Foto({
   const vendidas30 = Object.values(foto.ventas30).reduce((s, porSku) => s + Object.values(porSku).reduce((a, n) => a + n, 0), 0)
   const diasEuropa = diasDeStock(total, vendidas30)
   const nombres = useMemo(() => new Map(foto.productos.map((p) => [p.sku, p.corto ?? p.nombre ?? ''])), [foto.productos])
+  const t = (MAPAS[foto.zona] ?? MAPAS.europa).textos
   const ctx: Contexto = {
     foto,
+    t,
     periodo,
     corto: (sku) => nombres.get(sku) ?? '',
     vendidas: (p, sku) => (sku ? foto.ventas30[p]?.[sku] ?? 0 : Object.values(foto.ventas30[p] ?? {}).reduce((s, n) => s + n, 0)),
@@ -214,7 +220,7 @@ function Foto({
       {/* Cabecera */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-[20px] font-semibold tracking-[-0.01em] text-[var(--ls-t1)]">Stock en Amazon Europa</h2>
+          <h2 className="text-[20px] font-semibold tracking-[-0.01em] text-[var(--ls-t1)]">Stock en Amazon {t.lugar}</h2>
           <p className="mt-0.5 text-[12.5px] text-[var(--ls-t3)]">
             Leído {haceCuanto(foto.leidoEn)} · almacenes al cierre del {fechaCorta(foto.diaAlmacenes)} · ventas de los últimos 30 días
           </p>
@@ -226,7 +232,7 @@ function Foto({
 
       {/* Las cifras */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Ficha titulo="En Amazon Europa" valor={uds(total)} className="col-span-2 md:col-span-1">
+        <Ficha titulo={`En Amazon ${t.lugar}`} valor={uds(total)} className="col-span-2 md:col-span-1">
           <div className="mt-2.5 flex h-1.5 overflow-hidden rounded-full bg-[var(--ls-sup3)]">
             {foto.paises.map((p, i) => (
               <button
@@ -242,12 +248,12 @@ function Foto({
           <p className="mt-1.5 truncate text-[11.5px] text-[var(--ls-t4)]">
             {foto.paises
               .slice(0, 3)
-              .map((p) => `${p.pais} ${Math.round((p.unidades / Math.max(1, total)) * 100)} %`)
+              .map((p) => `${codigoCorto(p.pais)} ${Math.round((p.unidades / Math.max(1, total)) * 100)} %`)
               .join(' · ')}
           </p>
         </Ficha>
         <Ficha titulo="Le dura" valor={diasEuropa === null ? '—' : textoDias(diasEuropa)} tono={colorDias(diasEuropa)} nota={`${entero(vendidas30)} vendidas en 30 días`} />
-        <Ficha titulo="Almacenes" valor={entero(foto.almacenes.filter((a) => a.unidades > 0).length)} nota={`en ${foto.paises.length} ${foto.paises.length === 1 ? 'país' : 'países'}`} />
+        <Ficha titulo="Almacenes" valor={entero(foto.almacenes.filter((a) => a.unidades > 0).length)} nota={`en ${foto.paises.length} ${foto.paises.length === 1 ? t.region : t.regiones}`} />
         <Ficha titulo="En traslado ahora" valor={uds(foto.enTraslado.unidades)} nota="de un almacén de Amazon a otro" />
         <Ficha
           titulo="De camino a Amazon"
@@ -276,7 +282,7 @@ function Foto({
               {sel.pais ? (
                 <div className="flex items-center gap-2 text-[13px]">
                   <button type="button" onClick={() => irA(null)} className="inline-flex items-center gap-1.5 text-[var(--ls-t3)] hover:text-[var(--ls-t1)]">
-                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Europa
+                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> {t.lugar}
                   </button>
                   <span className="text-[var(--ls-t4)]">/</span>
                   <Silueta pais={sel.pais} className="h-4 w-4" />
@@ -286,12 +292,12 @@ function Foto({
                 <p className="text-[12.5px] text-[var(--ls-t3)]">
                   {entrePaises > 0 ? (
                     <>
-                      <b className="font-semibold text-[var(--ls-t1)]">{uds(entrePaises)}</b> {entrePaises === 1 ? 'ha cruzado' : 'han cruzado'} de un país a otro
+                      <b className="font-semibold text-[var(--ls-t1)]">{uds(entrePaises)}</b> {entrePaises === 1 ? 'ha cruzado' : 'han cruzado'} de un {t.region} a otro
                     </>
                   ) : (
-                    'Ningún traslado entre países'
+                    `Ningún traslado entre ${t.regiones}`
                   )}{' '}
-                  · <b className="font-semibold text-[var(--ls-t1)]">{entero(dentroTotal)}</b> entre almacenes del mismo país
+                  · <b className="font-semibold text-[var(--ls-t1)]">{entero(dentroTotal)}</b> entre almacenes del mismo {t.region}
                 </p>
               )}
             </div>
@@ -311,10 +317,10 @@ function Foto({
           <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-end justify-between gap-2">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[12px] border border-[var(--ls-linea)] px-3 py-2 text-[11.5px] text-[var(--ls-t3)]" style={CRISTAL}>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-[3px] w-4 rounded-full bg-[var(--ls-acc)]" /> entre países
+                <span className="h-[3px] w-4 rounded-full bg-[var(--ls-acc)]" /> entre {t.regiones}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-[3px] w-4 rounded-full bg-[var(--ls-mod-remesas)]" /> entre almacenes del país
+                <span className="h-[3px] w-4 rounded-full bg-[var(--ls-mod-remesas)]" /> entre almacenes del {t.region}
               </span>
               {sel.pais && (
                 <span className="inline-flex items-center gap-1.5">
@@ -323,7 +329,7 @@ function Foto({
               )}
             </div>
             <p className="rounded-[12px] border border-[var(--ls-linea)] px-3 py-2 text-[11.5px] text-[var(--ls-t4)]" style={CRISTAL}>
-              {sel.pais ? 'Pulsa una nave o una ruta' : 'Pulsa un país para acercarte'}
+              {sel.pais ? 'Pulsa una nave o una ruta' : `Pulsa un ${t.region} para acercarte`}
             </p>
           </div>
         </div>
@@ -342,11 +348,13 @@ function Foto({
           <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden />
         </summary>
         <p className="mt-2 text-[12px] leading-relaxed text-[var(--ls-t4)]">
-          {foto.paisesDe === 'ahora'
-            ? 'Stock por país: ahora mismo, lo vendible. '
-            : `Stock por país: el del cierre del ${fechaCorta(foto.diaAlmacenes)} (Amazon no ha dado a tiempo el de ahora; «Actualizar» lo vuelve a pedir). `}
-          Almacenes y «en traslado»: cierre del {fechaCorta(foto.diaAlmacenes)} (Amazon lo da con un día de retraso). Días de stock: lo que hay en el
-          país entre lo vendido allí en los últimos 30 días. Traslados: Amazon da cada mitad por separado (lo que sale de un almacén y lo que entra en
+          {foto.zona === 'eeuu'
+            ? `Stock por estado: la suma de sus almacenes al cierre del ${fechaCorta(foto.diaAlmacenes)}. El estado de cada almacén sale de su código (Amazon los nombra por el aeropuerto más cercano: ONT8 está junto a Ontario, California); los pocos que no siguen esa regla salen como «Sin ubicar». `
+            : foto.paisesDe === 'ahora'
+              ? 'Stock por país: ahora mismo, lo vendible. '
+              : `Stock por país: el del cierre del ${fechaCorta(foto.diaAlmacenes)} (Amazon no ha dado a tiempo el de ahora; «Actualizar» lo vuelve a pedir). `}
+          Almacenes y «en traslado»: cierre del {fechaCorta(foto.diaAlmacenes)} (Amazon lo da con un día de retraso). Días de stock: lo que hay en el{' '}
+          {t.region} entre lo que sus almacenes han enviado a clientes en los últimos 30 días. Traslados: Amazon da cada mitad por separado (lo que sale de un almacén y lo que entra en
           otro), así que de dónde a dónde va cada unidad es aproximado. De camino: los envíos a Amazon que aún no se han recibido enteros; los
           dudosos (más de 30 días sin entrar nada, o más de 60 recibiéndose) no cuentan.
         </p>
@@ -437,7 +445,7 @@ function PanelEuropa({ ctx }: { ctx: Contexto }) {
   return (
     <div className="divide-y divide-[var(--ls-linea)]">
       <div className="px-4 py-3">
-        <Titulo>Por país</Titulo>
+        <Titulo>Por {ctx.t.region}</Titulo>
         <ul className="space-y-0.5">
           {foto.paises.map((p) => {
             const d = diasDeStock(p.unidades, ctx.vendidas(p.pais))
@@ -464,8 +472,8 @@ function PanelEuropa({ ctx }: { ctx: Contexto }) {
         </ul>
       </div>
       <div className="px-4 py-3">
-        <Titulo>Entre países · {t.dias} días</Titulo>
-        <ListaRutas ctx={ctx} rutas={t.flujos.map((f) => ({ clave: `P:${f.de}>${f.a}`, de: nombreDe(f.de), a: nombreDe(f.a), unidades: f.unidades, porSku: f.porSku }))} vacio="Amazon no ha pasado stock de un país a otro en estos días." />
+        <Titulo>Entre {ctx.t.regiones} · {t.dias} días</Titulo>
+        <ListaRutas ctx={ctx} rutas={t.flujos.map((f) => ({ clave: `P:${f.de}>${f.a}`, de: nombreDe(f.de), a: nombreDe(f.a), unidades: f.unidades, porSku: f.porSku }))} vacio={`Amazon no ha pasado stock de un ${ctx.t.region} a otro en estos días.`} />
       </div>
       {foto.llegando.length > 0 && (
         <div className="px-4 py-3">
@@ -568,7 +576,7 @@ function PanelPais({ ctx, clienteId, pais, onCerrar }: { ctx: Contexto; clienteI
   const d = diasDeStock(p?.unidades ?? 0, ctx.vendidas(pais))
   return (
     <div>
-      <Cabecera titulo={nombreDe(pais)} sub={`${entero(ctx.vendidas(pais))} vendidas en 30 días`} onCerrar={onCerrar} etiqueta="Ver toda Europa" icono={<Silueta pais={pais} className="h-10 w-10" />} />
+      <Cabecera titulo={nombreDe(pais)} sub={`${entero(ctx.vendidas(pais))} vendidas en 30 días`} onCerrar={onCerrar} etiqueta={foto.zona === 'eeuu' ? 'Ver todo EE. UU.' : 'Ver toda Europa'} icono={<Silueta pais={pais} className="h-10 w-10" />} />
       <div className="grid grid-cols-3 divide-x divide-[var(--ls-linea)] border-b border-[var(--ls-linea)]">
         <MiniCifra titulo="Stock" valor={entero(p?.unidades ?? 0)} />
         <MiniCifra titulo="Le dura" valor={textoDias(d)} tono={colorDias(d)} />
@@ -578,7 +586,7 @@ function PanelPais({ ctx, clienteId, pais, onCerrar }: { ctx: Contexto; clienteI
         <Segmentado
           tamano="sm"
           anchoCompleto
-          etiqueta="Qué ver del país"
+          etiqueta={`Qué ver del ${ctx.t.region}`}
           valor={pestana}
           onCambio={setPestana}
           opciones={[
@@ -708,14 +716,14 @@ function DetalleAlmacen({ ctx, centro, onCerrar }: { ctx: Contexto; centro: stri
   const salen = t.internos.filter((f) => f.de === centro)
   const entran = t.internos.filter((f) => f.a === centro)
   const llegan = foto.llegando.filter((e) => e.centro === centro)
-  if (!a) return <Cabecera titulo={centro} sub="Sin datos de este almacén" onCerrar={onCerrar} etiqueta="Volver al país" />
+  if (!a) return <Cabecera titulo={centro} sub="Sin datos de este almacén" onCerrar={onCerrar} etiqueta={`Volver al ${ctx.t.region}`} />
   return (
     <div className="divide-y divide-[var(--ls-linea)]">
       <Cabecera
         titulo={<span className="font-mono">{centro}</span>}
         sub={`Almacén de Amazon en ${a.pais ? nombreDe(a.pais) : '—'} · cierre del ${fechaCorta(foto.diaAlmacenes)}`}
         onCerrar={onCerrar}
-        etiqueta="Volver al país"
+        etiqueta={`Volver al ${ctx.t.region}`}
         icono={
           <span className="grid h-10 w-10 place-items-center rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-fondo)]">
             <Warehouse className="h-5 w-5 text-[var(--ls-t2)]" aria-hidden />
@@ -738,7 +746,7 @@ function DetalleAlmacen({ ctx, centro, onCerrar }: { ctx: Contexto; centro: stri
       )}
       {(salen.length > 0 || entran.length > 0) && (
         <div className="px-4 py-3">
-          <Titulo>Traslados con otros almacenes del país · {t.dias} días</Titulo>
+          <Titulo>Traslados con otros almacenes del {ctx.t.region} · {t.dias} días</Titulo>
           <ListaRutas
             ctx={ctx}
             rutas={[...entran, ...salen].sort((x, y) => y.unidades - x.unidades).map((f) => ({ clave: `A:${f.de}>${f.a}`, de: f.de, a: f.a, unidades: f.unidades, porSku: f.porSku }))}
@@ -777,7 +785,7 @@ function DetalleRuta({ ctx, ruta, onCerrar }: { ctx: Contexto; ruta: string; onC
     <div className="divide-y divide-[var(--ls-linea)]">
       <Cabecera
         titulo={titulo}
-        sub={paisInterno ? `Dentro de ${nombreDe(paisInterno)}` : 'De un país a otro'}
+        sub={paisInterno ? `Dentro de ${nombreDe(paisInterno)}` : `De un ${ctx.t.region} a otro`}
         onCerrar={onCerrar}
         etiqueta="Cerrar la ruta"
         icono={
@@ -961,6 +969,8 @@ function Historial({ ctx, clienteId, pais }: { ctx: Contexto; clienteId: string;
 function TablaProductos({ ctx, pais, onPais }: { ctx: Contexto; pais: string | null; onPais: (p: string | null) => void }) {
   const { foto } = ctx
   const paises = foto.paises.map((p) => p.pais)
+  // Con muchos estados la tabla no cabe: las 8 regiones con más stock (y la abierta); el total sigue siendo de todas
+  const columnas = paises.filter((p, i) => i < 8 || p === pais)
   const skus = Array.from(new Set(foto.paises.flatMap((p) => Object.keys(p.porSku))))
     .map((sku) => ({ sku, total: foto.paises.reduce((s, p) => s + (p.porSku[sku] ?? 0), 0) }))
     .sort((a, b) => b.total - a.total)
@@ -972,7 +982,10 @@ function TablaProductos({ ctx, pais, onPais }: { ctx: Contexto; pais: string | n
   return (
     <div className="overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[var(--ls-sup)]">
       <div className="flex items-baseline justify-between gap-2 border-b border-[var(--ls-linea)] px-4 py-3">
-        <p className="text-[14px] font-semibold text-[var(--ls-t1)]">Cada producto en cada país</p>
+        <p className="text-[14px] font-semibold text-[var(--ls-t1)]">
+          Cada producto en cada {ctx.t.region}
+          {columnas.length < paises.length && <span className="ml-1.5 text-[12px] font-normal text-[var(--ls-t4)]">({columnas.length} de {paises.length}, los de más stock)</span>}
+        </p>
         <p className="text-[11.5px] text-[var(--ls-t4)]">Más intenso = más stock · debajo, cuánto le dura</p>
       </div>
       <div className="overflow-x-auto">
@@ -980,15 +993,17 @@ function TablaProductos({ ctx, pais, onPais }: { ctx: Contexto; pais: string | n
           <thead>
             <tr className="border-b border-[var(--ls-linea)] text-[11px] text-[var(--ls-t4)]">
               <th className="px-4 py-2.5 text-left font-medium uppercase tracking-[0.07em]">Producto</th>
-              {paises.map((p) => (
+              {columnas.map((p) => (
                 <th key={p} className={cx('px-3 py-2 text-right font-medium', pais === p && 'bg-[var(--ls-sup2)]')}>
                   <button type="button" onClick={() => onPais(pais === p ? null : p)} className="inline-flex items-center gap-1.5 hover:text-[var(--ls-t1)]">
                     <Silueta pais={p} className="h-4 w-4" />
-                    <span className={cx('tracking-[0.04em]', pais === p ? 'text-[var(--ls-t1)]' : '')}>{p}</span>
+                    <span className={cx('tracking-[0.04em]', pais === p ? 'text-[var(--ls-t1)]' : '')} title={nombreDe(p)}>
+                      {codigoCorto(p)}
+                    </span>
                   </button>
                 </th>
               ))}
-              <th className="px-4 py-2.5 text-right font-medium uppercase tracking-[0.07em]">Europa</th>
+              <th className="px-4 py-2.5 text-right font-medium uppercase tracking-[0.07em]">{ctx.t.lugar}</th>
             </tr>
           </thead>
           <tbody>
@@ -1000,7 +1015,7 @@ function TablaProductos({ ctx, pais, onPais }: { ctx: Contexto; pais: string | n
                     <p className="truncate text-[12.5px] text-[var(--ls-t1)]">{ctx.corto(sku) || sku}</p>
                     <p className="font-mono text-[11px] text-[var(--ls-t4)]">{sku}</p>
                   </td>
-                  {paises.map((p) => {
+                  {columnas.map((p) => {
                     const n = foto.paises.find((x) => x.pais === p)?.porSku[sku] ?? 0
                     const d = diasDeStock(n, ctx.vendidas(p, sku))
                     return (

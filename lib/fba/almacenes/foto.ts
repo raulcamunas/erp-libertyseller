@@ -20,6 +20,8 @@
  * Quien llama tiene que pasar los de un solo mercado (el de `lecturaDeCliente`), o todo sale el doble.
  */
 
+import type { ZonaAlmacenes } from './mapas'
+
 export interface StockDePais {
   pais: string
   unidades: number
@@ -89,6 +91,8 @@ export interface ProductoDeAlmacen {
 }
 
 export interface FotoAlmacenes {
+  /** Qué mapa: Europa (las regiones son países) o EE. UU. (estados, «US-TX») */
+  zona: ZonaAlmacenes
   /** ISO: cuándo se pidió a Amazon */
   leidoEn: string
   /** De dónde sale el stock por país: el informe de ahora o, si Amazon no lo da a tiempo, la suma del cierre por almacén */
@@ -143,7 +147,8 @@ const sumar = (o: Record<string, number>, k: string, n: number) => {
   if (n) o[k] = (o[k] ?? 0) + n
 }
 
-const PAIS = /^[A-Z]{2}$/
+/** Un país («ES») o un estado de EE. UU. («US-TX»; «US» solo, sin ubicar) */
+const PAIS = /^[A-Z]{2}(-[A-Z]{2})?$/
 
 /** GET_AFN_INVENTORY_DATA_BY_COUNTRY → el stock vendible de ahora en cada país, de más a menos */
 export function stockPorPais(texto: string): { paises: StockDePais[]; productos: ProductoDeAlmacen[] } {
@@ -339,7 +344,9 @@ export function paisesDelCierre(almacenes: readonly AlmacenFba[]): StockDePais[]
     for (const [sku, n] of Object.entries(a.porSku)) sumar(p.porSku, sku, n)
     m.set(a.pais, p)
   }
-  return Array.from(m.values()).sort((a, b) => b.unidades - a.unidades || a.pais.localeCompare(b.pais))
+  // «US» (almacenes de EE. UU. sin ubicar) siempre al final
+  const alFinal = (p: string) => (p === 'US' ? 1 : 0)
+  return Array.from(m.values()).sort((a, b) => alFinal(a.pais) - alFinal(b.pais) || b.unidades - a.unidades || a.pais.localeCompare(b.pais))
 }
 
 /** YYYY-MM-DD menos n días */
@@ -350,6 +357,8 @@ export function restarDias(dia: string, n: number): string {
 }
 
 export function armarFoto(entrada: {
+  /** Por defecto, Europa */
+  zona?: ZonaAlmacenes
   leidoEn: string
   hoy: string
   informePaises: string | null
@@ -393,6 +402,7 @@ export function armarFoto(entrada: {
   for (const p of Array.from(productos.values())) p.corto = nombreResumido(p.nombre, marca)
 
   return {
+    zona: entrada.zona ?? 'europa',
     leidoEn: entrada.leidoEn,
     paisesDe: entrada.informePaises !== null ? 'ahora' : 'cierre',
     diaAlmacenes: libro.dia,
