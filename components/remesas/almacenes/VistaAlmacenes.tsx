@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { ArrowLeft, ArrowRight, ChevronDown, Globe2, Loader2, Maximize2, Minimize2, RefreshCcw, Search, Warehouse, X } from 'lucide-react'
 import { Boton } from '@/components/ui-ls/Boton'
 import { EstadoVacio } from '@/components/ui-ls/EstadoVacio'
@@ -287,8 +288,9 @@ function Foto({
   /** EE. UU. · México, en las cuentas de Norteamérica */
   selector?: ReactNode
 }) {
-  // El mapa a pantalla completa (Esc lo cierra)
+  // El mapa a pantalla completa (Esc lo cierra). Va en un portal al <body>: dentro de la página, la barra lateral del ERP quedaba encima
   const [ampliado, setAmpliado] = useState(false)
+  const enCapa = (n: ReactNode) => (ampliado ? createPortal(n, document.body) : n)
   useEffect(() => {
     if (!ampliado) return
     const tecla = (e: KeyboardEvent) => {
@@ -384,10 +386,11 @@ function Foto({
         />
       </div>
 
+      {enCapa(
       <div
         className={cx(
           ampliado
-            ? 'fixed inset-0 z-[60] grid grid-rows-[minmax(0,1fr)_minmax(0,42%)] gap-3 bg-[#06080a]/95 p-3 backdrop-blur-sm lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-[minmax(0,1fr)]'
+            ? 'fixed inset-0 z-[100] grid grid-rows-[minmax(0,1fr)_minmax(0,42%)] gap-3 bg-[#06080a]/95 p-3 backdrop-blur-sm lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-[minmax(0,1fr)]'
             : 'grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]'
         )}
         role={ampliado ? 'dialog' : undefined}
@@ -488,6 +491,7 @@ function Foto({
           <div className={cx('overflow-y-auto', ampliado ? 'absolute inset-0' : 'xl:absolute xl:inset-0')}>{panel}</div>
         </div>
       </div>
+      )}
 
       <TablaProductos ctx={ctx} pais={sel.pais} onPais={(p) => irA(p)} />
 
