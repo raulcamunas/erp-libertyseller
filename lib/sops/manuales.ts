@@ -4,6 +4,7 @@ import { PARTE_2 } from './contenido/ppc/parte2'
 import { PARTE_3 } from './contenido/ppc/parte3'
 import { PARTE_4 } from './contenido/ppc/parte4'
 import { FBA } from './contenido/fba'
+import { ENVIAR_FBA } from './contenido/enviar-fba'
 import { MARCA_PRIVADA } from './contenido/marca-privada'
 import { ARBITRAJE } from './contenido/arbitraje'
 import { BUYBOX } from './contenido/buybox'
@@ -103,6 +104,18 @@ const crudos: Manual[] = [
     app: 'marketing-test',
     portada: 'ppc-inicio',
     partes: [...PARTE_1, ...PARTE_2, ...PARTE_3, ...PARTE_4],
+  },
+  {
+    id: 'enviar-fba',
+    area: 'logistica',
+    titulo: 'Enviar un pedido a Amazon',
+    corto: 'Enviar a FBA',
+    entradilla: 'De la propuesta al número de envío FBA: el OK del cliente, las etiquetas, el encajado, el manifiesto y el embalaje en Seller Central.',
+    para: 'Administrativos y gestores de cuenta que lleven remesas.',
+    version: 'Diciembre de 2026',
+    app: 'remesas',
+    portada: 'env-encajando',
+    partes: ENVIAR_FBA,
   },
   {
     id: 'reclamar-fba',
