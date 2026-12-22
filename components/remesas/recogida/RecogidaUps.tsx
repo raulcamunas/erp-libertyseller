@@ -374,7 +374,8 @@ function FilaUps({ fila, copiado, recien, onCopiar }: { fila: Fila; copiado: boo
         >
           <span className={cx('text-[12px] text-[var(--ls-t3)]', largo ? '' : 'w-[42%] shrink-0 sm:w-[190px]')}>{etiqueta}</span>
           <span className="flex min-w-0 flex-1 items-center gap-2">
-            <span className={cx('min-w-0 flex-1 text-[13px] text-[var(--ls-t1)]', mono && 'font-mono text-[12.5px]', largo ? 'break-all leading-[1.5]' : 'truncate')}>{valor}</span>
+            {/* Lo largo (los seguimientos) se parte solo después de cada coma, nunca a mitad de un número; lo que se copia va sin el espacio invisible */}
+            <span className={cx('min-w-0 flex-1 text-[13px] text-[var(--ls-t1)]', mono && 'font-mono text-[12.5px]', largo ? 'leading-[1.5] [overflow-wrap:anywhere]' : 'truncate')}>{largo ? valor.replace(/,/g, ',\u200b') : valor}</span>
             <span
               className={cx('grid h-7 w-7 shrink-0 place-items-center rounded-md transition-colors', recien || copiado ? '' : 'text-[var(--ls-t4)] group-hover:text-[var(--ls-t1)]')}
               style={recien || copiado ? { color: COLOR_ESTADO.verde } : undefined}

@@ -108,9 +108,9 @@ const crudos: Manual[] = [
   {
     id: 'enviar-fba',
     area: 'logistica',
-    titulo: 'Enviar un pedido a Amazon',
+    titulo: 'Enviar un pedido a Amazon en paquetes individuales',
     corto: 'Enviar a FBA',
-    entradilla: 'De la propuesta al número de envío FBA: el OK del cliente, las etiquetas, el encajado, el manifiesto y el embalaje en Seller Central.',
+    entradilla: 'De la propuesta a la recogida de UPS: el OK del cliente, las etiquetas, el encajado, el manifiesto y el embalaje, el transporte en Seller Central y la recogida.',
     para: 'Administrativos y gestores de cuenta que lleven remesas.',
     version: 'Diciembre de 2026',
     app: 'remesas',
