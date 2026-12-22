@@ -25,6 +25,7 @@ import { VistaLotes } from '../lotes/VistaLotes'
 import { SelectorDeCliente } from '../navegacion/SelectorDeCliente'
 import { EspacioPropuesta } from '../propuestas/EspacioPropuesta'
 import { ListaPropuestas } from '../propuestas/ListaPropuestas'
+import { VistaMultiplos } from '../multiplos/VistaMultiplos'
 import { VistaPlanificador } from '../planificador/VistaPlanificador'
 import { VistaReposicion } from '../reposicion/VistaReposicion'
 import { VistaVentas } from '../ventas/VistaVentas'
@@ -105,6 +106,7 @@ const SECCION: Record<SeccionCliente, { texto: string; icono: typeof Package }> 
   propuestas: { texto: 'Pedidos', icono: ClipboardList },
   base: { texto: 'Base de datos', icono: Database },
   ficha: { texto: 'Ficha', icono: NotebookPen },
+  multiplos: { texto: 'Múltiplos', icono: Layers },
 }
 
 /** Qué hay en cada sección, en una frase: va debajo de las pestañas para que nadie tenga que adivinarlo */
@@ -112,6 +114,7 @@ const AYUDA: Record<SeccionCliente, { agencia: string; cliente?: string }> = {
   hoy: { agencia: 'Cuándo tiene que salir el próximo envío, qué se agota primero, qué va de camino y cuánto tiempo lleva el stock en Amazon.' },
   como_vamos: { agencia: '¿Estamos reponiendo bien? Días con stock, ventas perdidas, si acierta la previsión, si llegan los envíos y si mejora o empeora.' },
   ficha: { agencia: 'Los tiempos de envío del cliente (de aquí salen todas las fechas) y las anotaciones del equipo.' },
+  multiplos: { agencia: 'Los productos que solo se mandan de N en N (cajas cerradas, palés): el plan y las propuestas nunca mandan ni más ni menos.' },
   planificador: { agencia: 'Qué mandar a Amazon, cuándo y cuánto dinero hace falta. Marca los productos y crea la propuesta en un clic.' },
   resumen: { agencia: 'Cómo está el cliente hoy: stock, ventas, envíos en marcha y lo que pide atención.', cliente: 'Cómo está tu cuenta hoy: stock, ventas y envíos en marcha.' },
   stock: { agencia: 'Lo que hay en Amazon y cuánto tiempo lleva allí (antigüedad y coste de almacenaje).', cliente: 'Lo que tienes en Amazon y cuánto tiempo lleva allí.' },
@@ -138,7 +141,7 @@ export function seccionesDe(sesion: Pick<SesionRemesas, 'actor'>, cliente: Pick<
   // La agencia ya no tiene «Resumen» (lo sustituye «Hoy»); conserva ventas, reposicion y lotes, que se abren desde dentro
   const todas: SeccionCliente[] =
     sesion.actor === 'agencia'
-      ? ['hoy', 'como_vamos', 'planificador', 'propuestas', 'envios', 'stock', 'ficha', 'fba', 'base', 'ventas', 'reposicion', 'lotes']
+      ? ['hoy', 'como_vamos', 'planificador', 'propuestas', 'envios', 'stock', 'multiplos', 'ficha', 'fba', 'base', 'ventas', 'reposicion', 'lotes']
       : ['resumen', 'stock', 'ventas', 'propuestas', 'envios', 'lotes', 'base']
   return todas.filter((s) => (s !== 'base' || cliente.tieneCatalogo) && (s !== 'fba' || cliente.estudioFba === true))
 }
@@ -348,6 +351,7 @@ export function EspacioCliente({
         {seccion === 'hoy' && esAgencia && <HoyCliente sesion={sesion} cliente={cliente} callbacks={callbacks} />}
         {seccion === 'como_vamos' && esAgencia && <ComoVamosCliente cliente={cliente} callbacks={callbacks} />}
         {seccion === 'ficha' && esAgencia && <FichaCliente sesion={sesion} cliente={cliente} />}
+        {seccion === 'multiplos' && esAgencia && <VistaMultiplos cliente={cliente} />}
         {seccion === 'planificador' && esAgencia && <VistaPlanificador sesion={sesion} cliente={cliente} callbacks={callbacks} onLeerAmazon={leerAmazon} leyendo={lector.leyendo} />}
         {seccion === 'resumen' && <ResumenCliente sesion={sesion} cliente={cliente} hoy={hoy} callbacks={callbacks} />}
         {seccion === 'stock' && <PanelInventario sesion={sesion} cliente={cliente} hoy={hoy} callbacks={callbacks} />}

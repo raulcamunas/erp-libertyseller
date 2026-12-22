@@ -6,6 +6,8 @@ import { Check, Loader2, Package, RefreshCw, Search, TriangleAlert, X } from 'lu
 import { toast } from 'sonner'
 import { Boton } from '@/components/ui-ls'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
+import { alMultiplo, esMultiplo, multiploValido } from '@/lib/fba/multiplos'
+import { useAgencia } from './comun/useAgencia'
 import { cx } from './comun/ui'
 
 /**
@@ -76,6 +78,14 @@ export function SelectorProductos({
   const [refrescando, setRefrescando] = useState(false)
   const peticion = useRef(0)
 
+  // Los múltiplos puestos a mano (pestaña «Múltiplos»): un producto de 15 en 15 entra con 15 y se ajusta al salir del campo.
+  // La ruta es solo de la agencia: para un cliente externo no hay múltiplos y todo sigue como siempre.
+  const ajustes = useAgencia<{ referencias: Array<{ sku: string; unidadesCaja: number | null }>; multiploCliente: number | null }>(
+    clienteId ? `/api/fba/reposicion-sku?cliente=${clienteId}` : null,
+  )
+  const multiplos = useMemo(() => new Map((ajustes.datos?.referencias ?? []).map((r) => [r.sku, multiploValido(r.unidadesCaja)])), [ajustes.datos])
+  const multiploDe = (sku: string): number | null => multiplos.get(sku) ?? multiploValido(ajustes.datos?.multiploCliente ?? null)
+
   const buscar = useCallback(
     async (q: string) => {
       const mia = ++peticion.current
@@ -138,7 +148,7 @@ export function SelectorProductos({
 
   function alternar(p: ProductoFba) {
     if (porSku.has(p.sku)) onCambio(elegidos.filter((e) => e.sku !== p.sku))
-    else onCambio([...elegidos, { ...p, unidades: 1 }])
+    else onCambio([...elegidos, { ...p, unidades: multiploDe(p.sku) ?? 1 }])
   }
 
   function cambiarUnidades(sku: string, unidades: number) {
@@ -193,15 +203,21 @@ export function SelectorProductos({
                     ) : undefined
                   }
                 />
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min="1"
-                  value={e.unidades}
-                  aria-label={`Unidades de ${e.sku}`}
-                  onChange={(ev) => cambiarUnidades(e.sku, Math.floor(Number(ev.target.value) || 1))}
-                  className={cx(CAMPO, 'w-[68px] shrink-0 px-2 text-right tabular-nums')}
-                />
+                <span className="flex shrink-0 flex-col items-end">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    step={multiploDe(e.sku) ?? 1}
+                    value={e.unidades}
+                    aria-label={`Unidades de ${e.sku}`}
+                    title={multiploDe(e.sku) ? `Solo se manda de ${multiploDe(e.sku)} en ${multiploDe(e.sku)} (pestaña «Múltiplos»)` : undefined}
+                    onChange={(ev) => cambiarUnidades(e.sku, Math.floor(Number(ev.target.value) || 1))}
+                    onBlur={() => { const k = multiploDe(e.sku); if (k && !esMultiplo(e.unidades, k)) cambiarUnidades(e.sku, alMultiplo(e.unidades, k)) }}
+                    className={cx(CAMPO, 'w-[68px] px-2 text-right tabular-nums', !esMultiplo(e.unidades, multiploDe(e.sku)) && '!border-[var(--ls-e-ambar)]')}
+                  />
+                  {multiploDe(e.sku) && <span className="mt-[2px] text-[10.5px] text-[var(--ls-t4)]">de {multiploDe(e.sku)} en {multiploDe(e.sku)}</span>}
+                </span>
                 <Boton variante="fantasma" tamano="sm" soloIcono icono={X} aria-label={`Quitar ${e.sku}`} onClick={() => onCambio(elegidos.filter((x) => x.sku !== e.sku))} />
               </li>
             ))}

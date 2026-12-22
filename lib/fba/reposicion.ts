@@ -59,6 +59,11 @@ export interface ParametrosReposicion {
   margenDias: number
   /** Se manda de N en N (cajas de N unidades). 1 = sin múltiplo */
   multiplo: number
+  /**
+   * El múltiplo de cada producto que lo tiene (pestaña «Múltiplos», `fba_reposicion_sku.unidades_caja`): manda sobre `multiplo`.
+   * Lo pone siempre el servidor (`parametrosDelCliente`); lo que llega de la pantalla no lo cambia (`normalizarParametros`).
+   */
+  multiplosPorSku?: Record<string, number>
   /** Una línea con menos que esto solo se manda si es urgente */
   minimoLinea: number
   /** Total de unidades que se pueden mandar (lo que tiene el cliente, el presupuesto…). null = sin tope */
@@ -88,6 +93,12 @@ export const LIMITES_PARAMETROS = {
   notas: 1500,
 } as const
 
+/** El múltiplo de un producto: el suyo (pestaña «Múltiplos») o, si no tiene, el de todo el catálogo */
+export const multiploDe = (p: Pick<ParametrosReposicion, 'multiplo' | 'multiplosPorSku'>, sku: string): number => {
+  const k = p.multiplosPorSku?.[sku]
+  return typeof k === 'number' && k > 1 ? k : Math.max(1, p.multiplo)
+}
+
 const acotar = (v: unknown, min: number, max: number, defecto: number): number => {
   const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.replace(',', '.')) : Number.NaN
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : defecto
@@ -114,6 +125,8 @@ export function normalizarParametros(crudo: unknown, defecto: ParametrosReposici
     topeUnidades: tope,
     // Es texto de una persona que acaba dentro de un mensaje a la IA: sin caracteres de control y acotado
     notas: typeof p.notas === 'string' ? p.notas.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, L.notas) : D.notas,
+    // Los de cada producto son los guardados, nunca los de la petición
+    ...(D.multiplosPorSku ? { multiplosPorSku: D.multiplosPorSku } : {}),
   }
 }
 
@@ -310,9 +323,10 @@ export function calcularBase(s: SkuInventario, p: ParametrosReposicion, comprome
   const enLlegada = Math.max(0, disponible - ritmo * p.plazoDias)
   const meta = ritmo * (p.coberturaObjetivo + p.margenDias)
   const bruto = ritmo > 0 ? Math.max(0, Math.ceil(meta - enLlegada)) : 0
-  const aLaCaja = bruto > 0 ? Math.ceil(bruto / p.multiplo) * p.multiplo : 0
+  const k = multiploDe(p, s.sku)
+  const aLaCaja = bruto > 0 ? Math.ceil(bruto / k) * k : 0
   // El máximo razonable cuenta lo que ya está comprometido: si ya hay una remesa con 100, la IA no puede pedir otras tantas
-  const tope = ritmo > 0 ? Math.max(p.multiplo, Math.ceil(Math.max(0, ritmo * (p.plazoDias + p.coberturaObjetivo + p.margenDias) * MARGEN_DE_TOPE - comprometido) / p.multiplo) * p.multiplo) : 0
+  const tope = ritmo > 0 ? Math.max(k, Math.ceil(Math.max(0, ritmo * (p.plazoDias + p.coberturaObjetivo + p.margenDias) * MARGEN_DE_TOPE - comprometido) / k) * k) : 0
 
   let urgencia: Urgencia = 'baja'
   if (ritmo > 0) {
@@ -539,7 +553,7 @@ export function combinarConIa(candidatas: CandidataRepo[], respuesta: RespuestaI
   for (const c of candidatas) {
     const ia = delaIa.get(c.sku.sku)
     if (ia) {
-      const pedido = aLaCaja(Math.max(0, Math.floor(Number.isFinite(ia.unidades) ? ia.unidades : 0)), p.multiplo)
+      const pedido = aLaCaja(Math.max(0, Math.floor(Number.isFinite(ia.unidades) ? ia.unidades : 0)), multiploDe(p, c.sku.sku))
       const unidades = Math.min(pedido, c.base.tope)
       const recortada = pedido > c.base.tope
       if (recortada) recortadas += 1
@@ -589,7 +603,8 @@ export function ordenar(lineas: LineaGenerada[]): LineaGenerada[] {
  * cabe pasa a descartadas con su motivo, y la última línea que cabe a medias se queda con lo
  * que quepa. Es lo que haría una persona con un número de cajas limitado.
  */
-export function ajustarATope(lineas: LineaGenerada[], tope: number | null, multiplo: number): { lineas: LineaGenerada[]; fuera: DescartadaGenerada[]; nota: string | null } {
+export function ajustarATope(lineas: LineaGenerada[], tope: number | null, multiplo: number | ((sku: string) => number)): { lineas: LineaGenerada[]; fuera: DescartadaGenerada[]; nota: string | null } {
+  const k = (sku: string) => Math.max(1, typeof multiplo === 'function' ? multiplo(sku) : multiplo)
   if (tope === null) return { lineas, fuera: [], nota: null }
   const total = lineas.reduce((s, l) => s + l.unidades, 0)
   if (total <= tope) return { lineas, fuera: [], nota: null }
@@ -608,7 +623,7 @@ export function ajustarATope(lineas: LineaGenerada[], tope: number | null, multi
       continue
     }
     // Cabe a medias: lo que quepa, a la caja hacia abajo
-    const cabe = Math.floor(queda / multiplo) * multiplo
+    const cabe = Math.floor(queda / k(l.sku)) * k(l.sku)
     if (cabe > 0) {
       dentro.push({ ...l, unidades: cabe, motivo: `${l.motivo} (Reducida a ${cabe} por el tope de ${tope} unidades.)` })
       queda -= cabe

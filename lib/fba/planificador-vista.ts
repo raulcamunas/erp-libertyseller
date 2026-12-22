@@ -23,7 +23,7 @@ type Linea = Pick<
   | 'sku' | 'asin' | 'fnsku' | 'nombre' | 'modelo' | 'talla' | 'precio' | 'moneda'
   | 'vendibles' | 'deCamino' | 'comprometido' | 'reservadas' | 'ritmo' | 'ritmoPrevisto'
   | 'coberturaDias' | 'coberturaConLoQueViene' | 'fechaRotura' | 'decidirAntesDe' | 'salirAntesDe'
-  | 'cantidad' | 'cajas' | 'eurosEnRiesgo' | 'prioridad' | 'fuera' | 'avisos' | 'porque' | 'ajusteIa'
+  | 'cantidad' | 'cajas' | 'caja' | 'eurosEnRiesgo' | 'prioridad' | 'fuera' | 'avisos' | 'porque' | 'ajusteIa'
 >
 
 export interface FilaPlanificador {
@@ -38,6 +38,8 @@ export interface FilaPlanificador {
   diasParaDecidir: number | null
   salirAntesDe: string | null
   cantidad: number; cajas: number | null
+  /** Se manda de N en N (pestaña «Múltiplos» o la caja deducida de sus envíos): el campo «Mandar» se lleva a ese múltiplo. null = de una en una o va por modelo */
+  multiplo: number | null; multiploOrigen: 'sku' | 'deducida' | 'cliente' | null
   coste: number | null; precio: number | null
   /** (en Amazon + reservadas) × coste */
   valorInventario: number | null
@@ -101,6 +103,8 @@ export function filaDe(l: Linea, coste: number | null, hoy: string): FilaPlanifi
     salirAntesDe: pide ? l.salirAntesDe : null,
     cantidad: pide ? l.cantidad : 0,
     cajas: pide ? l.cajas : null,
+    multiplo: !l.modelo && l.caja && l.caja.unidades > 1 ? l.caja.unidades : null,
+    multiploOrigen: !l.modelo && l.caja && l.caja.unidades > 1 ? l.caja.origen : null,
     coste: c, precio: l.precio,
     valorInventario: c != null ? red2((l.vendibles + reservadas) * c) : null,
     dineroNecesario: c != null && pide ? red2(l.cantidad * c) : null,

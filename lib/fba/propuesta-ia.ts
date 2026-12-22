@@ -9,6 +9,7 @@ import { pedirPropuestaIa } from './ia-reposicion'
 import { enviosDelCliente, inventarioDeCliente } from './inventario-datos'
 import { medirCadencia, medirRecepcion, medirTransporte } from './medidas-cliente'
 import { leerTodo } from './paginar'
+import { multiplosDeFilas } from './multiplos'
 import type { AjustesReposicion, MedidasCliente, PlazoEtapas } from './plan-tipos'
 import { plazoDelCliente } from './planificador'
 import { faltaLaTabla } from './planificacion'
@@ -16,6 +17,7 @@ import {
   ajustarATope,
   combinarConIa,
   comprometidoQueCuenta,
+  multiploDe,
   parametrosDesdeAjustes,
   notaDeComprometido,
   plazoDeEnvios,
@@ -184,7 +186,7 @@ export async function generarPropuestaIa(entrada: {
 
   /* ---------- la IA propone, el cálculo comprueba ---------- */
   const mezcla = combinarConIa(seleccion.candidatas, respuesta, parametros)
-  const tope = ajustarATope(mezcla.lineas, parametros.topeUnidades, parametros.multiplo)
+  const tope = ajustarATope(mezcla.lineas, parametros.topeUnidades, (sku) => multiploDe(parametros, sku))
   const notas = [...mezcla.notas]
   if (tope.nota) notas.push(tope.nota)
   if (comprometido.unidades > 0) {
@@ -350,13 +352,17 @@ async function medidasParaPropuesta(service: Servicio, clienteId: string, hoy: s
  */
 export async function parametrosDelCliente(clienteId: string, hoy: string, service: Servicio = createServiceClient()): Promise<ParametrosDelCliente> {
   let faltaMigracion316 = false
-  const [filaR, pasadaR, configR, mercadoRemesa] = await Promise.all([
+  const [filaR, pasadaR, configR, mercadoRemesa, multiplosR] = await Promise.all([
     service.from('fba_reposicion_config').select('*').eq('client_id', clienteId).maybeSingle(),
     service.from('fba_plan_pasadas').select('plazo, calculado_at').eq('client_id', clienteId).order('calculado_at', { ascending: false }).limit(1),
     service.from('fba_alertas_config').select('*').eq('client_id', clienteId).maybeSingle(),
     mercadoDeRemesaDe(clienteId, service),
+    // Los múltiplos de cada producto (pestaña «Múltiplos»): sin ellos la propuesta solo conocía la caja de todo el catálogo
+    service.from('fba_reposicion_sku').select('sku, unidades_caja').eq('client_id', clienteId).not('unidades_caja', 'is', null),
   ])
   if (configR.error && !faltaLaTabla(configR.error)) throw configR.error
+  if (multiplosR.error && !faltaLaTabla(multiplosR.error)) throw multiplosR.error
+  const multiplosPorSku = multiplosR.error ? {} : multiplosDeFilas((multiplosR.data ?? []) as Array<{ sku: string; unidades_caja: number | null }>)
   const c = (configR.error ? null : configR.data) as Record<string, unknown> | null
   let fila: FilaReposicionConfig | null = null
   if (filaR.error) {
@@ -386,7 +392,7 @@ export async function parametrosDelCliente(clienteId: string, hoy: string, servi
   }
 
   return {
-    parametros: parametrosDesdeAjustes(ajustes, plazoEtapas),
+    parametros: { ...parametrosDesdeAjustes(ajustes, plazoEtapas), ...(Object.keys(multiplosPorSku).length > 0 ? { multiplosPorSku } : {}) },
     plazoEtapas,
     ajustes,
     origenPlazo: reciente ? 'pasada' : 'calculado',

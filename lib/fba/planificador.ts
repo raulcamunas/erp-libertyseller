@@ -834,7 +834,13 @@ export const planificarSku: FnPlanificarSku = (e, hoy, plazo, ajustes, medidas, 
   } else {
     cantidad = redondearACaja(bruta, caja?.unidades ?? null, prisa)
   }
-  if (cantidad > 0 && tope > 0 && soloR14) cantidad = Math.min(cantidad, Math.max(1, Math.floor(tope)))
+  if (cantidad > 0 && tope > 0 && soloR14) {
+    // El recorte por tener solo 14 días de ventas no puede romper el múltiplo (pestaña «Múltiplos»): se baja a la caja de abajo y,
+    // si no llega a una, una caja solo si corre prisa
+    const k = !e.modelo && caja && caja.unidades > 1 ? caja.unidades : 1
+    const maximo = Math.max(1, Math.floor(tope))
+    if (cantidad > maximo) cantidad = k > 1 ? Math.floor(maximo / k) * k || (prisa ? k : 0) : maximo
+  }
 
   // Alternativa en avión (D9)
   if (plazo.transporteUrgente !== null && plazo.transporteUrgente > 0 && (vaTarde || prioridad === 'urgente')) {

@@ -3,6 +3,7 @@ import {
   PARAMETROS_POR_DEFECTO,
   ajustarATope,
   calcularBase,
+  multiploDe,
   combinarConIa,
   comprometidoQueCuenta,
   normalizarParametros,
@@ -260,8 +261,31 @@ console.log('\n=== el tope de unidades ===')
   ok('a la caja hacia abajo: caben 18 y se queda en 12', caja.lineas.find((x) => x.sku === 'X1')!.unidades === 12, JSON.stringify(caja.lineas.map((x) => [x.sku, x.unidades])))
   const justo = ajustarATope([l('Y1', 50, 'alta'), l('Y2', 50, 'baja')], 55, 12)
   ok('si ni una caja más cabe, esa referencia queda fuera', justo.lineas.length === 1 && justo.fuera.length === 1 && justo.fuera[0].sku === 'Y2' && justo.fuera[0].motivo.includes('ni una caja'), JSON.stringify([justo.lineas.map((x) => [x.sku, x.unidades]), justo.fuera.map((x) => x.sku)]))
+  // Múltiplos por producto (pestaña «Múltiplos»): X1 va de 15 en 15 y el resto, de una en una
+  const porSku = ajustarATope(lineas, 118, (s) => (s === 'X1' ? 15 : 1))
+  ok('tope con múltiplo por producto: a X1 le caben 18 y se queda en 15', porSku.lineas.find((x) => x.sku === 'X1')!.unidades === 15, JSON.stringify(porSku.lineas.map((x) => [x.sku, x.unidades])))
   ok('el total nunca pasa del tope', [t, medio, caja].every((r, i) => r.lineas.reduce((s, x) => s + x.unidades, 0) <= [100, 120, 118][i]))
   ok('la nota dice cuántas se han dejado fuera', !!t.nota && t.nota.includes('1 referencia'))
+}
+
+console.log('\n=== múltiplos por producto (pestaña «Múltiplos») ===')
+{
+  // Quiere 67 (ver «la cuenta base»): de 15 en 15 o de 100 en 100 tiene que salir un múltiplo
+  const Pm: ParametrosReposicion = { ...P, multiplo: 1, multiplosPorSku: { BAND: 100, CASCO: 15 } }
+  ok('multiploDe: el del producto manda sobre el del cliente', multiploDe({ multiplo: 20, multiplosPorSku: { CASCO: 15 } }, 'CASCO') === 15)
+  ok('multiploDe: sin el suyo, el del cliente', multiploDe({ multiplo: 20, multiplosPorSku: { CASCO: 15 } }, 'OTRO') === 20)
+  ok('multiploDe: sin nada, de una en una', multiploDe({ multiplo: 1 }, 'OTRO') === 1)
+  ok('multiploDe: un 1 guardado no cuenta como múltiplo', multiploDe({ multiplo: 20, multiplosPorSku: { X: 1 } }, 'X') === 20)
+  const casco = calcularBase(sku({ sku: 'CASCO', vendibles: 10 }), Pm)
+  ok('la base de un producto de 15 en 15 sale en múltiplo de 15', casco.unidades > 0 && casco.unidades % 15 === 0, String(casco.unidades))
+  const band = calcularBase(sku({ sku: 'BAND', vendibles: 10 }), Pm)
+  ok('la de un producto de 100 en 100, en múltiplo de 100', band.unidades > 0 && band.unidades % 100 === 0, String(band.unidades))
+  const libre = calcularBase(sku({ sku: 'LIBRE', vendibles: 10 }), Pm)
+  ok('y el que no tiene, como siempre (67)', libre.unidades === 67, String(libre.unidades))
+  const comb = combinarConIa([{ sku: sku({ sku: 'CASCO', vendibles: 10 }), base: casco }], null, Pm)
+  ok('combinar sin IA respeta el múltiplo del producto', comb.lineas.length === 1 && comb.lineas[0].unidades % 15 === 0, JSON.stringify(comb.lineas.map((x) => x.unidades)))
+  const n = normalizarParametros({ multiplosPorSku: { CASCO: 3 } }, Pm)
+  ok('los múltiplos nunca vienen de la petición: se quedan los del cliente', JSON.stringify(n.multiplosPorSku) === JSON.stringify({ BAND: 100, CASCO: 15 }), JSON.stringify(n.multiplosPorSku))
 }
 
 

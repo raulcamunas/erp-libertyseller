@@ -136,7 +136,7 @@ CÓMO DECIDIR
 7. AGOTADO NO ES «NO SE VENDE». Si "diasConStockDe90" es bajo, las pocas ventas de 90 días y los muchos "diasDesdeLaUltimaVenta" son la rotura, no falta de demanda: el ritmo bueno es "ritmoUdDia" (el de los días con stock). No descartes un producto agotado por «pocas ventas» sin mirar cuántos días tuvo stock.
 8. "planDelErp" es lo que propone el planificador del ERP para esa referencia (el número que el equipo ve en «Reponer»). Es tu referencia principal: si te apartas de él, que sea por algo que el plan no ve (tendencia, devoluciones, serie de tallas, evento) y dilo en el motivo. "envioQueNoLlega" son unidades de un envío que lleva demasiado de camino sin que Amazon haya recibido nada: ya NO están en "deCamino" y no hay que contar con ellas.
 9. No inventes datos: solo existe lo que está en el mensaje. Si falta algo que cambiaría la decisión (por ejemplo, cuántas unidades tiene el cliente en su almacén), anótalo en "dudas".
-10. Respeta el múltiplo de caja y el tope de unidades. El sistema recorta lo que pase del máximo razonable de cada referencia, así que no hace falta que te acerques a ese máximo: manda lo que de verdad hace falta.
+10. Respeta el múltiplo de caja y el tope de unidades. Si una referencia trae «multiploObligatorio», solo se puede mandar en múltiplos de ese número (cajas cerradas o palés): ni más ni menos. El sistema recorta lo que pase del máximo razonable de cada referencia, así que no hace falta que te acerques a ese máximo: manda lo que de verdad hace falta.
 
 CÓMO CONTESTAR
 - DECIDE TODAS LAS REFERENCIAS: cada "sku" de "referencias" tiene que aparecer exactamente una vez, o en "lineas" o en "descartadas". No dejes ninguna sin comentar.
@@ -207,6 +207,8 @@ export function construirMensajes(e: EntradaPrompt): { system: string; usuario: 
         : {}),
       precio: s.precio,
       calculoBase: { unidades: c.base.unidades, urgencia: c.base.urgencia, maximoPorReferencia: c.base.tope },
+      // Solo se manda de N en N (cajas cerradas, palés): ni más ni menos
+      ...(e.parametros.multiplosPorSku?.[s.sku] ? { multiploObligatorio: e.parametros.multiplosPorSku[s.sku] } : {}),
       ...planDe(e.plan?.get(s.sku)),
     }
   })

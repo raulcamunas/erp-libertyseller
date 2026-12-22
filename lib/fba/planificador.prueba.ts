@@ -344,6 +344,10 @@ console.log('\n=== 46 · mínimo por modelo · 47 · solo r14 ===')
   ok('47 · solo r14 con modelo repartido 0,3 → cantidad ≤ min(60, 0,3 × T)', l47.cantidad > 0 && l47.cantidad <= Math.min(60, 0.3 * l47.coberturaEfectiva) && l47.avisos.includes('solo_r14'), [l47.cantidad, l47.coberturaEfectiva, l47.fuera])
   const sinModelo = plan(entrada({ vendibles: 0, ritmo: ritmoBase(2, { r14: 2, r30: null, r60: null, r90: null, confianza: 'baja' }) }))
   ok('47 · solo r14 y sin modelo → sin_datos', sinModelo.fuera === 'sin_datos')
+  // Múltiplos (22 dic 2026): el recorte por tener solo 14 días de ventas no puede dejar la cantidad fuera del múltiplo
+  // 0,3/día en 14 días: el recorte deja 9 como mucho; de 15 en 15 no se pueden mandar 9 → una caja (corre prisa), nunca 9
+  const r14Caja = plan(entrada({ vendibles: 0, cajaSku: 15, ritmo: ritmoBase(0.3, { r14: 0.3, r30: null, r60: null, r90: null, confianza: 'baja', origen: 'ultimo_periodo', ultimoPeriodoHasta: sumarDias(HOY, -3), diasConStock90: 14, ventas90: 4, ventas30: 4 }) }))
+  ok('47 · solo r14 con múltiplo de 15 → la cantidad recortada sigue siendo de 15 en 15 (15, no 9)', r14Caja.cantidad === 15 && r14Caja.avisos.includes('solo_r14'), [r14Caja.cantidad, r14Caja.fuera, r14Caja.avisos])
 }
 
 console.log('\n=== 48 · consumo neto ===')

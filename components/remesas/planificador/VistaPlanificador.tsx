@@ -16,6 +16,7 @@ import {
   FILTROS_PLANIFICADOR, buscarEnFila, filaDe, ordenarFilas, pasaFiltroPlanificador, resumenPlanificador, tonoDeDias,
   type BloquePlanificador, type FilaPlanificador, type FiltroPlanificador, type TramoPlanificador,
 } from '@/lib/fba/planificador-vista'
+import { alMultiplo, esMultiplo, multiploValido, textoDeCajas } from '@/lib/fba/multiplos'
 import type { PlanCliente } from '@/lib/fba/plan-tipos'
 import { decimal, dinero, entero, fechaCorta } from '../formato'
 import { BandaDeCalidad } from '../comun/BandaDeCalidad'
@@ -41,6 +42,13 @@ import { cx } from '../comun/ui'
  */
 
 const POR_PAGINA = 60
+
+/**
+ * El múltiplo que obliga en el campo «Mandar»: el que ha puesto una persona (pestaña «Múltiplos», del producto o de todo el catálogo).
+ * La caja deducida de sus envíos es una suposición: el plan redondea a ella, pero a mano se puede mandar otra cosa.
+ */
+const multiploObligado = (f: Pick<FilaPlanificador, 'multiplo' | 'multiploOrigen'>): number | null =>
+  f.multiploOrigen === 'sku' || f.multiploOrigen === 'cliente' ? f.multiplo : null
 
 const TRAMO: Record<TramoPlanificador, { texto: string; tono: TonoEstado }> = {
   ya: { texto: 'Urgente', tono: 'rojo' },
@@ -90,7 +98,8 @@ export function VistaPlanificador({
   const visibles = useMemo(() => filas.filter((f) => pasaFiltroPlanificador(f, filtro) && buscarEnFila(f, texto)), [filas, filtro, texto])
   const enPantalla = visibles.slice(0, pagina * POR_PAGINA)
 
-  const cantidadDe = (f: FilaPlanificador) => cantidades[f.sku] ?? f.cantidad
+  // Lo escrito a mano se lleva a su múltiplo (CampoCantidad ya lo hace al salir del campo; esto es por si se crea sin salir)
+  const cantidadDe = (f: FilaPlanificador) => alMultiplo(cantidades[f.sku] ?? f.cantidad, multiploObligado(f))
   const seleccion = filas.filter((f) => elegidas.has(f.sku) && cantidadDe(f) > 0)
   const totalSel = seleccion.reduce(
     (a, f) => {
@@ -358,6 +367,7 @@ export function VistaPlanificador({
                           valor={cantidadDe(f)}
                           propuesta={f.cantidad}
                           cajas={f.cajas}
+                          multiplo={multiploObligado(f)}
                           onCambio={(n) => {
                             setCantidades((c) => ({ ...c, [f.sku]: n }))
                             if (n > 0) setElegidas((s) => new Set(s).add(f.sku))
@@ -404,6 +414,7 @@ export function VistaPlanificador({
                       valor={cantidadDe(f)}
                       propuesta={f.cantidad}
                       cajas={f.cajas}
+                      multiplo={multiploObligado(f)}
                       onCambio={(n) => {
                         setCantidades((c) => ({ ...c, [f.sku]: n }))
                         if (n > 0) setElegidas((s) => new Set(s).add(f.sku))
@@ -520,27 +531,46 @@ function Porque({ f }: { f: FilaPlanificador }) {
   )
 }
 
-function CampoCantidad({ valor, propuesta, cajas, onCambio }: { valor: number; propuesta: number; cajas: number | null; onCambio: (n: number) => void }) {
-  const cambiada = valor !== propuesta
+/**
+ * Cuánto mandar. Con múltiplo (pestaña «Múltiplos») se escribe lo que se quiera y, al salir del campo o con Intro, se lleva al múltiplo
+ * más cercano (nunca por debajo de uno): de 15 en 15, 40 → 45. Mientras se escribe, debajo dice en qué se va a quedar.
+ */
+function CampoCantidad({ valor, propuesta, cajas, multiplo, onCambio }: { valor: number; propuesta: number; cajas: number | null; multiplo: number | null; onCambio: (n: number) => void }) {
+  const [texto, setTexto] = useState<string | null>(null)
+  const k = multiploValido(multiplo)
+  const escrito = texto !== null ? Math.max(0, Math.round(Number(texto) || 0)) : valor
+  const fuera = k !== null && !esMultiplo(escrito, k)
+  const cambiada = escrito !== propuesta
+  const fijar = () => {
+    if (texto === null) return
+    onCambio(alMultiplo(escrito, k))
+    setTexto(null)
+  }
+  const debajo = fuera
+    ? `se queda en ${entero(alMultiplo(escrito, k))}`
+    : cambiada
+      ? `plan: ${entero(propuesta)}`
+      : textoDeCajas(escrito, k) ?? (cajas ? `${entero(cajas)} caja${cajas === 1 ? '' : 's'}` : '\u00a0')
   return (
     <span className="inline-flex flex-col items-end gap-[2px]">
       <input
         type="number"
         inputMode="numeric"
         min={0}
-        step={1}
-        value={valor === 0 ? '' : valor}
+        step={k ?? 1}
+        value={texto ?? (valor === 0 ? '' : valor)}
         placeholder="0"
-        onChange={(e) => onCambio(Math.max(0, Math.round(Number(e.target.value) || 0)))}
-        aria-label="Unidades a mandar"
+        onChange={(e) => setTexto(e.target.value)}
+        onBlur={fijar}
+        onKeyDown={(e) => { if (e.key === 'Enter') fijar() }}
+        aria-label={k ? `Unidades a mandar, de ${k} en ${k}` : 'Unidades a mandar'}
+        title={k ? `Solo se manda de ${k} en ${k} (pestaña «Múltiplos»)` : undefined}
         className={cx(
           'h-9 w-[84px] rounded-[9px] border bg-[var(--ls-sup2)] px-2 text-right text-[13.5px] font-semibold tabular-nums text-[var(--ls-t1)] focus:outline-none',
-          cambiada ? 'border-[var(--ls-e-ambar)]' : 'border-[var(--ls-linea)] focus:border-[var(--ls-mod-remesas)]',
+          fuera || cambiada ? 'border-[var(--ls-e-ambar)]' : 'border-[var(--ls-linea)] focus:border-[var(--ls-mod-remesas)]',
         )}
       />
-      <span className="text-[10.5px] text-[var(--ls-t4)]">
-        {cambiada ? `plan: ${entero(propuesta)}` : cajas ? `${entero(cajas)} caja${cajas === 1 ? '' : 's'}` : ' '}
-      </span>
+      <span className={cx('text-[10.5px]', fuera ? 'text-[var(--ls-e-ambar)]' : 'text-[var(--ls-t4)]')}>{debajo}</span>
     </span>
   )
 }

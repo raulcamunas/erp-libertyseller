@@ -10,7 +10,8 @@ import { AVISO, CAMPO, CELDA, COLOR_ESTADO, TABLA } from '@/lib/estilo/denso'
 import type { AnalisisIa } from '@/lib/fba/analisis-ia'
 import type { PlazoEtapas } from '@/lib/fba/plan-tipos'
 import type { PropuestaGenerada } from '@/lib/fba/propuesta-ia'
-import { faltaEnLaFicha, type LineaGenerada, type Nivel, type ParametrosReposicion } from '@/lib/fba/reposicion'
+import { alMultiplo } from '@/lib/fba/multiplos'
+import { faltaEnLaFicha, multiploDe, type LineaGenerada, type Nivel, type ParametrosReposicion } from '@/lib/fba/reposicion'
 import { marketplaceById } from '@/lib/types/amazon'
 import { sinRespuestaDe } from '../comun/errores'
 import type { ClienteRemesas, SesionRemesas } from '../comun/tipos-ui'
@@ -547,6 +548,7 @@ function Revision({
   onVerFuera: () => void
 }) {
   const cambia = (sku: string, parche: Partial<LineaEditable>) => onFilas(filas.map((f) => (f.linea.sku === sku ? { ...f, ...parche } : f)))
+  const kDe = (sku: string) => multiploDe({ multiplo, multiplosPorSku: propuesta.parametros.multiplosPorSku }, sku)
   // Las ventas con las que se ha calculado llegan hasta un día: lo vendido desde entonces no cuenta, y con unos días
   // de atraso una referencia que parece a punto de agotarse puede llevar días agotada
   const atraso = propuesta.leidoHasta ? diasEntre(propuesta.leidoHasta, propuesta.hoy) : null
@@ -688,11 +690,13 @@ function Revision({
                     <input
                       value={f.unidades}
                       onChange={(e) => cambia(l.sku, { unidades: e.target.value.replace(/[^\d]/g, '') })}
+                      // Al salir, a su múltiplo (pestaña «Múltiplos»): de 15 en 15, 40 → 45
+                      onBlur={() => { const k = kDe(l.sku); const n = Number(f.unidades || 0); if (k > 1 && n > 0 && n % k !== 0) cambia(l.sku, { unidades: String(alMultiplo(n, k)) }) }}
                       inputMode="numeric"
-                      step={multiplo}
+                      step={kDe(l.sku)}
                       aria-label={`Unidades de ${l.sku}`}
                       className={cx(CELDA.editable, CELDA.numero, '!w-[58px] font-semibold !text-[var(--ls-t1)]', editada && '!border-[var(--ls-acc-graf)]')}
-                      title={editada ? `La propuesta era ${l.unidades}` : undefined}
+                      title={[editada ? `La propuesta era ${l.unidades}` : '', kDe(l.sku) > 1 ? `Solo se manda de ${kDe(l.sku)} en ${kDe(l.sku)}` : ''].filter(Boolean).join(' · ') || undefined}
                     />
                   </td>
                   <td className={TABLA.celda}>
