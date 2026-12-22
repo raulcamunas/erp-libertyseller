@@ -13,6 +13,7 @@ export const ARBITRAJE: Parte[] = [
     S('que', 'De qué va', 'Qué es una cuenta de arbitraje', [
       P('El cliente compra **productos de otras marcas** y los revende en Amazon. Puede ser una ferretería, una tienda de electricidad o un distribuidor con un almacén lleno. La marca no es suya, y casi siempre la ficha tampoco: ya existe, y la comparten todos los que venden ese producto.'),
       P('Por eso aquí no se construye una ficha, ==se gana un sitio en ella==. Diez vendedores ofrecen el mismo interruptor, pero solo uno tiene el botón de comprar. Ese botón es la **Buy Box**, y se lleva casi todas las ventas.'),
+      P('La Buy Box no es de uno para siempre. Amazon la va repartiendo entre los vendedores que cumplen, y el reparto cambia a lo largo del día según el precio, el envío y el stock de cada uno. Por eso se habla de **porcentaje de Buy Box**: de cada 100 veces que alguien vio la ficha, en cuántas el botón era nuestro.'),
       T([25, 37, 38], ['', 'Marca privada', 'Arbitraje'], [
         ['Cuántos productos', 'Pocos, y se cuidan uno a uno.', 'Cientos o miles. Se trabaja por listas.'],
         ['La ficha', 'La escribimos nosotros.', 'Es de la marca. Nos enganchamos a ella.'],
@@ -37,6 +38,7 @@ export const ARBITRAJE: Parte[] = [
       CHECK([
         'He entrado en su Seller Central y he anotado en qué países vende y cuántos productos activos hay en cada uno.',
         'Sé qué marcas trabaja y con cuáles tiene ya autorización en Amazon ({s:marcas}).',
+        'Sé cuáles son las 20 referencias que más venden: son las que se miran a diario.',
         'Sé de dónde sale el stock que se publica: a mano, con un Excel o sincronizado con su programa ({s:stock}).',
         'Sé cómo le llegan los pedidos y quién los prepara.',
         'Conozco sus plantillas de envío y lo que le cuesta mandar un paquete a cada país ({s:envios}).',
@@ -68,7 +70,7 @@ export const ARBITRAJE: Parte[] = [
       P('Antes de buscar nada, cinco minutos para mirar el archivo:'),
       UL([
         '**El EAN tiene casi siempre 13 cifras.** Excel se come los ceros del principio y a veces lo convierte en algo como `8,42E+12`. Si pasa, se pide otra vez con la columna en formato texto.',
-        '**El coste es sin IVA y por unidad.** Muchas tarifas dan el precio de la caja. Si un tornillo cuesta 14 €, es la caja.',
+        '**El coste es sin IVA y por unidad.** El IVA de la compra la empresa lo recupera, así que contarlo haría que muchos productos parecieran malos sin serlo. Y muchas tarifas dan el precio de la caja: si un tornillo cuesta 14 €, es la caja.',
         '**El stock es de hoy.** Un archivo de hace un mes no vale para publicar.',
         '**No hay referencias repetidas** con costes distintos.',
       ]),
@@ -95,6 +97,7 @@ export const ARBITRAJE: Parte[] = [
         'El índice de ventas. **Cuanto más bajo, más se vende.** Uno de 1.379 se vende mucho más que uno de 200.000.',
         'El precio más barato que hay ahora. No es siempre el de la Buy Box.',
       ]),
+      P('El **índice de ventas** (en inglés, BSR) es el puesto del producto en su categoría según lo que ha vendido últimamente. Sirve para comparar productos de la misma categoría. Entre categorías distintas dice poco: el puesto 5.000 de Bricolaje no vende lo mismo que el 5.000 de Hogar. Y cambia cada hora: para decidir, se mira su media de meses en Keepa ({s:oportunidades}).'),
       H2('Cómo se marca cada línea'),
       P('Todos marcamos igual, para que cualquiera pueda seguir el Excel de otro:'),
       T([30, 34, 36], ['Estado', 'Qué quiere decir', 'Qué se hace'], [
@@ -118,6 +121,7 @@ export const ARBITRAJE: Parte[] = [
         ['Envío', '−3,50 €', 'lo paga el cliente'],
         ['**Queda**', '**4,52 €**', '**un 18,4 %** del precio sin IVA'],
       ], { fuerte: [5] }),
+      P('El margen se calcula sobre el precio **sin IVA**, porque el IVA no es del cliente: lo cobra y se lo da a Hacienda. En el ejemplo, los 4,52 € son un 18,4 % de 24,63 €. La comisión depende de la categoría: casi siempre es un 15 %, algunas pagan menos, como la electrónica, y en España, Francia e Italia se le suma la tasa digital. No hace falta saberse cada una: la cuenta exacta de cada producto la hace el ERP ({s:contabilidad}).'),
       H2('Con qué margen se sube'),
       T([32, 30, 38], ['Margen', 'Decisión', 'Por qué'], [
         ['20 % o más', 'Se sube.', 'Aguanta que un rival baje.'],
@@ -148,6 +152,7 @@ export const ARBITRAJE: Parte[] = [
         ['Plantilla de envío', '**La que toca.** Es el fallo más repetido: con una de «0 €» el cliente paga un envío que nadie había contado.'],
         ['Pilas o mercancía peligrosa', 'Solo si lo pide. Se contesta la verdad: si no, Amazon lo para al recibirlo.'],
       ]),
+      P('El **mínimo y el máximo** son una red. Si alguien (el motor, una carga masiva o un error al teclear) intenta poner un precio fuera de esos límites, Amazon para la oferta en vez de venderla mal. Por eso se ponen siempre, y por eso un mínimo viejo puede dejar parado un producto que estaba bien ({s:cumplimiento}).'),
       BOX('Mínimos de venta', 'Si el cliente vende un producto de dos en dos, se hace la cuenta con dos unidades y un solo envío. Muchas veces lo que no compensa suelto, compensa de dos en dos.'),
       P('Subimos en tandas cortas y controladas, de 20 o 30, y se revisan antes de seguir. Una carga de mil productos con la plantilla equivocada son mil problemas a la vez.'),
     ]),
@@ -172,6 +177,7 @@ export const ARBITRAJE: Parte[] = [
     ]),
     S('marcas', 'Los permisos', 'Autorización de marcas', [
       P('Muchas marcas no se pueden vender sin permiso de Amazon. Se sabe al buscar el producto: el botón «Vender este producto» sale apagado y debajo pone por qué.'),
+      P('Amazon cierra marcas para frenar las falsificaciones: solo deja venderlas a quien demuestra que las compra a la marca o a un distribuidor. Por eso la factura tiene que ser de un proveedor de verdad y con los datos exactos de la cuenta. Una marca abierta vale mucho: cuanto más difícil es entrar, menos vendedores hay compitiendo por la Buy Box.'),
       CAP('arb-bloqueado', 'Un producto que necesita autorización.', [
         'El EAN: es el del Excel.',
         'Cuántos lo venden ya. Aquí, dos.',
@@ -276,6 +282,7 @@ export const ARBITRAJE: Parte[] = [
         ['Autenticidad o producto distinto', 'Un comprador o la marca se han quejado.', 'Se juntan las facturas y ==se consulta antes de contestar== ({s:preguntar}).'],
         ['Riesgo de retirada', 'Amazon avisa con una fecha.', 'Va el primero, y la fecha a Tareas de clientes.'],
       ]),
+      P('**RAP** es la responsabilidad ampliada del productor: quien vende envases, pilas o aparatos eléctricos en un país paga su reciclaje allí y tiene un número de registro. Alemania y Francia lo exigen para vender, aunque el producto salga de España. Los registros los gestiona el cliente con el manager; tú detectas qué productos lo necesitan.'),
       BOX('Lee el motivo entero', 'Un producto parado por el envase y uno parado por la marca salen con el mismo color rojo. Si se pide una autorización para algo que era un registro de envases, se pierde una semana.'),
       P('En una cuenta grande se trabaja **por motivo**, no por producto: 40 fichas paradas por la misma razón se arreglan juntas. Y una referencia sin stock que no se va a reponer se cierra: no hay que curar lo que no se vende.'),
       P('Cómo funciona la lista del día, con sus capturas, está en {m:marca-privada/caidas|Fichas caídas y normativa}.'),
@@ -340,6 +347,7 @@ export const ARBITRAJE: Parte[] = [
         'Si el cliente no llega a sacar uno, se le avisa ese mismo día. Confirmarlo sin haberlo mandado es peor que retrasarse.',
         'El número de seguimiento tiene que ser real y del transportista elegido.',
         'Si los pedidos entran solos en su programa, se comprueba que hayan entrado **todos**. Uno que se queda fuera nadie lo prepara.',
+        'Si el almacén va a cerrar unos días (vacaciones, inventario, un puente), se acuerda con el cliente **antes** alargar el tiempo de preparación o pausar las ofertas. Un pedido que entra con el almacén cerrado ya llega tarde.',
       ]),
       P('Los mensajes y las devoluciones de lo que envía el cliente ==los contesta el cliente==, igual que en marca privada. {m:marca-privada/mensajes|Quién contesta qué}.'),
     ]),
@@ -360,7 +368,7 @@ export const ARBITRAJE: Parte[] = [
         'Se compara: ¿más Buy Box?, ¿más ventas?, ¿queda más dinero después de la tarifa?',
         'Lo que mejora, se repone. Lo que no, vuelve a FBM.',
       ]),
-      BOX('Lo que se prepara antes', 'Etiqueta de Amazon (FNSKU) en cada unidad, medidas y peso de las cajas, y un embalaje que aguante. Lo frágil que sale de un almacén en su caja de cartón fino llega roto.'),
+      BOX('Lo que se prepara antes', ['**La etiqueta de Amazon (FNSKU) en cada unidad.** Así Amazon sabe que esa unidad es del cliente y no la mezcla con la de otros vendedores del mismo producto: si otro manda una falsa o rota, no le llega a un comprador nuestro.', 'Las medidas y el peso de las cajas, y un embalaje que aguante. Lo frágil que sale de un almacén en su caja de cartón fino llega roto.', 'Cómo se prepara y se manda un envío, paso a paso: {m:enviar-fba/fases|Enviar un pedido a Amazon}.']),
       P('Cuándo reponer, cuánto mandar y cómo seguir el envío es igual que en marca privada: {m:marca-privada/reponer|La reposición a FBA}. Y si Amazon recibe de menos, {m:reclamar-fba/objetivo|se reclama}.'),
     ]),
   ]),
