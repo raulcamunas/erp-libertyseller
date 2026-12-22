@@ -261,6 +261,13 @@ export function EditorCajas({
         <AnimatePresence initial={false}>
           {cajas.map((caja) => {
             const enCaja = caja.contenido.reduce((s, x) => s + x.unidades, 0)
+            // Lo que lleva esta caja y, si se puede editar, lo que aún falta por repartir. Mismo orden que el envío
+            const filasCaja = lineas.flatMap((l) => {
+              const dentro = caja.contenido.find((x) => x.sku === l.sku)?.unidades ?? 0
+              const restantes = (cuadre.filas.find((x) => x.sku === l.sku)?.diferencia ?? 0) + dentro
+              return dentro > 0 || (puedeEditar && restantes > 0) ? [{ l, dentro, restantes }] : []
+            })
+            const fuera = caja.contenido.filter((x) => !declaradas.has(x.sku))
             return (
               <motion.div
                 key={caja.numero}
@@ -336,12 +343,19 @@ export function EditorCajas({
                   </div>
                 </div>
 
-                {/* Qué va dentro */}
+                {/* Qué va dentro.
+                    Cada caja enseña lo que lleva y lo que aún queda por repartir: lo que ya está entero en otras cajas no
+                    sale (Raúl, 22 dic 2026). Antes salían las 30 referencias del envío en las 9 cajas, casi todas a 0.
+                    Para pasar unidades de una caja a otra se bajan en la primera y aparecen aquí como pendientes. */}
+                {filasCaja.length === 0 && fuera.length === 0 ? (
+                  <p className="mt-3 border-t border-[var(--ls-linea)] pt-3 text-[12.5px] text-[var(--ls-t3)]">
+                    {puedeEditar && lineas.length > 0
+                      ? 'Caja vacía. Todo está ya en otras cajas: baja unidades en otra caja y aparecerán aquí para meterlas.'
+                      : 'Caja vacía.'}
+                  </p>
+                ) : (
                 <ul className="mt-3 divide-y divide-[var(--ls-linea)] border-t border-[var(--ls-linea)]">
-                  {lineas.map((l) => {
-                    const dentro = caja.contenido.find((x) => x.sku === l.sku)?.unidades ?? 0
-                    const f = cuadre.filas.find((x) => x.sku === l.sku)
-                    const restantes = (f?.diferencia ?? 0) + dentro
+                  {filasCaja.map(({ l, dentro, restantes }) => {
                     return (
                       <li key={l.sku} className="flex items-center gap-3 py-[6px]">
                         <Producto asin={l.asin} sku={l.sku} nombre={l.nombre} variante={l.variante} lado={34} className="flex-1" />
@@ -387,9 +401,7 @@ export function EditorCajas({
                     )
                   })}
                   {/* A3.4: lo que hay en la caja y ya NO va en el envío (se quitó de la propuesta): en rojo y con «Quitar» */}
-                  {caja.contenido
-                    .filter((x) => !declaradas.has(x.sku))
-                    .map((x) => (
+                  {fuera.map((x) => (
                       <li key={`fuera-${x.sku}`} className="flex items-center gap-3 py-[6px] text-[12.5px]" style={{ color: 'var(--ls-e-rojo)' }}>
                         <span className="min-w-0 flex-1 truncate">
                           <span className="font-medium">{x.sku}</span> · {x.unidades} ud · no está en el envío
@@ -406,6 +418,7 @@ export function EditorCajas({
                       </li>
                     ))}
                 </ul>
+                )}
               </motion.div>
             )
           })}
