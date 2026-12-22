@@ -40,6 +40,7 @@ export const GROWTH_MARCA: Parte[] = [
     S('cuenta', 'La cuenta', 'De dónde salen las ventas', [
       P('Las ventas de un producto son tres números multiplicados: **cuánta gente entra**, **cuánta compra** y **cuánto paga**. Todo lo que hagamos mueve uno de los tres.'),
       KPI([['3.000', 'visitas al mes'], ['8 %', 'compra'], ['25 €', 'por pedido'], ['6.000 €', 'al mes']]),
+      P('La **conversión** es de cada 100 visitas a la ficha, cuántas acaban en un pedido. Está en los informes de negocio de Seller Central, por producto, como «porcentaje de sesiones con pedido». En la mayoría de categorías está entre el 5 y el 15 %. Más importante que el número es si sube o baja después de cada cambio.'),
       P('Si entra un 20 % más de gente y la conversión pasa del 8 al 10 %:'),
       KPI([['3.600', 'visitas al mes'], ['10 %', 'compra'], ['25 €', 'por pedido'], ['9.000 €', 'al mes']]),
       P('Son dos mejoras normales, nada espectacular. Juntas son ==un 50 % más==, porque se multiplican.'),
@@ -56,6 +57,7 @@ export const GROWTH_MARCA: Parte[] = [
         ['6. Qué viene en la caja', 'Todo, colocado.'],
         ['7. Para quién es', 'O para quién no. Una comparación con los otros de la marca.'],
       ]),
+      P('Amazon pone reglas a la primera foto: fondo blanco puro, solo el producto (sin textos ni sellos) y que ocupe al menos el 85 % del cuadro. Todas deberían tener como mínimo 1.000 píxeles por el lado más largo: por debajo, no se puede hacer zoom, y en el móvil la gente amplía mucho. Las demás fotos pueden llevar fondo, textos y dibujos.'),
       P('Los textos de las fotos van **en el idioma de cada país**. Una foto en español en Amazon Alemania dice «esto no es para ti».'),
       H2('Lo demás de la ficha'),
       UL([
@@ -82,6 +84,7 @@ export const GROWTH_MARCA: Parte[] = [
         'Lo que se dejó de gastar en búsquedas que no venden.',
         'Lo que empeoró, para volver atrás.',
       ]),
+      P('Todo esto cuesta dinero antes de traerlo. Por eso se sube de un paso a la vez, mirando que el ACoS de cada campaña siga cerca de su objetivo. Si para vender un 20 % más hay que gastar el doble en anuncios, no es crecer: es comprar ventas.'),
       P('El número que dice si estamos creciendo de verdad es el **TACoS**. Si las ventas suben y el TACoS se mantiene o baja, es crecimiento. Si suben las dos cosas a la vez, estamos comprando ventas. {m:ppc/acos|ACoS y TACoS}.'),
     ]),
     S('valor', 'Que cada pedido valga más', 'Packs, cantidad y promociones', [
@@ -141,6 +144,7 @@ export const GROWTH_MARCA: Parte[] = [
         '**La tienda** ({s:tienda}).',
         '**A la vuelta de la mañana.** Desde el primer día, ese país se mira como los demás ({m:marca-privada/paises|cada país es un mundo}).',
       ]),
+      BOX('Los impuestos, en dos líneas', 'Cuando un cliente vende a particulares de otros países de la Unión más de 10.000 € al año en total, paga el IVA de cada país de destino; su gestoría suele hacerlo con la ventanilla única (OSS). Y si guarda mercancía en almacenes de otro país, necesita además un número de IVA allí. No lo llevamos nosotros, pero sí avisamos antes de que haga falta.'),
       P('El ACoS de los primeros dos meses será alto. Es un lanzamiento: empieza sin historial y sin opiniones, aunque en España tenga quinientas. {m:ppc/vida|Qué esperar en cada etapa}.'),
       BLACK('Un país cada vez', 'Abrir cuatro a la vez parece ir más rápido. Son cuatro lanzamientos sin que nadie los mire bien. Se abre uno, se estabiliza y se abre el siguiente, que ya sale más fácil.'),
     ]),
@@ -151,6 +155,7 @@ export const GROWTH_MARCA: Parte[] = [
         ['Desde el almacén del cliente', 'Envía él a todos los países.', 'Productos grandes o de poca venta. La entrega es más lenta.'],
         ['Stock allí', 'Se manda un envío a ese país.', 'Reino Unido, Estados Unidos y México. No hay otra buena.'],
       ]),
+      P('La primera forma, en Seller Central, se llama **Red de Logística Europea** (EFN). Amazon cobra un poco más por cada pedido que cruza la frontera, pero no hace falta tener stock fuera. Es la manera de probar si un país funciona sin comprometer mercancía allí.'),
       P('Para entrar en el Paneuropeo, el producto tiene que estar a la venta en Alemania, Francia, Italia, España y, desde septiembre de 2026, Países Bajos. Desde el 26 de febrero de 2027, también en Bélgica.'),
       BOX('Más países, más stock', 'Antes de abrir, se rehacen las cuentas del pedido a fábrica. Un país nuevo que funciona vacía el almacén de España, y entonces se caen los dos. {m:marca-privada/fabrica|Los dos relojes}.'),
     ]),
@@ -200,6 +205,7 @@ export const GROWTH_MARCA: Parte[] = [
         'Se anuncia también en la ficha de los productos que ya tenemos. Son la mejor entrada.',
         'A los 90 días se decide: se repone, se corrige o se liquida. ==Se decide con una fecha, no cuando moleste.==',
       ]),
+      P('**Corregir** es cambiar algo concreto (la foto principal, el precio, las palabras de las campañas) y darle otros 30 días. **Liquidar** es vender lo que queda aunque sea con menos margen, con un cupón o en Amazon Outlet, para recuperar el dinero y dejar de pagar almacenaje. Lo decide el cliente con la cuenta delante; nosotros le traemos los números.'),
     ]),
   ]),
 
