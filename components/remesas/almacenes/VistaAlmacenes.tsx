@@ -433,7 +433,7 @@ function Foto({
                 </p>
               )}
             </div>
-            <div className="pointer-events-auto flex items-center gap-1 rounded-[12px] border border-[var(--ls-linea)] p-1" style={CRISTAL}>
+            <div className="pointer-events-auto ml-auto flex items-center gap-1 rounded-[12px] border border-[var(--ls-linea)] p-1" style={CRISTAL}>
               <Segmentado
                 tamano="sm"
                 etiqueta="Periodo de los traslados"
