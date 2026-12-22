@@ -136,7 +136,7 @@ function useRevelar(caja: React.RefObject<HTMLElement>, clave: string) {
 
 const tiempo = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60 ? `${min % 60} min` : ''}`.trim())
 
-export function LectorDeManual({ manual, capturas, inicial, app, hoja: hojaInicial, esAdmin = false, bloqueo = null }: {
+export function LectorDeManual({ manual, capturas, inicial, app, hoja: hojaInicial, esAdmin = false, bloqueo = null, examen = null }: {
   manual: Manual
   /** Los administradores pueden bloquearlo mientras se revisa (lib/sops/bloqueos.ts) */
   esAdmin?: boolean
@@ -146,6 +146,8 @@ export function LectorDeManual({ manual, capturas, inicial, app, hoja: hojaInici
   /** La aplicación de la que habla el manual, si quien lee la tiene */
   app: { nombre: string; ruta: string } | null
   hoja?: Hoja
+  /** Cuántas preguntas tiene su examen; sin examen, null. Al acabar la última sección se ofrece hacerlo */
+  examen?: number | null
 }) {
   const todas = useMemo(() => seccionesDe(manual), [manual])
   const [actual, setActual] = useState(inicial)
@@ -293,9 +295,9 @@ export function LectorDeManual({ manual, capturas, inicial, app, hoja: hojaInici
                   <span className="text-[15.5px] font-semibold leading-snug text-[var(--ls-t1)]">{sigue.titulo}</span>
                 </button>
               ) : (
-                <Link href="/dashboard/sops" onClick={() => marcar(s.id)} className={cn(pasar, FOCO, 'sm:items-end sm:text-right')}>
-                  <span className="text-[13px] font-medium text-[var(--ls-acc)]">Has llegado al final</span>
-                  <span className="text-[15.5px] font-semibold text-[var(--ls-t1)]">Volver a los manuales</span>
+                <Link href={examen ? `/dashboard/sops/${manual.id}/examen` : '/dashboard/sops'} onClick={() => marcar(s.id)} className={cn(pasar, FOCO, 'sm:items-end sm:text-right')}>
+                  <span className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--ls-acc)]">Has llegado al final{examen && <ArrowRight className="sop-flecha h-3.5 w-3.5" aria-hidden />}</span>
+                  <span className="text-[15.5px] font-semibold text-[var(--ls-t1)]">{examen ? `Hacer el examen · ${examen} preguntas` : 'Volver a los manuales'}</span>
                 </Link>
               )}
             </div>

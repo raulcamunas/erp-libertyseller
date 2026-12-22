@@ -1,0 +1,143 @@
+import type { Examen } from '../examen'
+
+export const EXAMEN_ARBITRAJE: Examen = {
+  manual: 'arbitraje',
+  version: '2026-12-22',
+  preguntas: [
+    {
+      id: 'idea', ver: 'que',
+      t: 'En una cuenta de arbitraje, ¿dónde se pierde el dinero casi siempre?',
+      ok: 'En los descuidos: un envío mal puesto, un producto que no era o stock que no existía.',
+      mal: ['En la publicidad, que es lo que más gasta este tipo de cuenta, y en las pujas de cada producto.', 'En las fotos y el SEO de las fichas, que no se trabajan.', 'En las tarifas de FBA, que siempre son más caras que el envío.'],
+    },
+    {
+      id: 'ean_excel', ver: 'excel',
+      t: 'En el Excel del cliente, el EAN sale como «8,42E+12». ¿Qué haces?',
+      ok: 'Pides otra vez el archivo con esa columna en formato texto.',
+      mal: ['Lo corriges tú en el Excel añadiendo a mano los ceros que faltan.', 'Buscas el producto por la descripción y sigues.', 'Lo subes igual: Amazon lo interpreta bien.'],
+    },
+    {
+      id: 'coste_falta', ver: 'excel',
+      t: 'A una línea del Excel le falta el coste. ¿Qué haces?',
+      ok: 'Lo dejas en blanco, lo apuntas y lo pides.',
+      mal: ['Pones un coste aproximado y lo corriges luego.', 'Usas el 50 % del precio de venta.', 'La subes sin coste y el motor lo calcula.'],
+    },
+    {
+      id: 'pack', ver: 'ean',
+      t: 'El EAN del Excel lleva en Amazon a un pack de 5 y el cliente vende la unidad suelta. ¿Lo subes?',
+      ok: 'No: se marca «Revisar o EAN no corresponde» y se pregunta.',
+      mal: ['Sí, a un precio cinco veces más bajo.', 'Sí, y en la cantidad pones las unidades divididas entre cinco.', 'Sí, si el margen sale por encima del 20 %.'],
+      por: 'Vender uno en la ficha de cinco acaba en reclamaciones, devoluciones y en un producto distinto del anunciado.',
+    },
+    {
+      id: 'margen_11', ver: 'compensa',
+      t: 'Un producto deja un 11 % al precio de la Buy Box. ¿Se sube?',
+      ok: 'No: por debajo del 13 % no compensa.',
+      mal: ['Sí: el motor baja hasta el 10 %.', 'Sí, si el cliente tiene mucho stock.', 'Se consulta con el cliente.'],
+      por: 'Al primer céntimo que baje un rival, no queda sitio para competir.',
+    },
+    {
+      id: 'barato', ver: 'compensa',
+      t: 'Para productos de menos de 12 €, ¿qué margen se pide?',
+      ok: 'Un 30 o 35 %: el envío se come el precio.',
+      mal: ['Un 10 %, lo mismo que pide el motor.', 'Un 15 %, como el resto del catálogo.', 'Ninguno: esos se suben sin mirar el margen.'],
+    },
+    {
+      id: 'vendido_amazon', ver: 'compensa',
+      t: 'En la ficha pone «Vendido por Amazon». ¿Qué quiere decir para nosotros?',
+      ok: 'Que vende el propio Amazon y no se compite: casi nunca suelta la Buy Box.',
+      mal: ['Que el rival usa los almacenes de Amazon y se le puede ganar bajando un poco el precio.', 'Que el producto solo se puede vender por FBA.', 'Que la marca ha cerrado la ficha a otros vendedores.'],
+    },
+    {
+      id: 'plantilla', ver: 'enganchar',
+      t: '¿Cuál es el fallo más repetido al poner un producto a la venta?',
+      ok: 'La plantilla de envío equivocada, por ejemplo una de 0 €.',
+      mal: ['Poner el SKU distinto al del almacén.', 'Elegir el estado «Nuevo» en vez de «Reacondicionado» al subirlo.', 'No poner el precio máximo.'],
+    },
+    {
+      id: 'tandas', ver: 'enganchar',
+      t: '¿Cómo se sube un catálogo grande?',
+      ok: 'En tandas cortas de 20 o 30, revisándolas antes de seguir.',
+      mal: ['Todo de una vez, en una carga masiva.', 'De uno en uno, esperando un día entre cada uno para ver si se cae.', 'Por marcas enteras, empezando por la más grande.'],
+    },
+    {
+      id: 'crear_ficha', ver: 'crear',
+      t: '¿Cuándo se puede crear la ficha de un producto que no está en Amazon?',
+      ok: 'Solo si la marca nos ha dado permiso para venderla.',
+      mal: ['Siempre que tengamos el EAN del producto.', 'Cuando el producto deje más de un 20 % de margen.', 'Nunca: en arbitraje solo nos enganchamos a fichas.'],
+    },
+    {
+      id: 'factura_pais', ver: 'marcas',
+      t: 'Una marca autorizada en España sale bloqueada en Francia. ¿Vale la misma factura?',
+      ok: 'Lo normal es que la rechacen: se pide otra, de los últimos 180 días.',
+      mal: ['Sí: la autorización de un país vale para los demás países de la Unión.', 'Sí, si se traduce al francés.', 'No hace falta factura: se pide con la carta de la marca.'],
+    },
+    {
+      id: 'tocar_factura', ver: 'marcas',
+      t: 'La factura que tiene el cliente es de hace 200 días. ¿Qué se hace?',
+      ok: 'Se espera a la siguiente compra: una factura nunca se toca.',
+      mal: ['Se le cambia la fecha a la factura para que entre en los 180 días.', 'Se manda igual y se explica en el caso.', 'Se pide al proveedor que la rehaga con la fecha de hoy.'],
+    },
+    {
+      id: 'caida_ventas', ver: 'manana',
+      t: 'Las ventas de ayer cayeron un 60 %. ¿Qué miras primero?',
+      ok: 'Si el stock se ha actualizado hoy.',
+      mal: ['Si un rival ha bajado el precio.', 'Si ha bajado la demanda en la categoría.', 'Si el ACoS de las campañas ha subido.'],
+      por: 'Después, la Buy Box de los que más venden, si han parado una marca y las plantillas de envío.',
+    },
+    {
+      id: 'cancelaciones', ver: 'salud',
+      t: '¿Qué es lo que más estropea las cancelaciones antes del envío en arbitraje?',
+      ok: 'Vender algo que ya no queda en el almacén.',
+      mal: ['Los pedidos que llegan en fin de semana.', 'Mandar por correo ordinario sin seguimiento.', 'Los compradores que se arrepienten.'],
+    },
+    {
+      id: 'rap', ver: 'cumplimiento',
+      t: 'Un producto parado dice que falta el registro de envases. ¿Pides autorización a la marca?',
+      ok: 'No: va a la lista de RAP, y la lista al manager.',
+      mal: ['Sí, con una factura de los últimos 180 días.', 'Sí, y además abres un caso con soporte.', 'No: se cierra la ficha y se crea otra.'],
+    },
+    {
+      id: 'sincro', ver: 'stock',
+      t: 'La sincronización del stock parece parada desde ayer. ¿Lo subes a mano?',
+      ok: 'Primero avisas al manager, con un ejemplo y la hora.',
+      mal: ['Sí, con un Excel, para no perder ventas.', 'Sí, a mano en Seller Central, producto por producto.', 'No haces nada: se arregla sola en unas horas.'],
+    },
+    {
+      id: 'colchon', ver: 'stock',
+      t: 'Un producto que rota mucho tiene 3 unidades y se ofrece en cuatro países. ¿Qué se hace?',
+      ok: 'Dejar un colchón sin publicar, acordado con el cliente.',
+      mal: ['Publicar las 3 en cada país: Amazon lo reparte.', 'Publicar 1 en cada uno de tres países.', 'Quitarlo de todos hasta que entre más stock.'],
+    },
+    {
+      id: 'fba_empezar', ver: 'fba',
+      t: '¿Cómo se empieza a mandar productos a FBA en una cuenta de arbitraje?',
+      ok: 'Con cinco que ya funcionan en FBM y pocas unidades de cada uno.',
+      mal: ['Con todo el catálogo a la vez, para ganar la Buy Box.', 'Con los que menos se venden, para vaciar el almacén.', 'Con cincuenta productos a la vez y stock para tres meses de cada uno.'],
+    },
+    {
+      id: 'cien', ver: 'buybox',
+      t: '¿Qué es mejor negocio?',
+      ok: 'Un 40 % de Buy Box con un 18 % de beneficio.',
+      mal: ['Un 90 % de Buy Box con un 5 % de beneficio.', 'Un 100 % de Buy Box, aunque sea a coste.', 'Un 70 % de Buy Box con un 8 % de beneficio.'],
+    },
+    {
+      id: 'mismo_precio', ver: 'paises',
+      t: 'Un producto deja un 18,6 % en España. Al mismo precio en Italia, ¿qué pasa?',
+      ok: 'Deja mucho menos, por el IVA y el envío de fuera: cada país lleva su precio.',
+      mal: ['Deja lo mismo: el precio es el mismo.', 'Deja más, porque en Italia hay menos rivales y se puede vender algo más caro.', 'Deja lo mismo si se manda por FBA.'],
+    },
+    {
+      id: 'copia', ver: 'desconectar',
+      t: 'Has puesto el precio de Italia a mano y al día siguiente ha cambiado. ¿Qué puede ser?',
+      ok: 'La copia automática desde España o el motor de la Buy Box.',
+      mal: ['Amazon baja los precios que no venden en un día.', 'Un rival ha denunciado el precio.', 'La sincronización del stock del cliente.'],
+    },
+    {
+      id: 'keepa', ver: 'oportunidades',
+      t: 'En Keepa, el precio de esta semana es 45 € y lleva el año a 29 €. ¿Con cuál haces la cuenta?',
+      ok: 'Con el de los últimos tres meses.',
+      mal: ['Con el de hoy, que es el que hay.', 'Con el más alto del año.', 'Con la media entre los dos.'],
+    },
+  ],
+}

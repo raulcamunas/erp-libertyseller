@@ -1,0 +1,125 @@
+import type { Examen } from '../examen'
+
+export const EXAMEN_BUYBOX: Examen = {
+  manual: 'buybox',
+  version: '2026-12-22',
+  preguntas: [
+    {
+      id: 'que_es', ver: 'que',
+      t: '¿Qué es la Buy Box?',
+      ok: 'El vendedor al que lleva el botón de «Añadir a la cesta».',
+      mal: ['El primer resultado patrocinado de una búsqueda.', 'La etiqueta «Amazon’s Choice» de un producto.', 'La lista con todos los vendedores que ofrecen el producto en una ficha.'],
+    },
+    {
+      id: 'no_cuenta', ver: 'amazon',
+      t: '¿Cuál de estas cosas NO tiene en cuenta Amazon para dar la Buy Box?',
+      ok: 'Las estrellas y las opiniones del producto.',
+      mal: ['El precio total, producto más envío.', 'La fecha de entrega.', 'Los pedidos atrasados y las cancelaciones.'],
+    },
+    {
+      id: 'mas_barato', ver: 'amazon',
+      t: 'Ya somos los más baratos y la Buy Box la tiene otro. ¿Qué hace el motor?',
+      ok: 'No baja: el problema es el envío, la entrega o la cuenta.',
+      mal: ['Baja un céntimo cada 10 minutos hasta que la gana o llega al suelo.', 'Baja un 15 % de golpe para asegurarla.', 'Sube el precio para recuperar margen.'],
+    },
+    {
+      id: 'sin_coste', ver: 'margen',
+      t: 'Un producto no tiene puesto el coste de compra. ¿Qué hace el motor con su precio?',
+      ok: 'No lo toca: no puede saber si gana o pierde.',
+      mal: ['Usa un coste medio de los productos de la cuenta.', 'Lo mueve igual, con un margen mínimo del 10 %.', 'Lo baja al precio de la Buy Box sin más.'],
+    },
+    {
+      id: 'suelo', ver: 'suelo',
+      t: '¿Qué es el suelo de un producto?',
+      ok: 'El precio con el que queda justo el margen mínimo.',
+      mal: ['El precio más bajo que ha tenido en 30 días.', 'El precio de la Buy Box menos un céntimo.', 'Lo que cuesta comprarlo, sin comisiones.'],
+    },
+    {
+      id: 'manda', ver: 'suelo',
+      t: 'La cuenta tiene un margen mínimo del 10 % y un producto tiene puesto «al menos 3 € por unidad». ¿Qué manda?',
+      ok: 'Lo del producto: manda sobre la cuenta, y los euros sobre el porcentaje.',
+      mal: ['Lo de la cuenta: manda sobre cada producto.', 'El que deje el suelo más bajo de los dos, para ganar más veces la Buy Box.', 'El porcentaje, porque manda sobre los euros.'],
+    },
+    {
+      id: 'no_llega', ver: 'baja',
+      t: 'Para ganar la Buy Box habría que poner 23,49 € y el suelo es 26,31 €. ¿Qué hace el motor?',
+      ok: 'Deja el precio como está y lo apunta.',
+      mal: ['Baja a 23,49 € y avisa al manager.', 'Baja hasta el suelo, 26,31 €.', 'Se apaga y espera a que alguien lo revise.'],
+      por: 'Perder esa Buy Box es lo correcto: ganarla costaría dinero en cada venta.',
+    },
+    {
+      id: 'sube', ver: 'sube',
+      t: '¿Cuándo prueba el motor a subir el precio?',
+      ok: 'Solo cuando ya tenemos la Buy Box.',
+      mal: ['Cuando no tenemos la Buy Box, para ganar margen.', 'Cada mañana, un 2 % en todos los productos.', 'Cuando el producto lleva una semana sin ventas.'],
+      por: 'Sin la Buy Box, subir no la trae.',
+    },
+    {
+      id: 'bajo_suelo', ver: 'sube',
+      t: 'Al corregir los costes de una cuenta activa, algunos precios suben de golpe. ¿Por qué?',
+      ok: 'Estaban por debajo del suelo y el motor los sube a él.',
+      mal: ['Es un fallo del motor y hay que apagarlo.', 'Amazon sube los precios al cambiar los costes.', 'El motor había perdido la Buy Box y la recupera subiendo el precio.'],
+    },
+    {
+      id: 'reparte', ver: 'quieto',
+      t: 'El motor dice «Se la reparte». ¿Qué haces?',
+      ok: 'Nada: bajar solo haría que el rival bajara también.',
+      mal: ['Bajar el precio a mano un 5 %.', 'Subir el margen mínimo de ese producto.', 'Apagar el dinámico y fijar el precio.'],
+    },
+    {
+      id: 'guerra', ver: 'frenos',
+      t: '¿Cuántas bajadas de precio hace el motor en un día, como mucho, con el perfil equilibrado?',
+      ok: '6, y un 25 % en total; a la sexta se para hasta mañana.',
+      mal: ['Las que hagan falta en el día, mientras el precio no baje del suelo.', '2, una por la mañana y otra por la tarde.', '10, con un cambio cada 5 minutos.'],
+    },
+    {
+      id: 'amazon_vende', ver: 'rivales',
+      t: 'El que tiene la Buy Box es Amazon. ¿Qué hace el motor, si está activado en Ajustes?',
+      ok: 'No compite: no baja el precio.',
+      mal: ['Baja lo justo para ganarla, como con cualquiera.', 'Iguala el precio de Amazon.', 'Baja un 20 % para quitársela.'],
+    },
+    {
+      id: 'dos_motores', ver: 'condiciones',
+      t: 'Un producto tiene puesta la regla de «Automatizar precios» de Seller Central. ¿Se puede encender nuestro motor?',
+      ok: 'No: primero se le quita la regla con el botón «Amazon».',
+      mal: ['Sí: los dos motores se reparten el trabajo.', 'Sí, pero solo en modo simulación.', 'Sí, siempre que el margen mínimo sea el mismo en los dos motores.'],
+    },
+    {
+      id: 'quien_enciende', ver: 'encender',
+      t: '¿Quién decide encender el motor en una cuenta?',
+      ok: 'El manager; tú lo dejas preparado.',
+      mal: ['Quien lleva la cuenta, cuando tiene los costes.', 'El cliente, desde su portal.', 'Se enciende solo al terminar de simular.'],
+    },
+    {
+      id: 'simular', ver: 'encender',
+      t: 'Antes de pasar una cuenta a «Activo», ¿qué se hace?',
+      ok: 'Unos días en simulación, mirando en el Registro qué habría hecho.',
+      mal: ['Se activa directamente con el perfil agresivo.', 'Se apagan primero los productos sin stock y luego se activa todo a la vez.', 'Se pide permiso a Amazon desde Seller Central.'],
+    },
+    {
+      id: 'precio_fijo', ver: 'apagar',
+      t: 'Un cliente dice: «lo he puesto a 35 € en Seller Central y se me cambia solo». ¿Qué pasa?',
+      ok: 'El producto está en dinámico: hay que apagarlo y luego poner el precio.',
+      mal: ['Es un fallo de Amazon: hay que abrir un caso.', 'El motor no deja precios por encima de 30 €.', 'Lo está bajando la copia automática desde España.'],
+    },
+    {
+      id: 'perfil_inicio', ver: 'estrategias',
+      t: '¿Qué perfil se elige para empezar o para productos delicados?',
+      ok: 'Prudente: margen mínimo del 15 %.',
+      mal: ['Agresivo: margen mínimo del 6 %.', 'Equilibrado: margen mínimo del 10 %.', 'Proteger margen: el doble del mínimo.'],
+    },
+    {
+      id: 'margen_uno', ver: 'ajustes',
+      t: 'Hay que subir el margen mínimo de un solo producto. ¿Dónde se cambia?',
+      ok: 'En la ficha de ese producto.',
+      mal: ['En Ajustes, el de la cuenta.', 'En Seller Central, en su oferta.', 'En la pestaña Decisiones.'],
+      por: 'En Ajustes cambiaría el suelo de todos los productos a la vez.',
+    },
+    {
+      id: 'cien', ver: 'repaso',
+      t: 'Tenemos la Buy Box del 45 % del catálogo. ¿Hay que llegar al 100 %?',
+      ok: 'No: se busca una buena parte, con margen.',
+      mal: ['Sí: lo que no tiene Buy Box no vende.', 'Sí, bajando el margen mínimo de la cuenta.', 'Solo en los productos que están en FBA.'],
+    },
+  ],
+}

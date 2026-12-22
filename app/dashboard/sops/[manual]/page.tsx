@@ -6,6 +6,8 @@ import { apps } from '@/lib/config/apps'
 import { manualPorId } from '@/lib/sops/manuales'
 import { EnRevision } from '@/components/sops/EnRevision'
 import { esAdminDeSops, leerBloqueos } from '@/lib/sops/bloqueos'
+import { cuantasDe } from '@/lib/sops/examen'
+import { examenDe } from '@/lib/sops/examenes'
 import { exigirEquipo, manualListo, susApps } from '@/lib/sops/servidor'
 import { seccionesDe } from '@/lib/sops/texto'
 
@@ -26,5 +28,6 @@ export default async function PaginaDeManual({ params, searchParams }: { params:
   const inicial = secciones.some((s) => s.id === searchParams.s) ? (searchParams.s as string) : secciones[0].id
   const suApp = apps.find((a) => a.id === manual.app)
   const tiene = suApp ? (await susApps(quien)).includes(suApp.id) : false
-  return <LectorDeManual key={manual.id} manual={manual} capturas={capturas} inicial={inicial} hoja={hoja} esAdmin={esAdmin} bloqueo={bloqueo} app={suApp && tiene ? { nombre: suApp.nombreCorto ?? suApp.name, ruta: suApp.route } : null} />
+  const examen = examenDe(manual.id)
+  return <LectorDeManual key={manual.id} manual={manual} capturas={capturas} inicial={inicial} hoja={hoja} esAdmin={esAdmin} bloqueo={bloqueo} examen={examen ? cuantasDe(examen) : null} app={suApp && tiene ? { nombre: suApp.nombreCorto ?? suApp.name, ruta: suApp.route } : null} />
 }

@@ -4,17 +4,19 @@
  */
 import Link from 'next/link'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, BookOpen, BookText, Check, Library, List, Lock, Search, X } from 'lucide-react'
+import { ArrowRight, BookOpen, BookText, Check, ClipboardCheck, GraduationCap, Library, List, Lock, Search, X } from 'lucide-react'
 import { Boton, EstadoVacio, FOCO, PanelLateral, Pestanas } from '@/components/ui-ls'
 import { cn } from '@/lib/utils'
 import { GLOSARIO, TEMAS } from '@/lib/sops/glosario'
 import { buscar, contiene, normal, recorte, type FichaDeBusqueda } from '@/lib/sops/texto'
 import type { AreaDeSop, TemaDelGlosario, Termino } from '@/lib/sops/tipos'
 import { BotonDeBloqueo, cuandoYQuien, type EstadoDeBloqueo } from './Bloqueo'
+import type { NotaPrevia } from './ExamenDeManual'
 import { BotonDeHoja, useHoja, type Hoja } from './Hoja'
+import { PanelDeExamenes, type DatosDeExamenes } from './PanelDeExamenes'
 import { leidasDe, recienteDe, ultimaDe } from './progreso'
 
-export type Vista = 'manuales' | 'glosario'
+export type Vista = 'manuales' | 'glosario' | 'examenes'
 export interface ResumenDeManual {
   id: string; area: AreaDeSop; titulo: string; corto: string; entradilla: string; para: string; version: string; min: number
   /** Id de la captura que hace de portada */
@@ -22,11 +24,36 @@ export interface ResumenDeManual {
   partes: { titulo: string; sub: string; min: number; s: { id: string; n: string; titulo: string; min: number }[] }[]
   /** Bloqueado mientras se revisa (lib/sops/bloqueos.ts): el equipo lo ve en gris y no lo abre */
   bloqueo?: EstadoDeBloqueo | null
+  /** El examen del final (lib/sops/examen.ts) y lo que lleva hecho quien mira */
+  examen?: { preguntas: number; nota: NotaPrevia | null } | null
 }
 const VISTAS = [
   { id: 'manuales' as const, texto: 'Manuales', icono: Library },
   { id: 'glosario' as const, texto: 'Glosario', icono: BookText },
 ]
+/** «Exámenes» solo la ven los administradores */
+const VISTAS_DE_ADMIN = [...VISTAS, { id: 'examenes' as const, texto: 'Exámenes', icono: ClipboardCheck }]
+const diaLargo = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })
+
+/** En la tarjeta del manual: el examen del final, y si ya está aprobado */
+function LineaDeExamen({ m }: { m: ResumenDeManual }) {
+  if (!m.examen) return null
+  const n = m.examen.nota
+  return (
+    <div className="mb-4 flex items-center gap-3 rounded-[12px] border border-[var(--ls-linea)] px-3.5 py-2.5">
+      {n?.aprobado ? <Check className="h-4 w-4 shrink-0 text-[var(--ls-e-verde)]" aria-hidden /> : <GraduationCap className="h-4 w-4 shrink-0 text-[var(--ls-t3)]" aria-hidden />}
+      <span className="min-w-0 flex-1 text-[13.5px] leading-[1.45] text-[var(--ls-t2)]">
+        {n?.aprobado
+          ? <>Examen aprobado el {diaLargo(n.aprobado)} <span className="text-[var(--ls-t4)]">· {n.mejor.aciertos} de {n.mejor.total}</span></>
+          : n ? <>Examen sin aprobar <span className="text-[var(--ls-t4)]">· {n.intentos === 1 ? '1 intento' : `${n.intentos} intentos`}, mejor nota {n.mejor.aciertos} de {n.mejor.total}</span></>
+          : <>Examen del final <span className="text-[var(--ls-t4)]">· {m.examen.preguntas} preguntas</span></>}
+      </span>
+      <Link href={`/dashboard/sops/${m.id}/examen`} className={cn('flex shrink-0 items-center gap-1 rounded-[4px] text-[13.5px] font-medium text-[var(--ls-acc)] hover:underline', FOCO)}>
+        {n?.aprobado ? 'Repetir' : n ? 'Otra vez' : 'Hacerlo'}<ArrowRight className="h-3.5 w-3.5" aria-hidden />
+      </Link>
+    </div>
+  )
+}
 const tiempo = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60 ? `${min % 60} min` : ''}`.trim())
 
 /* ------------------------------------------------------------------ Manuales */
@@ -125,6 +152,7 @@ function TarjetaDeManual({ m, n, retraso, esAdmin }: { m: ResumenDeManual; n: nu
               <span><b className="font-semibold text-[var(--ls-t1)]">Bloqueado para el equipo</b> {cuandoYQuien(m.bloqueo)}. Solo lo ven los administradores.</span>
             </p>
           )}
+          <LineaDeExamen m={m} />
           {empezado && (
             <div className="mb-4">
               <div className="mb-2 flex justify-between gap-3 text-[13px] text-[var(--ls-t3)]"><span className="truncate">Ibas por la {seguir?.n}: {seguir?.titulo}</span><span className="shrink-0 tabular-nums">{hechas} de {total}</span></div>
@@ -263,7 +291,7 @@ function Resultados({ q, fichas, donde }: { q: string; fichas: FichaDeBusqueda[]
 }
 
 /* ------------------------------------------------------------------ La página */
-export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaInicial, esAdmin = false }: {
+export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaInicial, esAdmin = false, examenes }: {
   inicial: Vista
   areas: { id: AreaDeSop; texto: string; que: string }[]
   manuales: ResumenDeManual[]
@@ -273,8 +301,10 @@ export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaIni
   hoja?: Hoja
   /** Los administradores bloquean y desbloquean manuales (lib/sops/bloqueos.ts) */
   esAdmin?: boolean
+  /** Solo administradores: quién ha hecho cada examen y qué ha fallado */
+  examenes?: DatosDeExamenes | null
 }) {
-  const [vista, setVista] = useState<Vista>(inicial)
+  const [vista, setVista] = useState<Vista>(inicial === 'examenes' && !examenes ? 'manuales' : inicial)
   const [q, setQ] = useState('')
   const buscado = useDeferredValue(q)
   const campo = useRef<HTMLInputElement>(null)
@@ -287,7 +317,7 @@ export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaIni
     window.scrollTo({ top: 0 })
   }
   useEffect(() => {
-    const alVolver = () => { const v = new URLSearchParams(window.location.search).get('v'); setVista(v === 'glosario' ? v : 'manuales') }
+    const alVolver = () => { const v = new URLSearchParams(window.location.search).get('v'); setVista(v === 'glosario' || (v === 'examenes' && examenes) ? v : 'manuales') }
     // «/» lleva al buscador
     const tecla = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || (e.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
@@ -297,7 +327,7 @@ export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaIni
     window.addEventListener('popstate', alVolver)
     document.addEventListener('keydown', tecla)
     return () => { window.removeEventListener('popstate', alVolver); document.removeEventListener('keydown', tecla) }
-  }, [])
+  }, [examenes])
   const buscando = buscado.trim().length > 1
   const abiertos = useMemo(() => (esAdmin ? manuales : manuales.filter((m) => !m.bloqueo)), [esAdmin, manuales])
   let n = 0
@@ -317,11 +347,12 @@ export function AppSops({ inicial, areas, manuales, fichas, donde, hoja: hojaIni
             ? <button type="button" onClick={() => { setQ(''); campo.current?.focus() }} aria-label="Borrar la búsqueda" className={cn('rounded-full p-1.5 text-[var(--ls-t4)] hover:text-[var(--ls-t1)]', FOCO)}><X className="h-[18px] w-[18px]" aria-hidden /></button>
             : <kbd className="hidden sm:inline-block">/</kbd>}
         </label>
-        <div className="mt-7"><Pestanas etiqueta="Apartados" opciones={VISTAS} valor={vista} onCambio={irA} /></div>
+        <div className="mt-7"><Pestanas etiqueta="Apartados" opciones={examenes ? VISTAS_DE_ADMIN : VISTAS} valor={vista} onCambio={irA} /></div>
       </header>
       <div key={buscando ? 'buscar' : vista} className="sop-entra">
         {buscando ? <Resultados q={buscado} fichas={fichas} donde={donde} />
           : vista === 'glosario' ? <Glosario donde={donde} />
+          : vista === 'examenes' && examenes ? <PanelDeExamenes datos={examenes} />
           : (
             <>
               <SeguirDondeLoDejaste manuales={abiertos} />

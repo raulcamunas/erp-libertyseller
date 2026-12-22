@@ -1,0 +1,125 @@
+import type { Examen } from '../examen'
+
+export const EXAMEN_GROWTH_MARCA_PRIVADA: Examen = {
+  manual: 'growth-marca-privada',
+  version: '2026-12-22',
+  preguntas: [
+    {
+      id: 'alemania', ver: 'palancas',
+      t: 'Un cliente quiere vender en Alemania el mismo producto que ya vende en España. ¿Qué tipo de crecimiento es?',
+      ok: 'Vertical: es el mismo producto en otro mercado.',
+      mal: ['Horizontal: es un mercado nuevo para la marca.', 'Ninguno: abrir países es gestión.', 'Horizontal, porque necesita una ficha nueva.'],
+    },
+    {
+      id: 'variacion', ver: 'nuevos',
+      t: '¿Por qué una variación (otro color, otro tamaño) es el producto nuevo más fácil?',
+      ok: 'Va en la misma ficha y comparte las opiniones.',
+      mal: ['Porque no hace falta fabricarla ni pedir un mínimo a la fábrica.', 'Porque Amazon no cobra comisión por ella.', 'Porque no necesita publicidad.'],
+    },
+    {
+      id: 'lista', ver: 'listo',
+      t: 'Un producto se queda sin stock cada dos meses en España. ¿Se abre en otros tres países?',
+      ok: 'No: primero se arregla el stock; crecer multiplica el problema.',
+      mal: ['Sí: en otros países venderá más y compensará.', 'Sí, mandando el stock desde España con FBA a los tres países a la vez.', 'Sí, si el cliente acepta el riesgo por escrito.'],
+    },
+    {
+      id: 'conversion', ver: 'cuenta',
+      t: 'La ficha convierte poco. ¿Subimos el presupuesto de publicidad?',
+      ok: 'No: primero las fotos y el texto, luego más publicidad.',
+      mal: ['Sí: con más visitas acabará vendiendo más.', 'Sí, y a la vez se cambian las fotos para ganar tiempo.', 'Sí, pero solo en la campaña de DOMINIO.'],
+      por: 'Traer gente a una ficha que no convence es pagar por clics que se van.',
+    },
+    {
+      id: 'multiplican', ver: 'cuenta',
+      t: 'Un producto tiene 3.000 visitas al mes, convierte un 8 % y cada pedido es de 25 €. Si las visitas suben un 20 % y la conversión pasa al 10 %, ¿cuánto vende al mes?',
+      ok: '9.000 €.',
+      mal: ['7.800 €.', '6.600 €.', '7.200 €.'],
+      por: '3.600 visitas × 10 % × 25 € = 9.000 €: un 50 % más, porque las mejoras se multiplican.',
+    },
+    {
+      id: 'foto_principal', ver: 'fotos',
+      t: '¿Qué tiene que tener la foto principal?',
+      ok: 'El producto entero en fondo blanco, ocupando casi toda la foto.',
+      mal: ['Una persona usándolo en un sitio de verdad, para que se vea el tamaño.', 'Las medidas con cotas y tres ventajas escritas.', 'El logo de la marca grande y el precio.'],
+    },
+    {
+      id: 'textos_fotos', ver: 'fotos',
+      t: 'Vas a vender en Alemania. ¿Qué haces con los textos de las fotos?',
+      ok: 'Los pones en alemán.',
+      mal: ['Los dejas en español, que se entiende.', 'Los quitas para que valgan en todos los países.', 'Los pones en inglés para toda Europa.'],
+    },
+    {
+      id: 'tacos', ver: 'visitas',
+      t: 'Las ventas suben un 40 % y el TACoS pasa del 10 al 18 %. ¿Estamos creciendo?',
+      ok: 'Estamos comprando ventas: hay que mirar el beneficio.',
+      mal: ['Sí: lo que importa es que suban las ventas.', 'Sí, porque el ACoS de las campañas no ha cambiado en el mes.', 'No: hay que apagar la publicidad.'],
+    },
+    {
+      id: 'promociones', ver: 'valor',
+      t: '¿Quién aprueba un cupón o un descuento?',
+      ok: 'El cliente, con la cuenta de lo que queda por unidad.',
+      mal: ['Quien lleva la cuenta, si es menos de un 10 %.', 'El motor de la Buy Box, él solo.', 'Nadie: se pone y se mira a las tres semanas.'],
+      por: 'Dos promociones a la vez se suman, y ahí es donde se vende perdiendo.',
+    },
+    {
+      id: 'tienda', ver: 'tienda',
+      t: '¿Cuántas tiendas de marca hay que hacer?',
+      ok: 'Una en cada país donde venda, en su idioma.',
+      mal: ['Una para toda Europa, en inglés.', 'Una en España y Amazon la traduce.', 'Ninguna hasta tener diez productos.'],
+    },
+    {
+      id: 'elegir_pais', ver: 'mercados',
+      t: '¿Por qué país se empieza a vender fuera?',
+      ok: 'Por el que deja más dinero con su IVA, su envío y sus anuncios.',
+      mal: ['Por el más grande, que es Alemania.', 'Por Estados Unidos, que es donde más se vende de todo Amazon.', 'Por el que tenga menos rivales en la categoría.'],
+    },
+    {
+      id: 'primero_papeles', ver: 'abrir',
+      t: '¿Qué es lo primero que se pide al abrir un país?',
+      ok: 'Los papeles: IVA y registros, que tardan semanas.',
+      mal: ['Las fotos con los textos en su idioma.', 'Las cinco campañas con un Cerebro de allí.', 'La tienda de la marca en ese país.'],
+    },
+    {
+      id: 'traducir', ver: 'abrir',
+      t: '¿Se puede traducir la ficha española y listo?',
+      ok: 'No: se buscan las palabras que se usan allí.',
+      mal: ['Sí, si la traduce un traductor profesional nativo.', 'Sí: Amazon la adapta sola.', 'Sí, si se traducen también las fotos.'],
+    },
+    {
+      id: 'cinco_paises', ver: 'abrir',
+      t: 'El cliente quiere abrir cinco países este mes. ¿Qué le dices?',
+      ok: 'Que empecemos por uno y el siguiente cuando ese se sostenga.',
+      mal: ['Que adelante: cuantos más, antes crece.', 'Que se abran todos a la vez, pero con un solo producto en cada uno.', 'Que primero hay que entrar en el Paneuropeo.'],
+    },
+    {
+      id: 'paneuropeo', ver: 'enviar',
+      t: '¿Qué hace falta para usar el programa Paneuropeo?',
+      ok: 'Número de IVA en cada país donde Amazon guarde mercancía.',
+      mal: ['Vender en al menos dos países de la Unión.', 'Tener la tienda de marca en cada país.', 'Mandar todo el stock desde el almacén del cliente.'],
+    },
+    {
+      id: 'primer_pedido', ver: 'elegir',
+      t: '¿Cuánto se pide de un producto nuevo la primera vez?',
+      ok: 'El mínimo de la fábrica, o lo que se venda en dos o tres meses.',
+      mal: ['Mil unidades, para que salga más barato por unidad y no haya que repetir.', 'Lo mismo que se vende del producto principal.', 'Lo que quepa en el contenedor del siguiente pedido.'],
+    },
+    {
+      id: 'fotos_muestra', ver: 'lanzar',
+      t: '¿Cuándo se hacen las fotos de un producto nuevo?',
+      ok: 'Con la muestra, mientras se fabrica.',
+      mal: ['Cuando llega el pedido al almacén.', 'Cuando ya está a la venta en Amazon.', 'A los 90 días, si se decide reponer.'],
+    },
+    {
+      id: 'buscar_nuevo', ver: 'meses',
+      t: '¿Cuándo se empieza a buscar el producto nuevo en un plan de seis meses?',
+      ok: 'El primer mes, aunque se venda en el quinto.',
+      mal: ['Cuando el primer país nuevo ya esté estable.', 'En el cuarto mes, para lanzarlo en Navidad.', 'Cuando el producto principal empiece a bajar.'],
+    },
+    {
+      id: 'comparar', ver: 'medir',
+      t: 'En el informe mensual, ¿con qué se comparan las cifras de una marca con temporada?',
+      ok: 'Con el mismo mes del año pasado.',
+      mal: ['Con el mes anterior.', 'Con la media de los últimos tres meses.', 'Con el objetivo que puso el cliente.'],
+    },
+  ],
+}

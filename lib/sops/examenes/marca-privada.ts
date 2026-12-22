@@ -1,0 +1,141 @@
+import type { Examen } from '../examen'
+
+export const EXAMEN_MARCA_PRIVADA: Examen = {
+  manual: 'marca-privada',
+  version: '2026-12-22',
+  preguntas: [
+    {
+      id: 'sin_stock', ver: 'recorrido',
+      t: '¿Por qué duele tanto que un producto de marca privada se quede sin stock?',
+      ok: 'Pierde las ventas y la posición, que luego se paga otra vez con anuncios.',
+      mal: ['Porque Amazon cobra una multa por cada día agotado.', 'Porque la ficha se borra a los siete días sin stock y hay que crearla de nuevo.', 'Porque el cliente deja de poder usar Brand Analytics.'],
+    },
+    {
+      id: 'aviso_fabrica', ver: 'fabrica',
+      t: 'Un producto necesita pedido a fábrica. ¿Qué haces tú?',
+      ok: 'Avisas al manager de importaciones de China con las cifras y la fecha tope.',
+      mal: ['Encargas el pedido al proveedor desde la cuenta del cliente.', 'Le dices al cliente que se está acabando y él lo gestiona con su proveedor de China.', 'Esperas a que el ERP proponga el pedido a fábrica.'],
+    },
+    {
+      id: 'dos_relojes', ver: 'fabrica',
+      t: 'Un producto vende 10 al día. Fábrica y viaje son 75 días y de su almacén a la venta, 39. ¿Con cuántas unidades en total ya vas justo?',
+      ok: 'Con 1.140.',
+      mal: ['Con 390.', 'Con 750.', 'Con 450.'],
+      por: 'Los dos relojes se suman: 75 + 39 = 114 días; a 10 al día, 1.140 unidades.',
+    },
+    {
+      id: 'erp_reloj', ver: 'fabrica',
+      t: '¿Qué plazo NO cuenta el ERP al calcular cuándo reponer?',
+      ok: 'Lo que tarda la fábrica en fabricar y el viaje: esa cuenta la haces tú.',
+      mal: ['Lo que tarda Amazon en recibir el envío.', 'El transporte del almacén del cliente a Amazon.', 'Lo que se tarda en preparar el envío en el almacén del cliente antes de mandarlo.'],
+    },
+    {
+      id: 'navidad', ver: 'fabrica',
+      t: '¿Cuándo se prepara el stock de la campaña de Navidad?',
+      ok: 'En verano: en octubre ya no da tiempo a fabricar.',
+      mal: ['En octubre, con la previsión del Black Friday.', 'En noviembre, cuando suben las ventas.', 'Después del Año Nuevo chino.'],
+    },
+    {
+      id: 'fbm_mensaje', ver: 'mensajes',
+      t: 'En un producto FBM, un comprador pregunta dónde está su pedido. ¿Qué haces?',
+      ok: 'Avisas al cliente, que es quien contesta, y miras que lo haga en 24 horas.',
+      mal: ['Le contestas tú con el número de seguimiento del transportista, que lo tienes en el ERP.', 'No haces nada: lo contesta Amazon.', 'Le haces el reembolso para evitar una reclamación.'],
+    },
+    {
+      id: 'mensajes_prohibido', ver: 'mensajes',
+      t: '¿Qué no se puede hacer nunca en un mensaje a un comprador?',
+      ok: 'Pedirle una opinión buena u ofrecerle algo a cambio.',
+      mal: ['Contestarle en fin de semana.', 'Explicarle cómo se usa el producto.', 'Decirle que se le ha enviado una pieza de repuesto.'],
+    },
+    {
+      id: 'paises', ver: 'paises',
+      t: 'En la vuelta rápida de la mañana, ¿qué se mira en cada país en el que vende el cliente?',
+      ok: 'El estado de la cuenta, las fichas caídas y las ventas de ayer.',
+      mal: ['Solo España, que es donde más se vende.', 'La publicidad, el stock y la Buy Box a fondo, igual que en España.', 'Las opiniones nuevas y los precios de los rivales.'],
+    },
+    {
+      id: 'defectuosos', ver: 'estado',
+      t: '¿Cuál es el objetivo de pedidos defectuosos en el estado de la cuenta?',
+      ok: 'Menos del 1 %, y afecta a todos.',
+      mal: ['Menos del 4 %, solo en FBM.', 'Menos del 2,5 %, solo en FBA.', 'Menos del 5 %, solo si vende a empresas.'],
+    },
+    {
+      id: 'infraccion', ver: 'caidas',
+      t: 'Una ficha se cae por propiedad intelectual. ¿Qué haces antes de contestar a Amazon?',
+      ok: 'Avisas: reconocer una infracción lo decide tu responsable.',
+      mal: ['Reconoces la infracción para que la reactiven antes.', 'Abres tres casos distintos para que soporte conteste más rápido.', 'Cambias el título y la vuelves a publicar.'],
+    },
+    {
+      id: 'sin_buybox', ver: 'ventas',
+      t: 'Una marca privada pierde la Buy Box. ¿Qué miras primero?',
+      ok: 'Si está más barato fuera de Amazon, si hay otro vendedor o si falta stock.',
+      mal: ['Si el motor de precios la ha bajado de más.', 'Si las campañas de publicidad del producto tienen poco presupuesto para el mes.', 'Si el título pasa de los 75 caracteres.'],
+    },
+    {
+      id: 'campana_cero', ver: 'ventas',
+      t: 'Una campaña buena de Sponsored Products ha dejado de gastar. ¿Qué miras antes de tocar la puja?',
+      ok: 'Si el producto ha perdido la Buy Box: sin ella no hay anuncios.',
+      mal: ['Si el ACoS de la campaña ha subido.', 'Si el presupuesto del mes está casi gastado y la campaña se ha frenado.', 'Si la palabra clave ha perdido búsquedas.'],
+    },
+    {
+      id: 'un_caso', ver: 'casos',
+      t: 'Tienes un mismo problema con Amazon. ¿Cuántos casos abres?',
+      ok: 'Uno: repetirlo en varios casos los retrasa todos.',
+      mal: ['Uno por cada país en el que pase.', 'Tres, para que alguno lo vea antes.', 'Uno por cada producto afectado.'],
+    },
+    {
+      id: 'cinco_campanas', ver: 'ppc',
+      t: '¿Cuáles son las cinco campañas que tiene que tener cada producto?',
+      ok: 'AUTO, AMPLIA, DOMINIO, ESTABILIDAD y ATAQUE ASIN.',
+      mal: ['AUTO, FRASE, EXACTA, MARCA, DISPLAY y RETARGETING.', 'AUTO, AMPLIA, EXACTA, VÍDEO y BRANDS.', 'AUTO, DOMINIO, MARCA, ASIN y RETARGETING.'],
+    },
+    {
+      id: 'tacos', ver: 'ppc',
+      t: 'Las ventas de un producto suben y su TACoS baja. ¿Qué quiere decir?',
+      ok: 'Que el producto se está sosteniendo solo, que es lo que buscamos.',
+      mal: ['Que la publicidad ha dejado de funcionar.', 'Que hay que subir el presupuesto cuanto antes.', 'Que el ACoS de las campañas está mal medido.'],
+    },
+    {
+      id: 'seo_21', ver: 'seo',
+      t: 'Cambiaste un título hace 12 días y las ventas no suben. ¿Lo cambias otra vez?',
+      ok: 'No: se juzga a los 21 días. Sí compruebas que se ve en la web.',
+      mal: ['Sí: si en 10 días no funciona, no va a funcionar.', 'Sí, y aprovechas para cambiar también las pujas de las campañas.', 'No: vuelves al título anterior y esperas otros 21.'],
+    },
+    {
+      id: 'titulo', ver: 'seo',
+      t: '¿Cuántos caracteres puede tener como máximo el título?',
+      ok: '75. Si se pasa, Amazon lo reescribe a su manera.',
+      mal: ['200, lo que deja Amazon en casi todas las categorías.', '150, para que se lea entero en el móvil.', '100, contando los espacios.'],
+    },
+    {
+      id: 'ficha_pujas', ver: 'seo',
+      t: '¿Por qué no se cambian la ficha y las pujas la misma semana?',
+      ok: 'Porque no se sabría cuál de los dos ha movido las ventas.',
+      mal: ['Porque Amazon bloquea la ficha si cambia la publicidad.', 'Porque el motor de PPC se apaga al cambiar la ficha.', 'Porque el cliente tiene que aprobar las dos cosas a la vez.'],
+    },
+    {
+      id: 'opiniones', ver: 'opinion',
+      t: '¿Cómo se piden opiniones a los compradores?',
+      ok: 'Solo con el botón de Amazon, una vez por pedido.',
+      mal: ['Con una tarjeta en la caja que pida cinco estrellas.', 'Con un descuento para la próxima compra.', 'Con un mensaje a los que no han dejado opinión en una semana.'],
+    },
+    {
+      id: 'dias_fba', ver: 'reponer',
+      t: '¿Cuántos días de venta busca el ERP que tenga Amazon de cada producto?',
+      ok: '45, sin pasar de 90.',
+      mal: ['15, sin pasar de 30.', '90, sin pasar de 180.', '30, sin pasar de 45.'],
+    },
+    {
+      id: 'precio_decide', ver: 'preguntar',
+      t: '¿Quién decide cambiar el precio de un producto de marca privada?',
+      ok: 'El cliente: es su margen.',
+      mal: ['Quien lleva la cuenta, si mejora la conversión.', 'El motor de PPC, según el ACoS.', 'Tu responsable, sin necesidad de avisar.'],
+    },
+    {
+      id: 'ciclo_s3', ver: 'ciclo',
+      t: 'En el ciclo de cuatro semanas de una cuenta, ¿qué toca la semana 3?',
+      ok: 'La ficha, si hay una propuesta lista.',
+      mal: ['Negativas y cosecha.', 'Pujas y presupuestos.', 'Auditoría y objetivos del mes.'],
+    },
+  ],
+}

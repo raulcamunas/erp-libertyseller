@@ -1,0 +1,120 @@
+import type { Examen } from '../examen'
+
+export const EXAMEN_ENVIAR_FBA: Examen = {
+  manual: 'enviar-fba',
+  version: '2026-12-22',
+  preguntas: [
+    {
+      id: 'turno_encajar', ver: 'fases',
+      t: 'En la fase «Encajando», ¿de quién es el turno?',
+      ok: 'Del cliente: mete la mercancía en cajas y dice qué va en cada una.',
+      mal: ['De la agencia: crea el envío en Seller Central.', 'De Amazon: asigna el almacén al que va cada caja y lo dice en el envío.', 'De UPS: pesa y mide las cajas en la recogida.'],
+    },
+    {
+      id: 'quitar_talla', ver: 'fases',
+      t: 'El cliente pide quitar una talla cuando el envío ya está encajando. ¿Qué haces?',
+      ok: 'Vuelves atrás hasta la propuesta, la cambias y sigues.',
+      mal: ['Le dices que ya no se puede tocar y se manda igual.', 'Borras la remesa y creas otra desde cero.', 'La quitas en Seller Central y en el ERP lo dejas igual.'],
+      por: 'Hasta que la mercancía sale, cada fase tiene su «Volver atrás». Eso sí: las etiquetas impresas dejan de valer.',
+    },
+    {
+      id: 'ok_telefono', ver: 'propuesta',
+      t: 'El cliente te da el OK a la propuesta por teléfono, sin pulsar «Acepto». ¿Se puede aprobar?',
+      ok: 'Sí, si te lo ha confirmado de verdad: el ERP lo pregunta antes.',
+      mal: ['No: sin su «Acepto» el ERP no deja seguir.', 'Sí, pero solo un administrador puede hacerlo.', 'No: hay que mandarle otro enlace y esperar a que lo acepte él mismo.'],
+    },
+    {
+      id: 'cuando_etiquetas', ver: 'etiquetas',
+      t: '¿Cuándo se imprimen las etiquetas de producto?',
+      ok: 'Con la propuesta aprobada, y no antes.',
+      mal: ['En cuanto se monta la propuesta, para ganar tiempo.', 'Cuando el cliente ha terminado de encajar.', 'Después de crear el envío en Seller Central.'],
+    },
+    {
+      id: 'quien_etiqueta', ver: 'etiquetas',
+      t: 'Desde el 1 de julio de 2026, ¿quién etiqueta las unidades que van a FBA?',
+      ok: 'El cliente: todo tiene que llegar etiquetado y preparado.',
+      mal: ['Amazon, cobrando una tarifa por unidad.', 'Amazon, solo si el cliente lo marca así al crear el envío.', 'UPS, al recoger las cajas en el almacén.'],
+    },
+    {
+      id: 'peso', ver: 'encajar',
+      t: '¿Qué caja no acepta Amazon?',
+      ok: 'Una de 25 kg con varios artículos dentro.',
+      mal: ['Una de 16 kg marcada como «Carga pesada».', 'Una de 50 cm por su lado más largo.', 'Una con referencias mezcladas.'],
+      por: 'Más de 23 kg no, salvo que sea un solo artículo que ya pese más. Tampoco más de 63,5 cm por un lado.',
+    },
+    {
+      id: 'enlace', ver: 'encajar',
+      t: '¿Qué hay que saber del enlace con el que el cliente encaja?',
+      ok: 'Es una llave: quien lo tenga puede tocar las cajas.',
+      mal: ['Caduca a las 24 horas y hay que mandar otro.', 'Solo deja mirar: las cajas se tocan desde el ERP.', 'Lleva usuario y contraseña del cliente.'],
+      por: 'Solo se le manda al cliente, y con «Desactivar» deja de funcionar.',
+    },
+    {
+      id: 'orden_archivos', ver: 'dosarchivos',
+      t: '¿En qué orden se suben los dos archivos a Seller Central?',
+      ok: 'Primero el manifiesto y después el embalaje.',
+      mal: ['Primero el embalaje y después el manifiesto.', 'Los dos a la vez, en el mismo paso.', 'Da igual: Amazon los ordena solo.'],
+    },
+    {
+      id: 'plantilla_embalaje', ver: 'embalaje',
+      t: '¿Por qué el ERP no puede tener hecha la plantilla del embalaje?',
+      ok: 'Porque la da Amazon para ese envío, con sus referencias.',
+      mal: ['Porque cambia cada mes y el ERP no la tiene actualizada.', 'Porque la rellena el cliente a mano.', 'Porque UPS la pide en otro formato.'],
+    },
+    {
+      id: 'descuadre', ver: 'embalaje',
+      t: 'Al rellenar el embalaje, el ERP avisa de descuadres. ¿Qué suele haber pasado?',
+      ok: 'Alguien cambió cantidades en Seller Central después del manifiesto.',
+      mal: ['El cliente puso mal el peso de una caja.', 'Amazon ha partido el envío en dos almacenes distintos después de crearlo.', 'Faltan los datos de recogida en la Ficha.'],
+    },
+    {
+      id: 'transportista', ver: 'confirmar',
+      t: 'En un envío de paquetes individuales, ¿qué transportista se elige?',
+      ok: 'El asociado de Amazon, UPS, que se cobra de la cuenta del cliente.',
+      mal: ['El que elija el cliente, siempre con su propia cuenta y su propia tarifa.', 'SEUR, que es el que usa el almacén central.', 'El más barato de los que ofrezca Amazon ese día.'],
+    },
+    {
+      id: 'partido', ver: 'confirmar',
+      t: 'Amazon reparte las cajas entre varios almacenes y salen varios envíos. ¿Qué haces?',
+      ok: 'Lo haces con cada uno y avisas a tu responsable antes de marcarla enviada.',
+      mal: ['Lo anulas y lo vuelves a crear para que vaya a uno solo.', 'Marcas la remesa con el primer número FBA y sigues: los demás los cuadra el ERP.', 'Juntas todas las etiquetas en una sola recogida sin avisar.'],
+    },
+    {
+      id: 'etiqueta_caja', ver: 'etiquetascaja',
+      t: 'Dos cajas del mismo envío llevan lo mismo. ¿Se puede fotocopiar una etiqueta de caja para la otra?',
+      ok: 'No: cada etiqueta es única y dice qué caja es.',
+      mal: ['Sí, si las dos cajas pesan lo mismo.', 'Sí, siempre que vayan al mismo almacén.', 'Solo si son de menos de 15 kg.'],
+    },
+    {
+      id: 'ups_preimpresas', ver: 'recogida',
+      t: 'En el formulario de recogida de UPS, ¿qué contestas a «¿Dispone de etiquetas de envío de UPS preimpresas?»?',
+      ok: 'Sí: las etiquetas de caja de Amazon ya llevan la de UPS.',
+      mal: ['No: UPS las imprime al recoger.', 'No: las de Amazon no son de UPS.', 'Sí, pero solo en los envíos de más de 30 cajas a la vez.'],
+    },
+    {
+      id: 'ups_pagar', ver: 'recogida',
+      t: 'Al pedir la recogida, UPS pide un número de cuenta o una forma de pago. ¿Qué haces?',
+      ok: 'No pones ninguno: paras y preguntas a tu responsable.',
+      mal: ['Pones la tarjeta de la empresa y lo cobras al cliente.', 'Pones el número de cuenta de UPS del cliente.', 'Lo dejas en blanco y confirmas la recogida.'],
+      por: 'Con el transportista asociado la recogida va prepagada: si UPS pide pagar, algo no cuadra.',
+    },
+    {
+      id: 'treinta', ver: 'recogida',
+      t: 'Un envío lleva 42 cajas. ¿Cómo se pide la recogida?',
+      ok: 'En dos recogidas: UPS admite 30 paquetes en cada una.',
+      mal: ['En una sola: UPS no tiene límite de cajas.', 'En una sola, marcando que hay más de 32 kg.', 'No se puede: hay que mandarlo en palés.'],
+    },
+    {
+      id: 'referencia', ver: 'recogida',
+      t: '¿Qué se pone en «Referencia de recogida» en UPS?',
+      ok: 'El número de envío FBA.',
+      mal: ['El número de confirmación de UPS.', 'El nombre del cliente.', 'El número de la primera caja.'],
+    },
+    {
+      id: 'mil500', ver: 'errores',
+      t: 'Un envío tiene más de 1.500 referencias. ¿Qué pasa?',
+      ok: 'Amazon no acepta el archivo: hay que partir el envío en dos.',
+      mal: ['Amazon lo acepta, pero tarda más en validarlo.', 'El ERP lo parte solo en dos archivos al descargar el manifiesto.', 'Hay que mandarlo en palés en vez de en cajas.'],
+    },
+  ],
+}
