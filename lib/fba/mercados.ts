@@ -126,3 +126,42 @@ export function diaDeCreacionDeEnvio(nombre: string | null | undefined, region: 
   if (f.getUTCMonth() !== mes - 1 || f.getUTCDate() !== dia) return null
   return `${m[3]}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
 }
+
+/**
+ * LA FECHA QUE EL CLIENTE ESCRIBE EN EL NOMBRE DE SU ENVÍO: «ENVIO - 144 - COJIN OSO DURMIENDO - 15/06», «96 pcs - cojin - 17/08».
+ *
+ * Abril Store pone así sus envíos, sin el «(dd/mm/aaaa hh:mm)» de Amazon, y la importación del 11 dic 2026 les dio a 121 el día de la
+ * importación como fecha de salida: el inventario decía «59 de camino · 11 dic» de un envío que salió el 15 jun.
+ *
+ * Día/mes (o mes/día en EE. UU., salvo que un número pase de 12), con o sin año. Sin año, el último que deja la fecha en `tope` o antes.
+ * `tope` es el día de la primera entrada en el almacén (o hoy, si no ha entrado nada): un envío no sale después de llegar, y la fecha no
+ * puede estar a más de `maxDias` antes del tope (un «12/05» que no es la salida se descarta). Devuelve 'YYYY-MM-DD' o null.
+ */
+export function diaEnNombreDeEnvio(nombre: string | null | undefined, tope: string, region: AmazonRegion | null = 'eu', maxDias = 90): string | null {
+  const topeMs = Date.parse(`${tope.slice(0, 10)}T00:00:00Z`)
+  if (!Number.isFinite(topeMs)) return null
+  let elegida: string | null = null
+  for (const m of (nombre ?? '').matchAll(/(?<![\d/.])(?<!\d-)(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?![\d/.-])/g)) {
+    const a = Number(m[1])
+    const b = Number(m[2])
+    let diaPrimero = region !== 'na'
+    if (a > 12) diaPrimero = true
+    else if (b > 12) diaPrimero = false
+    const dia = diaPrimero ? a : b
+    const mes = diaPrimero ? b : a
+    if (mes < 1 || mes > 12 || dia < 1 || dia > 31) continue
+    const anoTope = new Date(topeMs).getUTCFullYear()
+    const anos = m[3] ? [m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])] : [anoTope, anoTope - 1]
+    for (const ano of anos) {
+      const f = new Date(Date.UTC(ano, mes - 1, dia))
+      if (f.getUTCMonth() !== mes - 1 || f.getUTCDate() !== dia) continue
+      const antes = (topeMs - f.getTime()) / 86_400_000
+      if (antes < 0 || antes > maxDias) continue
+      const iso = f.toISOString().slice(0, 10)
+      if (!elegida || iso > elegida) elegida = iso
+      break
+    }
+  }
+  return elegida
+}
+

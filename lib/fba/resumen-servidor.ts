@@ -329,14 +329,14 @@ export function plazoDeCamino(
 
 /** Llegada prevista y «dudoso» de un envío de camino: las funciones del plan (llegadas.ts), con el plazo de `plazoDeCamino`. Puro. */
 export function caminoDeRemesa(
-  r: { estadoAmazon: string | null; fechaEnvio: string | null; recibidas: number },
+  r: { estadoAmazon: string | null; fechaEnvio: string | null; recibidas: number; llegadaAt?: string | null },
   hoy: string,
   plazo: PlazoDeCamino,
 ): { llegadaPrevista: string; dudoso: boolean } {
   const fechaEnvio = r.fechaEnvio ? String(r.fechaEnvio).slice(0, 10) : null
   return {
     llegadaPrevista: llegadaPrevistaDeCamino({ estadoAmazon: r.estadoAmazon, fechaEnvio }, hoy, plazo),
-    dudoso: caminoEsDudoso({ fechaEnvio, recibidas: r.recibidas }, hoy, plazo.transporteMediano, plazo.transporte),
+    dudoso: caminoEsDudoso({ fechaEnvio, recibidas: r.recibidas, llegadaAt: r.llegadaAt ?? null }, hoy, plazo.transporteMediano, plazo.transporte),
   }
 }
 
@@ -662,7 +662,7 @@ export async function calcularResumenGlobal(service: Servicio, permitidos: strin
     .map((r) => {
       const s = sumaDe.get(r.id) ?? { unidades: 0, recibidas: 0 }
       const plazo = plazoDeCamino(pasadaDe.get(r.client_id), plazoManual.get(r.client_id), transporteMedidoDe.get(r.client_id) ?? null)
-      const camino = caminoDeRemesa({ estadoAmazon: r.estado_amazon, fechaEnvio: r.fecha_envio, recibidas: s.recibidas }, hoy, plazo)
+      const camino = caminoDeRemesa({ estadoAmazon: r.estado_amazon, fechaEnvio: r.fecha_envio, recibidas: s.recibidas, llegadaAt: r.llegada_at }, hoy, plazo)
       return {
         remesaId: r.id,
         nombre: r.nombre ?? 'Envío sin nombre',

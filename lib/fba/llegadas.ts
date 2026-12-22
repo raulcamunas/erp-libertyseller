@@ -23,6 +23,9 @@
  *   dudoso              un envío de camino con más de max(30, 2,5 × transporte) días y NADA recibido. FBA15MH74MQB
  *                       (Creative Toys) salió el 20 sep y a 15 nov seguía IN_TRANSIT con 0 de 300. Se devuelve en
  *                       `llegadas` con `dudoso: true` y en `descartadas`, para la frase «si llega el envío del 20 sep…».
+ *                       También lo que falta de un envío que Amazon empezó a recibir hace más de 60 días y sigue abierto:
+ *                       FBA15LXBYK0G (Abril Store) recibió 85 de 144 el 17 jun y a 22 dic seguía RECEIVING; sus 59 salían
+ *                       «de camino» y daban 24 días de cobertura donde había 15.
  *   propuesta_parada    un borrador que lleva 21 días o más sin moverse: nadie lo está preparando.
  *
  * `deCamino` = max(camino del ERP, entrante de Amazon) − dudoso: lo que de verdad se espera.
@@ -38,6 +41,8 @@ export const UMBRALES_LLEGADAS = {
   /** Un envío es dudoso si lleva más de max(dudosoMinDias, dudosoFactorTransporte × transporte) sin recibir nada */
   dudosoMinDias: 30,
   dudosoFactorTransporte: 2.5,
+  /** Un envío que Amazon empezó a recibir hace más de esto y sigue sin terminar: lo que falta ya no llega (Amazon tarda de 2 a 30 días; a veces, 60) */
+  recibiendoMaxDias: 60,
   /** Un borrador parado este tiempo o más no cuenta como comprometido */
   borradorParadoDias: 21,
 } as const
@@ -87,11 +92,12 @@ const entero = (n: unknown): number => (typeof n === 'number' && Number.isFinite
  * ha recibido NADA de él. Sin transporte medido, el umbral es 30 días.
  *
  * `recibidas` son las del envío ENTERO, no las de una referencia: un envío del que Amazon ya ha recibido algo existe,
- * aunque a una línea le falten unidades (eso es «cerrado con faltantes», otra cosa).
+ * aunque a una línea le falten unidades (eso es «cerrado con faltantes», otra cosa). Salvo que lleve recibiéndose más de
+ * `recibiendoMaxDias` (`diasRecibiendo`, desde la primera entrada en el libro mayor): entonces lo que falta ya no llega.
  */
-export function esEnvioDudoso(edadDias: number, recibidas: number, transporteMediano: number | null): boolean {
+export function esEnvioDudoso(edadDias: number, recibidas: number, transporteMediano: number | null, diasRecibiendo: number | null = null): boolean {
+  if (recibidas > 0) return diasRecibiendo !== null && Number.isFinite(diasRecibiendo) && diasRecibiendo > UMBRALES_LLEGADAS.recibiendoMaxDias
   if (!Number.isFinite(edadDias)) return false
-  if (recibidas > 0) return false
   const transporte = transporteMediano !== null && Number.isFinite(transporteMediano) && transporteMediano > 0 ? transporteMediano : 0
   const umbral = Math.max(UMBRALES_LLEGADAS.dudosoMinDias, UMBRALES_LLEGADAS.dudosoFactorTransporte * transporte)
   return edadDias > umbral
@@ -130,15 +136,22 @@ export function llegadaPrevistaDeCamino(
   return sumarDias(hoy, transporte + recepcion)
 }
 
-/** ¿Es dudoso un envío de camino? La regla única: edad desde la salida, recibidas del envío entero y `transporteParaDudoso`. Puro. */
+/** Días desde la primera entrada en el almacén (`llegada_at`); null si no hay */
+export function diasRecibiendo(llegadaAt: string | null | undefined, hoy: string): number | null {
+  return llegadaAt && esFecha(llegadaAt) ? diasEntre(llegadaAt.slice(0, 10), hoy) : null
+}
+
+/** ¿Es dudoso un envío de camino? La regla única: edad desde la salida, recibidas del envío entero, `transporteParaDudoso` y cuánto lleva recibiéndose. Puro. */
 export function caminoEsDudoso(
-  r: { fechaEnvio: string | null; recibidas: number | null },
+  r: { fechaEnvio: string | null; recibidas: number | null; llegadaAt?: string | null },
   hoy: string,
   transporteMediano: number | null | undefined,
   transportePlazo: number | null | undefined,
 ): boolean {
-  if (!r.fechaEnvio || !esFecha(r.fechaEnvio)) return false
-  return esEnvioDudoso(diasEntre(r.fechaEnvio, hoy), Math.max(0, r.recibidas ?? 0), transporteParaDudoso(transporteMediano, transportePlazo))
+  const recibiendo = diasRecibiendo(r.llegadaAt, hoy)
+  if ((!r.fechaEnvio || !esFecha(r.fechaEnvio)) && recibiendo === null) return false
+  const edad = r.fechaEnvio && esFecha(r.fechaEnvio) ? diasEntre(r.fechaEnvio, hoy) : Number.NaN
+  return esEnvioDudoso(edad, Math.max(0, r.recibidas ?? 0), transporteParaDudoso(transporteMediano, transportePlazo), recibiendo)
 }
 
 /* ------------------------------------------------------------------ */
@@ -157,6 +170,8 @@ export interface CaminoErp {
   recibidas: number
   /** Amazon ya lo está recibiendo (RECEIVING, CHECKED_IN…) */
   enRecepcion: boolean
+  /** Primera entrada en el almacén según el libro mayor (`llegada_at`), si la hay */
+  llegadaAt?: string | null
 }
 
 export interface ComprometidoRemesa {
@@ -224,7 +239,7 @@ export function llegadasDeSku(entrada: EntradaLlegadas): ResultadoLlegadas {
 
     const fechaEnvio = esFecha(c.fechaEnvio) ? c.fechaEnvio.slice(0, 10) : null
     const edad = fechaEnvio ? diasEntre(fechaEnvio, hoy) : null
-    const esDudoso = edad !== null && esEnvioDudoso(edad, entero(c.recibidas), transporteDudoso)
+    const esDudoso = esEnvioDudoso(edad ?? Number.NaN, entero(c.recibidas), transporteDudoso, diasRecibiendo(c.llegadaAt, hoy))
 
     let fecha: string
     if (c.enRecepcion) fecha = sumarDias(hoy, recepcion)

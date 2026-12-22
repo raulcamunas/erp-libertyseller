@@ -589,7 +589,7 @@ export function planificarCliente(entrada: EntradaPlanCliente): ResultadoPlanCli
   const reposicionPorSku = new Map(entrada.reposicionSku.map((r) => [r.sku, r] as const))
 
   /* ---------- remesas: camino, cajas y mercado ---------- */
-  const caminoPorSku = new Map<string, Array<{ remesaId: string; nombre: string | null; fechaEnvio: string | null; estadoAmazon: string | null; pendiente: number; recibidas: number; enRecepcion: boolean }>>()
+  const caminoPorSku = new Map<string, Array<{ remesaId: string; nombre: string | null; fechaEnvio: string | null; estadoAmazon: string | null; pendiente: number; recibidas: number; enRecepcion: boolean; llegadaAt: string | null }>>()
   const cantidadesPorSku = new Map<string, Array<{ fecha: string; unidades: number }>>()
   const enCaminoRemesas: RemesaPlan[] = []
   for (const r of entrada.remesas) {
@@ -612,7 +612,7 @@ export function planificarCliente(entrada: EntradaPlanCliente): ResultadoPlanCli
       const lista = caminoPorSku.get(l.sku) ?? []
       lista.push({
         remesaId: r.id, nombre: r.nombre, fechaEnvio: r.fechaEnvio ? r.fechaEnvio.slice(0, 10) : null, estadoAmazon: r.estadoAmazon,
-        pendiente, recibidas: Math.max(0, entero(r.recibidas)), enRecepcion: ESTADOS_AMAZON_RECIBIENDO.includes(estadoAmazon),
+        pendiente, recibidas: Math.max(0, entero(r.recibidas)), enRecepcion: ESTADOS_AMAZON_RECIBIENDO.includes(estadoAmazon), llegadaAt: r.llegadaAt,
       })
       caminoPorSku.set(l.sku, lista)
     }
@@ -922,7 +922,7 @@ export function planificarCliente(entrada: EntradaPlanCliente): ResultadoPlanCli
     return {
       remesaId: r.id, nombre: r.nombre ?? 'Envío', referenciaEnvio: r.referenciaEnvio, estadoAmazon: r.estadoAmazon,
       fechaEnvio, llegadaPrevista, unidades: Math.max(0, entero(r.unidades)), recibidas,
-      dudoso: caminoEsDudoso({ fechaEnvio, recibidas }, hoy, medidas.transporteMediano, plazo.transporte),
+      dudoso: caminoEsDudoso({ fechaEnvio, recibidas, llegadaAt: r.llegadaAt }, hoy, medidas.transporteMediano, plazo.transporte),
     }
   }).sort((a, b) => (a.llegadaPrevista ?? '').localeCompare(b.llegadaPrevista ?? '') || a.remesaId.localeCompare(b.remesaId))
 

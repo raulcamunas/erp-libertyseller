@@ -1,12 +1,13 @@
 import { connectionCredentials } from '@/lib/amazon/data'
 import { createServiceClient } from '@/lib/supabase/service'
-import { marketplaceById, marketplaceLabel, mercadosDeConexion } from '@/lib/types/amazon'
+import { marketplaceById, marketplaceLabel, mercadosDeConexion, type AmazonRegion } from '@/lib/types/amazon'
 import { ESTADOS_ENVIO_ANULADO, estadoDeEnvios, listarEnviosDeCuenta } from './inbound'
 import { lineasConNombre, crearRemesaDeEnvio } from './importar-envio'
 import { corteDeImportacion, destinoDeEnvio, ordenarNuevos, propuestaParecida, soloNuevos, unEnvioPorNumero, type EnvioNuevo } from './envios-nuevos'
 import { MERCADO_ESPANA } from './lectura-elegida'
 import { FASES_PROPUESTA } from './vista'
-import { diaDeCreacionDeEnvio } from './mercados'
+import { diaDeCreacionDeEnvio, diaEnNombreDeEnvio } from './mercados'
+import { medirTransporte } from './medidas-cliente'
 
 /**
  * LOS ENVÍOS QUE AMAZON TIENE EN LA CUENTA DE UN CLIENTE Y EL ERP TODAVÍA NO — y cómo se importan, de uno en uno o varios a la vez.
@@ -168,6 +169,8 @@ export async function importarEnvios(opciones: {
     return salida
   }
   const permitidos = mercadosDeConexion({ marketplace_ids: c.marketplace_ids ?? [], marketplaces_activos: c.marketplaces_activos })
+  let transporte: Promise<number | null> | null = null
+  const transporteDelCliente = () => (transporte ??= transporteMedido(service, opciones.clienteId))
 
   for (const e of opciones.envios) {
     try {
@@ -180,7 +183,7 @@ export async function importarEnvios(opciones: {
       if (crudas === 0 || lineas.length === 0) throw new Error('Amazon no devuelve ninguna referencia con unidades')
       const parecida = opciones.propuestas?.length ? propuestaParecida(lineas.map((l) => l.sku), opciones.propuestas) : null
       if (parecida) throw new SeParece(`Se parece a la propuesta «${parecida}»: si es ella, enlázala desde Propuestas en vez de importarla`)
-      const fecha = diaDeCreacionDeEnvio(info.nombre, marketplaceById(e.mercadoId)?.region ?? null) ?? opciones.hoy
+      const fecha = await fechaDeSalida(service, { connectionId: c.id, shipmentId: e.shipmentId, nombre: info.nombre, region: marketplaceById(e.mercadoId)?.region ?? null, hoy: opciones.hoy, transporte: transporteDelCliente })
       const id = await crearRemesaDeEnvio(service, { clienteId: opciones.clienteId, connectionId: c.id, mercado: e.mercadoId, shipmentId: e.shipmentId, nombre: info.nombre, fecha, estadoAmazon: info.estado, lineas, userId: opciones.userId })
       salida.importados.push({ shipmentId: e.shipmentId, id, referencias: lineas.length, fecha })
     } catch (err) {
@@ -189,6 +192,49 @@ export async function importarEnvios(opciones: {
   }
   if (salida.importados.length > 0) olvidarNuevos(opciones.clienteId)
   return salida
+}
+
+/**
+ * EL DÍA EN QUE SALIÓ UN ENVÍO QUE SE IMPORTA. Antes, sin el «(dd/mm/aaaa hh:mm)» de Amazon en el nombre, era el día de la importación: los 121
+ * envíos de Abril Store que se trajeron el 11 dic 2026 (de nov 2025 a nov 2026) salieron todos «el 11 dic», y el inventario decía «59 de camino
+ * · 11 dic» de uno del 15 jun. Ahora, por orden: la fecha de Amazon en el nombre; la que escribe el cliente («… - 15/06»), que no puede ser
+ * posterior a la primera entrada en el almacén; la primera entrada menos el transporte que tarda este cliente; y, si Amazon no ha recibido
+ * nada, hoy (un envío nuevo de verdad).
+ */
+async function fechaDeSalida(
+  service: ReturnType<typeof createServiceClient>,
+  e: { connectionId: string; shipmentId: string; nombre: string | null; region: AmazonRegion | null; hoy: string; transporte: () => Promise<number | null> },
+): Promise<string> {
+  const deAmazon = diaDeCreacionDeEnvio(e.nombre, e.region)
+  if (deAmazon) return deAmazon
+  const { data } = await service
+    .from('fba_movimientos')
+    .select('fecha')
+    .eq('connection_id', e.connectionId)
+    .eq('referencia', e.shipmentId)
+    .eq('tipo', 'Receipts')
+    .order('fecha', { ascending: true })
+    .limit(1)
+  const primerRecibo = ((data ?? []) as Array<{ fecha: string | null }>)[0]?.fecha?.slice(0, 10) ?? null
+  // Sin nada recibido el tope es hoy y la fecha puede ser más vieja (un envío que nunca llegó)
+  const delCliente = diaEnNombreDeEnvio(e.nombre, primerRecibo ?? e.hoy, e.region, primerRecibo ? 90 : 365)
+  if (delCliente) return delCliente
+  if (!primerRecibo) return e.hoy
+  const dias = (await e.transporte()) ?? 0
+  return new Date(Date.parse(`${primerRecibo}T00:00:00Z`) - dias * 86_400_000).toISOString().slice(0, 10)
+}
+
+/** El transporte mediano del cliente (salida → primera entrada) con sus remesas ya en el ERP; null si no hay con qué medirlo */
+async function transporteMedido(service: ReturnType<typeof createServiceClient>, clienteId: string): Promise<number | null> {
+  const { data } = await service
+    .from('fba_remesas')
+    .select('fecha_envio, llegada_at')
+    .eq('client_id', clienteId)
+    .in('estado', ['enviada', 'cerrada'])
+    .not('llegada_at', 'is', null)
+    .order('fecha_envio', { ascending: false })
+    .limit(60)
+  return medirTransporte(((data ?? []) as Array<{ fecha_envio: string | null; llegada_at: string | null }>).map((r) => ({ fechaEnvio: r.fecha_envio, primerReceipt: r.llegada_at?.slice(0, 10) ?? null })))
 }
 
 /**

@@ -27,6 +27,21 @@ ok('56 días con algo recibido → no', esEnvioDudoso(56, 3, 16), false)
 ok('sin transporte medido: umbral 30 → 31 días dudoso', esEnvioDudoso(31, 0, null), true)
 ok('sin transporte medido: 30 días justos → no', esEnvioDudoso(30, 0, null), false)
 ok('Portico transporte 60: 100 días → no (umbral 150)', esEnvioDudoso(100, 0, 60), false)
+ok('algo recibido y 61 días recibiéndose → dudoso (lo que falta ya no llega)', esEnvioDudoso(190, 85, 16, 61), true)
+ok('algo recibido y 60 días justos recibiéndose → no', esEnvioDudoso(190, 85, 16, 60), false)
+ok('algo recibido sin fecha de entrada → no', esEnvioDudoso(190, 85, 16, null), false)
+ok('caminoEsDudoso: Abril, FBA15LXBYK0G (85 de 144 el 17 jun, RECEIVING el 22 dic) → dudoso',
+  caminoEsDudoso({ fechaEnvio: '2026-06-15', recibidas: 85, llegadaAt: '2026-06-17T00:00:00+00:00' }, '2026-12-22', 16, null), true)
+ok('caminoEsDudoso: recibiendo desde hace 10 días → no', caminoEsDudoso({ fechaEnvio: '2026-12-05', recibidas: 85, llegadaAt: '2026-12-12' }, '2026-12-22', 16, null), false)
+{
+  const r = llegadasDeSku(entrada({
+    hoy: '2026-12-22',
+    caminoErp: [{ remesaId: 'r-jun', nombre: 'ENVIO - 144 - COJIN OSO DURMIENDO - 15/06', fechaEnvio: '2026-06-15', estadoAmazon: 'RECEIVING', pendiente: 59, recibidas: 85, enRecepcion: true, llegadaAt: '2026-06-17' }],
+    entranteAmazon: 59,
+  }))
+  ok('CBO-00: las 59 que Amazon lleva 6 meses «recibiendo» no cuentan de camino', r.deCamino, 0)
+  ok('CBO-00: y salen como descartadas por dudosas', r.descartadas.length === 1 && r.descartadas[0].unidades === 59 && r.descartadas[0].motivo === 'dudoso', true)
+}
 
 console.log('\n=== 23 bis · FBA15MH74MQB (Creative Toys): salió el 20 sep, IN_TRANSIT a 15 nov, 0 de 300 ===')
 {
