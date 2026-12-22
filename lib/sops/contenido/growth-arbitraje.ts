@@ -54,6 +54,7 @@ export const GROWTH_ARBITRAJE: Parte[] = [
     ]),
     S('coste', 'La palanca del cliente', 'Comprar mejor', [
       P('Comprar más barato lo hace el cliente, pero ==verlo es cosa nuestra==: somos quienes sabemos qué producto se pierde por un euro. Un euro menos de coste no es un euro más de beneficio; muchas veces es ganar la Buy Box o no ganarla.'),
+      P('El **suelo** es el precio más bajo al que el motor está dispuesto a vender: el que deja justo el margen mínimo después de IVA, comisión y envío. Si el rival vende por debajo de nuestro suelo, el motor no le sigue, y ese producto no se vende. Bajar el coste baja el suelo.'),
       P('Un producto que cuesta 12 €, con 3,50 € de envío y un 10 % de margen mínimo. El rival tiene la Buy Box a 25,50 €:'),
       T([34, 20, 22, 24], ['Si…', 'Nuestro suelo', '¿Se gana?', 'Queda por venta'], [
         ['No cambia nada', '26,31 €', 'No', '0 €: no se vende'],
@@ -112,6 +113,7 @@ export const GROWTH_ARBITRAJE: Parte[] = [
         'Va bien con consumibles, papelería, limpieza, iluminación, ferretería y repuestos.',
         'Se revisa a mano cuando cambia el coste. ==El motor no toca estos precios.==',
       ]),
+      P('Para vender a empresas, la cuenta tiene que estar dada de alta en el programa de Amazon Business, desde Seller Central. Las empresas necesitan **factura con el IVA desglosado** para poder deducirlo: antes de activarlo se comprueba con el cliente cómo va a hacerlas. Sin factura, las compras de empresa acaban en quejas.'),
     ]),
     S('paises', 'El mismo catálogo, más tiendas', 'Abrir más países', [
       P('Un catálogo de dos mil productos que solo está en España tiene cinco o seis mercados sin usar. El almacén es el mismo; cambian el IVA, el envío y los rivales.'),
@@ -125,6 +127,7 @@ export const GROWTH_ARBITRAJE: Parte[] = [
       OL([
         '**La cuenta**, país por país, con 20 productos de verdad. {m:arbitraje/paises|El mismo producto deja muy distinto según dónde se venda}.',
         '**La plantilla de envío** de ese país, con precio y plazo reales.',
+        '**Los registros de envases y aparatos**, si los pide ese país. Sin ellos, los productos se paran a los pocos días ({m:arbitraje/cumplimiento|las fichas paradas}).',
         '**Las autorizaciones de marca.** ==Son por país==: que una marca esté abierta en España no la abre en Alemania ({s:marcas}).',
         '**Subir solo lo que sale a cuenta.** Copiar el catálogo entero llena el país de productos que se venden perdiendo.',
         '**Encender la Buy Box** en ese país, primero en simulación.',
@@ -220,6 +223,7 @@ export const GROWTH_ARBITRAJE: Parte[] = [
         ['A los 60 días', 'Lo que ya se ha vendido dos veces se estudia para FBA.'],
         ['A los 90 días', 'Lo que no se ha vendido se liquida, y no se vuelve a comprar. Se apunta para no caer otra vez.'],
       ]),
+      P('**Liquidar** en arbitraje suele ser una de tres cosas: devolverlo al proveedor si lo acepta, venderlo a precio de coste para recuperar el dinero, o venderlo en lote fuera de Amazon. Lo decide el cliente; nosotros le damos la lista de lo que no se mueve y lo que tiene parado en cada producto.'),
       P('Que falle una parte es normal y no es un problema. El problema es no mirarlo y que el almacén del cliente se vaya llenando de lo que no sale.'),
     ]),
   ]),
@@ -260,6 +264,7 @@ export const GROWTH_ARBITRAJE: Parte[] = [
         ['Dinero parado en stock', 'Se vende en menos de 60 días.', 'Crece más rápido que las ventas.'],
         ['Cancelaciones y retrasos', 'Igual que antes.', 'Suben. Se para y se arregla.'],
       ]),
+      P('Se mira una vez al mes, en el informe mensual, y se compara con el mismo mes del año pasado si la cuenta tiene temporada (iluminación en invierno, jardín en primavera). Para el beneficio se usa **Contabilidad Amazon**, con los costes al día: las ventas solas no dicen si se ha ganado dinero.'),
     ]),
     S('repaso', 'Para comprobar', 'Repaso', [
       P('Contesta antes de abrir la respuesta.'),
