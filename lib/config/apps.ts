@@ -29,6 +29,7 @@ import {
   Gauge,
   Mail,
   Eye,
+  Warehouse,
   Wrench,
   BookOpen,
   BookOpenText,
@@ -367,6 +368,18 @@ export const apps: AppConfig[] = [
     description: 'Enlaces con clave para que un cliente vea su tráfico y conversión por juego, al día',
     icon: ChartNoAxesCombined,
     route: '/dashboard/trafico',
+    status: 'new',
+    category: 'core'
+  },
+  {
+    // ALMACÉN DANTEC (22 dic 2026) — el stock real de Abril Store en el almacén de Dantec, leído de su BYA Platform al abrir (lib/almacen-dantec). Las cajas
+    // cerradas se pasan a unidades con el múltiplo de Remesas. Solo administradores mientras se prueba (APPS_SOLO_ADMIN y la propia página).
+    id: 'almacen-dantec',
+    name: 'Almacén Dantec',
+    nombreCorto: 'Dantec',
+    description: 'El stock real de Abril Store en el almacén de Dantec, en cajas y en unidades',
+    icon: Warehouse,
+    route: '/dashboard/almacen-dantec',
     status: 'new',
     category: 'core'
   },
@@ -856,6 +869,8 @@ export const APPS_SOLO_ADMIN: ReadonlySet<string> = new Set([
   // Da a gente de FUERA (el cliente o su agencia) acceso a los datos de venta de un cliente
   'trafico',
   'limpieza-ofertas',
+  // El stock del almacén de un cliente, de una API de fuera; mientras se prueba (22 dic 2026)
+  'almacen-dantec',
   // Da a un cliente su usuario del ERP y decide qué ve (migración 384)
   'portal-clientes',
   // Las seis pantallas de Contabilidad Amazon ('ventas', 'ventas-productos', 'ventas-envio', 'ventas-flujo', 'ventas-configuracion', 'ventas-resenas') y las dos
@@ -1188,9 +1203,9 @@ export const GRUPOS_DEL_MENU: readonly GrupoDelMenu[] = [
   {
     id: 'herramientas-agencia',
     name: 'Herramientas Agencia',
-    description: "SOP's, Teléfonos, Growth Partner, Amazon API, informes de marketing e imágenes de listing",
+    description: "SOP's, Teléfonos, Growth Partner, Amazon API, informes de marketing, imágenes de listing y el Almacén Dantec",
     icon: Wrench,
-    apps: ['sops', 'telefonos', 'growth', 'amazon-api', 'marketing-ads', 'trafico', 'imagenes-listing'],
+    apps: ['sops', 'telefonos', 'growth', 'amazon-api', 'marketing-ads', 'trafico', 'imagenes-listing', 'almacen-dantec'],
     despuesDe: 'correo',
   },
   {
