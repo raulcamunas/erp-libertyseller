@@ -7,6 +7,7 @@ import { type EstadoRemesa } from '@/lib/fba/flujo'
 import { registrarEnHistorial } from '@/lib/fba/historial'
 import { createServiceClient } from '@/lib/supabase/service'
 import { motivosDeLimites } from '@/lib/fba/limites-caja'
+import { rangosDeCajas } from '@/lib/fba/rangos-cajas'
 
 /**
  * EL EXCEL DE EMBALAJE DE UNA REMESA.
@@ -149,11 +150,21 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
 
     void registrarEnHistorial({ remesaId: params.id, actor: sesion.actor, userId: sesion.userId, accion: 'embalaje', agruparMinutos: 30 }, service)
 
+    // Con varios grupos de paquetes se bajan varios Excel: cada uno lleva en el nombre el primer SKU de su grupo, para no pisarse en Descargas
+    const ascii = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').toLowerCase()
+    const grupo = r.otroGrupo.cajas > 0 && r.skusPlantilla[0] ? `-grupo-${ascii(r.skusPlantilla[0]).slice(0, 30) || 'x'}` : ''
+
     return new NextResponse(Buffer.from(r.xlsx), {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'Content-Disposition': `attachment; filename="embalaje-${nombre}.xlsx"`,
+        'Content-Disposition': `attachment; filename="embalaje-${nombre}${grupo}.xlsx"`,
         'X-Cajas': String(r.cajas),
+        // Los grupos de paquetes (lib/fba/embalaje.ts): qué cajas del encaje van en esta plantilla y cuáles son de otro grupo
+        'X-Cajas-Numeros': rangosDeCajas(r.numeros),
+        'X-Skus-Plantilla': encodeURIComponent(r.skusPlantilla.join(', ').slice(0, 600)),
+        'X-Otro-Grupo': String(r.otroGrupo.cajas),
+        'X-Otro-Grupo-Numeros': rangosDeCajas(r.otroGrupo.numeros),
+        'X-Otro-Grupo-Skus': encodeURIComponent(r.otroGrupo.skus.join(', ').slice(0, 600)),
         'X-Unidades': String(r.unidades),
         'X-Unidades-Plantilla': `${r.unidadPeso}/${r.unidadMedida}`,
         // El descuadre NO impide generar: puede ser que Amazon espere menos

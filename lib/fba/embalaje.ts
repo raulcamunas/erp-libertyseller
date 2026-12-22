@@ -81,7 +81,14 @@ export interface CajaParaPlantilla {
 
 export interface ResultadoEmbalaje {
   xlsx: Uint8Array
+  /** Cajas escritas en ESTA plantilla (las de su grupo de paquetes) */
   cajas: number
+  /** Sus números en el encaje, en el orden en que van en la plantilla (la primera es la «Caja 1» de Amazon en ese grupo) */
+  numeros: number[]
+  /** Los SKU que trae la plantilla de Amazon */
+  skusPlantilla: string[]
+  /** Las cajas con productos que no están en esta plantilla: son de otro grupo de paquetes y van en la suya */
+  otroGrupo: { cajas: number; numeros: number[]; skus: string[] }
   unidades: number
   /** Qué unidades no están declaradas en la plantilla de Amazon, o al revés */
   descuadres: Array<{ sku: string; previstas: number; encajadas: number }>
@@ -131,21 +138,13 @@ export function rellenarEmbalaje(
     )
   }
 
-  // A3.2: cada caja va en la columna de su NÚMERO. Si falta un número (se quitó la caja 2 y quedan la 1, la 3 y la 4), la «Caja 3» iría en la columna 2
-  // y quien prepara le pegaría la etiqueta U000003, que en Amazon es el contenido de otra caja. Se para aquí
+  // A3.2: las cajas van numeradas de la 1 a la N sin huecos. Si falta un número (se quitó la caja 2 y quedan la 1, la 3 y la 4), quien prepara
+  // pegaría las etiquetas de Amazon fuera de orden y U000003 acabaría en el contenido de otra caja. Se para aquí
   const hueco = conContenido.findIndex((c, i) => c.numero !== i + 1)
   if (hueco >= 0) {
     throw new LibroError(
       `La caja ${hueco + 1} está vacía o no existe: las cajas tienen que ir numeradas de la 1 a la ${conContenido.length} sin huecos. ` +
         'Quítala o llénala en el encaje (al guardar se vuelven a numerar) y genera el fichero otra vez.'
-    )
-  }
-
-  if (conContenido.length > geo.maxCajas) {
-    throw new LibroError(
-      `El envío va en ${conContenido.length} cajas y esta plantilla solo tiene sitio para ` +
-        `${geo.maxCajas}. Vuelve a generarla en Seller Central diciendo el número de cajas correcto: ` +
-        'las que no caben no darían ningún error, simplemente no se sumarían al total.'
     )
   }
 
@@ -160,23 +159,59 @@ export function rellenarEmbalaje(
     if (sku) filaDeSku.set(sku, n)
   }
 
+  // ---------- LOS GRUPOS DE PAQUETES (22 dic 2026) ----------
+  //
+  // Amazon puede partir un envío en varios «grupos de paquetes»: productos que no
+  // pueden ir en la misma caja (otro tamaño, otra preparación…). Entonces pide las
+  // cajas de cada grupo por separado y da UNA PLANTILLA POR GRUPO, solo con los SKU
+  // de ese grupo (Abril Store: los tres cojines en un grupo y el soporte de ducha
+  // en otro). Aquí entran las cajas con productos de ESTA plantilla, en el orden
+  // del encaje; las demás son de otro grupo y van en la plantilla de ese grupo.
+  // Una caja que mezcla productos de dentro y de fuera no cabe en ninguna: se para.
+  const lineas = (c: CajaParaPlantilla) => c.contenido.filter((l) => l.unidades > 0)
+  const esDeAqui = (sku: string) => filaDeSku.has(sku.trim())
+  const deEsta = conContenido.filter((c) => lineas(c).some((l) => esDeAqui(l.sku)))
+  const deOtro = conContenido.filter((c) => !lineas(c).some((l) => esDeAqui(l.sku)))
+
+  const mezclada = deEsta.find((c) => lineas(c).some((l) => !esDeAqui(l.sku)))
+  if (mezclada) {
+    const dentro = [...new Set(lineas(mezclada).filter((l) => esDeAqui(l.sku)).map((l) => l.sku))]
+    const fuera = [...new Set(lineas(mezclada).filter((l) => !esDeAqui(l.sku)).map((l) => l.sku))]
+    throw new LibroError(
+      `La caja ${mezclada.numero} lleva ${dentro.join(', ')} (de esta plantilla) y ${fuera.join(', ')} (que no está en ella). ` +
+        'Si Amazon ha puesto esos productos en grupos de paquetes distintos, no pueden ir en la misma caja: sepáralos en el encaje. ' +
+        'Si no hay más grupos, esa referencia no está en el envío de Amazon. No se escribe nada.'
+    )
+  }
+
+  if (deEsta.length === 0) {
+    const suyos = [...filaDeSku.keys()]
+    throw new LibroError(
+      `Ninguna caja lleva los productos de esta plantilla (${suyos.slice(0, 5).join(', ')}${suyos.length > 5 ? '…' : ''}). ` +
+        'O la plantilla es de otro envío, o esos productos todavía no están encajados.'
+    )
+  }
+
+  if (deEsta.length > geo.maxCajas) {
+    throw new LibroError(
+      `Los productos de esta plantilla van en ${deEsta.length} cajas y la plantilla solo tiene sitio para ` +
+        `${geo.maxCajas}. Vuelve a generarla en Seller Central diciendo ${deEsta.length} cajas${deOtro.length ? ' en ese grupo de paquetes' : ''}: ` +
+        'las que no caben no darían ningún error, simplemente no se sumarían al total.'
+    )
+  }
+
   const encajadasPorSku = new Map<string, number>()
   const celdas: Array<{ ref: string; valor: Valor }> = []
-  const desconocidos = new Set<string>()
   let totalUnidades = 0
 
-  conContenido.forEach((caja, i) => {
+  deEsta.forEach((caja, i) => {
     const col = colLetter(colIndex(geo.primeraColumnaCaja) + i)
 
-    for (const linea of caja.contenido) {
-      if (linea.unidades <= 0) continue
-      const fila = filaDeSku.get(linea.sku.trim())
-      if (fila === undefined) {
-        desconocidos.add(linea.sku)
-        continue
-      }
+    for (const linea of lineas(caja)) {
+      const sku = linea.sku.trim()
+      const fila = filaDeSku.get(sku)!
       celdas.push({ ref: `${col}${fila}`, valor: { tipo: 'numero', valor: linea.unidades } })
-      encajadasPorSku.set(linea.sku.trim(), (encajadasPorSku.get(linea.sku.trim()) ?? 0) + linea.unidades)
+      encajadasPorSku.set(sku, (encajadasPorSku.get(sku) ?? 0) + linea.unidades)
       totalUnidades += linea.unidades
     }
 
@@ -187,15 +222,6 @@ export function rellenarEmbalaje(
     celdas.push({ ref: `${col}${geo.filaLargo}`, valor: { tipo: 'numero', valor: redondear(medida(caja.largoCm)) } })
     celdas.push({ ref: `${col}${geo.filaAlto}`, valor: { tipo: 'numero', valor: redondear(medida(caja.altoCm)) } })
   })
-
-  if (desconocidos.size > 0) {
-    throw new LibroError(
-      `Hay ${desconocidos.size} referencia(s) encajada(s) que NO están en la plantilla de Amazon: ` +
-        `${[...desconocidos].slice(0, 5).join(', ')}${desconocidos.size > 5 ? '…' : ''}. ` +
-        'O la plantilla es de otro envío, o esas referencias se añadieron después de generarla. ' +
-        'No se escribe nada: subirlo así mandaría unidades que Amazon no espera.'
-    )
-  }
 
   // ---------- El cuadre contra lo que Amazon dice que espera ----------
   //
@@ -210,17 +236,20 @@ export function rellenarEmbalaje(
   }
 
   // ---------- El número de cajas ----------
-  celdas.push({ ref: `${geo.celdaNumeroCajas}`, valor: { tipo: 'numero', valor: conContenido.length } })
+  celdas.push({ ref: `${geo.celdaNumeroCajas}`, valor: { tipo: 'numero', valor: deEsta.length } })
 
   xml = escribirCeldas(xml, celdas)
   paquete[hoja.ruta] = encode(xml)
 
   return {
     xlsx: cerrar(paquete),
-    cajas: conContenido.length,
+    cajas: deEsta.length,
+    numeros: deEsta.map((c) => c.numero),
+    skusPlantilla: [...filaDeSku.keys()],
+    otroGrupo: { cajas: deOtro.length, numeros: deOtro.map((c) => c.numero), skus: [...new Set(deOtro.flatMap((c) => lineas(c).map((l) => l.sku)))] },
     unidades: totalUnidades,
     descuadres,
-    pesadas: conContenido
+    pesadas: deEsta
       .filter((c) => c.pesoKg > KG_CARGA_PESADA)
       .map((c) => ({ numero: c.numero, pesoKg: c.pesoKg })),
     unidadPeso: unidades.peso,

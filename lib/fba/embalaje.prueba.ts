@@ -138,5 +138,36 @@ try {
   ok('más cajas de las que caben, se niega', e instanceof LibroError, String(e).slice(0, 80))
 }
 
+console.log('\n=== grupos de paquetes: una plantilla por grupo (22 dic 2026) ===')
+{
+  const p = abrir(bytes, 'g')
+  const h = buscarHoja(p, ['Información de embalaje'])!
+  const x = decode(p[h.ruta])
+  const cc = cadenasCompartidas(p)
+  const skuA = leerCelda(x, 'A6', cc).trim()
+  const caja = (numero: number, contenido: Array<{ sku: string; unidades: number }>, pesoKg = 7): CajaParaPlantilla => ({ numero, pesoKg, anchoCm: 40, largoCm: 50, altoCm: 50, contenido })
+  // Las cajas 1 y 2 son de otro grupo (no están en la plantilla); la 3, de este
+  try {
+    const r = rellenarEmbalaje(bytes, [caja(1, [{ sku: 'SOPORTE-OTRO-GRUPO', unidades: 3 }]), caja(2, [{ sku: 'SOPORTE-OTRO-GRUPO', unidades: 3 }], 16), caja(3, [{ sku: skuA, unidades: 24 }])])
+    ok('solo entra la caja de su grupo', r.cajas === 1 && r.unidades === 24 && r.numeros.join() === '3', JSON.stringify([r.cajas, r.unidades, r.numeros]))
+    ok('dice qué cajas son de otro grupo', r.otroGrupo.cajas === 2 && r.otroGrupo.numeros.join() === '1,2' && r.otroGrupo.skus.join() === 'SOPORTE-OTRO-GRUPO', JSON.stringify(r.otroGrupo))
+    ok('la caja pesada de otro grupo no se avisa aquí', r.pesadas.length === 0, JSON.stringify(r.pesadas))
+    ok('trae los SKU de la plantilla', r.skusPlantilla.includes(skuA))
+    // La caja 3 del encaje va en la PRIMERA columna de la plantilla, y el número de cajas es 1
+    const q = abrir(r.xlsx, 'r')
+    const xr = decode(q[buscarHoja(q, ['Información de embalaje'])!.ruta])
+    ok('la caja 3 va en la primera columna (M)', Number(leerCelda(xr, 'M6', cadenasCompartidas(q))) === 24, leerCelda(xr, 'M6', cadenasCompartidas(q)))
+    ok('el número de cajas de la plantilla es 1', Number(leerCelda(xr, 'M3', cadenasCompartidas(q))) === 1, leerCelda(xr, 'M3', cadenasCompartidas(q)))
+  } catch (e) {
+    ok('una plantilla de un grupo se rellena con sus cajas', false, String(e).slice(0, 160))
+  }
+  try {
+    rellenarEmbalaje(bytes, [caja(1, [{ sku: skuA, unidades: 2 }, { sku: 'SOPORTE-OTRO-GRUPO', unidades: 1 }])])
+    ok('una caja con productos de dos grupos se niega', false)
+  } catch (e) {
+    ok('una caja con productos de dos grupos se niega', e instanceof LibroError && /caja 1/.test(String(e)) && /SOPORTE-OTRO-GRUPO/.test(String(e)), String(e).slice(0, 140))
+  }
+}
+
 console.log(fallos === 0 ? '\nTODO BIEN\n' : `\n${fallos} FALLOS\n`)
 if (fallos > 0) process.exit(1)

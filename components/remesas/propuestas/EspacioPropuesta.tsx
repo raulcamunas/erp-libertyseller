@@ -377,6 +377,7 @@ export function EspacioPropuesta({
                   cajas={cajas ? cajas.cajas.length : null}
                   pesoKg={cajas?.pesoTotalKg ?? null}
                   pesadas={(cajas?.cajas ?? []).filter((c) => (c.pesoKg ?? 0) > KG_CARGA_PESADA).map((c) => c.numero)}
+                  detalleCajas={cajas?.cajas ?? []}
                   cajasPorProducto={cajasDelManifiesto}
                 />
               )}

@@ -1,12 +1,13 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Boton, Tarjeta } from '@/components/ui-ls'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
 import { bajarBlob, bajarRespuesta } from '../comun/descargar'
 import { cx } from '../comun/ui'
+import { numerosDeRangos, textoDeRangos } from '@/lib/fba/rangos-cajas'
 
 /**
  * LOS DOS EXCEL QUE SE SUBEN A SELLER CENTRAL, EN EL ORDEN EN QUE SE SUBEN.
@@ -50,6 +51,7 @@ export function PlantillasAmazon({
   cajas = null,
   pesoKg = null,
   pesadas = [],
+  detalleCajas = [],
   soloManifiesto = false,
   cajasPorProducto = [],
 }: {
@@ -61,6 +63,8 @@ export function PlantillasAmazon({
   pesoKg?: number | null
   /** Números de las cajas que pasan de 15 kg (Amazon pide marcarlas como «Carga pesada») */
   pesadas?: number[]
+  /** Qué lleva cada caja: para decir cuántas cajas tiene cada producto (grupos de paquetes de Amazon) y cuáles faltan por meter en una plantilla */
+  detalleCajas?: Array<{ numero: number; contenido: Array<{ sku: string; unidades: number }> }>
   /** Solo el paso 1, para «Encajando»: el embalaje necesita las cajas terminadas */
   soloManifiesto?: boolean
   /** Las cajas de serie de cada producto (lib/fba/cajas-de-serie.ts, `cajasPorProducto`) */
@@ -77,7 +81,7 @@ export function PlantillasAmazon({
     <Tarjeta icono={FileSpreadsheet} acento="remesas" titulo="Preparar el envío en Seller Central" subtitulo="Primero el manifiesto; luego, el embalaje" sinRelleno>
       <div className="grid divide-y divide-[var(--ls-linea)] md:grid-cols-2 md:divide-x md:divide-y-0">
         <PasoManifiesto remesaId={remesaId} referencias={referencias} unidades={unidades} cajasPorProducto={cajasPorProducto} />
-        <PasoEmbalaje remesaId={remesaId} cajas={cajas} pesoKg={pesoKg} pesadas={pesadas} />
+        <PasoEmbalaje remesaId={remesaId} cajas={cajas} pesoKg={pesoKg} pesadas={pesadas} detalle={detalleCajas} />
       </div>
     </Tarjeta>
   )
@@ -268,24 +272,68 @@ function PasoManifiesto({
 /** Más de esto, Amazon pide marcar la caja como «Carga pesada» arriba y en los laterales (advertencia al subir el embalaje de ShoesF, 22 dic 2026) */
 export const KG_CARGA_PESADA = 15
 
-function PasoEmbalaje({ remesaId, cajas, pesoKg, pesadas }: { remesaId: string; cajas: number | null; pesoKg: number | null; pesadas: number[] }) {
+/** Un Excel ya relleno, esperando a que se pulse «Descargar». Con varios grupos de paquetes hay uno por grupo */
+interface Rellena {
+  /** Los SKU de la plantilla: soltar otra vez la del mismo grupo sustituye a la anterior */
+  clave: string
+  archivo: string
+  texto: string
+  avisos?: string
+  blob: Blob
+  nombre: string
+  /** Las cajas del encaje que van en ella */
+  numeros: number[]
+}
+
+const lista = (x: string[]) => (x.length <= 1 ? x.join('') : `${x.slice(0, -1).join(', ')} y ${x[x.length - 1]}`)
+
+function PasoEmbalaje({
+  remesaId,
+  cajas,
+  pesoKg,
+  pesadas,
+  detalle,
+}: {
+  remesaId: string
+  cajas: number | null
+  pesoKg: number | null
+  pesadas: number[]
+  detalle: Array<{ numero: number; contenido: Array<{ sku: string; unidades: number }> }>
+}) {
   const entrada = useRef<HTMLInputElement>(null)
-  const [archivo, setArchivo] = useState<File | null>(null)
   const [trabajando, setTrabajando] = useState(false)
-  const [resultado, setResultado] = useState<Resultado | null>(null)
-  /** El Excel ya relleno, esperando a que se pulse «Descargar» (Raúl, 22 dic 2026: «que haya un botón de descargar en vez de que se descargue solo») */
-  const [listo, setListo] = useState<{ blob: Blob; nombre: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  /** Los Excel rellenos (Raúl, 22 dic 2026: «que haya un botón de descargar en vez de que se descargue solo»), uno por grupo de paquetes */
+  const [rellenas, setRellenas] = useState<Rellena[]>([])
   const [encima, setEncima] = useState(false)
   // dragenter/dragleave saltan también al pasar por los hijos: se cuenta para no parpadear
   const capas = useRef(0)
 
+  /** Cuántas cajas lleva cada producto: si Amazon parte el envío en grupos de paquetes, en cada grupo se pone la suma de los suyos */
+  const porProducto = useMemo(() => {
+    const m = new Map<string, number>()
+    let mixtas = 0
+    for (const c of detalle) {
+      const skus = [...new Set(c.contenido.filter((l) => l.unidades > 0).map((l) => l.sku))]
+      if (skus.length === 1) m.set(skus[0], (m.get(skus[0]) ?? 0) + 1)
+      else if (skus.length > 1) mixtas++
+    }
+    return { productos: [...m.entries()].map(([sku, n]) => ({ sku, cajas: n })), mixtas }
+  }, [detalle])
+
+  /** Las cajas con contenido que todavía no están en ninguna plantilla rellena: son de otro grupo */
+  const faltan = useMemo(() => {
+    if (rellenas.length === 0) return null
+    const hechas = new Set(rellenas.flatMap((r) => r.numeros))
+    const sin = detalle.filter((c) => c.contenido.some((l) => l.unidades > 0) && !hechas.has(c.numero))
+    return { numeros: sin.map((c) => c.numero), skus: [...new Set(sin.flatMap((c) => c.contenido.filter((l) => l.unidades > 0).map((l) => l.sku)))] }
+  }, [rellenas, detalle])
+
   /** Se rellena en cuanto llega la plantilla, al soltarla o al elegirla: no hay que pulsar nada más */
   async function rellenar(f: File) {
-    setArchivo(f)
-    setResultado(null)
-    setListo(null)
+    setError(null)
     if (!/\.xlsx$/i.test(f.name)) {
-      setResultado({ ok: false, texto: `«${f.name}» no es un Excel (.xlsx). Es la plantilla que da Amazon al elegir «Subir archivo de Excel».` })
+      setError(`«${f.name}» no es un Excel (.xlsx). Es la plantilla que da Amazon al elegir «Subir archivo de Excel».`)
       return
     }
     setTrabajando(true)
@@ -296,23 +344,36 @@ function PasoEmbalaje({ remesaId, cajas, pesoKg, pesadas }: { remesaId: string; 
       if (!res.ok) {
         const p = (await res.json().catch(() => null)) as { error?: string } | null
         const texto = p?.error ?? 'No se ha podido rellenar la plantilla'
-        setResultado({ ok: false, texto })
+        setError(texto)
         toast.error(texto)
         return
       }
       const blob = await res.blob()
       const nombre = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'embalaje.xlsx'
-      setListo({ blob, nombre })
+      const numeros = numerosDeRangos(res.headers.get('X-Cajas-Numeros'))
+      const skus = decodeURIComponent(res.headers.get('X-Skus-Plantilla') ?? '')
+      const otro = Number(res.headers.get('X-Otro-Grupo') ?? 0)
+      const nCajas = Number(res.headers.get('X-Cajas') ?? numeros.length)
       const desc = Number(res.headers.get('X-Descuadres') ?? 0)
-      const r: Resultado = {
-        ok: true,
-        texto: `${res.headers.get('X-Cajas')} cajas y ${res.headers.get('X-Unidades')} unidades rellenadas.`,
+      const uds = res.headers.get('X-Unidades')
+      const texto =
+        otro > 0
+          ? `Grupo de ${lista(skus.split(', ').filter(Boolean))}: ${nCajas} ${nCajas === 1 ? 'caja' : 'cajas'} (${numeros.length === 1 ? 'la' : 'las'} ${textoDeRangos(numeros)} del encaje, en ese orden) y ${uds} unidades.`
+          : `${nCajas} cajas y ${uds} unidades rellenadas.`
+      const r: Rellena = {
+        clave: skus || f.name,
+        archivo: f.name,
+        texto,
         avisos: desc > 0 ? `Descuadres con lo que espera Amazon: ${decodeURIComponent(res.headers.get('X-Descuadre-Detalle') ?? '')}` : undefined,
+        blob,
+        nombre,
+        numeros,
       }
-      setResultado(r)
+      // La plantilla del mismo grupo sustituye a la anterior; la de otro grupo se añade
+      setRellenas((xs) => [...xs.filter((x) => x.clave !== r.clave), r].sort((a, b) => (a.numeros[0] ?? 0) - (b.numeros[0] ?? 0)))
       if (r.avisos) toast.warning(r.avisos, { duration: 10_000 })
     } catch {
-      setResultado({ ok: false, texto: 'Se ha cortado la conexión con el servidor. Vuelve a soltar la plantilla.' })
+      setError('Se ha cortado la conexión con el servidor. Vuelve a soltar la plantilla.')
     } finally {
       setTrabajando(false)
     }
@@ -343,9 +404,33 @@ function PasoEmbalaje({ remesaId, cajas, pesoKg, pesadas }: { remesaId: string; 
             <p className="min-w-0 text-[11.5px] leading-[1.5] text-[var(--ls-t3)]">
               En Amazon: <b className="font-medium text-[var(--ls-t2)]">«Se necesitarán varias cajas»</b> → Confirmar → <b className="font-medium text-[var(--ls-t2)]">«Subir archivo de Excel»</b>. Cuando
               pregunte cuántas cajas, pon <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{cajas}</b>
+              {porProducto.productos.length > 1 ? ' si sale un solo grupo de paquetes' : ''}
               {pesoKg ? <>; pesan {pesoKg.toLocaleString('es-ES', { maximumFractionDigits: 1 })} kg en total</> : null}.
             </p>
           </div>
+          {/* GRUPOS DE PAQUETES (Raúl, 22 dic 2026: «me aparece en Amazon 2 grupos diferentes»). Amazon separa los productos que no pueden ir en
+              la misma caja y pregunta las cajas de cada grupo por separado: en cada uno va la suma de las cajas de sus productos */}
+          {porProducto.productos.length > 1 && (
+            <div className="mt-2 border-t border-[var(--ls-linea)] pt-2 text-[11.5px] leading-[1.5] text-[var(--ls-t3)]">
+              <p>
+                ¿Amazon lo parte en varios <b className="font-medium text-[var(--ls-t2)]">grupos de paquetes</b>? Rellena cada grupo por separado: pon las cajas de sus productos, baja su plantilla y suéltala
+                aquí. Cajas de cada producto:
+              </p>
+              <ul className="mt-1.5 grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
+                {porProducto.productos.map((p) => (
+                  <li key={p.sku} className="flex items-baseline justify-between gap-2">
+                    <span className="truncate font-mono text-[11px] text-[var(--ls-t2)]" title={p.sku}>{p.sku}</span>
+                    <span className="shrink-0 tabular-nums text-[var(--ls-t1)]">{p.cajas} {p.cajas === 1 ? 'caja' : 'cajas'}</span>
+                  </li>
+                ))}
+              </ul>
+              {porProducto.mixtas > 0 && (
+                <p className="mt-1">
+                  Y {porProducto.mixtas} {porProducto.mixtas === 1 ? 'caja lleva' : 'cajas llevan'} varios productos: cuentan en el grupo de esos productos (si son de grupos distintos, hay que separarlos).
+                </p>
+              )}
+            </div>
+          )}
           {pesadas.length > 0 && (
             <p className="mt-2 flex items-start gap-1.5 border-t border-[var(--ls-linea)] pt-2 text-[11.5px] leading-[1.5] text-[var(--ls-t2)]">
               <AlertTriangle className="mt-[2px] h-[13px] w-[13px] shrink-0" style={{ color: COLOR_ESTADO.ambar }} />
@@ -410,36 +495,53 @@ function PasoEmbalaje({ remesaId, cajas, pesoKg, pesadas }: { remesaId: string; 
           <>
             <Upload className="h-5 w-5 text-[var(--ls-t3)]" aria-hidden />
             <span className="text-[12.5px] font-medium text-[var(--ls-t1)]">
-              {encima ? 'Suéltala aquí' : listo || resultado ? 'Suelta otra plantilla o pulsa para elegirla' : 'Arrastra aquí la plantilla de Amazon'}
+              {encima ? 'Suéltala aquí' : faltan && faltan.numeros.length > 0 ? 'Suelta la plantilla del otro grupo' : rellenas.length || error ? 'Suelta otra plantilla o pulsa para elegirla' : 'Arrastra aquí la plantilla de Amazon'}
             </span>
-            {!encima && !listo && !resultado && <span className="text-[11px] text-[var(--ls-t3)]">o pulsa para elegirla (.xlsx)</span>}
+            {!encima && rellenas.length === 0 && !error && <span className="text-[11px] text-[var(--ls-t3)]">o pulsa para elegirla (.xlsx)</span>}
           </>
         )}
       </button>
 
-      {resultado && (
-        <div className="flex flex-col gap-2.5 sm:pl-6">
+      {error && (
+        <div className="flex items-start gap-2 text-[11.5px] leading-[1.5] text-[var(--ls-t2)] sm:pl-6">
+          <AlertTriangle className="mt-[2px] h-[14px] w-[14px] shrink-0" style={{ color: COLOR_ESTADO.rojo }} />
+          <span className="min-w-0">{error}</span>
+        </div>
+      )}
+
+      {rellenas.map((r) => (
+        <div key={r.clave} className="flex flex-col gap-2.5 sm:pl-6">
           <div className="flex items-start gap-2 text-[11.5px] leading-[1.5] text-[var(--ls-t2)]">
-            {resultado.ok ? (
-              <CheckCircle2 className="mt-[2px] h-[14px] w-[14px] shrink-0" style={{ color: COLOR_ESTADO.verde }} />
-            ) : (
-              <AlertTriangle className="mt-[2px] h-[14px] w-[14px] shrink-0" style={{ color: COLOR_ESTADO.rojo }} />
-            )}
+            <CheckCircle2 className="mt-[2px] h-[14px] w-[14px] shrink-0" style={{ color: COLOR_ESTADO.verde }} />
             <span className="min-w-0">
-              {resultado.texto}
-              {archivo && resultado.ok && <span className="block truncate text-[var(--ls-t4)]" title={archivo.name}>Sobre {archivo.name}</span>}
-              {resultado.avisos && <span className="mt-[2px] block text-[var(--ls-t3)]">{resultado.avisos}</span>}
+              {r.texto}
+              <span className="block truncate text-[var(--ls-t4)]" title={r.archivo}>Sobre {r.archivo}</span>
+              {r.avisos && <span className="mt-[2px] block text-[var(--ls-t3)]">{r.avisos}</span>}
             </span>
           </div>
-          {listo && (
-            <div>
-              <Boton variante="primario" tamano="sm" icono={Download} onClick={() => bajarBlob(listo.blob, listo.nombre)}>
-                Descargar el Excel relleno
-              </Boton>
-              <p className="mt-1.5 text-[11px] text-[var(--ls-t3)]">Súbelo en Seller Central con «Subir y validar el archivo».</p>
-            </div>
-          )}
+          <div>
+            <Boton variante="primario" tamano="sm" icono={Download} onClick={() => bajarBlob(r.blob, r.nombre)}>
+              {rellenas.length > 1 || (faltan && faltan.numeros.length > 0) ? `Descargar el Excel de este grupo` : 'Descargar el Excel relleno'}
+            </Boton>
+            <p className="mt-1.5 text-[11px] text-[var(--ls-t3)]">Súbelo en Seller Central{rellenas.length > 1 || (faltan && faltan.numeros.length > 0) ? ', en su grupo de paquetes,' : ''} con «Subir y validar el archivo».</p>
+          </div>
         </div>
+      ))}
+
+      {faltan && faltan.numeros.length > 0 && (
+        <p className="flex items-start gap-1.5 text-[11.5px] leading-[1.5] text-[var(--ls-t2)] sm:pl-6">
+          <AlertTriangle className="mt-[2px] h-[13px] w-[13px] shrink-0" style={{ color: COLOR_ESTADO.ambar }} />
+          <span>
+            Faltan {faltan.numeros.length === 1 ? 'la caja' : `${faltan.numeros.length} cajas, las`} {textoDeRangos(faltan.numeros)} ({lista(faltan.skus)}): son de otro grupo de paquetes. En Seller Central, en ese grupo,
+            pon {faltan.numeros.length} {faltan.numeros.length === 1 ? 'caja' : 'cajas'}, elige «Subir archivo de Excel», baja su plantilla y suéltala aquí.
+          </span>
+        </p>
+      )}
+      {faltan && faltan.numeros.length === 0 && rellenas.length > 1 && (
+        <p className="flex items-start gap-1.5 text-[11.5px] leading-[1.5] text-[var(--ls-t3)] sm:pl-6">
+          <CheckCircle2 className="mt-[2px] h-[13px] w-[13px] shrink-0" style={{ color: COLOR_ESTADO.verde }} />
+          <span>Las {cajas ?? rellenas.reduce((s, r) => s + r.numeros.length, 0)} cajas están repartidas en sus {rellenas.length} plantillas.</span>
+        </p>
       )}
     </div>
   )
