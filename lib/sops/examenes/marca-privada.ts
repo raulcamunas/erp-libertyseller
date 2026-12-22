@@ -135,7 +135,7 @@ export const EXAMEN_MARCA_PRIVADA: Examen = {
       id: 'ciclo_s3', ver: 'ciclo',
       t: 'En el ciclo de cuatro semanas de una cuenta, ¿qué toca la semana 3?',
       ok: 'La ficha, si hay una propuesta lista.',
-      mal: ['Negativas y cosecha.', 'Pujas y presupuestos.', 'Auditoría y objetivos del mes.'],
+      mal: ['Subir las pujas de lo que vende bien.', 'Pujas y presupuestos.', 'Auditoría y objetivos del mes.'],
     },
   ],
 }

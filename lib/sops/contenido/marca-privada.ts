@@ -19,11 +19,21 @@ export const MARCA_PRIVADA: Parte[] = [
         ['El stock', 'Tarda meses en llegar. Hay que pedir con mucha antelación.', 'Se compra a un distribuidor en días.'],
         ['Lo que más duele', 'Quedarse sin stock y perder la posición.', 'Quedarse con stock que ya no da margen.'],
       ]),
+      P('Por eso aquí el trabajo es de **largo plazo**. Cada mejora de la ficha, cada opinión buena y cada semana con stock suman posición, y la posición hace que el producto se venda sin pagar anuncios. Lo contrario también se acumula: una rotura de stock o una ficha caída borran en días lo que costó meses ganar.'),
+      H2('El Registro de marcas'),
+      P('Para trabajar una marca privada de verdad, la marca tiene que estar **registrada en Amazon** (Brand Registry). Se pide con la marca registrada (o al menos solicitada) en una oficina de marcas, y es lo que da el control de la ficha. Sin él, cualquier vendedor puede proponer cambios en ella. Lo que abre:'),
+      UL([
+        '**Contenido A+:** las imágenes y textos que salen debajo de la ficha ({s:seo}).',
+        '**Brand Analytics:** qué busca la gente y quién se lleva las compras de cada búsqueda. El SEO del ERP se alimenta de aquí.',
+        '**La tienda de la marca** y los anuncios de Sponsored Brands y Display.',
+        '**Denunciar** a quien venda en la ficha sin permiso o copie el producto ({s:ventas}).',
+      ]),
       BOX('Hay cuentas con las dos cosas', 'Si un cliente vende su marca y además revende otras, cada producto se trata según lo que es. Este manual vale para los suyos. Para lo que revende está {m:arbitraje/que|el manual de arbitraje}.'),
     ]),
     S('recorrido', 'De principio a fin', 'Las fases de un proyecto', [
       P('Todo producto de marca privada pasa por el mismo camino. Lo primero al empezar con una cuenta es saber **en qué fase está cada producto**, porque lo que toca hacer es distinto.'),
       FLOW(['Pedido a fábrica', 'Viaje', 'Almacén o Amazon', 'Ficha', 'Lanzamiento', 'Estabilidad', 'Reposición']),
+      P('Un cliente con diez productos los tiene en fases distintas a la vez: uno en el barco, otro lanzándose y otro reponiendo. Por eso se apunta la fase **de cada producto**, no la de la cuenta. Un producto que se lanza necesita publicidad fuerte y paciencia con el ACoS; uno estable necesita que se cuide el margen y que nunca se quede sin stock.'),
       T([19, 41, 40], ['Fase', 'Qué está pasando', 'Qué haces tú'], [
         ['1. Pedido a fábrica', 'Se decide cuánto se fabrica y se encarga.', 'Avisas de lo que hace falta, con cifras ({s:fabrica}).'],
         ['2. Viaje', 'La mercancía viene en barco, tren o avión.', 'Apuntas la fecha de llegada y vigilas que lo que queda aguante.'],
@@ -42,6 +52,7 @@ export const MARCA_PRIVADA: Parte[] = [
         ['El cliente', 'Decide y paga: precios, cantidades y productos nuevos. Aporta facturas, certificados y la mercancía. En lo que envía él, contesta a sus compradores.'],
         ['El motor del ERP', 'Las pujas, las negativas y los presupuestos del día a día. No se queda solo: se revisa ({s:ppc}).'],
       ]),
+      P('Cuando no sepas de quién es algo, hay una regla sencilla: si cuesta dinero al cliente o no se puede deshacer, decide él (o tu responsable, en lo que toca a la cuenta). Si es mirar, preparar, proponer o avisar, es tuyo. La lista completa está en {s:preguntar}.'),
       CITA('El cliente no tiene que enterarse de un problema por Amazon. Tiene que enterarse por nosotros, y con la solución al lado.'),
     ]),
     S('primerdia', 'Al empezar', 'Empezar con una cuenta nueva', [
@@ -49,6 +60,7 @@ export const MARCA_PRIVADA: Parte[] = [
       CHECK([
         'Entro en su Seller Central y veo todos los países en los que vende ({s:paises}).',
         'Sé qué productos son de su marca y cuáles revende, si hay de los dos.',
+        'Sé cuáles son los importantes: los pocos que hacen casi todas las ventas. Todo se empieza por ellos.',
         'La marca está registrada en Amazon. Sin registro no hay contenido A+ ni Brand Analytics.',
         'Sé qué envía Amazon y qué envía el cliente ({s:fbafbm}).',
         'Sé si tiene almacén central o si la fábrica manda directo a Amazon ({s:camino}).',
@@ -59,7 +71,7 @@ export const MARCA_PRIVADA: Parte[] = [
         'En Cuentas de clientes estoy puesto como responsable y el ciclo está empezado ({s:ciclo}).',
         'Sé por dónde habla el cliente y cada cuánto quiere noticias.',
       ]),
-      P('Lo que falte se pide el primer día, todo junto. Pedir las cosas de una en una durante un mes cansa al cliente y retrasa la cuenta.'),
+      P('Lo que falte se pide el primer día, todo junto, en un solo mensaje y por orden de importancia. Pedir las cosas de una en una durante un mes cansa al cliente y retrasa la cuenta. Lo que no llegue en una semana se vuelve a pedir, y se apunta en Tareas de clientes con la fecha.'),
     ]),
   ]),
 
@@ -77,6 +89,8 @@ export const MARCA_PRIVADA: Parte[] = [
         'Propuesta: [n] unidades, para cubrir hasta [mes].',
         'A tener en cuenta: [temporada, cambio de precio, mejora que pide el producto, pedido mínimo].',
       ]),
+      H2('Cuántos días quedan'),
+      P('Los **días de stock** son lo que queda dividido entre lo que se vende al día. Con 600 unidades y 10 al día, hay para 60 días. Se cuenta todo lo del cliente: lo que hay en Amazon, en su almacén y lo que viene de camino. Y el ritmo se mira con la media de los últimos 30 días y con lo que vendió el año pasado por estas fechas, porque un producto de verano no vende igual en noviembre que en junio.'),
       H2('Los dos relojes'),
       P('Hay dos plazos y se suman. El error típico es mirar solo el segundo.'),
       T([34, 40, 26], ['Reloj', 'Qué incluye', 'Cuánto suele ser'], [
@@ -84,6 +98,7 @@ export const MARCA_PRIVADA: Parte[] = [
         ['Del almacén a la venta', 'Preparar el envío, transporte, recepción en Amazon y margen.', '39 días si no sabemos más (7 + 18 + 7 + 7). El ERP usa los reales del cliente.'],
       ]),
       P('**Un ejemplo.** Un producto vende 10 al día. La fábrica y el viaje son 75 días, y de su almacén a la venta, 39. Son 114 días: mientras llega el pedido nuevo se venderán 1.140 unidades. ==Cuando entre almacén, Amazon y lo que viene de camino queden 1.140, ya vas justo.=='),
+      P('Encima de eso conviene un **colchón**, por si el barco se retrasa o las ventas suben más de lo previsto. Cuánto, lo decide el cliente con el manager de importaciones: depende del dinero que pueda tener parado.'),
       BOX('El ERP solo cuenta el segundo reloj', 'Remesas a FBA calcula cuándo mandar mercancía del almacén a Amazon. No sabe lo que tarda la fábrica. Esa cuenta la haces tú, y es la que evita quedarse sin nada que mandar.'),
       UL([
         '**Año Nuevo chino.** Entre finales de enero y febrero las fábricas paran varias semanas, y las de antes van saturadas. Lo que haga falta en marzo o abril se encarga en otoño.',
@@ -100,6 +115,7 @@ export const MARCA_PRIVADA: Parte[] = [
         ['Le pega a', 'Catálogos con varios productos, temporada o venta en varios sitios.', 'Pocos productos que venden mucho y siempre igual.'],
       ]),
       BLACK('Se decide cliente a cliente', 'No hay un camino mejor. Depende de cuánto vende, de si tiene almacén y de cuánto dinero puede tener parado. Si crees que a un cliente le convendría cambiar, proponlo con cifras; no lo cambies en un envío suelto.'),
+      P('El **transitario** es la empresa que organiza el transporte internacional y la aduana. Lo contrata el cliente o el manager de importaciones, no nosotros; pero si la mercancía va directa a Amazon, tiene que recibir las etiquetas y el plan de cajas a tiempo, y eso sí pasa por ti.'),
       P('Con almacén central tienes **tres montones que vigilar**: lo que hay en el almacén, lo que va de camino y lo que hay en Amazon. Un producto puede tener 2.000 unidades en el almacén y estar agotado en Amazon.'),
     ]),
     S('fbafbm', 'Quién envía', 'FBA y FBM', [
@@ -112,7 +128,8 @@ export const MARCA_PRIVADA: Parte[] = [
         ['Quién atiende al comprador', 'Amazon.', 'El cliente.'],
         ['Si algo llega tarde', 'Es cosa de Amazon.', 'Cuenta contra la cuenta ({s:estado}).'],
       ]),
-      P('En marca privada lo normal es FBA. Muchos clientes guardan además una oferta FBM del mismo producto como **red de seguridad**: si Amazon se queda sin unidades o tarda en recibir, el producto sigue a la venta.'),
+      P('En marca privada lo normal es FBA, por tres motivos. El producto lleva la etiqueta **Prime** y llega en uno o dos días, que es lo que más pesa al elegir entre dos productos parecidos. Amazon atiende al comprador y las devoluciones. Y el envío de Amazon cuenta a favor en la Buy Box y en la búsqueda. A cambio se pagan sus tarifas y hay que mandarle la mercancía con tiempo ({s:reponer}).'),
+      P('Muchos clientes guardan una oferta FBM del mismo producto como **red de seguridad**: si Amazon se queda sin unidades o tarda en recibir, el producto sigue a la venta.'),
       BOX('Cuidado con la red', 'Si se activa la oferta FBM, el cliente tiene que poder enviarlo de verdad y a tiempo. Una oferta con stock que no existe acaba en cancelaciones, y las cancelaciones pasan factura a toda la cuenta.'),
     ]),
     S('mensajes', 'El comprador', 'Mensajes y devoluciones', [
@@ -124,6 +141,7 @@ export const MARCA_PRIVADA: Parte[] = [
         ['Una reclamación de la A a la Z', 'Suele responder Amazon.', 'Hay que contestarla con pruebas y dentro de plazo.'],
         ['Una valoración del vendedor por un envío', 'Se puede pedir a Amazon que la tache: el envío es suyo.', 'Cuenta. Se habla con el comprador y se corrige lo que falló.'],
       ]),
+      P('La **garantía de la A a la Z** es la protección del comprador: si no recibe el pedido, o no le devuelven el dinero de una devolución, se lo pide a Amazon. En FBM cada una que se pierde cuenta como pedido defectuoso ({s:estado}), así que se contesta con el seguimiento y las fechas, nunca con una queja.'),
       BLACK('En FBM contesta siempre el cliente', 'Es quien tiene la mercancía, el seguimiento y el dinero. Nosotros no contestamos a compradores ni hacemos reembolsos por nuestra cuenta, salvo que con ese cliente se haya acordado otra cosa.'),
       H2('Entonces, ¿qué hacemos nosotros?'),
       UL([
@@ -150,6 +168,7 @@ export const MARCA_PRIVADA: Parte[] = [
         '**Casos y correos.** Lo que ha contestado Amazon y lo que espera el cliente ({s:casos}).',
       ]),
       P('El orden no es casual: primero lo que puede parar la cuenta entera, luego lo que impide vender, luego lo que cuesta dinero.'),
+      P('Lo que encuentres se apunta en Tareas de clientes en el momento, aunque lo vayas a arreglar luego. Si es para hoy (una ficha caída, un caso con fecha, un producto que se queda sin stock esta semana), se resuelve antes de seguir. Lo demás espera a su día, apuntado.'),
       H2('Empieza por el ERP'),
       P('**Cuentas de clientes** junta casi todo en una pantalla. Entra en la cuenta y mira el resumen:'),
       CAP('mp-cuentas', 'El resumen de una cuenta en el ERP.', [
@@ -211,6 +230,8 @@ export const MARCA_PRIVADA: Parte[] = [
         ['Entregas a tiempo', 'más del 90 %', 'Solo FBM. El ERP es más exigente: 97 %.'],
       ]),
       P('Son los que ponía Seller Central en diciembre de 2026. __Si la página dice otro, manda la página.__'),
+      P('**Con pocos pedidos, los porcentajes saltan.** Los pedidos defectuosos se cuentan sobre los últimos 60 días: si la cuenta ha tenido 80 pedidos, una sola reclamación ya es un 1,25 % y pasa del límite. En las cuentas pequeñas cada queja se mira una a una.'),
+      P('El **nivel del estado** va de 0 a 1.000. Cada infracción abierta resta puntos según lo grave que sea, y se recuperan cuando se resuelve o deja de contar. Entre 100 y 199 la cuenta está en riesgo; por debajo de 100, Amazon puede desactivarla. Por eso un nivel que baja, aunque siga en verde, se mira el mismo día.'),
       CAP('mp-rendimiento', 'Rendimiento de envíos.', [
         'Solo cuenta lo que envía el vendedor. En una cuenta que solo usa FBA sale «N/A», y está bien.',
         'Pedidos que salieron después de la fecha prometida.',
@@ -261,6 +282,7 @@ export const MARCA_PRIVADA: Parte[] = [
         'Desde aquí se responde, con el documento o la explicación.',
       ]),
       BLACK('No se contesta a la ligera', 'Reconocer una infracción que no lo es, o mandar un documento que no toca, empeora el caso. Se lee entero, se junta lo que pide y se contesta una vez, bien. Si hay fecha límite, se apunta en Tareas de clientes ese mismo día.'),
+      P('Se empieza por la que más vendía, no por la primera de la lista. Y cuando se arregla, se comprueba **al día siguiente** que vuelve a estar a la venta en ese país: a veces Amazon tarda, o pide otra cosa que antes no decía.'),
       P('No todo lo que sale en rojo vale lo mismo. Una ficha vieja, sin stock y que no se va a reponer, se cierra. El tiempo va a las que venden.'),
     ]),
     S('ventas', 'El pulso', 'Ventas y Buy Box', [
@@ -275,6 +297,7 @@ export const MARCA_PRIVADA: Parte[] = [
         '**¿Ha cambiado la ficha o ha entrado una opinión mala?** Amazon reescribe títulos, y una opinión de una estrella arriba del todo se nota.',
         '**¿Le pasa a todo el mundo?** Festivos, fin de temporada, un mal día de la categoría.',
       ]),
+      P('**Un ejemplo.** Un producto vendía 12 al día y ayer vendió 1. Se puede comprar, hay stock y tiene la Buy Box. Pero el cupón del 10 % caducó anteayer: el precio que ve el comprador ha subido y el producto vende menos. No es un problema de anuncios ni de la ficha: se le cuenta al cliente y se le propone volver a ponerlo, con lo que deja por unidad.'),
       H2('La Buy Box en marca privada'),
       P('El cliente es el único que vende su producto, así que debería tenerla siempre. Si la pierde, suele ser una de estas cosas:'),
       UL([
@@ -299,6 +322,7 @@ export const MARCA_PRIVADA: Parte[] = [
         '**Datos, no quejas:** ASIN, SKU, país, qué has hecho ya y qué pides. Con captura.',
         'Si la respuesta es una plantilla que no contesta, se responde en el mismo caso explicando por qué no sirve.',
         'El número de caso va a **Tareas de clientes**, con la fecha en que hay que volver a mirarlo.',
+        'Si un caso se cierra sin solución, se abre otro **citando el número del anterior**: así quien lo lea ve la historia y no empieza de cero.',
       ]),
       P('En el correo del cliente, lo mismo: lo que ha contestado Amazon y lo que espera él. Si algo va a tardar, se le dice hoy que va a tardar.'),
     ]),
@@ -325,6 +349,7 @@ export const MARCA_PRIVADA: Parte[] = [
       P('Se suben una vez: lo que cargues en PPC también queda en SEO, y al revés.'),
       BOX('El ACoS no se mira solo', 'Un ACoS alto en un producto recién lanzado es lo normal: está comprando sus primeras ventas. El mismo número en uno que lleva dos años es un problema. {m:ppc/vida|Qué esperar en cada etapa}.'),
       P('Y mira siempre el **TACoS**, lo que pesa la publicidad en todas las ventas. Si las ventas suben y el TACoS baja, el producto se está sosteniendo solo, que es lo que buscamos.'),
+      P('**Un ejemplo.** 300 € de publicidad con 3.000 € de ventas totales es un TACoS del 10 %. Si al mes siguiente se venden 4.000 € con la misma publicidad, baja al 7,5 %: se vende más sin pagar más anuncios. Si en cambio las ventas suben a 4.000 € porque la publicidad ha subido a 600 €, el TACoS pasa al 15 %: se está comprando la venta, y hay que mirar si deja dinero.'),
     ]),
     S('seo', 'La ficha', 'El SEO, cada 21 días', [
       P('El SEO es que nos encuentren sin pagar. En una marca privada la ficha es nuestra, así que se puede mejorar, pero ==con paciencia==: Amazon tarda en recolocar un producto.'),
@@ -353,6 +378,7 @@ export const MARCA_PRIVADA: Parte[] = [
         'Nada de promesas que haya que demostrar, ni marcas ajenas.',
         'Lo que diga la ficha tiene que coincidir con lo que llega en la caja. Lo contrario son devoluciones.',
       ]),
+      P('El **contenido A+** (las imágenes y textos de debajo de la ficha) no ayuda a que nos encuentren, pero sí a que compren: es donde se explica lo que no cabe en los puntos clave, con fotos de uso y comparativas entre los productos de la marca. Se revisa con el mismo cuidado que el título y se cambia con la misma regla: uno cada vez.'),
       BOX('Comprueba que se ve', 'Que el ERP diga «enviado» no quiere decir que Amazon lo haya puesto. Al día siguiente, abre la ficha en la web. Si sigue la de antes, se abre un caso.'),
       BOX('La ficha y las pujas, nunca la misma semana', 'Si se cambian las dos cosas a la vez, no hay forma de saber cuál ha movido las ventas. El ciclo ya las separa ({s:ciclo}).'),
     ]),
@@ -372,7 +398,7 @@ export const MARCA_PRIVADA: Parte[] = [
         ['«Talla o medida incorrecta»', 'Falta una tabla o una foto con medidas.'],
       ]),
       P('Una vez al mes, junta las quejas de los productos que más venden y pásalas a quien lleva los pedidos. Un cambio pequeño en fábrica puede valer más que tres meses de anuncios.'),
-      BOX('Pedir opiniones', 'Solo con el botón de Amazon, una vez por pedido. Nunca con tarjetas en la caja que pidan estrellas ni con regalos: es motivo de suspensión.'),
+      BOX('Pedir opiniones', ['Solo con el botón de Amazon, una vez por pedido. Nunca con tarjetas en la caja que pidan estrellas ni con regalos: es motivo de suspensión.', 'Para un producto nuevo sin ninguna opinión existe **Amazon Vine**: Amazon manda unidades gratis a compradores elegidos por él, que opinan lo que quieran. Cuesta unidades y, según el país, una tarifa, así que lo propone el gestor y lo decide el cliente.']),
     ]),
     S('reponer', 'Nunca a cero', 'La reposición a FBA', [
       P('El objetivo es que ningún producto que vende se quede sin stock, y sin tener el almacén de Amazon lleno de cosas paradas. En **Remesas a FBA**, la pestaña **Hoy** dice cuándo sale el siguiente envío y por qué.'),
@@ -392,6 +418,7 @@ export const MARCA_PRIVADA: Parte[] = [
       H2('Cómo se decide cuánto'),
       UL([
         'El ERP busca que Amazon tenga **45 días** de venta y que no pase de **90**. Se puede cambiar por cliente y por producto.',
+        '¿Por qué 45 y 90? Con menos de 45 días, cualquier retraso en la recepción deja el producto a cero. Con más de 90, se paga almacenaje por mercancía que tardará meses en venderse y, si pasa mucho tiempo, un recargo.',
         'Cuenta desde que sale del almacén hasta que se puede comprar, no hasta que llega.',
         'De octubre a diciembre Amazon recibe más despacio, y suma la mitad más a la recepción.',
         'Si viene un pico (Black Friday, verano, la vuelta al cole), hay que decírselo: la media de los últimos 30 días no lo ve venir.',
@@ -470,12 +497,12 @@ export const MARCA_PRIVADA: Parte[] = [
     S('ciclo', 'Las cuatro semanas', 'El ciclo de cada cuenta', [
       P('Para no hacerlo todo a la vez, cada cuenta sigue un ciclo de cuatro semanas. El ERP dice en cuál está y qué falta por marcar, en **Cuentas de clientes**.'),
       T([13, 37, 50], ['Semana', 'Qué toca', 'Por qué ahí'], [
-        ['S1', 'Negativas y cosecha.', 'Se corta lo que gasta sin vender. No se tocan las pujas.'],
-        ['S2', 'Auditoría de visibilidad, pujas y presupuestos.', 'Se ve dónde se pierde la gente y se ajusta lo que es de publicidad.'],
-        ['S3', 'La ficha, si hay una propuesta lista.', 'Sola, para poder medirla. Si no hay propuesta, no se inventa.'],
-        ['S4', 'Auditoría y objetivos.', 'Se cierra el mes y se decide si el ACoS o el presupuesto cambian.'],
+        ['S1', 'Negativas y cosecha.', 'Se corta lo que gasta sin vender y lo que vende pasa a la exacta. No se tocan las pujas.'],
+        ['S2', 'Auditoría de visibilidad, pujas y presupuestos.', 'Con 14 días de datos se ve en qué escalón se pierde la gente ({s:seo}) y se ajusta lo que es de publicidad. Una puja no sube ni baja más de un 25 % de una vez.'],
+        ['S3', 'La ficha, si hay una propuesta lista. Y las negativas.', 'La ficha va sola, sin tocar pujas, para poder medirla. Si no hay propuesta, se marca hecho y no se inventa.'],
+        ['S4', 'Auditoría, pujas y objetivos.', 'Con 30 días se cierra el mes: pujas, y si el ACoS objetivo, la fase y el presupuesto de cada producto siguen valiendo.'],
       ]),
-      P('Lo que bloquea la venta no espera a su semana: se arregla el día que aparece.'),
+      P('Todas las semanas empiezan igual: **lo que bloquea la venta** (Cumplimiento y stock). Eso no espera a su semana: se arregla el día que aparece. Y la ficha y las pujas nunca van en la misma semana, para saber qué ha movido las ventas.'),
       H2('Qué informe se manda'),
       T([30, 70], ['Semana', 'Informe'], [
         ['El primer lunes del mes', '**Mensual**, del mes que acaba de cerrar.'],
