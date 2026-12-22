@@ -31,6 +31,10 @@ import { n0 } from '../inventario/formato'
  * los ve un planificador, y no es lo que se le enseña tal cual al cliente (para él está el Excel). Al cliente de
  * fuera ni le llega (D26).
  *
+ * DÓNDE SALE: mientras es propuesta, en «Lo que toca», abierta, porque es cuando se decide. Aprobada, se va a la
+ * pestaña «Historial», cerrada: al etiquetar y encajar las referencias ya salen abajo y el texto solo estorbaba
+ * (Raúl, 22 dic 2026).
+ *
  * Lo que enseña es lo que se guardó al crear la propuesta. Si después se cambia una cantidad, la línea sigue
  * diciendo «propuso 120» y al lado «ahora 100»: se ve qué se tocó, no se reescribe el pasado.
  */

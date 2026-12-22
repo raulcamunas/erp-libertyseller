@@ -286,14 +286,17 @@ export function EspacioPropuesta({
       />
 
       {pestanaVista === 'historial' ? (
-        <div id={idPanel} role="tabpanel">
+        <div id={idPanel} role="tabpanel" className="space-y-3">
+          {/* Aprobada la propuesta, el porqué ya no es trabajo de ahora (las referencias salen abajo, en etiquetas y cajas):
+              se guarda aquí, cerrado, para cuando el cliente pregunte por qué se mandó lo que se mandó */}
+          {agenciaEdita && remesa.analisisIa && remesa.estado !== 'borrador' && <TarjetaAnalisisIa key={`a-${remesa.id}`} analisis={remesa.analisisIa} lineas={remesa.lineas} clienteId={cliente.id} />}
           <HistorialRemesa key={`h-${remesa.id}`} remesaId={remesa.id} abierto />
         </div>
       ) : (
         /* ================= LO QUE TOCA HACER AHORA ================= */
         <div id={idPanel} role="tabpanel" className="space-y-3">
-          {/* El porqué de una propuesta que nació con IA o del plan. Solo la agencia que edita; abierto mientras se revisa */}
-          {agenciaEdita && remesa.analisisIa && <TarjetaAnalisisIa key={remesa.id} analisis={remesa.analisisIa} lineas={remesa.lineas} abierto={remesa.estado === 'borrador'} clienteId={cliente.id} />}
+          {/* El porqué de una propuesta que nació con IA o del plan, mientras se revisa. Solo la agencia que edita. Aprobada, pasa a «Historial» */}
+          {agenciaEdita && remesa.analisisIa && remesa.estado === 'borrador' && <TarjetaAnalisisIa key={remesa.id} analisis={remesa.analisisIa} lineas={remesa.lineas} abierto clienteId={cliente.id} />}
 
           {/* La propuesta por enlace: lo que propusimos frente a lo que pide el cliente, y aprobar */}
           {remesa.estado === 'borrador' && actor === 'agencia' && <RevisionPropuesta remesa={remesa} puedeEditar={puedeEditar} clienteId={cliente.id} />}
