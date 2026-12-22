@@ -225,6 +225,9 @@ export function tituloDeEvento(e: Pick<EventoDeHistorial, 'accion' | 'desde' | '
     }
     case 'cajas': {
       const cajas = num(d.cajas)
+      // Las que salen solas al pasar a «Encajando» (o con «Encajar con sus cajas»): cajas de serie, migración 406
+      const deSerie = num(d.deSerie)
+      if (deSerie) return `Hizo ${n0(deSerie)} caja${deSerie === 1 ? '' : 's'} de serie, con sus medidas y peso`
       const base = cajas !== null ? `Guardó las cajas (${n0(cajas)} caja${cajas === 1 ? '' : 's'})` : 'Guardó las cajas'
       return e.veces > 1 ? `${base} · ${e.veces} guardados` : base
     }

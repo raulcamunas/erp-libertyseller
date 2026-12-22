@@ -1,13 +1,14 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { CheckSquare, Layers, RefreshCcw, Search, Square, X } from 'lucide-react'
+import { Box, CheckSquare, Layers, Pencil, RefreshCcw, Search, Square, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Boton } from '@/components/ui-ls/Boton'
 import { EsqueletoTabla } from '@/components/ui-ls/Esqueleto'
 import { EstadoVacio } from '@/components/ui-ls/EstadoVacio'
 import { Segmentado } from '@/components/ui-ls/Pestanas'
 import { multiploValido, textoDeCajas } from '@/lib/fba/multiplos'
+import { medidasValidas, textoDeMedidas, unidadesDeLaCaja, type MedidasDeCaja } from '@/lib/fba/cajas-de-serie'
 import type { PlanCliente } from '@/lib/fba/plan-tipos'
 import { decimal, entero } from '../formato'
 import { leerRespuesta } from '../comun/errores'
@@ -27,6 +28,10 @@ import { cx } from '../comun/ui'
  *
  * Lo usan el plan de Reponer (redondea a la caja), la propuesta con IA (lib/fba/reposicion.ts, `multiploDe`) y el campo «Mandar», que lleva
  * lo escrito al múltiplo (lib/fba/multiplos.ts). Lo nuevo entra en Reponer cuando se recalcula el plan: por eso, tras guardar, el botón.
+ *
+ * CAJA DE SERIE (22 dic 2026, migración 406): las medidas y el peso de la caja llena de cada producto, copiados de su plantilla de embalaje
+ * de Seller Central. Con ellas, al pasar un envío a «Encajando» las cajas salen hechas (lib/fba/cajas-de-serie.ts). Las unidades de esa
+ * caja son el múltiplo de esta misma fila.
  */
 
 interface Referencia {
@@ -36,6 +41,8 @@ interface Referencia {
   cantidadesEnviadas: number[]
 }
 interface RespuestaSku { referencias: Referencia[]; multiploCliente: number | null; migracion316: boolean; aviso: string | null }
+interface RespuestaSerie { medidas: Record<string, MedidasDeCaja>; migracion406: boolean }
+interface BorradorCaja { largoCm: string; anchoCm: string; altoCm: string; pesoKg: string }
 
 interface Fila {
   sku: string; asin: string | null; nombre: string | null; variante: string | null
@@ -72,6 +79,20 @@ async function guardarProductos(clienteId: string, filas: Array<{ sku: string; u
   }
 }
 
+async function guardarCajaDeSerie(clienteId: string, sku: string, medidas: MedidasDeCaja | null): Promise<string | null> {
+  try {
+    const res = await fetch('/api/fba/cajas-serie', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cliente: clienteId, sku, medidas }),
+    })
+    const r = await leerRespuesta<unknown>(res, 'No se ha podido guardar la caja')
+    return r.ok ? null : r.error
+  } catch {
+    return SIN_RED
+  }
+}
+
 async function guardarDelCatalogo(clienteId: string, multiplo: number | null): Promise<string | null> {
   try {
     const res = await fetch(`/api/fba/reposicion-config?cliente=${encodeURIComponent(clienteId)}`, {
@@ -89,6 +110,9 @@ async function guardarDelCatalogo(clienteId: string, multiplo: number | null): P
 export function VistaMultiplos({ cliente }: { cliente: ClienteRemesas }) {
   const datos = usePlan(cliente.id, { todas: true })
   const refs = useAgencia<RespuestaSku>(`/api/fba/reposicion-sku?cliente=${cliente.id}`, { que: 'No se han podido leer los múltiplos' })
+  const serie = useAgencia<RespuestaSerie>(`/api/fba/cajas-serie?cliente=${cliente.id}`, { que: 'No se han podido leer las cajas de serie' })
+  const medidas = serie.datos?.medidas ?? {}
+  const sin406 = serie.datos?.migracion406 === false
   const plan = datos.plan && datos.deAgencia ? (datos.plan as PlanCliente) : null
   const puedeEditar = cliente.puedeEditar && refs.datos?.migracion316 !== false
 
@@ -101,6 +125,9 @@ export function VistaMultiplos({ cliente }: { cliente: ClienteRemesas }) {
   const [guardando, setGuardando] = useState(false)
   const [delCatalogo, setDelCatalogo] = useState<string | null>(null)
   const [cambiado, setCambiado] = useState(false)
+  // La caja de serie que se está escribiendo (una a la vez)
+  const [cajaAbierta, setCajaAbierta] = useState<string | null>(null)
+  const [borradorCaja, setBorradorCaja] = useState<BorradorCaja>({ largoCm: '', anchoCm: '', altoCm: '', pesoKg: '' })
 
   const multiploCliente = refs.datos?.multiploCliente ?? null
 
@@ -200,6 +227,26 @@ export function VistaMultiplos({ cliente }: { cliente: ClienteRemesas }) {
     despues(v ? `Todo el catálogo de ${cliente.nombre}: de ${v} en ${v}, salvo los que tienen el suyo.` : `Todo el catálogo de ${cliente.nombre}: sin múltiplo general.`)
   }
 
+  const abrirCaja = (sku: string) => {
+    const m = medidas[sku]
+    const t = (n: number | undefined) => (n === undefined ? '' : String(n).replace('.', ','))
+    setBorradorCaja({ largoCm: t(m?.largoCm), anchoCm: t(m?.anchoCm), altoCm: t(m?.altoCm), pesoKg: t(m?.pesoKg) })
+    setCajaAbierta(sku)
+  }
+
+  const guardarCaja = async (f: Fila, quitar: boolean) => {
+    const m = quitar ? null : medidasValidas(borradorCaja)
+    if (!quitar && !m) { toast.error('Pon largo, ancho y alto en cm y el peso de la caja llena en kg.'); return }
+    setGuardando(true)
+    const error = await guardarCajaDeSerie(cliente.id, f.sku, m)
+    setGuardando(false)
+    if (error) { toast.error(error); return }
+    setCajaAbierta(null)
+    toast.success(m ? `${f.nombre ?? f.sku}: caja de serie de ${textoDeMedidas(m)}.` : `${f.nombre ?? f.sku}: sin caja de serie.`)
+    invalidarRemesas(cliente.id)
+    serie.recargar()
+  }
+
   const alternar = (sku: string) => setElegidas((s) => { const n = new Set(s); if (n.has(sku)) n.delete(sku); else n.add(sku); return n })
   const alternarVisibles = () => setElegidas((s) => {
     const n = new Set(s)
@@ -235,6 +282,10 @@ export function VistaMultiplos({ cliente }: { cliente: ClienteRemesas }) {
             Productos que solo se pueden mandar de N en N: cajas cerradas del proveedor, palés… El plan de Reponer, la propuesta con IA y el campo
             «Mandar» lo llevan siempre a ese múltiplo: ni más ni menos.
           </p>
+          <p className="mt-2 text-[13.5px] leading-[1.55] text-[var(--ls-t3)]">
+            Si el producto va siempre en la misma caja (su plantilla de embalaje en Seller Central), pon en «Caja de serie» sus medidas y el peso de la
+            caja llena: al pasar un envío a «Encajando», las cajas salen hechas.
+          </p>
         </div>
         {/* Todo el catálogo */}
         <div className="flex shrink-0 flex-wrap items-center gap-3 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-4 py-3">
@@ -257,6 +308,7 @@ export function VistaMultiplos({ cliente }: { cliente: ClienteRemesas }) {
       </div>
 
       {refs.datos.aviso && <p className="rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-4 py-3 text-[13px] text-[var(--ls-t2)]">{refs.datos.aviso}</p>}
+      {sin406 && <p className="rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-4 py-3 text-[13px] text-[var(--ls-t2)]">Falta lanzar la migración 406 en Supabase para guardar las cajas de serie.</p>}
 
       {cambiado && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] px-4 py-3 text-[13px] text-[var(--ls-t2)] shadow-[var(--ls-sombra-1)]">
@@ -302,13 +354,14 @@ export function VistaMultiplos({ cliente }: { cliente: ClienteRemesas }) {
           accion={filtro !== 'todos' ? { texto: 'Ver todos', onClick: () => setFiltro('todos') } : undefined} />
       ) : (
         <div className="min-w-0 overflow-hidden rounded-[14px] border border-[var(--ls-linea)] bg-[var(--ls-sup)] shadow-[var(--ls-sombra-1)]">
-          <div className="hidden grid-cols-[40px_minmax(0,1fr)_90px_110px_minmax(0,300px)] items-center gap-3 border-b border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-3 text-[11.5px] font-medium text-[var(--ls-t4)] md:grid">
+          <div className="hidden grid-cols-[40px_minmax(0,1fr)_90px_110px_200px_minmax(0,260px)] items-center gap-3 border-b border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-3 py-3 text-[11.5px] font-medium text-[var(--ls-t4)] md:grid">
             <button type="button" onClick={alternarVisibles} aria-label={todasVisiblesElegidas ? 'Quitar los de la página' : 'Marcar los de la página'} className="grid place-items-center text-[var(--ls-t3)] hover:text-[var(--ls-t1)]">
               {todasVisiblesElegidas ? <CheckSquare className="h-4 w-4 text-[var(--ls-mod-remesas)]" /> : <Square className="h-4 w-4" />}
             </button>
             <span>Producto</span>
             <span className="text-right" title="Unidades al día previstas">Ventas/día</span>
             <span className="text-right">Múltiplo</span>
+            <span>Caja de serie</span>
             <span>De dónde sale</span>
           </div>
           <ul>
@@ -316,8 +369,10 @@ export function VistaMultiplos({ cliente }: { cliente: ClienteRemesas }) {
               const elegida = elegidas.has(f.sku)
               const escrito = escritos[f.sku]
               const vale = f.suyo ?? multiploCliente
+              const caja = medidas[f.sku] ?? null
+              const abierta = cajaAbierta === f.sku
               return (
-                <li key={f.sku} className={cx('grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-b border-[var(--ls-linea)] px-3 py-2.5 last:border-b-0 md:grid-cols-[40px_minmax(0,1fr)_90px_110px_minmax(0,300px)]', elegida && 'bg-[var(--ls-sup2)]')}>
+                <li key={f.sku} className={cx('grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-b border-[var(--ls-linea)] px-3 py-2.5 last:border-b-0 md:grid-cols-[40px_minmax(0,1fr)_90px_110px_200px_minmax(0,260px)]', elegida && 'bg-[var(--ls-sup2)]')}>
                   <button type="button" onClick={() => alternar(f.sku)} aria-label={elegida ? 'Desmarcar' : 'Marcar'} aria-pressed={elegida} className="grid place-items-center text-[var(--ls-t3)] hover:text-[var(--ls-t1)]">
                     {elegida ? <CheckSquare className="h-4 w-4 text-[var(--ls-mod-remesas)]" /> : <Square className="h-4 w-4" />}
                   </button>
@@ -338,6 +393,22 @@ export function VistaMultiplos({ cliente }: { cliente: ClienteRemesas }) {
                       className={campo}
                     />
                   </span>
+                  <span className="col-start-2 min-w-0 md:col-start-auto">
+                    {caja ? (
+                      <button type="button" onClick={() => puedeEditar && !sin406 && abrirCaja(f.sku)} disabled={!puedeEditar || sin406} className="group flex min-w-0 items-start gap-1.5 text-left disabled:cursor-default" title={puedeEditar ? 'Cambiar la caja de serie' : undefined}>
+                        <Box className="mt-[2px] h-[14px] w-[14px] shrink-0 text-[var(--ls-t3)]" aria-hidden />
+                        <span className="min-w-0 text-[12.5px] leading-[1.4]">
+                          <span className="block tabular-nums text-[var(--ls-t1)]">{textoDeMedidas(caja)}</span>
+                          <span className="block text-[11.5px] text-[var(--ls-t4)]">{unidadesDeLaCaja(f.suyo, multiploCliente)} ud por caja</span>
+                        </span>
+                        {puedeEditar && !sin406 && <Pencil className="mt-[3px] h-3 w-3 shrink-0 text-[var(--ls-t4)] opacity-0 group-hover:opacity-100" aria-hidden />}
+                      </button>
+                    ) : puedeEditar && !sin406 ? (
+                      <button type="button" onClick={() => abrirCaja(f.sku)} className="text-[12.5px] font-medium text-[var(--ls-acc)] hover:underline">Poner caja</button>
+                    ) : (
+                      <span className="text-[12.5px] text-[var(--ls-t4)]">—</span>
+                    )}
+                  </span>
                   <span className="col-start-2 min-w-0 text-[12.5px] leading-[1.45] text-[var(--ls-t3)] md:col-start-auto">
                     {f.suyo !== null ? (
                       <><span className="font-medium text-[var(--ls-t1)]">De {f.suyo} en {f.suyo}</span> · puesto a mano</>
@@ -354,6 +425,40 @@ export function VistaMultiplos({ cliente }: { cliente: ClienteRemesas }) {
                     )}
                     {vale && f.ritmo ? <span className="mt-0.5 block text-[11.5px] text-[var(--ls-t4)]">Un mes de ventas ≈ {textoDeCajas(Math.max(vale, Math.round((f.ritmo * 30) / vale) * vale), vale)}</span> : null}
                   </span>
+                  {abierta && (
+                    <div className="col-span-full flex flex-wrap items-end gap-2 rounded-[12px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] p-3 md:ml-[52px]">
+                      {([
+                        ['largoCm', 'Largo', 'cm'],
+                        ['anchoCm', 'Ancho', 'cm'],
+                        ['altoCm', 'Alto', 'cm'],
+                        ['pesoKg', 'Peso de la caja llena', 'kg'],
+                      ] as const).map(([clave, texto, unidad]) => (
+                        <label key={clave} className="flex flex-col gap-1 text-[11.5px] text-[var(--ls-t3)]">
+                          {texto}
+                          <span className="flex items-center gap-1">
+                            <input
+                              value={borradorCaja[clave]}
+                              onChange={(e) => setBorradorCaja((b) => ({ ...b, [clave]: e.target.value.replace(/[^\d.,]/g, '') }))}
+                              onKeyDown={(e) => { if (e.key === 'Enter') void guardarCaja(f, false); if (e.key === 'Escape') setCajaAbierta(null) }}
+                              inputMode="decimal"
+                              autoFocus={clave === 'largoCm'}
+                              aria-label={`${texto} de la caja de ${f.nombre ?? f.sku} (${unidad})`}
+                              className={campo}
+                            />
+                            <span className="text-[12px] text-[var(--ls-t4)]">{unidad}</span>
+                          </span>
+                        </label>
+                      ))}
+                      <div className="ml-auto flex flex-wrap items-center gap-2">
+                        {caja && <Boton tamano="sm" variante="fantasma" onClick={() => void guardarCaja(f, true)} disabled={guardando}>Quitar la caja</Boton>}
+                        <Boton tamano="sm" variante="fantasma" onClick={() => setCajaAbierta(null)} disabled={guardando}>Cancelar</Boton>
+                        <Boton tamano="sm" variante="primario" onClick={() => void guardarCaja(f, false)} cargando={guardando}>Guardar</Boton>
+                      </div>
+                      <p className="basis-full text-[11.5px] text-[var(--ls-t4)]">
+                        Cópialas de su plantilla de embalaje en Seller Central. Cada caja lleva {unidadesDeLaCaja(f.suyo, multiploCliente)} ud: el múltiplo de este producto.
+                      </p>
+                    </div>
+                  )}
                 </li>
               )
             })}

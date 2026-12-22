@@ -7,6 +7,7 @@ import { puedeAvanzar, type EstadoRemesa } from '@/lib/fba/flujo'
 import { registrarEnHistorial } from '@/lib/fba/historial'
 import { avisarEncajeTerminado } from '@/lib/fba/encaje-aviso'
 import { avisarPasoDelCliente } from '@/lib/fba/avisos-cliente'
+import { encajarSolasConCajasDeSerie } from '@/lib/fba/cajas-de-serie-servidor'
 import { createServiceClient } from '@/lib/supabase/service'
 
 /**
@@ -291,6 +292,12 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       }
     }
 
+    /**
+     * CAJAS DE SERIE (Raúl, 22 dic 2026: «que salgan solas al pasar a encajando»). Si los productos tienen su caja de serie (medidas y
+     * peso en «Múltiplos», migración 406), las cajas enteras salen hechas. Solo al llegar desde «Aprobada» y con nada encajado; nunca lanza
+     */
+    const cajasDeSerie = remesa.estado === 'aprobada' && hasta === 'encajando' ? await encajarSolasConCajasDeSerie(service, params.id, remesa.client_id, { actor, userId: sesion.userId }) : 0
+
     await registrarEnHistorial({
       remesaId: params.id,
       actor,
@@ -307,7 +314,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     // Lo que sale, vuelve o se cierra cambia el resumen y las ventas por lote: fuera las cachés en memoria (D32)
     invalidarCaches(remesa.client_id)
 
-    return NextResponse.json({ ok: true, estado: hasta, envioPropuesto })
+    return NextResponse.json({ ok: true, estado: hasta, envioPropuesto, cajasDeSerie })
   } catch (error) {
     return errorResponse(error, 'No se ha podido mover la remesa')
   }

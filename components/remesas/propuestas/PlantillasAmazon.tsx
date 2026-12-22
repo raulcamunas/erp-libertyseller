@@ -24,7 +24,18 @@ import { cx } from '../comun/ui'
  * solo cuando Amazon lo ha procesado da la plantilla del segundo.
  *
  * Quién: la agencia que edita el cliente (antes, solo el administrador; spec remesas-pro §1.4).
+ *
+ * EL MANIFIESTO YA EN «ENCAJANDO» (Raúl, 22 dic 2026): solo dice referencias y unidades, que no cambian al encajar, así que se
+ * puede subir a Seller Central mientras se encaja (`soloManifiesto`). Con cajas de serie dice además cuántas cajas de cada
+ * producto deben salir con su plantilla de embalaje.
  */
+
+interface CajasDeProducto {
+  sku: string
+  cajas: number
+  unidadesPorCaja: number
+  sueltas: number
+}
 
 interface Resultado {
   ok: boolean
@@ -39,6 +50,8 @@ export function PlantillasAmazon({
   cajas = null,
   pesoKg = null,
   pesadas = [],
+  soloManifiesto = false,
+  cajasPorProducto = [],
 }: {
   remesaId: string
   referencias: number
@@ -48,11 +61,22 @@ export function PlantillasAmazon({
   pesoKg?: number | null
   /** Números de las cajas que pasan de 15 kg (Amazon pide marcarlas como «Carga pesada») */
   pesadas?: number[]
+  /** Solo el paso 1, para «Encajando»: el embalaje necesita las cajas terminadas */
+  soloManifiesto?: boolean
+  /** Las cajas de serie de cada producto (lib/fba/cajas-de-serie.ts, `cajasPorProducto`) */
+  cajasPorProducto?: CajasDeProducto[]
 }) {
+  if (soloManifiesto) {
+    return (
+      <Tarjeta icono={FileSpreadsheet} acento="remesas" titulo="Manifiesto para Seller Central" subtitulo="Ya se puede subir: lo que se manda no cambia al encajar" sinRelleno>
+        <PasoManifiesto remesaId={remesaId} referencias={referencias} unidades={unidades} cajasPorProducto={cajasPorProducto} sinPaso2 />
+      </Tarjeta>
+    )
+  }
   return (
     <Tarjeta icono={FileSpreadsheet} acento="remesas" titulo="Preparar el envío en Seller Central" subtitulo="Primero el manifiesto; luego, el embalaje" sinRelleno>
       <div className="grid divide-y divide-[var(--ls-linea)] md:grid-cols-2 md:divide-x md:divide-y-0">
-        <PasoManifiesto remesaId={remesaId} referencias={referencias} unidades={unidades} />
+        <PasoManifiesto remesaId={remesaId} referencias={referencias} unidades={unidades} cajasPorProducto={cajasPorProducto} />
         <PasoEmbalaje remesaId={remesaId} cajas={cajas} pesoKg={pesoKg} pesadas={pesadas} />
       </div>
     </Tarjeta>
@@ -63,7 +87,20 @@ export function PlantillasAmazon({
 /* 1 · Manifiesto: un clic                                             */
 /* ------------------------------------------------------------------ */
 
-function PasoManifiesto({ remesaId, referencias, unidades }: { remesaId: string; referencias: number; unidades: number }) {
+function PasoManifiesto({
+  remesaId,
+  referencias,
+  unidades,
+  cajasPorProducto = [],
+  sinPaso2 = false,
+}: {
+  remesaId: string
+  referencias: number
+  unidades: number
+  cajasPorProducto?: CajasDeProducto[]
+  /** En «Encajando» no hay paso 2 todavía: el último punto no lo nombra */
+  sinPaso2?: boolean
+}) {
   const entrada = useRef<HTMLInputElement>(null)
   const [propia, setPropia] = useState<File | null>(null)
   const [verPropia, setVerPropia] = useState(false)
@@ -119,6 +156,21 @@ function PasoManifiesto({ remesaId, referencias, unidades }: { remesaId: string;
         <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{unidades.toLocaleString('es-ES')}</b> unidades
       </p>
 
+      {cajasPorProducto.length > 0 && (
+        <div className="sm:pl-6">
+          <p className="text-[11.5px] leading-[1.5] text-[var(--ls-t3)]">Con la plantilla de embalaje de cada producto, en Seller Central deben salir:</p>
+          <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[12px] tabular-nums text-[var(--ls-t2)]">
+            {cajasPorProducto.map((c) => (
+              <li key={c.sku}>
+                <span className="font-mono text-[11.5px] text-[var(--ls-t3)]">{c.sku}</span>{' '}
+                <b className="font-semibold text-[var(--ls-t1)]">{c.cajas.toLocaleString('es-ES')}</b> caja{c.cajas === 1 ? '' : 's'} de {c.unidadesPorCaja}
+                {c.sueltas > 0 && <span style={{ color: COLOR_ESTADO.ambar }}> + {c.sueltas} sueltas</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="sm:pl-6">
         <Boton variante="primario" tamano="sm" icono={Download} cargando={trabajando} onClick={() => void descargar()}>
           {trabajando ? 'Preparando…' : descargado ? 'Descargar otra vez' : 'Descargar manifiesto'}
@@ -153,7 +205,10 @@ function PasoManifiesto({ remesaId, referencias, unidades }: { remesaId: string;
         <li>
           Si algún SKU sale con <b className="font-medium text-[var(--ls-t2)]">«Falta la categoría de preparación»</b>, púlsalo, elige «No necesita preparación», guarda y pulsa «Confirmar SKU».
         </li>
-        <li>Con todos listos, «Embalaje de unidades individuales» y sigue con el paso 2.</li>
+        {cajasPorProducto.length > 0 ? (
+          <li>En cada producto con caja de serie, elige su plantilla de embalaje: las cajas tienen que coincidir con las de arriba.</li>
+        ) : null}
+        {!sinPaso2 && <li>Con todos listos, «Embalaje de unidades individuales» y sigue con el paso 2.</li>}
       </ol>
 
       {/* La salida para el día que Amazon cambie el formato: rellenar SU plantilla en vez de la integrada */}

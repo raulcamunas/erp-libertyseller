@@ -12,7 +12,7 @@ import type { RemesaDePanel } from '@/lib/fba/datos'
 import { puedeImprimirEtiquetas } from '@/lib/fba/flujo'
 import { diasEntre, leToca, turnoDe } from '@/lib/fba/vista'
 import type { ClienteRemesas, SesionRemesas } from '../comun/tipos-ui'
-import { invalidarRemesas } from '../comun/useAgencia'
+import { invalidarRemesas, useAgencia } from '../comun/useAgencia'
 import { cx } from '../comun/ui'
 import { EditorBoceto } from '../EditorBoceto'
 import { EditorCajas } from '../EditorCajas'
@@ -29,6 +29,7 @@ import { ImprimirEtiquetas } from './ImprimirEtiquetas'
 import { KG_CARGA_PESADA, PlantillasAmazon } from './PlantillasAmazon'
 import { RecogidaUps } from '../recogida/RecogidaUps'
 import { TarjetaAnalisisIa } from './TarjetaAnalisisIa'
+import { cajasPorProducto, type CajasDeSerie } from '@/lib/fba/cajas-de-serie'
 
 /**
  * EL ESPACIO DE TRABAJO DE UNA PROPUESTA.
@@ -154,6 +155,11 @@ export function EspacioPropuesta({
   const creada = remesa.creadaAt ? diasEntre(remesa.creadaAt, hoy) : null
   const unidades = remesa.lineas.reduce((s, l) => s + l.enviadas, 0)
   const delPlan = esDelPlan(remesa)
+  // Las cajas de serie del cliente (migración 406): «Encajar con sus cajas» en el editor y cuántas cajas salen junto al manifiesto. Solo la agencia
+  const conSerie = agenciaEdita && (remesa.estado === 'encajando' || remesa.estado === 'lista')
+  const serie = useAgencia<{ serie: CajasDeSerie }>(conSerie ? `/api/fba/cajas-serie?cliente=${cliente.id}` : null, { que: 'No se han podido leer las cajas de serie' })
+  const cajasDeSerie = serie.datos?.serie ?? null
+  const cajasDelManifiesto = cajasDeSerie ? cajasPorProducto(remesa.lineas.map((l) => ({ sku: l.sku, unidades: l.enviadas })), cajasDeSerie) : []
   const idPanel = `panel-propuesta-${remesa.id}`
 
   return (
@@ -330,6 +336,8 @@ export function EspacioPropuesta({
               {/* El cliente no tiene por qué entrar al ERP para encajar: se le manda un enlace. Solo para quien puede editar:
                   el enlace es una credencial de escritura sobre estas cajas */}
               {puedeEditar && <EnlaceParaElCliente remesaId={remesa.id} estado="encajando" />}
+              {/* El manifiesto solo lleva referencias y unidades: se sube a Seller Central mientras se encaja (Raúl, 22 dic 2026) */}
+              {agenciaEdita && <PlantillasAmazon remesaId={remesa.id} referencias={remesa.lineas.length} unidades={unidades} soloManifiesto cajasPorProducto={cajasDelManifiesto} />}
               {/* A1.9: el editor no se monta antes de que lleguen las cajas guardadas (si no, lo que se teclea entretanto pisa la versión de la base) */}
               {cajas === null && !esperaCajasAgotada ? (
                 <div className="h-[180px] animate-pulse rounded-[14px] bg-[var(--ls-sup2)]" aria-label="Leyendo las cajas…" />
@@ -349,6 +357,7 @@ export function EspacioPropuesta({
                 }))}
                 puedeEditar={puedeEditar}
                 version={cajas?.version ?? null}
+                cajasDeSerie={cajasDeSerie}
               />
               )}
               {puedeImprimirEtiquetas(remesa.estado) && <ImprimirEtiquetas remesa={remesa} agencia={sesion.esAgencia} />}
@@ -368,6 +377,7 @@ export function EspacioPropuesta({
                   cajas={cajas ? cajas.cajas.length : null}
                   pesoKg={cajas?.pesoTotalKg ?? null}
                   pesadas={(cajas?.cajas ?? []).filter((c) => (c.pesoKg ?? 0) > KG_CARGA_PESADA).map((c) => c.numero)}
+                  cajasPorProducto={cajasDelManifiesto}
                 />
               )}
               <ImprimirEtiquetas remesa={remesa} agencia={sesion.esAgencia} />

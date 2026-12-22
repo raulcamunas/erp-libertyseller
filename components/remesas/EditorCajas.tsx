@@ -4,10 +4,11 @@ import { Producto } from './comun/Producto'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
-import { Box, Check, Package, Plus, Save, Trash2, TriangleAlert } from 'lucide-react'
+import { Box, Boxes, Check, Package, Plus, Save, Trash2, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { Boton } from '@/components/ui-ls'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
+import { rellenarConCajasDeSerie, type CajasDeSerie } from '@/lib/fba/cajas-de-serie'
 import type { LineaDePanel } from '@/lib/fba/datos'
 import { invalidarRemesas } from './comun/useAgencia'
 import { cx } from './comun/ui'
@@ -57,6 +58,7 @@ export function EditorCajas({
   cajasIniciales,
   puedeEditar,
   version = null,
+  cajasDeSerie = null,
 }: {
   remesaId: string
   /** Para vaciar la memoria de las pantallas de ese cliente al guardar */
@@ -66,6 +68,8 @@ export function EditorCajas({
   puedeEditar: boolean
   /** La versión de las cajas cargada (bloqueo optimista, migración 309). null = sin comprobar */
   version?: number | null
+  /** Las cajas de serie del cliente (medidas y peso por producto, migración 406). Con ellas sale «Encajar con sus cajas» */
+  cajasDeSerie?: CajasDeSerie | null
 }) {
   const router = useRouter()
   const [cajas, setCajas] = useState<CajaUI[]>(cajasIniciales.length > 0 ? cajasIniciales : [nuevaCaja(1)])
@@ -140,13 +144,13 @@ export function EditorCajas({
     setSucio(true)
   }
 
-  async function guardar() {
+  async function guardar(lista: CajaUI[] = cajas) {
     setGuardando(true)
     try {
       const res = await fetch(`/api/fba/remesas/${remesaId}/cajas`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cajas, version: versionRef.current }),
+        body: JSON.stringify({ cajas: lista, version: versionRef.current }),
       })
       const p = (await res.json().catch(() => null)) as { error?: string; conflicto?: boolean; version?: number | null } | null
       if (res.status === 409 && p?.conflicto) {
@@ -167,7 +171,7 @@ export function EditorCajas({
         toast.error(p?.error ?? 'No se han podido guardar las cajas')
         return
       }
-      toast.success(`${cajas.length} caja${cajas.length === 1 ? '' : 's'} guardada${cajas.length === 1 ? '' : 's'}`)
+      toast.success(`${lista.length} caja${lista.length === 1 ? '' : 's'} guardada${lista.length === 1 ? '' : 's'}`)
       if (typeof p?.version === 'number') versionRef.current = p.version
       setSucio(false)
       router.refresh()
@@ -177,6 +181,25 @@ export function EditorCajas({
     } finally {
       setGuardando(false)
     }
+  }
+
+  /**
+   * «ENCAJAR CON SUS CAJAS» (cajas de serie, lib/fba/cajas-de-serie.ts). Lo pendiente de los productos con caja de serie, en cajas enteras
+   * con sus medidas y su peso; lo que ya está en cajas no se toca. Sale si hay al menos una caja entera que hacer. Se guarda al momento.
+   */
+  const deSerie = useMemo(() => {
+    if (!cajasDeSerie || Object.keys(cajasDeSerie).length === 0) return null
+    const r = rellenarConCajasDeSerie(cajas, lineas.map((l) => ({ sku: l.sku, unidades: l.enviadas })), cajasDeSerie)
+    return r.nuevas > 0 ? r : null
+  }, [cajas, lineas, cajasDeSerie])
+
+  function encajarConSusCajas() {
+    if (!deSerie) return
+    setCajas(deSerie.cajas)
+    setSucio(true)
+    const sueltas = deSerie.sueltas.reduce((s, x) => s + x.unidades, 0)
+    toast.info(`${deSerie.nuevas} caja${deSerie.nuevas === 1 ? '' : 's'} hecha${deSerie.nuevas === 1 ? '' : 's'} con sus medidas y peso${sueltas > 0 ? `. Quedan ${sueltas} unidades sueltas para encajar a mano` : ''}`)
+    void guardar(deSerie.cajas)
   }
 
   const tono = cuadre.cuadra ? COLOR_ESTADO.verde : cuadre.pendientes > 0 ? COLOR_ESTADO.ambar : COLOR_ESTADO.rojo
@@ -215,10 +238,15 @@ export function EditorCajas({
 
           {puedeEditar && (
             <div className="ml-auto flex flex-wrap items-center gap-2">
+              {deSerie && (
+                <Boton variante="primario" tamano="sm" icono={Boxes} disabled={guardando} onClick={encajarConSusCajas} title="Lo que falta, en cajas enteras con las medidas y el peso de su caja de serie">
+                  Encajar con sus cajas ({deSerie.nuevas})
+                </Boton>
+              )}
               <Boton variante="secundario" tamano="sm" icono={Plus} onClick={() => tocar((p) => [...p, nuevaCaja(Math.max(0, ...p.map((c) => c.numero)) + 1)])}>
                 Añadir caja
               </Boton>
-              <Boton variante="primario" tamano="sm" icono={sucio ? Save : Check} cargando={guardando} disabled={!sucio} onClick={() => void guardar()}>
+              <Boton variante={deSerie ? 'secundario' : 'primario'} tamano="sm" icono={sucio ? Save : Check} cargando={guardando} disabled={!sucio} onClick={() => void guardar()}>
                 {sucio ? 'Guardar cambios' : 'Guardado'}
               </Boton>
             </div>
