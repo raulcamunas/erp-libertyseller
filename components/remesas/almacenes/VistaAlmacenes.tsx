@@ -480,7 +480,7 @@ function Foto({
                 </span>
               )}
             </div>
-            <p className="rounded-[12px] border border-[var(--ls-linea)] px-3 py-2 text-[11.5px] text-[var(--ls-t4)]" style={CRISTAL}>
+            <p className="ml-auto rounded-[12px] border border-[var(--ls-linea)] px-3 py-2 text-[11.5px] text-[var(--ls-t4)]" style={CRISTAL}>
               {sel.pais ? 'Pulsa una nave o una ruta' : `Pulsa un ${t.region} para acercarte`}
             </p>
           </div>
