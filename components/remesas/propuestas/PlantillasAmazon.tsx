@@ -1,11 +1,12 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Upload, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Boton, Tarjeta } from '@/components/ui-ls'
 import { COLOR_ESTADO } from '@/lib/estilo/denso'
-import { bajarRespuesta } from '../comun/descargar'
+import { bajarBlob, bajarRespuesta } from '../comun/descargar'
+import { cx } from '../comun/ui'
 
 /**
  * LOS DOS EXCEL QUE SE SUBEN A SELLER CENTRAL, EN EL ORDEN EN QUE SE SUBEN.
@@ -37,6 +38,7 @@ export function PlantillasAmazon({
   unidades,
   cajas = null,
   pesoKg = null,
+  pesadas = [],
 }: {
   remesaId: string
   referencias: number
@@ -44,12 +46,14 @@ export function PlantillasAmazon({
   /** Las cajas encajadas: Amazon pregunta cuántas antes de dar su plantilla. null = todavía no se han leído */
   cajas?: number | null
   pesoKg?: number | null
+  /** Números de las cajas que pasan de 15 kg (Amazon pide marcarlas como «Carga pesada») */
+  pesadas?: number[]
 }) {
   return (
     <Tarjeta icono={FileSpreadsheet} acento="remesas" titulo="Preparar el envío en Seller Central" subtitulo="Primero el manifiesto; luego, el embalaje" sinRelleno>
       <div className="grid divide-y divide-[var(--ls-linea)] md:grid-cols-2 md:divide-x md:divide-y-0">
         <PasoManifiesto remesaId={remesaId} referencias={referencias} unidades={unidades} />
-        <PasoEmbalaje remesaId={remesaId} cajas={cajas} pesoKg={pesoKg} />
+        <PasoEmbalaje remesaId={remesaId} cajas={cajas} pesoKg={pesoKg} pesadas={pesadas} />
       </div>
     </Tarjeta>
   )
@@ -206,19 +210,33 @@ function PasoManifiesto({ remesaId, referencias, unidades }: { remesaId: string;
 /* 2 · Embalaje: con la plantilla que da Amazon                        */
 /* ------------------------------------------------------------------ */
 
-function PasoEmbalaje({ remesaId, cajas, pesoKg }: { remesaId: string; cajas: number | null; pesoKg: number | null }) {
+/** Más de esto, Amazon pide marcar la caja como «Carga pesada» arriba y en los laterales (advertencia al subir el embalaje de ShoesF, 22 dic 2026) */
+export const KG_CARGA_PESADA = 15
+
+function PasoEmbalaje({ remesaId, cajas, pesoKg, pesadas }: { remesaId: string; cajas: number | null; pesoKg: number | null; pesadas: number[] }) {
   const entrada = useRef<HTMLInputElement>(null)
   const [archivo, setArchivo] = useState<File | null>(null)
   const [trabajando, setTrabajando] = useState(false)
   const [resultado, setResultado] = useState<Resultado | null>(null)
+  /** El Excel ya relleno, esperando a que se pulse «Descargar» (Raúl, 22 dic 2026: «que haya un botón de descargar en vez de que se descargue solo») */
+  const [listo, setListo] = useState<{ blob: Blob; nombre: string } | null>(null)
+  const [encima, setEncima] = useState(false)
+  // dragenter/dragleave saltan también al pasar por los hijos: se cuenta para no parpadear
+  const capas = useRef(0)
 
-  async function generar() {
-    if (!archivo) return
-    setTrabajando(true)
+  /** Se rellena en cuanto llega la plantilla, al soltarla o al elegirla: no hay que pulsar nada más */
+  async function rellenar(f: File) {
+    setArchivo(f)
     setResultado(null)
+    setListo(null)
+    if (!/\.xlsx$/i.test(f.name)) {
+      setResultado({ ok: false, texto: `«${f.name}» no es un Excel (.xlsx). Es la plantilla que da Amazon al elegir «Subir archivo de Excel».` })
+      return
+    }
+    setTrabajando(true)
     try {
       const form = new FormData()
-      form.append('plantilla', archivo)
+      form.append('plantilla', f)
       const res = await fetch(`/api/fba/remesas/${remesaId}/embalaje`, { method: 'POST', body: form })
       if (!res.ok) {
         const p = (await res.json().catch(() => null)) as { error?: string } | null
@@ -227,7 +245,9 @@ function PasoEmbalaje({ remesaId, cajas, pesoKg }: { remesaId: string; cajas: nu
         toast.error(texto)
         return
       }
-      await bajarRespuesta(res, 'embalaje.xlsx')
+      const blob = await res.blob()
+      const nombre = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'embalaje.xlsx'
+      setListo({ blob, nombre })
       const desc = Number(res.headers.get('X-Descuadres') ?? 0)
       const r: Resultado = {
         ok: true,
@@ -236,7 +256,8 @@ function PasoEmbalaje({ remesaId, cajas, pesoKg }: { remesaId: string; cajas: nu
       }
       setResultado(r)
       if (r.avisos) toast.warning(r.avisos, { duration: 10_000 })
-      else toast.success(r.texto)
+    } catch {
+      setResultado({ ok: false, texto: 'Se ha cortado la conexión con el servidor. Vuelve a soltar la plantilla.' })
     } finally {
       setTrabajando(false)
     }
@@ -250,7 +271,7 @@ function PasoEmbalaje({ remesaId, cajas, pesoKg }: { remesaId: string; cajas: nu
           <p className="text-[13px] font-semibold text-[var(--ls-t1)]">2 · Embalaje</p>
           <p className="text-[11.5px] leading-[1.5] text-[var(--ls-t3)]">
             En qué caja va cada unidad, con peso y medidas. Esta plantilla la genera Amazon <b className="font-medium text-[var(--ls-t2)]">después</b> de procesar el manifiesto, con las referencias de ese envío: en
-            Seller Central, al llegar a «Información de embalaje de la caja», descárgala, elígela aquí y baja el Excel ya relleno.
+            Seller Central, al llegar a «Información de embalaje de la caja», descárgala y suéltala aquí.
           </p>
         </div>
       </div>
@@ -258,16 +279,27 @@ function PasoEmbalaje({ remesaId, cajas, pesoKg }: { remesaId: string; cajas: nu
       {/* CUÁNTAS CAJAS (Raúl, 22 dic 2026: «que ponga cuántas cajas tengo que poner, porque no me acuerdo»). Amazon lo pregunta antes de
           dar la plantilla y tiene que ser el número de cajas encajadas: con otro, la plantilla sale con columnas de más o de menos */}
       {cajas !== null && cajas > 0 && (
-        <div className="flex items-center gap-4 rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-4 py-3 sm:ml-6">
-          <div className="shrink-0 text-center">
-            <p className="text-[26px] font-semibold leading-none tabular-nums text-[var(--ls-t1)]">{cajas}</p>
-            <p className="mt-1 text-[11px] text-[var(--ls-t3)]">{cajas === 1 ? 'caja' : 'cajas'}</p>
+        <div className="rounded-[10px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] px-4 py-3 sm:ml-6">
+          <div className="flex items-center gap-4">
+            <div className="shrink-0 text-center">
+              <p className="text-[26px] font-semibold leading-none tabular-nums text-[var(--ls-t1)]">{cajas}</p>
+              <p className="mt-1 text-[11px] text-[var(--ls-t3)]">{cajas === 1 ? 'caja' : 'cajas'}</p>
+            </div>
+            <p className="min-w-0 text-[11.5px] leading-[1.5] text-[var(--ls-t3)]">
+              En Amazon: <b className="font-medium text-[var(--ls-t2)]">«Se necesitarán varias cajas»</b> → Confirmar → <b className="font-medium text-[var(--ls-t2)]">«Subir archivo de Excel»</b>. Cuando
+              pregunte cuántas cajas, pon <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{cajas}</b>
+              {pesoKg ? <>; pesan {pesoKg.toLocaleString('es-ES', { maximumFractionDigits: 1 })} kg en total</> : null}.
+            </p>
           </div>
-          <p className="min-w-0 text-[11.5px] leading-[1.5] text-[var(--ls-t3)]">
-            En Amazon: <b className="font-medium text-[var(--ls-t2)]">«Se necesitarán varias cajas»</b> → Confirmar → <b className="font-medium text-[var(--ls-t2)]">«Subir archivo de Excel»</b>. Cuando
-            pregunte cuántas cajas, pon <b className="font-semibold tabular-nums text-[var(--ls-t1)]">{cajas}</b>
-            {pesoKg ? <>; pesan {pesoKg.toLocaleString('es-ES', { maximumFractionDigits: 1 })} kg en total</> : null}.
-          </p>
+          {pesadas.length > 0 && (
+            <p className="mt-2 flex items-start gap-1.5 border-t border-[var(--ls-linea)] pt-2 text-[11.5px] leading-[1.5] text-[var(--ls-t2)]">
+              <AlertTriangle className="mt-[2px] h-[13px] w-[13px] shrink-0" style={{ color: COLOR_ESTADO.ambar }} />
+              <span>
+                {pesadas.length === 1 ? `La caja ${pesadas[0]} pesa` : `Las cajas ${enumerar(pesadas)} pesan`} más de {KG_CARGA_PESADA} kg: Amazon pide marcar{pesadas.length === 1 ? 'la' : 'las'} como{' '}
+                <b className="font-medium">«Carga pesada»</b> arriba y en los laterales. Díselo al cliente al mandarle las etiquetas de caja.
+              </span>
+            </p>
+          )}
         </div>
       )}
 
@@ -277,39 +309,88 @@ function PasoEmbalaje({ remesaId, cajas, pesoKg }: { remesaId: string; cajas: nu
         accept=".xlsx"
         className="hidden"
         onChange={(e) => {
-          setArchivo(e.target.files?.[0] ?? null)
-          setResultado(null)
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) void rellenar(f)
         }}
       />
-      <div className="flex flex-wrap items-center gap-2 sm:pl-6">
-        <Boton variante="secundario" tamano="sm" icono={Upload} onClick={() => entrada.current?.click()}>
-          {archivo ? 'Cambiar plantilla' : 'Elegir la plantilla de Amazon (.xlsx)'}
-        </Boton>
-        {archivo && (
-          <span className="max-w-[220px] truncate text-[11.5px] text-[var(--ls-t2)]" title={archivo.name}>
-            {archivo.name}
-          </span>
+
+      {/* ARRASTRAR Y SOLTAR (Raúl, 22 dic 2026). Se suelta la plantilla y se rellena sola; pulsar abre el selector de siempre */}
+      <button
+        type="button"
+        disabled={trabajando}
+        onClick={() => entrada.current?.click()}
+        onDragEnter={(e) => {
+          e.preventDefault()
+          capas.current += 1
+          setEncima(true)
+        }}
+        onDragOver={(e) => {
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+        }}
+        onDragLeave={() => {
+          capas.current = Math.max(0, capas.current - 1)
+          if (capas.current === 0) setEncima(false)
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          capas.current = 0
+          setEncima(false)
+          const f = e.dataTransfer.files?.[0]
+          if (f && !trabajando) void rellenar(f)
+        }}
+        className={cx(
+          'flex flex-col items-center justify-center gap-1.5 rounded-[12px] border border-dashed px-4 py-5 text-center outline-none sm:ml-6',
+          'focus-visible:border-[var(--ls-acc-graf)] disabled:cursor-progress',
+          encima ? 'border-[var(--ls-mod-remesas)] bg-[color-mix(in_srgb,var(--ls-mod-remesas)_8%,transparent)]' : 'border-[var(--ls-linea2)] hover:border-[var(--ls-t4)] hover:bg-[var(--ls-sup2)]'
         )}
-      </div>
-      <div className="sm:pl-6">
-        <Boton variante="primario" tamano="sm" icono={FileSpreadsheet} cargando={trabajando} disabled={!archivo} onClick={() => void generar()}>
-          {trabajando ? 'Rellenando…' : 'Rellenar y descargar'}
-        </Boton>
-      </div>
+      >
+        {trabajando ? (
+          <>
+            <Loader2 className="h-5 w-5 animate-spin text-[var(--ls-t3)]" aria-hidden />
+            <span className="text-[12.5px] font-medium text-[var(--ls-t2)]">Rellenando la plantilla…</span>
+          </>
+        ) : (
+          <>
+            <Upload className="h-5 w-5 text-[var(--ls-t3)]" aria-hidden />
+            <span className="text-[12.5px] font-medium text-[var(--ls-t1)]">
+              {encima ? 'Suéltala aquí' : listo || resultado ? 'Suelta otra plantilla o pulsa para elegirla' : 'Arrastra aquí la plantilla de Amazon'}
+            </span>
+            {!encima && !listo && !resultado && <span className="text-[11px] text-[var(--ls-t3)]">o pulsa para elegirla (.xlsx)</span>}
+          </>
+        )}
+      </button>
 
       {resultado && (
-        <div className="flex items-start gap-2 sm:pl-6 text-[11.5px] leading-[1.5] text-[var(--ls-t2)]">
-          {resultado.ok ? (
-            <CheckCircle2 className="mt-[2px] h-[14px] w-[14px] shrink-0" style={{ color: COLOR_ESTADO.verde }} />
-          ) : (
-            <AlertTriangle className="mt-[2px] h-[14px] w-[14px] shrink-0" style={{ color: COLOR_ESTADO.rojo }} />
+        <div className="flex flex-col gap-2.5 sm:pl-6">
+          <div className="flex items-start gap-2 text-[11.5px] leading-[1.5] text-[var(--ls-t2)]">
+            {resultado.ok ? (
+              <CheckCircle2 className="mt-[2px] h-[14px] w-[14px] shrink-0" style={{ color: COLOR_ESTADO.verde }} />
+            ) : (
+              <AlertTriangle className="mt-[2px] h-[14px] w-[14px] shrink-0" style={{ color: COLOR_ESTADO.rojo }} />
+            )}
+            <span className="min-w-0">
+              {resultado.texto}
+              {archivo && resultado.ok && <span className="block truncate text-[var(--ls-t4)]" title={archivo.name}>Sobre {archivo.name}</span>}
+              {resultado.avisos && <span className="mt-[2px] block text-[var(--ls-t3)]">{resultado.avisos}</span>}
+            </span>
+          </div>
+          {listo && (
+            <div>
+              <Boton variante="primario" tamano="sm" icono={Download} onClick={() => bajarBlob(listo.blob, listo.nombre)}>
+                Descargar el Excel relleno
+              </Boton>
+              <p className="mt-1.5 text-[11px] text-[var(--ls-t3)]">Súbelo en Seller Central con «Subir y validar el archivo».</p>
+            </div>
           )}
-          <span>
-            {resultado.texto}
-            {resultado.avisos && <span className="mt-[2px] block text-[var(--ls-t3)]">{resultado.avisos}</span>}
-          </span>
         </div>
       )}
     </div>
   )
+}
+
+/** «1, 2 y 5» */
+function enumerar(n: number[]): string {
+  return n.length <= 1 ? n.join('') : `${n.slice(0, -1).join(', ')} y ${n[n.length - 1]}`
 }

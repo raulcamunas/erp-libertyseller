@@ -26,7 +26,7 @@ import { HistorialRemesa } from './HistorialRemesa'
 import { esDelPlan } from './ListaPropuestas'
 import { RevisionPropuesta } from './RevisionPropuesta'
 import { ImprimirEtiquetas } from './ImprimirEtiquetas'
-import { PlantillasAmazon } from './PlantillasAmazon'
+import { KG_CARGA_PESADA, PlantillasAmazon } from './PlantillasAmazon'
 import { TarjetaAnalisisIa } from './TarjetaAnalisisIa'
 
 /**
@@ -357,7 +357,14 @@ export function EspacioPropuesta({
               {/* El envío se crea en Seller Central con los dos Excel; aquí, los pasos y las descargas */}
               {agenciaEdita && <PasosSellerCentral />}
               {agenciaEdita && (
-                <PlantillasAmazon remesaId={remesa.id} referencias={remesa.lineas.length} unidades={unidades} cajas={cajas ? cajas.cajas.length : null} pesoKg={cajas?.pesoTotalKg ?? null} />
+                <PlantillasAmazon
+                  remesaId={remesa.id}
+                  referencias={remesa.lineas.length}
+                  unidades={unidades}
+                  cajas={cajas ? cajas.cajas.length : null}
+                  pesoKg={cajas?.pesoTotalKg ?? null}
+                  pesadas={(cajas?.cajas ?? []).filter((c) => (c.pesoKg ?? 0) > KG_CARGA_PESADA).map((c) => c.numero)}
+                />
               )}
               <ImprimirEtiquetas remesa={remesa} agencia={sesion.esAgencia} />
               {actor === 'agencia' && puedeEditar && <EnlaceParaElCliente remesaId={remesa.id} estado="lista" />}
