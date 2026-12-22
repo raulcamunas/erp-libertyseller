@@ -105,5 +105,12 @@ export const EXAMEN_RECLAMAR_FBA: Examen = {
       ok: 'Del libro mayor de Amazon, no de los papeles del cliente.',
       mal: ['De la factura del proveedor del cliente.', 'De las fotos de las cajas que mandó el cliente.', 'Del CSV que descarga el ERP.'],
     },
+    {
+      id: 'cerrado_se_mueve', ver: 'erp',
+      t: 'Un envío se cerró con 202 unidades de menos. Dos días después vas a reclamar. ¿Cuántas reclamas?',
+      ok: 'Las que falten hoy: Amazon sigue cuadrando después de cerrar.',
+      mal: ['Las 202: lo que cuenta es lo que faltaba el día del cierre.', 'Ninguna hasta que pasen los 60 días que cuenta el ERP.', 'La mitad, y el resto en una segunda reclamación más adelante.'],
+      por: 'En un caso real se pasó de 202 a 129 en dos días. Se mira el número de hoy antes de pedir los papeles.',
+    },
   ],
 }

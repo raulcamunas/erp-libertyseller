@@ -186,5 +186,12 @@ export const EXAMEN_PPC: Examen = {
       ok: 'No: puede ser que casi no se anuncie y la cuenta se esté apagando.',
       mal: ['Sí: cuanto más bajo, más beneficio deja cada venta con anuncio.', 'Sí, siempre que esté por debajo del 10 %.', 'Solo es verdad en las campañas de DOMINIO.'],
     },
+    {
+      id: 'sin_coste', ver: 'equilibrio',
+      t: 'Un producto no tiene el coste puesto en el ERP. ¿Qué hace el motor de PPC con él?',
+      ok: 'Lo deja en «solo defensivo»: recorta lo que va mal, pero no sube para crecer.',
+      mal: ['Lo para entero hasta que alguien ponga el coste en Contabilidad Amazon.', 'Le pone un ACoS objetivo del 25 % por defecto y lo trata igual que a los demás.', 'Lo trata como un lanzamiento y le deja gastar hasta 1,5 veces el objetivo.'],
+      por: 'Sin coste no sabe si cada venta deja dinero. El objetivo sale del ACoS real o del TACoS, entre el 10 y el 40 %.',
+    },
   ],
 }

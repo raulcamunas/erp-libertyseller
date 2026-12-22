@@ -121,5 +121,12 @@ export const EXAMEN_BUYBOX: Examen = {
       ok: 'No: se busca una buena parte, con margen.',
       mal: ['Sí: lo que no tiene Buy Box no vende.', 'Sí, bajando el margen mínimo de la cuenta.', 'Solo en los productos que están en FBA.'],
     },
+    {
+      id: 'reparto', ver: 'reparto',
+      t: 'No tenemos la Buy Box, pero hoy ha sido nuestra la mitad de las veces y el rival está un 1 % más barato. ¿Qué hace el motor?',
+      ok: 'No baja: Amazon nos la está repartiendo sin perder dinero.',
+      mal: ['Baja un céntimo por debajo del rival para quedársela entera.', 'Sube un 2 %, porque la mitad de las veces ya es nuestra.', 'Apaga el dinámico de ese producto hasta el día siguiente.'],
+      por: 'Si bajara, el programa del rival bajaría detrás y los dos venderían más barato para repartirse lo mismo.',
+    },
   ],
 }
