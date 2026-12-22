@@ -124,7 +124,8 @@ export const PARTE_4: Parte[] = [
     H2('Objetivos'),
     T([46,54], ['Objetivo', 'Valor'], [
       ['ACoS en lanzamiento', '1,5 × equilibrio'],
-      ['ACoS automático', '0,8 × equilibrio, entre el 10 % y el 40 %'],
+      ['ACoS automático', '0,8 × equilibrio, entre el 5 % y el 60 %'],
+      ['ACoS automático sin coste', 'Mejor ACoS de 30 o 90 días × 0,9 (con 5 pedidos) o el del TACoS objetivo, entre el 10 % y el 40 %. Solo defensivo'],
       ['ACoS en madurez', '0,7 × equilibrio'],
       ['TACoS', '10 %'],
     ]),

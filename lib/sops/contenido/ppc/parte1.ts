@@ -193,9 +193,12 @@ export const PARTE_1: Parte[] = [
     H2('Del equilibrio al objetivo'),
     T([36,22,42], ['Momento', 'En el ejemplo', 'De dónde sale'], [
       ['Lanzamiento', 'hasta el 45 %', '1,5 veces el equilibrio. Se acepta perder en cada venta con anuncio a cambio de posición.'],
-      ['Objetivo automático del ERP', '24 %', '0,8 veces el equilibrio, siempre entre el 10 % y el 40 %.'],
+      ['Objetivo automático del ERP', '24 %', '0,8 veces el equilibrio, entre el 5 % y el 60 %.'],
       ['Producto maduro', '21 %', '0,7 veces el equilibrio.'],
     ]),
+    H2('Si falta el coste'),
+    P('Sin el coste del producto no hay equilibrio, y el motor no sabe cuánto puede gastar. Entonces saca el objetivo de lo que ha pasado: el mejor ACoS de los últimos 30 o 90 días, un 10 % más exigente, si hay al menos 5 pedidos; o, si no, del TACoS objetivo de la cuenta. En esos dos casos lo deja entre el 10 % y el 40 %.'),
+    P('Además, ese producto queda como **solo defensivo**: el motor corta lo que gasta sin vender y baja lo que va caro, pero ==no sube pujas ni presupuesto para crecer==, porque no sabe si cada venta deja dinero. Poner el coste en Contabilidad Amazon es lo que lo desbloquea.'),
     P('Y una idea que conviene repetir al cliente: ==se piensa en beneficio, no en facturación==. Un 30 % de margen sobre 10.000 € son 3.000 €. Un 10 % sobre 20.000 € son 2.000 €, con el doble de trabajo.'),
   ]),
   ]),

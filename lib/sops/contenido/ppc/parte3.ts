@@ -333,6 +333,7 @@ export const PARTE_3: Parte[] = [
       ['Presupuesto de 3 € al día', 'Con ese CPC da para 6 clics diarios. Ha gastado 5 € en todo el mes: el presupuesto no es lo que la frena.'],
     ]),
     BOX('La conclusión', 'No es una campaña buena ni mala: es una campaña **sin datos**. Con un pedido más, el ACoS bajaría a la mitad. Con uno menos, sería todo gasto. Lo que toca es esperar o darle más visibilidad, no celebrar ni pausar.'),
+    P('¿Cuántos clics hacen falta para fiarse? La regla que usa el motor es **3 ÷ la conversión**. Si el producto convierte al 10 %, hacen falta 30 clics sin ninguna venta para decir que algo no vende; con 11, todavía es pronto. Con menos de eso, un pedido de más o de menos cambia el resultado entero.'),
   ]),
   S('acosmalo', 'Leer con contexto', 'Cuando un ACoS malo no es un problema', [
     P('Antes de dar la voz de alarma, cinco preguntas:'),
@@ -382,6 +383,7 @@ export const PARTE_3: Parte[] = [
       ['Dinero quemándose', 'Avisas el mismo día. Por ejemplo, un ACoS de tres cifras con gasto alto y un TACoS disparado.'],
       ['Problema con la cuenta, anuncio suspendido o ficha caída', 'Avisas al momento.'],
     ]),
+    P('El aviso se dice a quien lleva la cuenta y ==se deja escrito en la tarjeta del cliente, en Tareas de clientes==. Así queda la fecha, se ve si alguien lo ha mirado y, dentro de un mes, se puede comprobar si se arregló.'),
     BOX('Cómo avisar bien', 'Producto, periodo, dato y lo que crees que pasa. «El paraguas plegable lleva 30 días con un ACoS del 61 % y un TACoS del 34 %. Convierte la mitad que hace dos meses y hay un rival nuevo 6 € más barato. ¿Bajamos precio o lo paramos?»'),
   ]),
   ]),
