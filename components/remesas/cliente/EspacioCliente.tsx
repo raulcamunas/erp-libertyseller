@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { motion } from 'framer-motion'
 import {
-  Activity, BarChart3, Boxes, ChevronLeft, ClipboardList, Database, GanttChartSquare, Gauge, Layers, LayoutDashboard, Loader2, NotebookPen, Package, PackageCheck, Info, Plus, RefreshCcw, Sparkles, Target, Truck,
+  Activity, BarChart3, Boxes, ChevronLeft, ClipboardList, Database, GanttChartSquare, Gauge, Layers, LayoutDashboard, Loader2, NotebookPen, Package, PackageCheck, Info, Plus, RefreshCcw, Sparkles, Target, Truck, Warehouse,
 } from 'lucide-react'
 import { Boton, EstadoVacio, Pestanas, Segmentado, type Opcion } from '@/components/ui-ls'
 import type { PanelRemesas, RemesaDePanel } from '@/lib/fba/datos'
@@ -26,6 +26,7 @@ import { SelectorDeCliente } from '../navegacion/SelectorDeCliente'
 import { EspacioPropuesta } from '../propuestas/EspacioPropuesta'
 import { ListaPropuestas } from '../propuestas/ListaPropuestas'
 import { VistaMultiplos } from '../multiplos/VistaMultiplos'
+import { VistaAlmacenes } from '../almacenes/VistaAlmacenes'
 import { VistaPlanificador } from '../planificador/VistaPlanificador'
 import { VistaReposicion } from '../reposicion/VistaReposicion'
 import { VistaVentas } from '../ventas/VistaVentas'
@@ -107,6 +108,7 @@ const SECCION: Record<SeccionCliente, { texto: string; icono: typeof Package }> 
   base: { texto: 'Base de datos', icono: Database },
   ficha: { texto: 'Ficha', icono: NotebookPen },
   multiplos: { texto: 'Múltiplos', icono: Layers },
+  almacenes: { texto: 'Almacenes', icono: Warehouse },
 }
 
 /** Qué hay en cada sección, en una frase: va debajo de las pestañas para que nadie tenga que adivinarlo */
@@ -115,6 +117,7 @@ const AYUDA: Record<SeccionCliente, { agencia: string; cliente?: string }> = {
   como_vamos: { agencia: '¿Estamos reponiendo bien? Días con stock, ventas perdidas, si acierta la previsión, si llegan los envíos y si mejora o empeora.' },
   ficha: { agencia: 'Los tiempos de envío del cliente (de aquí salen todas las fechas) y las anotaciones del equipo.' },
   multiplos: { agencia: 'Los productos que solo se mandan de N en N (cajas cerradas, palés): el plan y las propuestas nunca mandan ni más ni menos.' },
+  almacenes: { agencia: 'El stock de Amazon en cada país y almacén de Europa, cuántos días le dura en cada país y lo que Amazon mueve de un almacén a otro.' },
   planificador: { agencia: 'Qué mandar a Amazon, cuándo y cuánto dinero hace falta. Marca los productos y crea la propuesta en un clic.' },
   resumen: { agencia: 'Cómo está el cliente hoy: stock, ventas, envíos en marcha y lo que pide atención.', cliente: 'Cómo está tu cuenta hoy: stock, ventas y envíos en marcha.' },
   stock: { agencia: 'Lo que hay en Amazon y cuánto tiempo lleva allí (antigüedad y coste de almacenaje).', cliente: 'Lo que tienes en Amazon y cuánto tiempo lleva allí.' },
@@ -141,7 +144,7 @@ export function seccionesDe(sesion: Pick<SesionRemesas, 'actor'>, cliente: Pick<
   // La agencia ya no tiene «Resumen» (lo sustituye «Hoy»); conserva ventas, reposicion y lotes, que se abren desde dentro
   const todas: SeccionCliente[] =
     sesion.actor === 'agencia'
-      ? ['hoy', 'como_vamos', 'planificador', 'propuestas', 'envios', 'stock', 'multiplos', 'ficha', 'fba', 'base', 'ventas', 'reposicion', 'lotes']
+      ? ['hoy', 'como_vamos', 'planificador', 'propuestas', 'envios', 'stock', 'almacenes', 'multiplos', 'ficha', 'fba', 'base', 'ventas', 'reposicion', 'lotes']
       : ['resumen', 'stock', 'ventas', 'propuestas', 'envios', 'lotes', 'base']
   return todas.filter((s) => (s !== 'base' || cliente.tieneCatalogo) && (s !== 'fba' || cliente.estudioFba === true))
 }
@@ -352,6 +355,7 @@ export function EspacioCliente({
         {seccion === 'como_vamos' && esAgencia && <ComoVamosCliente cliente={cliente} callbacks={callbacks} />}
         {seccion === 'ficha' && esAgencia && <FichaCliente sesion={sesion} cliente={cliente} />}
         {seccion === 'multiplos' && esAgencia && <VistaMultiplos cliente={cliente} />}
+        {seccion === 'almacenes' && esAgencia && <VistaAlmacenes cliente={cliente} />}
         {seccion === 'planificador' && esAgencia && <VistaPlanificador sesion={sesion} cliente={cliente} callbacks={callbacks} onLeerAmazon={leerAmazon} leyendo={lector.leyendo} />}
         {seccion === 'resumen' && <ResumenCliente sesion={sesion} cliente={cliente} hoy={hoy} callbacks={callbacks} />}
         {seccion === 'stock' && <PanelInventario sesion={sesion} cliente={cliente} hoy={hoy} callbacks={callbacks} />}

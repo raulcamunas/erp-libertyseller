@@ -44,7 +44,7 @@ export interface VistaPedida {
 type Params = Record<string, string | string[] | undefined>
 
 const VISTAS: readonly VistaRemesas[] = ['cliente', 'tablero']
-const SECCIONES: readonly SeccionCliente[] = ['hoy', 'como_vamos', 'planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'fba', 'envios', 'lotes', 'propuestas', 'base', 'ficha', 'multiplos']
+const SECCIONES: readonly SeccionCliente[] = ['hoy', 'como_vamos', 'planificador', 'resumen', 'stock', 'ventas', 'reposicion', 'fba', 'envios', 'lotes', 'propuestas', 'base', 'ficha', 'multiplos', 'almacenes']
 
 /** Los valores viejos de `?vista=` que eran secciones de un cliente */
 const VISTAS_VIEJAS: Readonly<Record<string, SeccionCliente>> = {
@@ -58,7 +58,7 @@ const VISTAS_VIEJAS: Readonly<Record<string, SeccionCliente>> = {
 const VISTAS_QUITADAS: readonly string[] = ['hoy', 'plan', 'alertas']
 
 /** Lo que el cliente externo no puede abrir */
-const SECCIONES_SOLO_AGENCIA: readonly SeccionCliente[] = ['hoy', 'como_vamos', 'planificador', 'reposicion', 'fba', 'ficha', 'multiplos']
+const SECCIONES_SOLO_AGENCIA: readonly SeccionCliente[] = ['hoy', 'como_vamos', 'planificador', 'reposicion', 'fba', 'ficha', 'multiplos', 'almacenes']
 
 /** El primer valor de un parámetro, recortado; vacío = no está */
 function uno(v: string | string[] | undefined): string | undefined {
