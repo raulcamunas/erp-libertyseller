@@ -1,9 +1,10 @@
 import { connectionCredentials } from '@/lib/amazon/data'
+import type { AmazonCredentials } from '@/lib/amazon/sp-api'
 import { createServiceClient } from '@/lib/supabase/service'
 import { marketplaceById, marketplaceLabel, mercadosDeConexion, type AmazonRegion } from '@/lib/types/amazon'
-import { ESTADOS_ENVIO_ANULADO, estadoDeEnvios, listarEnviosDeCuenta } from './inbound'
+import { ESTADOS_ENVIO_ANULADO, estadoDeEnvios, lineasDeEnvio, listarEnviosDeCuenta } from './inbound'
 import { lineasConNombre, crearRemesaDeEnvio } from './importar-envio'
-import { corteDeImportacion, destinoDeEnvio, ordenarNuevos, propuestaParecida, soloNuevos, unEnvioPorNumero, type EnvioNuevo } from './envios-nuevos'
+import { corteDeImportacion, destinoDeEnvio, ordenarNuevos, propuestaParecida, propuestaQueSeParece, soloNuevos, unEnvioPorNumero, type EnvioNuevo } from './envios-nuevos'
 import { MERCADO_ESPANA } from './lectura-elegida'
 import { FASES_PROPUESTA } from './vista'
 import { diaDeCreacionDeEnvio, diaEnNombreDeEnvio } from './mercados'
@@ -78,7 +79,36 @@ async function preguntar(clienteId: string): Promise<ResultadoNuevos> {
   }
   // Un envío no se repite: en Europa la lista es la misma en cada país y se queda el de España
   const unicos = unEnvioPorNumero(encontrados, MERCADO_ESPANA)
+  await marcarLosQueSonPropuestas(service, resuelta.credentials, clienteId, unicos)
   return { clienteId, comprobadoAt: ahora, nuevos: ordenarNuevos(unicos), corte, error: fallos.length > 0 ? fallos.join(' · ') : null, sinConexion: false }
+}
+
+/** Como mucho a cuántos envíos se les miran las referencias (una pregunta a Amazon cada uno) */
+const MAX_A_COMPARAR = 8
+
+/**
+ * EL «+1» QUE NO SE IBA (ShoesF, 23 dic 2026): una propuesta encajada en el ERP, el envío hecho en Seller Central y nadie la enlazó. La pasada
+ * automática no lo importa (saldría dos veces) y el aviso se quedaba encendido sin decir por qué. Aquí se le pone a cada envío del aviso la
+ * propuesta que es, para que «Importar pedidos» la enlace con un botón. El historial no se mira (no enciende el aviso). Si Amazon falla, el
+ * envío se queda sin propuesta y no pasa nada: se ve como antes.
+ */
+async function marcarLosQueSonPropuestas(service: ReturnType<typeof createServiceClient>, creds: AmazonCredentials, clienteId: string, envios: EnvioNuevo[]): Promise<void> {
+  const aMirar = envios.filter((e) => e.destino !== 'historial').slice(0, MAX_A_COMPARAR)
+  if (aMirar.length === 0) return
+  const propuestas = await propuestasAbiertas(service, clienteId).catch(() => [])
+  if (propuestas.length === 0) return
+  for (const e of aMirar) {
+    try {
+      const lineas = await lineasDeEnvio(creds, e.mercadoId, e.shipmentId)
+      const p = propuestaQueSeParece(
+        lineas.filter((l) => l.enviadas > 0).map((l) => l.sku),
+        propuestas
+      )
+      if (p) e.propuesta = { id: p.propuesta.id, nombre: p.propuesta.nombre, estado: p.propuesta.estado, coinciden: p.coinciden, total: p.total }
+    } catch (err) {
+      console.error('[envios-nuevos] no se ha podido comparar con las propuestas', e.shipmentId, err instanceof Error ? err.message : err)
+    }
+  }
 }
 
 /** Desde qué día se importan solos los envíos de un cliente: su remesa ya enviada más antigua (ver corteDeImportacion) */
@@ -94,9 +124,9 @@ async function corteDeCliente(service: ReturnType<typeof createServiceClient>, c
 }
 
 /** Las propuestas abiertas de un cliente con sus referencias: un envío que se les parece no se importa solo (propuestaParecida) */
-export async function propuestasAbiertas(service: ReturnType<typeof createServiceClient>, clienteId: string): Promise<Array<{ nombre: string; skus: Set<string> }>> {
-  const { data: remesas } = await service.from('fba_remesas').select('id, nombre').eq('client_id', clienteId).in('estado', [...FASES_PROPUESTA])
-  const filas = (remesas ?? []) as Array<{ id: string; nombre: string | null }>
+export async function propuestasAbiertas(service: ReturnType<typeof createServiceClient>, clienteId: string): Promise<Array<{ id: string; nombre: string; estado: string; skus: Set<string> }>> {
+  const { data: remesas } = await service.from('fba_remesas').select('id, nombre, estado, created_at').eq('client_id', clienteId).in('estado', [...FASES_PROPUESTA])
+  const filas = (remesas ?? []) as Array<{ id: string; nombre: string | null; estado: string; created_at: string | null }>
   if (filas.length === 0) return []
   const { data: lineas } = await service.from('fba_remesa_lineas').select('remesa_id, sku').in('remesa_id', filas.map((r) => r.id))
   const porRemesa = new Map<string, Set<string>>()
@@ -105,7 +135,11 @@ export async function propuestasAbiertas(service: ReturnType<typeof createServic
     set.add(l.sku)
     porRemesa.set(l.remesa_id, set)
   }
-  return filas.map((r) => ({ nombre: (r.nombre ?? '').trim() || 'sin nombre', skus: porRemesa.get(r.id) ?? new Set<string>() })).filter((p) => p.skus.size > 0)
+  // Sin nombre, por el día en que se creó («del 18/12»): «sin nombre» no dice cuál es
+  const sinNombre = (creada: string | null) => (creada ? `del ${creada.slice(8, 10)}/${creada.slice(5, 7)}` : 'sin nombre')
+  return filas
+    .map((r) => ({ id: r.id, nombre: (r.nombre ?? '').trim() || sinNombre(r.created_at), estado: r.estado, skus: porRemesa.get(r.id) ?? new Set<string>() }))
+    .filter((p) => p.skus.size > 0)
 }
 
 export async function enviosNuevosDeCliente(clienteId: string, opciones: { refrescar?: boolean } = {}): Promise<ResultadoNuevos> {

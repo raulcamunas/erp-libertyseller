@@ -267,6 +267,16 @@ export const TAREAS_CRON = [
       'del periodo que el ERP ya sigue). Deja para «Importar pedidos» el historial, los que no llevan fecha y los que se parecen a una propuesta abierta.',
   },
   {
+    /** 23 dic 2026: la pestaña «Almacenes» de Remesas tardaba uno o dos minutos cada vez (los informes de Amazon). Ver lib/fba/almacenes/servidor.ts */
+    id: 'fba-almacenes',
+    nombre: 'Almacenes de Amazon',
+    ruta: '/api/fba/cron-almacenes',
+    cadaMinutos: 60,
+    que:
+      'Lee de Amazon el stock de cada cliente en cada almacén (Europa, EE. UU. y México) y guarda la foto, para que la pestaña «Almacenes» ' +
+      'de Remesas se abra al momento. Solo lee de Amazon; las fotos se guardan en Storage, no en la base.',
+  },
+  {
     /**
      * CADA 2 MINUTOS RECOGE; CADA 3 HORAS EMPIEZA UNA LECTURA NUEVA POR CUENTA.
      *
@@ -653,6 +663,8 @@ export const POLITICA_DE_CARGA: Record<TareaCron, { prioridad: PrioridadDeTarea;
   'fba-planificador': { prioridad: 'baja', pesada: true, ayunoMaxMin: 30 * 60 },
   // Pocas consultas a la base (casi todo es esperar a Amazon): que no pase de 3 h sin traer los envíos nuevos
   'fba-importar': { prioridad: 'baja', ayunoMaxMin: 3 * 60 },
+  // Casi todo es esperar a Amazon (una consulta pequeña a la base por cuenta): que no pase de 3 h sin poner al día las fotos
+  'fba-almacenes': { prioridad: 'baja', ayunoMaxMin: 3 * 60 },
   'ads-rendimiento': { prioridad: 'baja', ayunoMaxMin: 6 * 60 },
   // El agente PPC escribe en Amazon y vigila el gasto del día: no puede pasar más de media hora sin correr aunque la base vaya justa
   'ads-agente': { prioridad: 'normal', ayunoMaxMin: 30 },

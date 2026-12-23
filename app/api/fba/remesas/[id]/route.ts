@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { UUID, errorResponse, fail } from '@/lib/amazon/api'
 import { puedeEditar, requireFbaAccess } from '@/lib/fba/acceso'
 import { invalidarCaches, seguirARemesa } from '@/lib/fba/envios-propuestos-servidor'
+import { olvidarNuevos } from '@/lib/fba/envios-nuevos-servidor'
 import { createServiceClient } from '@/lib/supabase/service'
 
 /**
@@ -90,6 +91,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
 
     // La fecha de envío cambia el resumen y las ventas por lote: fuera las cachés en memoria (D32)
     invalidarCaches(clienteDeLaRemesa)
+    // Un número de envío enlazado apaga su «+1» de envíos nuevos ya, no dentro de 10 minutos
+    if ('referencia_envio' in cambios) olvidarNuevos(clienteDeLaRemesa)
     return NextResponse.json({ ok: true })
   } catch (error) {
     return errorResponse(error, 'No se ha podido cambiar la remesa')

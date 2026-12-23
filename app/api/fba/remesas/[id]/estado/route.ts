@@ -3,6 +3,7 @@ import { UUID, errorResponse, fail } from '@/lib/amazon/api'
 import { puedeEditar, requireFbaAccess } from '@/lib/fba/acceso'
 import { cajasDeRemesa } from '@/lib/fba/cajas'
 import { eventoDeCambioDeRemesa, invalidarCaches, seguirARemesa } from '@/lib/fba/envios-propuestos-servidor'
+import { olvidarNuevos } from '@/lib/fba/envios-nuevos-servidor'
 import { puedeAvanzar, type EstadoRemesa } from '@/lib/fba/flujo'
 import { registrarEnHistorial } from '@/lib/fba/historial'
 import { avisarEncajeTerminado } from '@/lib/fba/encaje-aviso'
@@ -313,6 +314,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     const envioPropuesto = evento ? await seguirARemesa(service, params.id, evento, sesion.userId) : null
     // Lo que sale, vuelve o se cierra cambia el resumen y las ventas por lote: fuera las cachés en memoria (D32)
     invalidarCaches(remesa.client_id)
+    // Una propuesta que pasa a enviada con su número deja de ser un «envío nuevo» de Amazon: fuera su «+1» ya
+    if (hasta === 'enviada') olvidarNuevos(remesa.client_id)
 
     return NextResponse.json({ ok: true, estado: hasta, envioPropuesto, cajasDeSerie })
   } catch (error) {

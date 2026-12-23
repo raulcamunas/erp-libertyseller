@@ -1,12 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Check, Download, Loader2, PackageSearch, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Check, Download, Link2, Loader2, PackageSearch, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialogo } from '@/components/plataforma/comun'
 import { Boton } from '@/components/ui-ls'
 import { COLOR_ESTADO, TABLA } from '@/lib/estilo/denso'
 import type { EnvioNuevo } from '@/lib/fba/envios-nuevos'
+import { ESTADOS, type EstadoRemesa } from '@/lib/fba/flujo'
 import { ESTADO_INBOUND_TEXTO } from '@/lib/fba/inbound-estados'
 import { cx } from '../comun/ui'
 import { fecha } from '../formato'
@@ -18,6 +19,10 @@ import { fecha } from '../formato'
  * todos. Los que se importan nacen ya enlazados y, a partir de ahí, se siguen solos (estado cada hora y ventas cada día).
  *
  * Se importan por TANDAS DE 4 (el servidor admite hasta 8 por llamada y cada envío son varias consultas a Amazon): se ve el avance y un fallo no tira los demás.
+ *
+ * EL QUE ES UNA PROPUESTA (23 dic 2026, el «+1» de ShoesF que no se iba): si el envío lleva las referencias de una propuesta abierta, no se marca
+ * para importar (saldría dos veces) y lleva «Enlazar con ella»: guarda su número en la propuesta, lo comprueba contra Amazon y la marca enviada,
+ * lo mismo que «Marcar como enviada» en Propuestas. Solo desde «Lista»: antes hay que terminar de encajarla.
  *
  * Quien lo monta, en `onImportados`, hace el `router.refresh()` de siempre seguido de `invalidarRemesas(clienteId)`.
  * Con el kit: botones de components/ui-ls y, en el móvil, cada envío es una tarjeta con su casilla (la tabla, desde sm).
@@ -56,6 +61,7 @@ export function ImportarPedidosDialog({
   const [elegidos, setElegidos] = useState<Set<string>>(new Set())
   const [importando, setImportando] = useState<{ hechos: number; total: number } | null>(null)
   const [errores, setErrores] = useState<Record<string, string>>({})
+  const [enlazando, setEnlazando] = useState<string | null>(null)
 
   const cargar = useCallback(
     async (refrescar: boolean) => {
@@ -69,8 +75,8 @@ export function ImportarPedidosDialog({
           return
         }
         setDatos(p)
-        // Por defecto, todos marcados: lo normal es traerlos todos
-        setElegidos(new Set((p.nuevos ?? []).map((e) => e.shipmentId)))
+        // Por defecto, todos marcados (lo normal es traerlos todos) menos los que son una propuesta: esos se enlazan
+        setElegidos(new Set((p.nuevos ?? []).filter((e) => !e.propuesta).map((e) => e.shipmentId)))
       } catch {
         setFalloDeRed('No se ha podido consultar Amazon')
       } finally {
@@ -150,6 +156,47 @@ export function ImportarPedidosDialog({
     }
   }
 
+  /** El envío ES esa propuesta: su número a la propuesta, comprobado contra Amazon, y enviada (como «Marcar como enviada» en Propuestas) */
+  async function enlazar(e: EnvioNuevo) {
+    const p = e.propuesta
+    if (!p || p.estado !== 'lista' || enlazando) return
+    setEnlazando(e.shipmentId)
+    setErrores((x) => ({ ...x, [e.shipmentId]: '' }))
+    const fallo = (texto: string) => setErrores((x) => ({ ...x, [e.shipmentId]: texto }))
+    try {
+      const guardado = await fetch(`/api/fba/remesas/${p.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ referenciaEnvio: e.shipmentId }),
+      })
+      if (!guardado.ok) return fallo(((await guardado.json().catch(() => null)) as { error?: string } | null)?.error ?? 'No se ha podido guardar el número en la propuesta')
+      const comprobado = await fetch(`/api/fba/remesas/${p.id}/seguir`, { method: 'POST' })
+      if (!comprobado.ok) return fallo(((await comprobado.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Amazon no ha podido comprobar el número')
+      const enviada = await fetch(`/api/fba/remesas/${p.id}/estado`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hasta: 'enviada', desde: p.estado }),
+      })
+      const r = (await enviada.json().catch(() => null)) as { error?: string; motivos?: string[] } | null
+      if (!enviada.ok) return fallo(r?.motivos?.join(' · ') ?? r?.error ?? 'No se ha podido marcar como enviada')
+      toast.success(`Enlazada: «${p.nombre}» ya está en Envíos con el número ${e.shipmentId}`)
+      const quedan = nuevos.filter((x) => x.shipmentId !== e.shipmentId)
+      setDatos((d) => (d ? { ...d, nuevos: quedan } : d))
+      setElegidos((a) => {
+        const b = new Set(a)
+        b.delete(e.shipmentId)
+        return b
+      })
+      onImportados([p.id])
+      if (quedan.length === 0) onCerrar()
+    } catch {
+      fallo('Se ha cortado la conexión con el servidor: vuelve a probar (lo que ya se hizo no se repite)')
+    } finally {
+      setEnlazando(null)
+    }
+  }
+  const hayPropuestas = nuevos.some((e) => e.propuesta)
+
   return (
     <Dialogo
       titulo="Importar pedidos"
@@ -170,7 +217,7 @@ export function ImportarPedidosDialog({
         </>
       }
     >
-      {conPropuestasListas && (
+      {conPropuestasListas && !hayPropuestas && (
         <p className="rounded-[10px] border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-3 py-2 text-[12px] leading-[1.5] text-[var(--ls-t2)]" style={{ borderLeft: `3px solid ${COLOR_ESTADO.ambar}` }}>
           Este cliente tiene propuestas ya encajadas. Si un envío de la lista es de una de ellas, no lo importes aparte: ábrela en <b>Propuestas</b> y enlázala con su número, para no tenerlo duplicado.
         </p>
@@ -228,10 +275,11 @@ export function ImportarPedidosDialog({
                   <td className={TABLA.celda}>
                     <input type="checkbox" checked={elegidos.has(e.shipmentId)} onChange={() => alternar(e.shipmentId)} onClick={(ev) => ev.stopPropagation()} aria-label={`Importar ${e.shipmentId}`} />
                   </td>
-                  <td className={cx(TABLA.celda, 'max-w-[280px] truncate text-[var(--ls-t1)]')}>
+                  <td className={cx(TABLA.celda, 'max-w-[320px] text-[var(--ls-t1)]', !e.propuesta && 'truncate')}>
                     {e.nombre ?? '—'}
                     {variosMercados && <span className="ml-2 text-[11px] text-[var(--ls-t4)]">{e.mercadoNombre}</span>}
                     <DestinoDeEnvioTexto destino={e.destino} />
+                    <EsUnaPropuesta envio={e} enlazando={enlazando} onEnlazar={() => void enlazar(e)} />
                     {errores[e.shipmentId] && (
                       <span className="mt-[2px] flex items-center gap-1 text-[11px]" style={{ color: COLOR_ESTADO.rojo }}>
                         <AlertTriangle className="h-3 w-3" /> {errores[e.shipmentId]}
@@ -273,6 +321,7 @@ export function ImportarPedidosDialog({
                     {variosMercados ? ` · ${e.mercadoNombre}` : ''}
                   </span>
                   <DestinoDeEnvioTexto destino={e.destino} />
+                  <EsUnaPropuesta envio={e} enlazando={enlazando} onEnlazar={() => void enlazar(e)} />
                   {errores[e.shipmentId] && (
                     <span className="mt-1 flex items-center gap-1 text-[12px]" style={{ color: COLOR_ESTADO.rojo }}>
                       <AlertTriangle className="h-3 w-3" aria-hidden /> {errores[e.shipmentId]}
@@ -306,6 +355,31 @@ function DestinoDeEnvioTexto({ destino }: { destino?: EnvioNuevo['destino'] }) {
   return (
     <span className="mt-[2px] block text-[11px] text-[var(--ls-t4)]">
       {destino === 'historial' ? 'Antiguo: de antes de que el ERP siguiera a este cliente' : 'Sin fecha en el nombre: no entra solo para no ponerle la de hoy'}
+    </span>
+  )
+}
+
+/** El envío es una propuesta abierta del ERP: se dice cuál y, si ya está «Lista», se enlaza con un botón (el clic no marca la fila) */
+function EsUnaPropuesta({ envio, enlazando, onEnlazar }: { envio: EnvioNuevo; enlazando: string | null; onEnlazar: () => void }) {
+  const p = envio.propuesta
+  if (!p) return null
+  const fase = ESTADOS[p.estado as EstadoRemesa]?.texto ?? p.estado
+  const iguales = p.coinciden === p.total ? `sus ${p.total} referencias` : `${p.coinciden} de sus ${p.total} referencias`
+  return (
+    <span className="mt-1.5 block whitespace-normal rounded-[8px] border border-[var(--ls-linea2)] bg-[var(--ls-sup2)] px-2.5 py-2 text-[11.5px] leading-[1.45] text-[var(--ls-t2)]" style={{ borderLeft: `3px solid ${COLOR_ESTADO.ambar}` }}>
+      Es la propuesta <b className="text-[var(--ls-t1)]">«{p.nombre}»</b>: lleva {iguales}.{' '}
+      {p.estado === 'lista' ? (
+        <>
+          No la importes aparte (saldría dos veces): enlázala y pasa a Envíos con este número.
+          <span className="mt-1.5 block" onClick={(ev) => ev.stopPropagation()}>
+            <Boton tamano="sm" variante="secundario" icono={Link2} cargando={enlazando === envio.shipmentId} disabled={enlazando !== null && enlazando !== envio.shipmentId} onClick={onEnlazar}>
+              {enlazando === envio.shipmentId ? 'Enlazando…' : 'Enlazar con ella'}
+            </Boton>
+          </span>
+        </>
+      ) : (
+        <>Está en «{fase}»: termina de encajarla en Propuestas y enlázala ahí con este número.</>
+      )}
     </span>
   )
 }

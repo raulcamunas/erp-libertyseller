@@ -2,9 +2,14 @@
  * ALMACENES: LEER DE AMAZON (solo servidor; solo LEE, no escribe nada en Amazon ni en la base).
  * ============================================================================================
  * Dos informes por lectura (el stock por país y el cierre por almacén) más los movimientos que el ERP ya guarda. Un informe tarda de
- * 20 s a un minuto, así que la lectura va EN SEGUNDO PLANO: la ruta contesta enseguida «leyendo» y la pantalla vuelve a preguntar cada
- * pocos segundos. La foto se guarda en la memoria del servidor media hora por conexión, y dos personas que abren a la vez comparten la
- * misma lectura (createReport es de una por minuto por cuenta). Sin tabla nueva: un despliegue la vacía y se vuelve a pedir.
+ * 20 s a un minuto y medio (23 dic 2026, ShoesF: 84 s el de países y 33 s el cierre; el resto, 2 s), así que la lectura va EN SEGUNDO PLANO:
+ * la ruta contesta enseguida y la pantalla vuelve a preguntar cada pocos segundos. Dos personas que abren a la vez comparten la misma lectura
+ * (createReport es de una por minuto por cuenta).
+ *
+ * LA FOTO SE GUARDA (23 dic 2026, Raúl: «esto tarda mucho siempre»). Antes vivía solo en la memoria del servidor, y cada despliegue (varios al
+ * día) la vaciaba: casi siempre tocaba esperar a Amazon. Ahora cada foto se guarda también en Storage (cubo privado `fba-almacenes`, un JSON
+ * por conexión y mercado; sin tabla ni migración) y el cron `fba-almacenes` las relee cada hora (`refrescarAlmacenesDeTodos`). Al abrir se
+ * enseña la guardada al instante y, si tiene más de media hora, se lee otra detrás sin hacer esperar a nadie.
  */
 import { createServiceClient } from '@/lib/supabase/service'
 import { connectionCredentials } from '@/lib/amazon/data'
@@ -70,6 +75,63 @@ interface Entrada {
 const memoria: Map<string, Entrada> = ((globalThis as Record<string, unknown>).__almacenesFba as Map<string, Entrada>) ?? new Map()
 ;(globalThis as Record<string, unknown>).__almacenesFba = memoria
 
+/* ------------------------------------------------------------------ */
+/* La copia en Storage: lo que sobrevive a un despliegue              */
+/* ------------------------------------------------------------------ */
+
+const CUBO = 'fba-almacenes'
+type Guardada = { en: number; foto: FotoAlmacenes | null; vacio: Entrada['vacio'] }
+const rutaDe = (clave: string) => `${clave.replace('|', '/')}.json`
+
+/** La última foto guardada de esa conexión y mercado; null si no hay (o Storage falla: entonces se lee de Amazon como antes) */
+async function recuperar(service: Servicio, clave: string): Promise<Guardada | null> {
+  try {
+    const { data, error } = await service.storage.from(CUBO).download(rutaDe(clave))
+    if (error || !data) return null
+    const g = JSON.parse(await data.text()) as Guardada
+    return typeof g?.en === 'number' && (g.foto || g.vacio) ? g : null
+  } catch {
+    return null
+  }
+}
+
+/** Guarda la foto (o el «no hay nada») de esa conexión. Nunca lanza: si Storage falla, la pantalla funciona igual con la memoria */
+async function guardar(service: Servicio, clave: string, g: Guardada): Promise<void> {
+  const cuerpo = new Blob([JSON.stringify(g)], { type: 'application/json' })
+  const subir = () => service.storage.from(CUBO).upload(rutaDe(clave), cuerpo, { upsert: true, contentType: 'application/json' })
+  try {
+    let { error } = await subir()
+    // La primera vez el cubo no existe: se crea (privado) y se vuelve a probar
+    if (error && /not found|does not exist/i.test(error.message)) {
+      await service.storage.createBucket(CUBO, { public: false }).catch(() => undefined)
+      ;({ error } = await subir())
+    }
+    if (error) console.error('[almacenes] no se ha podido guardar la foto', clave, error.message)
+  } catch (e) {
+    console.error('[almacenes] no se ha podido guardar la foto', clave, e instanceof Error ? e.message : e)
+  }
+}
+
+/** Lo que se está trayendo de Storage, para que dos peticiones a la vez no lo bajen dos veces */
+const recuperando = new Map<string, Promise<void>>()
+
+/** La entrada en memoria de esa conexión; si no la hay (el servidor acaba de arrancar), con la foto guardada en Storage */
+async function entradaDe(service: Servicio, clave: string): Promise<Entrada> {
+  const hay = memoria.get(clave)
+  if (hay) return hay
+  let p = recuperando.get(clave)
+  if (!p) {
+    p = recuperar(service, clave).then((g) => {
+      if (memoria.has(clave)) return
+      memoria.set(clave, { foto: g?.foto ?? null, en: g?.en ?? 0, error: null, vacio: g?.vacio ?? null, enCurso: null })
+    })
+    recuperando.set(clave, p)
+    void p.finally(() => recuperando.delete(clave))
+  }
+  await p
+  return memoria.get(clave)!
+}
+
 /** El estado de los almacenes de un cliente; arranca la lectura si no hay foto, si ha caducado o si se pide `actualizar` */
 export async function almacenesDeCliente(clienteId: string, opciones: { actualizar?: boolean; zona?: ZonaAlmacenes | null } = {}): Promise<RespuestaAlmacenes> {
   const service = createServiceClient()
@@ -79,47 +141,132 @@ export async function almacenesDeCliente(clienteId: string, opciones: { actualiz
   const todas = zonasDeLectura(lectura)
   const z = todas.find((x) => x.zona === opciones.zona) ?? todas[0]
   if (!z) return { estado: 'fuera_de_zona', zona: null, zonas: [] }
-  return { ...estadoDeZona(service, lectura.connectionId, z, hoy, !!opciones.actualizar), zona: z.zona, zonas: todas.map((x) => x.zona) }
+  return { ...(await estadoDeZona(service, lectura.connectionId, z, hoy, !!opciones.actualizar)), zona: z.zona, zonas: todas.map((x) => x.zona) }
 }
 
-function estadoDeZona(service: Servicio, connectionId: string, z: { zona: ZonaAlmacenes; marketplaceId: string }, hoy: string, actualizar: boolean): EstadoAlmacenes {
+async function estadoDeZona(service: Servicio, connectionId: string, z: { zona: ZonaAlmacenes; marketplaceId: string }, hoy: string, actualizar: boolean): Promise<EstadoAlmacenes> {
   const clave = `${connectionId}|${z.marketplaceId}`
-  const e: Entrada = memoria.get(clave) ?? { foto: null, en: 0, error: null, vacio: null, enCurso: null }
-  memoria.set(clave, e)
+  const e = await entradaDe(service, clave)
 
   const ahora = Date.now()
   const caducada = (!e.foto && !e.vacio) || ahora - e.en > VIGENCIA_MS
   const pideOtra = !!actualizar && ahora - e.en > MINIMO_ENTRE_LECTURAS_MS
-  if (!e.enCurso && (caducada || pideOtra) && !(e.error && !actualizar && ahora - e.en < MINIMO_ENTRE_LECTURAS_MS)) {
-    const desde = new Date().toISOString()
-    const promesa = leer(service, connectionId, z.marketplaceId, hoy, z.zona)
-      .then((foto) => {
-        e.foto = foto
-        e.error = null
-        e.vacio = null
-      })
-      .catch((err: unknown) => {
-        if (err instanceof SinFba || err instanceof Remoto) {
-          e.vacio = err instanceof Remoto ? { estado: 'remoto', unidades: err.unidades } : { estado: 'sin_fba' }
-          e.foto = null
-          e.error = null
-          return
-        }
-        e.error = err instanceof Error ? err.message : String(err)
-        console.error('[almacenes] no se ha podido leer', clave, e.error)
-      })
-      .finally(() => {
-        e.en = Date.now()
-        e.enCurso = null
-      })
-    e.enCurso = { desde, promesa }
-  }
+  if (!e.enCurso && (caducada || pideOtra) && !(e.error && !actualizar && ahora - e.en < MINIMO_ENTRE_LECTURAS_MS)) arrancarLectura(service, connectionId, z, hoy, clave, e)
 
   if (e.foto) return { estado: 'listo', foto: e.foto, leyendo: !!e.enCurso }
   if (e.vacio && !actualizar) return e.vacio
   if (e.enCurso) return { estado: 'leyendo', desde: e.enCurso.desde }
   if (e.vacio) return e.vacio
   return { estado: 'error', mensaje: e.error ?? 'No se ha podido leer' }
+}
+
+/** Lee de Amazon en segundo plano y deja la foto en la memoria y en Storage. Devuelve la promesa (el cron la espera; la pantalla, no) */
+function arrancarLectura(service: Servicio, connectionId: string, z: { zona: ZonaAlmacenes; marketplaceId: string }, hoy: string, clave: string, e: Entrada): Promise<void> {
+  if (e.enCurso) return e.enCurso.promesa
+  const desde = new Date().toISOString()
+  let buena = false
+  const promesa = leer(service, connectionId, z.marketplaceId, hoy, z.zona)
+    .then((foto) => {
+      e.foto = foto
+      e.error = null
+      e.vacio = null
+      buena = true
+    })
+    .catch((err: unknown) => {
+      if (err instanceof SinFba || err instanceof Remoto) {
+        e.vacio = err instanceof Remoto ? { estado: 'remoto', unidades: err.unidades } : { estado: 'sin_fba' }
+        e.foto = null
+        e.error = null
+        buena = true
+        return
+      }
+      e.error = err instanceof Error ? err.message : String(err)
+      console.error('[almacenes] no se ha podido leer', clave, e.error)
+    })
+    .finally(() => {
+      e.en = Date.now()
+      e.enCurso = null
+    })
+    // Solo lo bueno se guarda: un error no pisa la última foto que sí salió
+    .then(() => (buena ? guardar(service, clave, { en: e.en, foto: e.foto, vacio: e.vacio }) : undefined))
+  e.enCurso = { desde, promesa }
+  return promesa
+}
+
+/** El cron relee una foto si tiene más de esto (corre cada hora: así al abrir casi nunca pasa de la hora) */
+const REFRESCO_CRON_MS = 45 * 60_000
+/** Una cuenta sin nada en Amazon (sin FBA, o México servido desde EE. UU.) se mira mucho menos */
+const REFRESCO_VACIO_MS = 12 * 60 * 60_000
+
+export interface PasadaDeAlmacenes {
+  mapas: number
+  leidos: number
+  errores: string[]
+  /** Lecturas que siguen en marcha al acabar el tiempo de la pasada: terminan solas en segundo plano */
+  siguen: number
+  resumen: string
+}
+
+/**
+ * EL CRON `fba-almacenes` (cada hora): relee de Amazon los mapas de almacenes de todos los clientes, para que la pestaña «Almacenes» se abra
+ * siempre con una foto reciente y sin esperar. Las más viejas primero, como mucho `paralelo` a la vez (cada una es de una cuenta distinta:
+ * el cupo de informes es por cuenta). Lo que no acaba en `presupuestoMs` sigue en segundo plano. Solo LEE de Amazon.
+ */
+export async function refrescarAlmacenesDeTodos(opciones: { presupuestoMs: number; paralelo?: number }): Promise<PasadaDeAlmacenes> {
+  const arranque = Date.now()
+  const service = createServiceClient()
+  const hoy = diaEnEspana()
+  const { data, error } = await service.from('amazon_connections').select('client_id').eq('is_active', true).not('client_id', 'is', null)
+  if (error) throw error
+  const clientes = Array.from(new Set(((data ?? []) as Array<{ client_id: string }>).map((c) => c.client_id)))
+
+  const trabajos: Array<{ connectionId: string; z: { zona: ZonaAlmacenes; marketplaceId: string }; clave: string; e: Entrada }> = []
+  const errores: string[] = []
+  for (const clienteId of clientes) {
+    try {
+      const lectura = await lecturaDeCliente(service, clienteId, hoy)
+      if (!lectura) continue
+      for (const z of zonasDeLectura(lectura)) {
+        const clave = `${lectura.connectionId}|${z.marketplaceId}`
+        if (trabajos.some((t) => t.clave === clave)) continue
+        trabajos.push({ connectionId: lectura.connectionId, z, clave, e: await entradaDe(service, clave) })
+      }
+    } catch (e) {
+      errores.push(`${clienteId.slice(0, 8)}: ${e instanceof Error ? e.message.slice(0, 120) : 'no se ha podido'}`)
+    }
+  }
+
+  const ahora = Date.now()
+  const toca = trabajos
+    .filter(({ e }) => !e.enCurso && ahora - e.en > (e.vacio && !e.foto ? REFRESCO_VACIO_MS : REFRESCO_CRON_MS))
+    .sort((a, b) => a.e.en - b.e.en)
+
+  let leidos = 0
+  let siguiente = 0
+  const pendientes = new Set<Promise<void>>()
+  async function trabajador() {
+    while (siguiente < toca.length && Date.now() - arranque < opciones.presupuestoMs) {
+      const t = toca[siguiente++]
+      const p = arrancarLectura(service, t.connectionId, t.z, hoy, t.clave, t.e)
+      pendientes.add(p)
+      await p
+      pendientes.delete(p)
+      if (t.e.error) errores.push(`${t.clave.slice(0, 8)} ${t.z.zona}: ${t.e.error.slice(0, 120)}`)
+      else leidos++
+    }
+  }
+  const todos = Promise.all(Array.from({ length: Math.min(opciones.paralelo ?? 3, toca.length) }, trabajador))
+  // Se espera como mucho el presupuesto: lo que siga leyendo termina solo (y se guarda) aunque la ruta ya haya contestado
+  const resto = Math.max(0, opciones.presupuestoMs - (Date.now() - arranque))
+  await Promise.race([todos, new Promise((res) => setTimeout(res, resto))])
+
+  const sinEmpezar = toca.length - siguiente
+  const resumen =
+    `${trabajos.length} mapas: ${leidos} leídos de Amazon, ${trabajos.length - toca.length} al día` +
+    (pendientes.size ? `, ${pendientes.size} siguen leyendo` : '') +
+    (sinEmpezar > 0 ? `, ${sinEmpezar} para la próxima pasada` : '') +
+    (errores.length ? `, ${errores.length} con error (${errores.join(' · ').slice(0, 300)})` : '')
+  return { mapas: trabajos.length, leidos, errores, siguen: pendientes.size, resumen }
 }
 
 class SinFba extends Error {}

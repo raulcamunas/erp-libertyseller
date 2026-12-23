@@ -236,7 +236,7 @@ function Leyendo({ zona, segundos }: { zona: ZonaAlmacenes; segundos: number }) 
       <Loader2 className="h-6 w-6 animate-spin text-[var(--ls-t3)]" aria-hidden />
       <p className="mt-3 text-[15px] font-medium text-[var(--ls-t1)]">Pidiendo a Amazon el stock de cada almacén{zona === 'europa' ? '' : ` de ${TEXTO_ZONA[zona]}`}…</p>
       <p className="mt-2 text-[12.5px] text-[var(--ls-t3)]">
-        Suele tardar menos de dos minutos{segundos > 3 ? ` · ${segundos} s` : ''}. Después se guarda media hora.
+        Suele tardar menos de dos minutos{segundos > 3 ? ` · ${segundos} s` : ''}. Solo la primera vez: después se guarda y se pone al día sola cada hora.
       </p>
     </SobreElMapa>
   )
@@ -344,6 +344,7 @@ function Foto({
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-[var(--ls-t3)]">
             <span className={cx('h-1.5 w-1.5 rounded-full', Date.now() - new Date(foto.leidoEn).getTime() < 30 * 60_000 ? 'bg-[var(--ls-e-verde)]' : 'bg-[var(--ls-t4)]')} aria-hidden />
             Leído {haceCuanto(foto.leidoEn)} · almacenes al cierre del {fechaCorta(foto.diaAlmacenes)} · ventas de los últimos 30 días
+            {leyendo && <span className="text-[var(--ls-t4)]">· poniéndose al día con Amazon…</span>}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

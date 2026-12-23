@@ -20,6 +20,21 @@ export interface EnvioNuevo {
   diaCreacion: string | null
   /** Qué pasa con él: se importa solo, es historial del cliente o hay que mirarlo a mano (ver `destinoDeEnvio`) */
   destino?: DestinoDeEnvio
+  /**
+   * La propuesta abierta del ERP que es casi seguro este envío (lleva al menos la mitad de sus referencias): creada en el ERP, el envío se
+   * hizo en Seller Central y nadie la enlazó. No se importa (saldría dos veces): «Importar pedidos» la enlaza con un botón. Solo lo que enciende el «+N».
+   */
+  propuesta?: PropuestaQueSeParece
+}
+
+export interface PropuestaQueSeParece {
+  id: string
+  nombre: string
+  /** Su fase en el ERP (borrador, encajando, lista…): la que se manda como `desde` al marcarla enviada */
+  estado: string
+  /** Cuántas referencias del envío lleva la propuesta, de cuántas tiene el envío */
+  coinciden: number
+  total: number
 }
 
 /**
@@ -55,14 +70,19 @@ export const cuentanEnElAviso = (nuevos: ReadonlyArray<Pick<EnvioNuevo, 'destino
 
 /** Una propuesta abierta se parece al envío si tiene al menos la mitad de sus referencias. Devuelve su nombre, o null */
 export function propuestaParecida(skusDelEnvio: readonly string[], propuestas: ReadonlyArray<{ nombre: string; skus: ReadonlySet<string> }>): string | null {
+  return propuestaQueSeParece(skusDelEnvio, propuestas)?.propuesta.nombre ?? null
+}
+
+/** La propuesta que más se parece al envío (al menos la mitad de sus referencias), con cuántas coinciden; null si ninguna */
+export function propuestaQueSeParece<P extends { skus: ReadonlySet<string> }>(skusDelEnvio: readonly string[], propuestas: readonly P[]): { propuesta: P; coinciden: number; total: number } | null {
   const skus = [...new Set(skusDelEnvio)]
   if (skus.length === 0) return null
-  let mejor: { nombre: string; parte: number } | null = null
+  let mejor: { propuesta: P; coinciden: number } | null = null
   for (const p of propuestas) {
-    const parte = skus.filter((s) => p.skus.has(s)).length / skus.length
-    if (parte >= 0.5 && (!mejor || parte > mejor.parte)) mejor = { nombre: p.nombre, parte }
+    const coinciden = skus.filter((s) => p.skus.has(s)).length
+    if (coinciden / skus.length >= 0.5 && (!mejor || coinciden > mejor.coinciden)) mejor = { propuesta: p, coinciden }
   }
-  return mejor?.nombre ?? null
+  return mejor ? { ...mejor, total: skus.length } : null
 }
 
 export const FORMATO_FBA = /^FBA[0-9A-Z]{6,20}$/

@@ -53,7 +53,7 @@ export async function importarEnviosSolos(opciones: { hoy: string; presupuestoMs
     try {
       const r = await enviosNuevosDeCliente(clienteId)
       if (r.error) salida.errores.push(`${clienteId.slice(0, 8)}: ${r.error.slice(0, 120)}`)
-      const toca = r.nuevos.filter((e) => e.destino === 'solo' && !apartados.has(e.shipmentId)).slice(0, MAX_POR_PASADA - salida.importados.length)
+      const toca = r.nuevos.filter((e) => e.destino === 'solo' && !e.propuesta && !apartados.has(e.shipmentId)).slice(0, MAX_POR_PASADA - salida.importados.length)
       if (toca.length === 0) continue
 
       const propuestas = await propuestasAbiertas(service, clienteId)
