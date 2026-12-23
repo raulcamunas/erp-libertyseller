@@ -247,7 +247,18 @@ export function puedeAvanzar(
   desde: EstadoRemesa,
   hasta: EstadoRemesa,
   actor: Actor,
-  contexto: { cuadre?: Cuadre; cajas?: EstadoDeCajas; lineas?: number; referencia?: string | null }
+  contexto: {
+    cuadre?: Cuadre
+    cajas?: EstadoDeCajas
+    lineas?: number
+    referencia?: string | null
+    /**
+     * El envío de su número YA HA SALIDO según Amazon (en tránsito, recibiéndose…). Entonces las cajas y el cuadre del ERP ya no se exigen:
+     * las cajas de verdad están en Amazon. Pasa con la propuesta que se encajó fuera del ERP y el envío se hizo en Seller Central (ShoesF,
+     * 23 dic 2026): sin esto no se podía enlazar nunca y su «+1» de envío nuevo no se iba. Lo decide la ruta preguntando a Amazon, no la pantalla.
+     */
+    yaEnAmazon?: boolean
+  }
 ): Permiso {
   const t = TRANSICIONES.find((x) => x.desde === desde && x.hasta === hasta)
   if (!t) {
@@ -276,9 +287,11 @@ export function puedeAvanzar(
 
   // Sin ninguna caja TODAS las referencias «faltan» por definición: «No hay ninguna caja» ya lo dice, y repetirlo
   // referencia por referencia —24 líneas iguales en la barra de abajo— tapaba la pantalla sin decir nada nuevo
-  const sinCajas = !!t.exigeMedidas && (!contexto.cajas || contexto.cajas.cajas === 0)
+  const exigeMedidas = !!t.exigeMedidas && !contexto.yaEnAmazon
+  const exigeCuadre = !!t.exigeCuadre && !contexto.yaEnAmazon
+  const sinCajas = exigeMedidas && (!contexto.cajas || contexto.cajas.cajas === 0)
 
-  if (t.exigeMedidas) {
+  if (exigeMedidas) {
     const c = contexto.cajas
     if (!c || c.cajas === 0) {
       const total = (contexto.cuadre?.descuadres ?? []).reduce((s, d) => s + d.declaradas, 0)
@@ -307,7 +320,7 @@ export function puedeAvanzar(
     })
   }
 
-  if (t.exigeCuadre && contexto.cuadre && !contexto.cuadre.cuadra && !sinCajas) {
+  if (exigeCuadre && contexto.cuadre && !contexto.cuadre.cuadra && !sinCajas) {
     const faltan = contexto.cuadre.descuadres.filter((x) => x.diferencia > 0)
     const sobran = contexto.cuadre.descuadres.filter((x) => x.diferencia < 0)
     for (const m of resumirDescuadres(faltan, 'faltan')) motivos.push({ texto: m })

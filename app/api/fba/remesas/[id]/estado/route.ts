@@ -4,6 +4,8 @@ import { puedeEditar, requireFbaAccess } from '@/lib/fba/acceso'
 import { cajasDeRemesa } from '@/lib/fba/cajas'
 import { eventoDeCambioDeRemesa, invalidarCaches, seguirARemesa } from '@/lib/fba/envios-propuestos-servidor'
 import { olvidarNuevos } from '@/lib/fba/envios-nuevos-servidor'
+import { connectionCredentials } from '@/lib/amazon/data'
+import { ESTADOS_DE_ENVIO_YA_SALIDO, estadoDeEnvios } from '@/lib/fba/inbound'
 import { puedeAvanzar, type EstadoRemesa } from '@/lib/fba/flujo'
 import { registrarEnHistorial } from '@/lib/fba/historial'
 import { avisarEncajeTerminado } from '@/lib/fba/encaje-aviso'
@@ -62,7 +64,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       // aquí dejaría la remesa sin poder moverse de paso por un contador que
       // todavía no existe. Se lee aparte, solo al reabrir, que es cuando hace
       // falta.
-      .select('id, client_id, estado, referencia_envio')
+      .select('id, client_id, estado, referencia_envio, connection_id, marketplace_id')
       .eq('id', params.id)
       .maybeSingle()
     if (!data) return fail(404, 'Esa remesa ya no existe')
@@ -72,6 +74,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       client_id: string
       estado: EstadoRemesa
       referencia_envio: string | null
+      connection_id: string | null
+      marketplace_id: string | null
     }
     if (!puedeEditar(sesion, remesa.client_id)) return fail(404, 'Esa remesa ya no existe')
 
@@ -131,14 +135,34 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     const necesitaCajas = ['lista', 'enviada'].includes(hasta)
     const datosCajas = necesitaCajas ? await cajasDeRemesa(params.id) : null
 
-    const permiso = puedeAvanzar(remesa.estado, hasta, actor, {
+    const contexto = {
       lineas: lineas ?? 0,
       cuadre: datosCajas?.cuadre,
       cajas: datosCajas?.estado,
       // Se lee de la base en este instante: la pantalla acaba de guardarlo justo
       // antes de pedir el paso, y una copia vieja diría que falta
       referencia: remesa.referencia_envio,
-    })
+    }
+    let permiso = puedeAvanzar(remesa.estado, hasta, actor, contexto)
+
+    /**
+     * LA PROPUESTA QUE YA SALIÓ POR SELLER CENTRAL (23 dic 2026, el «+1» de ShoesF): encajada fuera del ERP, sin cajas aquí, y el envío ya
+     * recibiéndose en Amazon. Si lo único que falla son las cajas y Amazon dice que ese número ya ha salido, las cajas están allí: se deja
+     * pasar. Se pregunta a Amazon solo en este caso (lo normal no gasta ninguna llamada) y nunca con un número que Amazon no conozca.
+     */
+    if (!permiso.puede && hasta === 'enviada' && remesa.estado === 'lista' && remesa.referencia_envio && remesa.connection_id && remesa.marketplace_id) {
+      const sinCajas = puedeAvanzar(remesa.estado, hasta, actor, { ...contexto, yaEnAmazon: true })
+      if (sinCajas.puede) {
+        try {
+          const resuelta = await connectionCredentials(remesa.connection_id)
+          const ref = remesa.referencia_envio.trim().toUpperCase()
+          const info = resuelta ? (await estadoDeEnvios(resuelta.credentials, remesa.marketplace_id, [ref])).get(ref) : null
+          if (info && ESTADOS_DE_ENVIO_YA_SALIDO.includes(info.estado)) permiso = sinCajas
+        } catch (e) {
+          console.error('[remesas/estado] no se ha podido preguntar a Amazon si el envío ya salió', e instanceof Error ? e.message : e)
+        }
+      }
+    }
 
     if (!permiso.puede) {
       return NextResponse.json(
