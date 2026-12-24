@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
     }
 
     const { hechos, pendientes } = await repasar()
-    for (const h of hechos.filter((x) => x.ok && (x.tipo === 'cobro' || x.tipo === 'gasto'))) {
+    for (const h of hechos.filter((x) => x.ok && (x.tipo === 'cobro' || x.tipo === 'gasto' || x.tipo === 'devolucion'))) {
       await registrar(permiso, { tipo: h.tipo === 'cobro' ? 'cobro' : 'gasto', importe: h.importe, moneda: h.moneda, cliente: h.tipo === 'cobro' ? h.texto.slice(0, 120) : null, detalle: { origen: 'extracto', cuenta: h.cuenta, fecha: h.fecha, tipo: h.porque, referencia: h.texto.slice(0, 120) } })
     }
     const { cuentas, puente } = await bancos()

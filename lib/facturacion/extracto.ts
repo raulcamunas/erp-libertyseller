@@ -206,6 +206,8 @@ export type Accion =
   | { tipo: 'cambio'; sale: Linea; entra: Linea; porque: string }
   | { tipo: 'casar'; linea: Linea; pata: PataPendiente; porque: string }
   | { tipo: 'envio'; linea: Linea; destino: CuentaDeBanco; porque: string }
+  /** Un proveedor devuelve dinero (Hubstaff, 21 dic 2026): resta de su cuenta de gasto */
+  | { tipo: 'devolucion'; linea: Linea; cuentaGasto: string; porque: string }
   | { tipo: 'revisar'; linea: Linea; porque: string }
 
 export interface Contexto {
@@ -215,7 +217,12 @@ export interface Contexto {
   patas: PataPendiente[]
   /** El id de «Cargos y tasas bancarias» */
   cuentaComisiones: string
+  /** El id de «Salarios y remuneraciones a los empleados»: los pagos «Pago dic 2026» del pago masivo de Payset van ahí aunque la persona sea nueva */
+  cuentaSalarios?: string | null
 }
+
+/** El concepto que pone el pago masivo de Payset del ERP («Pago dic 2026») y las liquidaciones */
+const SUELDO = /\bpago (ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)[a-z]*\.? \d{4}\b|\bliquidaci[oó]n\b/i
 
 export const COMISION = /^fee transfer|\(fee\)\s*$|foreign exchange transaction fee|international payment fee|subscription fee|^fee\b|bank charge|commission/i
 const PISTA_DE_CAMBIO = /\b([A-Z]{3})\s+to\s+([A-Z]{3})\b|exchange|conversion|convert|\bfx\b|cambio de divisa/i
@@ -295,10 +302,17 @@ export function decidir(lineas: readonly Linea[], ctx: Contexto): Accion[] {
   // 4 · Envíos de Payset a la cuenta propia de Wio
   for (const l of libres()) {
     const c = cuenta.get(l.cuentaId)
-    if (l.entrada || !c?.esPayset || !/liberty seller/i.test(texto(l))) continue
+    // Un cambio de moneda también va «a Liberty Seller», pero no es un envío a Wio: si su otra pata aún no está, espera (abajo). El 15 dic 2026
+    // dos cambios EUR → USD se apuntaron como envíos a Wio EUR porque el extracto de dólares aún no se había subido
+    if (l.entrada || !c?.esPayset || !/liberty seller/i.test(texto(l)) || PISTA_DE_CAMBIO.test(texto(l))) continue
     const destinos = ctx.cuentas.filter((d) => !d.esPayset && d.moneda === c.moneda)
     if (destinos.length === 1) dar({ tipo: 'envio', linea: l, destino: destinos[0], porque: `Envío a ${destinos[0].nombre} (${c.moneda})` }, l.id)
     else dar({ tipo: 'revisar', linea: l, porque: `Parece un envío a una cuenta propia, pero hay ${destinos.length} cuentas en ${c.moneda} que no son de Payset: elige a cuál` }, l.id)
+  }
+
+  // 4b · Cambios de moneda sin su otra pata todavía: ni envío ni gasto; se casan solos cuando llegue la otra
+  for (const l of libres()) {
+    if (PISTA_DE_CAMBIO.test(texto(l)) && /liberty seller/i.test(texto(l))) dar({ tipo: 'revisar', linea: l, porque: 'Cambio de moneda: falta la otra pata. Se hará solo al subir el extracto de la otra cuenta' }, l.id)
   }
 
   // 5 · Cobros
@@ -339,6 +353,12 @@ export function decidir(lineas: readonly Linea[], ctx: Contexto): Accion[] {
       dar({ tipo: 'cobro', linea: l, factura: f, comision: 0, porque: `Única factura abierta de ese importe (${f.numero}) y el concepto coincide` }, l.id)
       continue
     }
+    // Entra dinero de alguien a quien se le paga (un proveedor): es una devolución de ese gasto
+    const gastoDe = gastoAprendido(l, ctx.aprendido)
+    if (gastoDe) {
+      dar({ tipo: 'devolucion', linea: l, cuentaGasto: gastoDe, porque: 'Devolución de un proveedor: resta de su gasto' }, l.id)
+      continue
+    }
     dar({ tipo: 'revisar', linea: l, porque: porImporte.length === 1 ? `¿Es la factura ${porImporte[0].numero} de ${porImporte[0].cliente}? Coincide el importe pero no el nombre de quien paga` : porImporte.length > 1 ? `Hay ${porImporte.length} facturas abiertas de ${l.importe.toFixed(2)} ${l.moneda}: elige cuál` : 'No se sabe de quién es este cobro: no hay factura abierta de ese importe' }, l.id)
   }
 
@@ -346,6 +366,7 @@ export function decidir(lineas: readonly Linea[], ctx: Contexto): Accion[] {
   for (const l of libres().filter((x) => !x.entrada)) {
     const g = gastoAprendido(l, ctx.aprendido)
     if (g) dar({ tipo: 'gasto', linea: l, cuentaGasto: g, porque: 'Igual que la última vez' }, l.id)
+    else if (ctx.cuentaSalarios && cuenta.get(l.cuentaId)?.esPayset && SUELDO.test(l.concepto)) dar({ tipo: 'gasto', linea: l, cuentaGasto: ctx.cuentaSalarios, porque: 'Pago de sueldo' }, l.id)
     else dar({ tipo: 'revisar', linea: l, porque: 'Gasto nuevo: elige de qué es (y la próxima vez se hará solo)' }, l.id)
   }
 

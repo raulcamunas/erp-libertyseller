@@ -252,6 +252,7 @@ export async function repasar(soloVer = false): Promise<{ hechos: Hecho[]; pendi
   ])
   const base = org.organization?.currency_code ?? 'AED'
   const comisiones = plan.find((a) => /cargos y tasas bancarias|bank fees and charges/i.test(a.account_name))?.account_id
+  const salarios = plan.find((a) => /salarios y remuneraciones|salaries and employee wages/i.test(a.account_name))?.account_id ?? null
   if (!comisiones) throw new Error('No encuentro en Zoho la cuenta «Cargos y tasas bancarias».')
   const idDeCuentaGasto = new Map(plan.map((a) => [a.account_name, a.account_id]))
   const deCuenta = new Map(crudos.map((b) => [b.account_id, b]))
@@ -282,7 +283,7 @@ export async function repasar(soloVer = false): Promise<{ hechos: Hecho[]; pendi
     .filter((f) => !vistas.has(f.invoice_id) && Boolean(vistas.add(f.invoice_id)))
     .map((f) => ({ id: f.invoice_id, numero: f.invoice_number, clienteId: f.customer_id, cliente: f.customer_name, moneda: f.currency_code, saldo: Number(f.balance), fecha: f.date }))
 
-  const acciones = decidir(sinCasar, { cuentas: cuentas.map<CuentaDeBanco>((c) => ({ id: c.id, nombre: c.nombre, moneda: c.moneda, esPayset: c.esPayset })), facturas, aprendido, patas, cuentaComisiones: comisiones })
+  const acciones = decidir(sinCasar, { cuentas: cuentas.map<CuentaDeBanco>((c) => ({ id: c.id, nombre: c.nombre, moneda: c.moneda, esPayset: c.esPayset })), facturas, aprendido, patas, cuentaComisiones: comisiones, cuentaSalarios: salarios })
 
   const tipos = new Map<string, number>()
   const tipo = async (moneda: string, fecha: string) => {
@@ -360,6 +361,11 @@ export async function repasar(soloVer = false): Promise<{ hechos: Hecho[]; pendi
         await zoho(`banktransactions/uncategorized/${a.linea.id}/categorize`, {
           metodo: 'POST',
           cuerpo: { transaction_type: 'transfer_fund', from_account_id: a.linea.cuentaId, to_account_id: a.destino.id, amount: a.linea.importe, exchange_rate: await tipo(a.linea.moneda, a.linea.fecha), date: a.linea.fecha, description: limpio(`Envio a ${a.destino.nombre}`) },
+        })
+      } else if (a.tipo === 'devolucion') {
+        await zoho(`banktransactions/uncategorized/${a.linea.id}/categorize`, {
+          metodo: 'POST',
+          cuerpo: { transaction_type: 'expense_refund', from_account_id: a.cuentaGasto, to_account_id: a.linea.cuentaId, amount: a.linea.importe, exchange_rate: await tipo(a.linea.moneda, a.linea.fecha), date: a.linea.fecha, description: limpio(`Devolucion ${a.linea.concepto || a.linea.payee}`) },
         })
       } else if (a.tipo === 'casar') {
         await casar(a.linea, a.pata.id)

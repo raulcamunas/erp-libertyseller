@@ -42,6 +42,7 @@ const fac = (id: string, numero: string, clienteId: string, cliente: string, sal
 const ctx: Contexto = {
   cuentas,
   cuentaComisiones: 'COM',
+  cuentaSalarios: 'SAL',
   facturas: [
     fac('f1', 'Tapas Party | Noviembre 2026', 'cGFY', 'GFY Logis tic S.L (Jamones Tapas Party + Pokershop)', 261.5),
     fac('f2', 'Eduardo | Noviembre 2026', 'cEDU', 'Eduardo Gómez', 550),
@@ -56,6 +57,7 @@ const ctx: Contexto = {
     { clave: nombreNormalizado('GOMEZ GARRACHON EDUARDO'), clienteId: 'cEDU' },
     { clave: nombreNormalizado('From FEELING STREET S.L.'), clienteId: 'cKES' },
     { clave: nombreNormalizado('Zoho zoho zoho corp'), cuentaGasto: 'IT' },
+    { clave: nombreNormalizado('Hubstaff com'), cuentaGasto: 'IT' },
   ],
   patas: [{ id: 'pata1', cuentaId: 'wAED', fecha: '2026-11-18', importe: 4000 }],
 }
@@ -81,6 +83,11 @@ const lineas = [
   L('q', 'pUSD', 100, 'LIBERTY SELLER MARKETING MANAGEMENT - FZCO', 'Conversion of 92.62 EUR to 99.9962568 USD at rate of 1.07964', '2026-11-23'),
   L('r', 'pEUR', -92.62, 'LIBERTY SELLER MARKETING MANAGEMENT - FZCO', 'Conversion of 92.62 EUR to 99.9962568 USD at rate of 1.07964', '2026-11-23'),
   L('s', 'pUSD', 175, 'LIBERTY SELLER MARKETING MANAGEMENT - FZCO', 'Conversion of 161.04 EUR to 175.00055759999998 USD at rate of 1.08669', '2026-11-23'),
+  // 15 dic 2026: el extracto de euros llegó antes que el de dólares
+  L('t', 'pEUR', -250, 'LIBERTY SELLER MARKETING MANAGEMENT - FZCO', 'Conversion of 250 EUR to 265.685 USD at rate of 1.06274', '2026-12-15'),
+  L('u', 'wAED', 165.24, '', 'Hubstaff com', '2026-12-21'),
+  L('v', 'pUSD', -500, 'Persona Nueva', 'Pago dic 2026', '2026-12-22'),
+  L('w', 'wAED', -500, '', 'Pago dic 2026', '2026-12-22'),
 ]
 const acc = decidir(lineas, ctx)
 const de = (id: string) => acc.find((a) => ('linea' in a ? a.linea.id === id : a.sale.id === id || a.entra.id === id))
@@ -105,6 +112,10 @@ const c1 = de('p') as { tipo: string; entra: { id: string } }, c2 = de('r') as {
 ok('161,04 € → 175 $: con la entrada de 175', c1?.tipo === 'cambio' && c1.entra.id === 's', JSON.stringify(c1))
 ok('92,62 € → 100 $: con la entrada de 100', c2?.tipo === 'cambio' && c2.entra.id === 'q', JSON.stringify(c2))
 ok('un cambio a Liberty Seller no se toma por un envío a Wio', t('p') === 'cambio' && t('r') === 'cambio')
+ok('un cambio sin su otra pata no es un envío a Wio: espera', t('t') === 'revisar', JSON.stringify(de('t')))
+ok('Hubstaff devuelve dinero: devolución de su gasto', t('u') === 'devolucion' && (de('u') as { cuentaGasto: string }).cuentaGasto === 'IT', JSON.stringify(de('u')))
+ok('«Pago dic 2026» desde Payset a alguien nuevo: sueldo', t('v') === 'gasto' && (de('v') as { cuentaGasto: string }).cuentaGasto === 'SAL', JSON.stringify(de('v')))
+ok('fuera de Payset no se da por sueldo', t('w') === 'revisar')
 ok('cada línea tiene una sola decisión', new Set(acc.flatMap((a) => ('linea' in a ? [a.linea.id] : [a.sale.id, a.entra.id]))).size === lineas.length)
 ok('Solter (1.900) no se ha tocado', !acc.some((a) => a.tipo === 'cobro' && a.factura.id === 'f5'))
 

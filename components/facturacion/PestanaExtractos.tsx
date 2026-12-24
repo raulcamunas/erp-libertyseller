@@ -26,6 +26,7 @@ const ETIQUETA: Record<Hecho['tipo'], string> = {
   cambio: 'Cambio de moneda',
   casar: 'Transferencia (llegada)',
   envio: 'Envío a cuenta propia',
+  devolucion: 'Devolución de un gasto',
   revisar: 'Por revisar',
 }
 
@@ -307,7 +308,7 @@ function Resultado({ r, onIrACobros }: { r: Respuesta; onIrACobros: (cuentaId?: 
           </ul>
         )}
         <p className={`${TIPO.m} ${TEXTO.t2}`}>
-          {cuenta('cobro')} cobros · {cuenta('gasto')} gastos y comisiones · {cuenta('cambio')} cambios de moneda · {cuenta('envio') + cuenta('casar')} transferencias
+          {cuenta('cobro')} cobros · {cuenta('gasto') + cuenta('devolucion')} gastos, devoluciones y comisiones · {cuenta('cambio')} cambios de moneda · {cuenta('envio') + cuenta('casar')} transferencias
           {revisar.length > 0 && <span style={{ color: COLOR_ESTADO.ambar }}> · {revisar.length} por revisar</span>}
           {errores.length > 0 && <span style={{ color: COLOR_ESTADO.rojo }}> · {errores.length} con error</span>}
         </p>
