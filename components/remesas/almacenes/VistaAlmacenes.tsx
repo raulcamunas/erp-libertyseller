@@ -398,10 +398,16 @@ function Foto({
         aria-modal={ampliado || undefined}
         aria-label={ampliado ? `Mapa de ${t.lugar}` : undefined}
       >
-        {/* El mapa, con los controles flotando encima */}
-        <div className={cx('relative overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[#090b0e]', ampliado && 'min-h-0')}>
+        {/* El mapa, con los controles flotando encima. Cabe en la pantalla: alto de la ventana menos la cabecera (con un tope), y la cámara
+            encuadra con la forma de la caja (antes medía 1,22 veces menos de alto que de ancho y en una pantalla ancha no cabía) */}
+        <div
+          className={cx(
+            'relative overflow-hidden rounded-[16px] border border-[var(--ls-linea)] bg-[#090b0e]',
+            ampliado ? 'min-h-0' : 'h-[clamp(360px,min(calc(100vh_-_190px),78vw),860px)]'
+          )}
+        >
           <MapaAlmacenes
-            lleno={ampliado}
+            lleno
             foto={foto}
             flujos={traslados.flujos}
             internos={traslados.internos}

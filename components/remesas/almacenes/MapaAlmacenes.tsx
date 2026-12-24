@@ -21,7 +21,8 @@ import { cx } from '../comun/ui'
  * animado. Las medidas van en píxeles de pantalla aproximados (`u` = unidades del lienzo por píxel), con el encuadre de destino.
  * EE. UU. y México (mismo día) son el mismo mapa con estados en vez de países (lib/fba/almacenes/mapas.ts): lo dice `foto.zona`.
  * Al pasar el ratón por un país o una nave sale una ficha (HTML, fuera de la máscara del mapa). Con `lleno`, el mapa ocupa todo el alto
- * que le den (el modo ampliado) y la cámara encuadra con la proporción de la caja, no con la del lienzo.
+ * que le den y la cámara encuadra con la proporción de la caja, no con la del lienzo. Desde el 23 dic 2026 va siempre así: la pestaña le
+ * da una caja del alto de la pantalla y la pantalla completa, el resto.
  */
 
 export interface MapaAlmacenesProps {
@@ -41,6 +42,10 @@ export interface MapaAlmacenesProps {
 }
 
 const ANCHO_VISTO = 860
+/** Cuánto mar se pinta alrededor del lienzo (unidades del lienzo): una caja muy ancha deja ver los lados */
+const MAR = 1200
+/** Lo que la cámara puede bajar del lienzo (la tierra de fondo se difumina antes de acabar) */
+const BAJO_EL_LIENZO = 110
 
 type Caja = [number, number, number, number]
 type Punto = readonly [number, number]
@@ -63,16 +68,25 @@ function ajustar(lienzo: MapaDeZona['lienzo'] & { proporcion?: number }, x0: num
   const cx = (x0 + x1) / 2
   const cy = (y0 + y1) / 2
   const x = w >= lienzo.ancho ? cx - w / 2 : Math.min(Math.max(cx - w / 2, 0), lienzo.ancho - w)
-  const y = h >= lienzo.alto ? cy - h / 2 : Math.min(Math.max(cy - h / 2, 0), lienzo.alto - h)
+  // Con la caja medida, la vista puede bajar un poco del lienzo: el tablero inclinado se come el borde de abajo y ahí va la leyenda
+  const bajo = lienzo.proporcion == null ? 0 : BAJO_EL_LIENZO
+  const y = h >= lienzo.alto ? cy - h / 2 : Math.min(Math.max(cy - h / 2, 0), lienzo.alto - h + bajo)
   return [x, y, w, h]
 }
 
+/**
+ * La vista de toda la zona: los países con algo ENTEROS (su caja, no su centro: antes España, Italia o Polonia salían cortadas), con
+ * aire arriba para los carteles y los controles, y abajo para la leyenda y lo que el tablero inclinado se come por debajo (23 dic 2026,
+ * «hay mucho zoom»).
+ */
 function encuadreGeneral(mapa: MapaDeZona & { lienzo: { proporcion?: number } }, paises: readonly string[]): Caja {
-  const pts = paises.map((p) => mapa.regiones[p]?.ancla).filter(Boolean) as Punto[]
-  if (!pts.length) return [0, 0, mapa.lienzo.ancho, mapa.lienzo.alto]
-  const xs = pts.map((p) => p[0])
-  const ys = pts.map((p) => p[1])
-  return ajustar(mapa.lienzo, Math.min(...xs) - 150, Math.min(...ys) - 170, Math.max(...xs) + 150, Math.max(...ys) + 130, 560)
+  const cajas = paises.map((p) => mapa.regiones[p]?.caja).filter(Boolean) as ReadonlyArray<readonly [number, number, number, number]>
+  if (!cajas.length) return ajustar(mapa.lienzo, 0, 0, mapa.lienzo.ancho, mapa.lienzo.alto, 0)
+  const x0 = Math.min(...cajas.map((c) => c[0]))
+  const y0 = Math.min(...cajas.map((c) => c[1]))
+  const x1 = Math.max(...cajas.map((c) => c[0] + c[2]))
+  const y1 = Math.max(...cajas.map((c) => c[1] + c[3]))
+  return ajustar(mapa.lienzo, x0 - 60, y0 - 95, x1 + 60, y1 + 100, 560)
 }
 
 function encuadrePais(mapa: MapaDeZona & { lienzo: { proporcion?: number } }, pais: string, puntos: readonly Punto[]): Caja {
@@ -80,7 +94,7 @@ function encuadrePais(mapa: MapaDeZona & { lienzo: { proporcion?: number } }, pa
   const xs = [x, x + w, ...puntos.map((p) => p[0])]
   const ys = [y, y + h, ...puntos.map((p) => p[1])]
   const mx = Math.max(w, h) * 0.22
-  return ajustar(mapa.lienzo, Math.min(...xs) - mx, Math.min(...ys) - mx * 1.4, Math.max(...xs) + mx, Math.max(...ys) + mx * 0.6, 160)
+  return ajustar(mapa.lienzo, Math.min(...xs) - mx, Math.min(...ys) - mx * 1.4, Math.max(...xs) + mx, Math.max(...ys) + mx * 1.1, 160)
 }
 
 /** La curva de A a B, arqueada hacia un lado según el sentido (ida y vuelta no se pisan) y un poco hacia arriba (vuela sobre el mapa) */
@@ -476,7 +490,7 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
           }}
         >
           <defs>
-            <radialGradient id="almacenes-mar" cx="50%" cy="38%" r="75%">
+            <radialGradient id="almacenes-mar" gradientUnits="userSpaceOnUse" cx={mapa.lienzo.ancho / 2} cy={mapa.lienzo.alto * 0.32} r={mapa.lienzo.ancho}>
               <stop offset="0%" stopColor="#151b22" />
               <stop offset="100%" stopColor="#090b0e" />
             </radialGradient>
@@ -489,6 +503,23 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
               <stop offset="0%" stopColor="#f1f4f7" />
               <stop offset="100%" stopColor="#b5bec7" />
             </linearGradient>
+            {/* La tierra de fondo acaba en los lados del lienzo: con una caja más ancha que él, se difumina en vez de cortarse en seco */}
+            <linearGradient id="almacenes-borde-g" gradientUnits="userSpaceOnUse" x1={0} y1={0} x2={mapa.lienzo.ancho} y2={0}>
+              <stop offset="0" stopColor="#000" />
+              <stop offset="0.05" stopColor="#fff" />
+              <stop offset="0.88" stopColor="#fff" />
+              <stop offset="1" stopColor="#000" />
+            </linearGradient>
+            <linearGradient id="almacenes-borde-vg" gradientUnits="userSpaceOnUse" x1={0} y1={0} x2={0} y2={mapa.lienzo.alto}>
+              <stop offset="0.9" stopColor="#fff" />
+              <stop offset="1" stopColor="#000" />
+            </linearGradient>
+            <mask id="almacenes-borde-v" maskUnits="userSpaceOnUse" x={-MAR} y={-MAR} width={mapa.lienzo.ancho + 2 * MAR} height={mapa.lienzo.alto + 2 * MAR}>
+              <rect x={-MAR} y={-MAR} width={mapa.lienzo.ancho + 2 * MAR} height={mapa.lienzo.alto + 2 * MAR} fill="url(#almacenes-borde-vg)" />
+            </mask>
+            <mask id="almacenes-borde" maskUnits="userSpaceOnUse" x={-MAR} y={-MAR} width={mapa.lienzo.ancho + 2 * MAR} height={mapa.lienzo.alto + 2 * MAR}>
+              <rect x={-MAR} y={-MAR} width={mapa.lienzo.ancho + 2 * MAR} height={mapa.lienzo.alto + 2 * MAR} fill="url(#almacenes-borde-g)" />
+            </mask>
             <filter id="almacenes-sombra" x="-20%" y="-20%" width="140%" height="160%">
               <feDropShadow dx="0" dy={5 * u} stdDeviation={7 * u} floodColor="#000" floodOpacity={0.6} />
             </filter>
@@ -500,28 +531,33 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
             @media (prefers-reduced-motion: reduce) { .almacenes-ruta { animation: none; } .almacenes-sube { transition: none; } }
           `}</style>
 
-          <rect x={-200} y={-200} width={mapa.lienzo.ancho + 400} height={mapa.lienzo.alto + 400} fill="url(#almacenes-mar)" />
-          {/* Una rejilla muy tenue: da la sensación de tablero */}
+          <rect x={-MAR} y={-MAR} width={mapa.lienzo.ancho + 2 * MAR} height={mapa.lienzo.alto + 2 * MAR} fill="url(#almacenes-mar)" />
+          {/* Una rejilla muy tenue: da la sensación de tablero (sigue por el mar cuando la caja es más ancha que el lienzo) */}
           <g stroke="#ffffff" strokeOpacity={0.022} strokeWidth={0.8 * u}>
-            {Array.from({ length: 21 }, (_, i) => (
-              <line key={`v${i}`} x1={i * 50} y1={0} x2={i * 50} y2={mapa.lienzo.alto} />
+            {Array.from({ length: Math.round((mapa.lienzo.ancho + 2 * MAR) / 50) + 1 }, (_, i) => (
+              <line key={`v${i}`} x1={i * 50 - MAR} y1={-MAR} x2={i * 50 - MAR} y2={mapa.lienzo.alto + MAR} />
             ))}
-            {Array.from({ length: 17 }, (_, i) => (
-              <line key={`h${i}`} x1={0} y1={i * 50} x2={mapa.lienzo.ancho} y2={i * 50} />
+            {Array.from({ length: Math.round((mapa.lienzo.alto + 2 * MAR) / 50) + 1 }, (_, i) => (
+              <line key={`h${i}`} x1={-MAR} y1={i * 50 - MAR} x2={mapa.lienzo.ancho + MAR} y2={i * 50 - MAR} />
             ))}
           </g>
 
           {/* La tierra sin stock: un canto fino */}
-          <g filter="url(#almacenes-sombra)">
-            <path d={mapa.fondo} fill="#0c0f13" transform={`translate(0 ${2.5 * u})`} />
+          <g mask="url(#almacenes-borde)">
+            {/* La máscara va por fuera del filtro: dentro, la sombra dejaba una franja azulada en el borde de abajo */}
+            <g mask="url(#almacenes-borde-v)">
+              <path d={mapa.fondo} fill="#0c0f13" transform={`translate(0 ${2.5 * u})`} filter="url(#almacenes-sombra)" />
+            </g>
+            <g filter="url(#almacenes-sombra)">
+              {planos.map((iso) => (
+                <path key={iso} d={REGIONES[iso].d} fill="#0c0f13" transform={`translate(0 ${2.5 * u})`} />
+              ))}
+            </g>
+            <path d={mapa.fondo} fill="#171b21" stroke="#22272f" strokeWidth={0.6 * u} mask="url(#almacenes-borde-v)" />
             {planos.map((iso) => (
-              <path key={iso} d={REGIONES[iso].d} fill="#0c0f13" transform={`translate(0 ${2.5 * u})`} />
+              <path key={iso} d={REGIONES[iso].d} fill={pais ? '#15191e' : '#1b2027'} stroke="#29303a" strokeWidth={0.7 * u} />
             ))}
           </g>
-          <path d={mapa.fondo} fill="#171b21" stroke="#22272f" strokeWidth={0.6 * u} />
-          {planos.map((iso) => (
-            <path key={iso} d={REGIONES[iso].d} fill={pais ? '#15191e' : '#1b2027'} stroke="#29303a" strokeWidth={0.7 * u} />
-          ))}
 
           {/* Los países con stock, levantados */}
           {levantados.map((iso) => {
