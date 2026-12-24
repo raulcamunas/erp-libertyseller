@@ -35,6 +35,11 @@ internal sealed class Minuto
 {
     public long Ms;
     public double S, A, T, R, I, Px;
+    /// <summary>
+    /// Segundos de un rato inactivo que acabó con el contador parado solo (una hora sin tocar nada): no salen en el contador
+    /// que ve la persona. No se manda al ERP (allí ya va como inactivo).
+    /// </summary>
+    public double F;
     /// <summary>Segundos trabajados con cada programa (o web) delante: el que más, es el del minuto.</summary>
     public readonly Dictionary<string, double> Apps = new();
     public int Version = 1;
@@ -88,6 +93,7 @@ internal sealed class MinutoGuardado
     public double R { get; set; }
     public double I { get; set; }
     public double Px { get; set; }
+    public double F { get; set; }
     public string? App { get; set; }
     public string? Dom { get; set; }
     public bool Pendiente { get; set; }
@@ -112,6 +118,7 @@ internal sealed class EstadoGuardado
 /// Por eso un uso solo se manda cuando ya no puede cambiar (acaba antes de la última entrada) y los minutos se vuelven
 /// a mandar si cambian (el ERP los guarda con upsert).
 /// Tras una hora seguida inactivo, el contador se para solo.
+/// La persona ve `ContadoEntre` (todo menos esa hora); el ERP recibe S e I y es allí donde se ve la inactividad.
 /// </summary>
 internal sealed class Contador
 {
@@ -153,6 +160,8 @@ internal sealed class Contador
     public void Parar(long ahoraMs, bool porInactividad = false)
     {
         if (!EnMarcha) return;
+        // Una hora sin tocar nada no era trabajo (se fue y no paró): fuera del contador de la persona
+        if (porInactividad && Inactivo) DescontarRato(InactivoDesdeMs, ahoraMs);
         CerrarUso();
         EnMarcha = false;
         Inactivo = false;
@@ -292,7 +301,32 @@ internal sealed class Contador
         _abierto = null;
     }
 
-    /// <summary>Segundos trabajados (con el contador en marcha y sin contar lo inactivo) en los minutos de [desde, hasta).</summary>
+    private void DescontarRato(long desde, long hasta)
+    {
+        foreach (Minuto mi in _minutos.Values)
+        {
+            if (mi.Ms + 60_000 <= desde || mi.Ms >= hasta) continue;
+            double dentro = (Math.Min(mi.Ms + 60_000, hasta) - Math.Max(mi.Ms, desde)) / 1000.0;
+            mi.F = Math.Min(mi.I, mi.F + Math.Max(0, dentro));
+        }
+    }
+
+    /// <summary>
+    /// LO QUE VE LA PERSONA en «Trabajado hoy» (24 dic 2026, lo pidió Raúl): todo lo contado con el contador en marcha, también
+    /// los ratos sin tocar nada y con el ordenador bloqueado; solo se quita la hora que hace que se pare solo. La inactividad
+    /// se sigue midiendo y mandando igual: se ve en el ERP, no aquí.
+    /// </summary>
+    public double ContadoEntre(long desdeMs, long hastaMs)
+    {
+        double s = 0;
+        foreach (Minuto m in _minutos.Values)
+        {
+            if (m.Ms >= desdeMs && m.Ms < hastaMs) s += Math.Max(0, m.S - m.F);
+        }
+        return s;
+    }
+
+    /// <summary>Segundos trabajados (con el contador en marcha y sin contar lo inactivo) en los minutos de [desde, hasta): lo que mide el ERP.</summary>
     public double TrabajadoEntre(long desdeMs, long hastaMs)
     {
         double s = 0;
@@ -364,7 +398,7 @@ internal sealed class Contador
         {
             if (m.Ms < desdeMs && !m.Pendiente) continue;
             (string? app, string? dom) = m.Principal();
-            e.Minutos.Add(new MinutoGuardado { M = m.Ms, S = m.S, A = m.A, T = m.T, R = m.R, I = m.I, Px = m.Px, App = app, Dom = dom, Pendiente = m.Pendiente });
+            e.Minutos.Add(new MinutoGuardado { M = m.Ms, S = m.S, A = m.A, T = m.T, R = m.R, I = m.I, Px = m.Px, F = m.F, App = app, Dom = dom, Pendiente = m.Pendiente });
         }
         e.Usos.AddRange(_usos.Select(u => u.Copia()));
         if (_abierto != null && _abierto.Fin - _abierto.Inicio >= MinUsoMs) e.Usos.Add(_abierto.Copia());
@@ -377,7 +411,7 @@ internal sealed class Contador
         if (e.Usuario != usuario) return;
         foreach (MinutoGuardado g in e.Minutos)
         {
-            var m = new Minuto { Ms = g.M, S = g.S, A = g.A, T = g.T, R = g.R, I = g.I, Px = g.Px };
+            var m = new Minuto { Ms = g.M, S = g.S, A = g.A, T = g.T, R = g.R, I = g.I, Px = g.Px, F = Math.Min(g.F, g.I) };
             double trabajado = Math.Max(0, g.S - g.I);
             if (g.App != null && trabajado > 0) m.Apps[Minuto.ClaveApp(g.App, g.Dom)] = trabajado;
             m.VersionEnviada = g.Pendiente ? 0 : m.Version;

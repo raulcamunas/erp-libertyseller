@@ -70,6 +70,7 @@ internal static class Pruebas
             Grupo("Contador: inactividad hacia atrás", ContadorInactivo);
             Grupo("Contador: se para solo tras una hora", ContadorParaSolo);
             Grupo("Contador: bloquear el ordenador", ContadorBloqueo);
+            Grupo("Contador: lo que ve la persona", ContadorLoQueVe);
             Grupo("Contador: usos de programas y webs", ContadorUsos);
             Grupo("Contador: minutos por enviar", ContadorPendientes);
             Grupo("Contador: guardar y cargar", ContadorGuardar);
@@ -244,6 +245,39 @@ internal static class Pruebas
         Cerca(c.Minutos.Sum(m => m.I), 120, 1, "cuenta como inactivo");
         s.Seg(30, true);
         Ok(!c.Inactivo, "al desbloquear y tocar algo vuelve");
+    }
+
+    private static double Contado(Contador c) => c.ContadoEntre(T0 - 3_600_000, T0 + 48 * 3_600_000L);
+
+    private static void ContadorLoQueVe()
+    {
+        Contador c = Nuevo();
+        var s = new Sim(c);
+        s.Seg(120, true);
+        s.Seg(400, false);
+        Ok(c.Inactivo, "para el ERP está inactivo");
+        Cerca(Trabajado(c), 120, 1, "el ERP cuenta 2 minutos trabajados");
+        Cerca(Contado(c), 520, 1, "la persona ve todo lo contado, también los ratos sin tocar nada");
+        s.Seg(120, false, null, true);
+        Cerca(Contado(c), 640, 1, "y lo bloqueado");
+        s.Seg(60, true);
+        Cerca(Contado(c), 700, 1, "y sigue sumando al volver");
+
+        Contador c2 = Nuevo();
+        var s2 = new Sim(c2);
+        s2.Seg(600, true);
+        s2.Seg(3600, false);
+        Ok(!c2.EnMarcha && c2.ParadoPorInactividad, "a la hora sin tocar nada se para solo");
+        Cerca(Contado(c2), 600, 1, "y esa hora no sale en su contador");
+        Cerca(Trabajado(c2), 600, 1, "ni en el ERP");
+        c2.Empezar(s2.T);
+        s2.Seg(120, true);
+        Cerca(Contado(c2), 720, 1, "al volver a empezar suma desde ahí");
+
+        string json = JsonSerializer.Serialize(c2.Exportar("u1"));
+        var c3 = new Contador();
+        c3.Importar(JsonSerializer.Deserialize<EstadoGuardado>(json)!, "u1", s2.T + 60_000);
+        Cerca(Contado(c3), Contado(c2), 0.01, "lo que ve se guarda y se carga igual");
     }
 
     private static void ContadorUsos()

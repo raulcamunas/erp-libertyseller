@@ -133,8 +133,9 @@ internal sealed class Motor : IDisposable
             return new EstadoUi
             {
                 EnMarcha = _contador.EnMarcha,
-                Inactivo = _contador.EnMarcha && (_contador.Inactivo || _bloqueado),
-                HoySeg = _contador.TrabajadoEntre(hoy, hoy + 86_400_000),
+                // La persona no ve si está inactiva ni se le descuenta (24 dic 2026): cuenta normal y la inactividad se ve en el ERP
+                Inactivo = false,
+                HoySeg = _contador.ContadoEntre(hoy, hoy + 86_400_000),
                 ActividadHora = _contador.ActividadEntre(ahora - 3_600_000, ahora + 1),
                 Plano = _contador.Plano,
                 UltimaCapturaMs = _ultimaCapturaMs > 0 ? _ultimaCapturaMs : null,
