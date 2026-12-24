@@ -428,15 +428,27 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
   useLayoutEffect(() => {
     svg.current?.setAttribute('viewBox', actual.current.join(' '))
   }, [])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = svg.current
     if (!el) return
     const desde = actual.current
+    // Mientras la cámara se mueve, quietas las rutas, los camiones y las transiciones de dentro del mapa: cada fotograma suyo obligaba a
+    // Chrome a repintar trozos grandes del mapa ampliado y, en pantalla completa, no le daba tiempo (fotogramas en negro)
+    const quietas = (si: boolean) => {
+      if (si) {
+        el.setAttribute('data-camara', '')
+        el.pauseAnimations()
+      } else {
+        el.removeAttribute('data-camara')
+        el.unpauseAnimations()
+      }
+    }
     const poner = (c: Caja) => {
       actual.current = c
       el.setAttribute('viewBox', c.join(' '))
       el.style.transform = ''
       el.style.willChange = ''
+      quietas(false)
     }
     const W = el.clientWidth
     const H = el.clientHeight
@@ -457,21 +469,31 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
     // Fotogramas clave a lo largo del mismo camino que seguía el viewBox (x, y y ancho en línea recta), con la curva de siempre encima
     const PASOS = 16
     const claves = Array.from({ length: PASOS + 1 }, (_, i) => ({ offset: i / PASOS, transform: transformar(entre(i / PASOS)) }))
+    // Primero se deja pintada la vista nueva con la cámara aún donde estaba (se ve igual que antes) y solo entonces se mueve: si el
+    // movimiento empieza mientras Chrome todavía pinta, enseña la caja vacía (negra) un instante, sobre todo al alejarse
+    quietas(true)
     el.style.transformOrigin = '0 0'
     el.style.willChange = 'transform'
     el.setAttribute('viewBox', vista.join(' '))
-    const anim = el.animate(claves, { duration: DURACION_CAMARA, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' })
+    el.style.transform = claves[0].transform
+    let anim: Animation | null = null
     let acabada = false
-    anim.onfinish = () => {
-      acabada = true
-      anim.cancel()
-      poner(destino)
-    }
+    let espera = requestAnimationFrame(() => {
+      espera = requestAnimationFrame(() => {
+        anim = el.animate(claves, { duration: DURACION_CAMARA, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' })
+        anim.onfinish = () => {
+          acabada = true
+          anim?.cancel()
+          poner(destino)
+        }
+      })
+    })
     return () => {
       if (acabada) return
+      cancelAnimationFrame(espera)
       // Cambio a mitad de camino: se sigue desde donde se ve ahora
-      const t = CURVA_CAMARA(Math.min(1, Number(anim.currentTime ?? 0) / DURACION_CAMARA))
-      anim.cancel()
+      const t = anim ? CURVA_CAMARA(Math.min(1, Number(anim.currentTime ?? 0) / DURACION_CAMARA)) : 0
+      anim?.cancel()
       poner(entre(t))
     }
   }, [destino, quieto])
@@ -617,6 +639,7 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
             .almacenes-ruta { animation: almacenes-ruta 3.2s linear infinite; }
             .almacenes-sube { transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1); }
             @media (prefers-reduced-motion: reduce) { .almacenes-ruta { animation: none; } .almacenes-sube { transition: none; } }
+            svg[data-camara] * { animation-play-state: paused !important; transition: none !important; }
           `}</style>
 
           <rect x={-MAR} y={-MAR} width={mapa.lienzo.ancho + 2 * MAR} height={mapa.lienzo.alto + 2 * MAR} fill="url(#almacenes-mar)" />
