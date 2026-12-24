@@ -10,7 +10,8 @@ import { cx } from '../comun/ui'
 /**
  * EL MAPA DE «ALMACENES» EN 3D (22 dic 2026).
  *
- *   · Europa sobre un tablero inclinado; cada país con stock se levanta (más alto cuanto más tiene) con sus paredes y su sombra, y lleva
+ *   · Europa sobre un tablero (plano desde el 24 dic 2026: la perspectiva CSS con rotateX hacía que Chrome pintase el mapa como imagen
+ *     y la estirase, y textos y bordes salían borrosos; el relieve lo dan las paredes y las sombras); cada país con stock se levanta (más alto cuanto más tiene) con sus paredes y su sombra, y lleva
  *     encima un cartel con la cifra.
  *   · Pulsar un país lo levanta un poco más y la cámara se acerca a él (se anima el viewBox): dentro, cada almacén de Amazon es una nave
  *     en 3D (más larga cuanto más stock; franja naranja = tiene stock en traslado) donde está su ciudad (MAD → Madrid, TRN → Turín; ver
@@ -68,7 +69,7 @@ function ajustar(lienzo: MapaDeZona['lienzo'] & { proporcion?: number }, x0: num
   const cx = (x0 + x1) / 2
   const cy = (y0 + y1) / 2
   const x = w >= lienzo.ancho ? cx - w / 2 : Math.min(Math.max(cx - w / 2, 0), lienzo.ancho - w)
-  // Con la caja medida, la vista puede bajar un poco del lienzo: el tablero inclinado se come el borde de abajo y ahí va la leyenda
+  // Con la caja medida, la vista puede bajar un poco del lienzo: abajo va la leyenda
   const bajo = lienzo.proporcion == null ? 0 : BAJO_EL_LIENZO
   const y = h >= lienzo.alto ? cy - h / 2 : Math.min(Math.max(cy - h / 2, 0), lienzo.alto - h + bajo)
   return [x, y, w, h]
@@ -76,8 +77,7 @@ function ajustar(lienzo: MapaDeZona['lienzo'] & { proporcion?: number }, x0: num
 
 /**
  * La vista de toda la zona: los países con algo ENTEROS (su caja, no su centro: antes España, Italia o Polonia salían cortadas), con
- * aire arriba para los carteles y los controles, y abajo para la leyenda y lo que el tablero inclinado se come por debajo (23 dic 2026,
- * «hay mucho zoom»).
+ * aire arriba para los carteles y los controles, y abajo para la leyenda (23 dic 2026, «hay mucho zoom»).
  */
 function encuadreGeneral(mapa: MapaDeZona & { lienzo: { proporcion?: number } }, paises: readonly string[]): Caja {
   const cajas = paises.map((p) => mapa.regiones[p]?.caja).filter(Boolean) as ReadonlyArray<readonly [number, number, number, number]>
@@ -86,7 +86,7 @@ function encuadreGeneral(mapa: MapaDeZona & { lienzo: { proporcion?: number } },
   const y0 = Math.min(...cajas.map((c) => c[1]))
   const x1 = Math.max(...cajas.map((c) => c[0] + c[2]))
   const y1 = Math.max(...cajas.map((c) => c[1] + c[3]))
-  return ajustar(mapa.lienzo, x0 - 60, y0 - 95, x1 + 60, y1 + 100, 560)
+  return ajustar(mapa.lienzo, x0 - 50, y0 - 85, x1 + 50, y1 + 60, 560)
 }
 
 function encuadrePais(mapa: MapaDeZona & { lienzo: { proporcion?: number } }, pais: string, puntos: readonly Punto[]): Caja {
@@ -94,7 +94,7 @@ function encuadrePais(mapa: MapaDeZona & { lienzo: { proporcion?: number } }, pa
   const xs = [x, x + w, ...puntos.map((p) => p[0])]
   const ys = [y, y + h, ...puntos.map((p) => p[1])]
   const mx = Math.max(w, h) * 0.22
-  return ajustar(mapa.lienzo, Math.min(...xs) - mx, Math.min(...ys) - mx * 1.4, Math.max(...xs) + mx, Math.max(...ys) + mx * 1.1, 160)
+  return ajustar(mapa.lienzo, Math.min(...xs) - mx, Math.min(...ys) - mx * 1.4, Math.max(...xs) + mx, Math.max(...ys) + mx, 160)
 }
 
 /** La curva de A a B, arqueada hacia un lado según el sentido (ida y vuelta no se pisan) y un poco hacia arriba (vuela sobre el mapa) */
@@ -474,9 +474,9 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
     <div ref={caja} className={cx('relative', lleno && 'h-full')}>
     <div
       className={cx('relative overflow-hidden', lleno && 'h-full')}
-      style={{ perspective: '1600px', maskImage: 'linear-gradient(to bottom, transparent 0, #000 10%)', WebkitMaskImage: 'linear-gradient(to bottom, transparent 0, #000 10%)' }}
+      style={{ maskImage: 'linear-gradient(to bottom, transparent 0, #000 10%)', WebkitMaskImage: 'linear-gradient(to bottom, transparent 0, #000 10%)' }}
     >
-      <div className={cx(lleno && 'h-full')} style={{ transform: 'rotateX(15deg) scale(1.07)', transformOrigin: '50% 46%' }}>
+      <div className={cx(lleno && 'h-full')}>
         <svg
           ref={svg}
           viewBox={destino.join(' ')}
