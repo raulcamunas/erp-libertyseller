@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { animate, useReducedMotion } from 'framer-motion'
+import { cubicBezier, useReducedMotion } from 'framer-motion'
 import { MAPAS, codigoCorto, lugarDelAlmacen, type MapaDeZona } from '@/lib/fba/almacenes/mapas'
 import { diasDeStock, type AlmacenFba, type FlujoEntreAlmacenes, type FlujoEntrePaises, type FotoAlmacenes } from '@/lib/fba/almacenes/foto'
 import { entero } from '../formato'
@@ -95,6 +95,27 @@ function encuadrePais(mapa: MapaDeZona & { lienzo: { proporcion?: number } }, pa
   const ys = [y, y + h, ...puntos.map((p) => p[1])]
   const mx = Math.max(w, h) * 0.22
   return ajustar(mapa.lienzo, Math.min(...xs) - mx, Math.min(...ys) - mx * 1.4, Math.max(...xs) + mx, Math.max(...ys) + mx, 160)
+}
+
+const DURACION_CAMARA = 1100
+const CURVA_CAMARA = cubicBezier(0.22, 1, 0.36, 1)
+
+/** La vista más pequeña, con la forma de la caja, que contiene las dos (la de salida y la de llegada de la cámara) */
+function abarcar(a: Caja, b: Caja, proporcion: number): Caja {
+  let x = Math.min(a[0], b[0])
+  let y = Math.min(a[1], b[1])
+  let w = Math.max(a[0] + a[2], b[0] + b[2]) - x
+  let h = Math.max(a[1] + a[3], b[1] + b[3]) - y
+  if (w / h < proporcion) {
+    const nw = h * proporcion
+    x -= (nw - w) / 2
+    w = nw
+  } else {
+    const nh = w / proporcion
+    y -= (nh - h) / 2
+    h = nh
+  }
+  return [x, y, w, h]
 }
 
 /** La curva de A a B, arqueada hacia un lado según el sentido (ida y vuelta no se pisan) y un poco hacia arriba (vuela sobre el mapa) */
@@ -276,6 +297,57 @@ function puntosDeAlmacenes(mapa: MapaDeZona, pais: string, almacenes: readonly A
 
 type Ficha = { x: number; y: number; tipo: 'region' | 'nave'; clave: string }
 
+/**
+ * La tierra de fondo acaba en seco en los lados del lienzo: con una caja más ancha que él, se vería el corte. Se tapa con franjas del
+ * mismo mar (su degradado va en coordenadas del lienzo, así que el color coincide punto a punto) cada vez más opacas. Antes era una
+ * <mask> de SVG y, al hacer zoom, Chrome se quedaba sin memoria gráfica repintándola en cada fotograma: parpadeos negros (24 dic 2026).
+ */
+function BordesDifuminados({ ancho, alto, u }: { ancho: number; alto: number; u: number }) {
+  const PASOS = 12
+  // Cada franja va desde su línea hasta el borde (se apilan): la k-ésima con opacidad 1/(PASOS−k) deja tapado k+1 de cada PASOS.
+  // La rejilla, en franjas sueltas con lo tapado hasta ahí, para que no se corte donde el mar la cubre.
+  const mar: Array<{ x: number; y: number; w: number; h: number; o: number }> = []
+  const rejilla: Array<{ x: number; y: number; w: number; h: number; o: number }> = []
+  const paso = (a: number, b: number, k: number) => a + ((b - a) * k) / PASOS
+  for (let k = 0; k < PASOS; k++) {
+    const o = 1 / (PASOS - k)
+    const tapado = (k + 1) / PASOS
+    // Derecha: de 0,88 a 1 del ancho
+    const xd = paso(ancho * 0.88, ancho, k)
+    mar.push({ x: xd, y: -20, w: ancho + 20 - xd, h: alto + 40, o })
+    rejilla.push({ x: xd, y: -20, w: (ancho * 0.12) / PASOS, h: alto + 40, o: tapado })
+    // Abajo: de 0,9 a 1 del alto
+    const yb = paso(alto * 0.9, alto, k)
+    mar.push({ x: -20, y: yb, w: ancho + 40, h: alto + 20 - yb, o })
+    rejilla.push({ x: -20, y: yb, w: ancho + 40, h: (alto * 0.1) / PASOS, o: tapado })
+    // Izquierda: de 0,05 del ancho a 0
+    const xi = paso(ancho * 0.05, 0, k)
+    mar.push({ x: -20, y: -20, w: xi + 20, h: alto + 40, o })
+    rejilla.push({ x: xi - (ancho * 0.05) / PASOS, y: -20, w: (ancho * 0.05) / PASOS, h: alto + 40, o: tapado })
+  }
+  // Más allá de la última línea todo es mar: la rejilla entera
+  rejilla.push({ x: ancho, y: -20, w: 20, h: alto + 40, o: 1 }, { x: -20, y: alto, w: ancho + 40, h: 20, o: 1 }, { x: -20, y: -20, w: 20, h: alto + 40, o: 1 })
+  return (
+    <g aria-hidden>
+      <defs>
+        <pattern id="almacenes-rejilla" patternUnits="userSpaceOnUse" x={0} y={0} width={50} height={50}>
+          <path d="M0 0V50M50 0V50M0 0H50M0 50H50" stroke="#ffffff" strokeOpacity={0.022} strokeWidth={0.8 * u} fill="none" />
+        </pattern>
+      </defs>
+      <g fill="url(#almacenes-mar)">
+        {mar.map((f, i) => (
+          <rect key={i} x={f.x} y={f.y} width={f.w} height={f.h} fillOpacity={f.o} />
+        ))}
+      </g>
+      <g fill="url(#almacenes-rejilla)">
+        {rejilla.map((f, i) => (
+          <rect key={i} x={f.x} y={f.y} width={f.w} height={f.h} fillOpacity={f.o} />
+        ))}
+      </g>
+    </g>
+  )
+}
+
 export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ruta, onRuta, almacen, onAlmacen, lleno = false }: MapaAlmacenesProps) {
   const quieto = !!useReducedMotion()
   const [encima, setEncima] = useState<string | null>(null)
@@ -348,28 +420,60 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
   const destino: Caja = useMemo(() => (pais && REGIONES[pais] ? encuadrePais(mapa, pais, Array.from(puntos.values())) : encuadreGeneral(mapa, conAlgo)), [mapa, REGIONES, pais, puntos, conAlgo])
   const u = destino[2] / anchoVisto
 
-  // La cámara: se anima el viewBox a mano (sin volver a pintar React en cada fotograma)
+  // La cámara. Antes se animaba el viewBox fotograma a fotograma: Chrome tenía que volver a pintar el mapa entero ~60 veces por segundo y,
+  // en una caja grande, no llegaba y enseñaba trozos en negro (24 dic 2026). Ahora se pinta UNA vez con una vista que abarca el punto de
+  // salida y el de llegada, y lo que se anima es un `transform` del SVG, que mueve el compositor sin repintar. Al acabar se pone el
+  // viewBox de llegada y se quita el transform (un solo repintado, nítido).
   const actual = useRef<Caja>(destino)
   useLayoutEffect(() => {
     svg.current?.setAttribute('viewBox', actual.current.join(' '))
   }, [])
   useEffect(() => {
+    const el = svg.current
+    if (!el) return
     const desde = actual.current
-    if (quieto) {
-      actual.current = destino
-      svg.current?.setAttribute('viewBox', destino.join(' '))
+    const poner = (c: Caja) => {
+      actual.current = c
+      el.setAttribute('viewBox', c.join(' '))
+      el.style.transform = ''
+      el.style.willChange = ''
+    }
+    const W = el.clientWidth
+    const H = el.clientHeight
+    const forma = (c: Caja) => c[2] / c[3]
+    const igual = desde.every((v, i) => Math.abs(v - destino[i]) < 0.01)
+    // Sin animación: «reducir movimiento», sin medidas, o la caja ha cambiado de forma (pantalla completa, ventana): se salta
+    if (quieto || !W || !H || igual || Math.abs(forma(desde) / forma(destino) - 1) > 0.01) {
+      poner(destino)
       return
     }
-    const control = animate(0, 1, {
-      duration: 1.1,
-      ease: [0.22, 1, 0.36, 1],
-      onUpdate: (t) => {
-        const c = desde.map((v, i) => v + (destino[i] - v) * t) as Caja
-        actual.current = c
-        svg.current?.setAttribute('viewBox', c.join(' '))
-      },
-    })
-    return () => control.stop()
+    const vista = abarcar(desde, destino, W / H)
+    const k = W / vista[2]
+    const transformar = (v: Caja) => {
+      const s = vista[2] / v[2]
+      return `translate(${(s * k * (vista[0] - v[0])).toFixed(2)}px, ${(s * k * (vista[1] - v[1])).toFixed(2)}px) scale(${s.toFixed(5)})`
+    }
+    const entre = (t: number) => desde.map((v, i) => v + (destino[i] - v) * t) as Caja
+    // Fotogramas clave a lo largo del mismo camino que seguía el viewBox (x, y y ancho en línea recta), con la curva de siempre encima
+    const PASOS = 16
+    const claves = Array.from({ length: PASOS + 1 }, (_, i) => ({ offset: i / PASOS, transform: transformar(entre(i / PASOS)) }))
+    el.style.transformOrigin = '0 0'
+    el.style.willChange = 'transform'
+    el.setAttribute('viewBox', vista.join(' '))
+    const anim = el.animate(claves, { duration: DURACION_CAMARA, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' })
+    let acabada = false
+    anim.onfinish = () => {
+      acabada = true
+      anim.cancel()
+      poner(destino)
+    }
+    return () => {
+      if (acabada) return
+      // Cambio a mitad de camino: se sigue desde donde se ve ahora
+      const t = CURVA_CAMARA(Math.min(1, Number(anim.currentTime ?? 0) / DURACION_CAMARA))
+      anim.cancel()
+      poner(entre(t))
+    }
   }, [destino, quieto])
 
   /** Lo que se levanta cada país (en unidades del lienzo) */
@@ -481,6 +585,7 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
           ref={svg}
           viewBox={destino.join(' ')}
           className={cx('block w-full select-none', lleno ? 'h-full' : 'h-auto')}
+          style={{ transition: 'none' }}
           role="img"
           aria-label={`Mapa de ${mapa.textos.lugar} con el stock de Amazon de cada ${mapa.textos.region}, sus almacenes y los traslados`}
           onClick={() => {
@@ -503,23 +608,6 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
               <stop offset="0%" stopColor="#f1f4f7" />
               <stop offset="100%" stopColor="#b5bec7" />
             </linearGradient>
-            {/* La tierra de fondo acaba en los lados del lienzo: con una caja más ancha que él, se difumina en vez de cortarse en seco */}
-            <linearGradient id="almacenes-borde-g" gradientUnits="userSpaceOnUse" x1={0} y1={0} x2={mapa.lienzo.ancho} y2={0}>
-              <stop offset="0" stopColor="#000" />
-              <stop offset="0.05" stopColor="#fff" />
-              <stop offset="0.88" stopColor="#fff" />
-              <stop offset="1" stopColor="#000" />
-            </linearGradient>
-            <linearGradient id="almacenes-borde-vg" gradientUnits="userSpaceOnUse" x1={0} y1={0} x2={0} y2={mapa.lienzo.alto}>
-              <stop offset="0.9" stopColor="#fff" />
-              <stop offset="1" stopColor="#000" />
-            </linearGradient>
-            <mask id="almacenes-borde-v" maskUnits="userSpaceOnUse" x={-MAR} y={-MAR} width={mapa.lienzo.ancho + 2 * MAR} height={mapa.lienzo.alto + 2 * MAR}>
-              <rect x={-MAR} y={-MAR} width={mapa.lienzo.ancho + 2 * MAR} height={mapa.lienzo.alto + 2 * MAR} fill="url(#almacenes-borde-vg)" />
-            </mask>
-            <mask id="almacenes-borde" maskUnits="userSpaceOnUse" x={-MAR} y={-MAR} width={mapa.lienzo.ancho + 2 * MAR} height={mapa.lienzo.alto + 2 * MAR}>
-              <rect x={-MAR} y={-MAR} width={mapa.lienzo.ancho + 2 * MAR} height={mapa.lienzo.alto + 2 * MAR} fill="url(#almacenes-borde-g)" />
-            </mask>
             <filter id="almacenes-sombra" x="-20%" y="-20%" width="140%" height="160%">
               <feDropShadow dx="0" dy={5 * u} stdDeviation={7 * u} floodColor="#000" floodOpacity={0.6} />
             </filter>
@@ -543,21 +631,17 @@ export function MapaAlmacenes({ foto, flujos, internos, dentro, pais, onPais, ru
           </g>
 
           {/* La tierra sin stock: un canto fino */}
-          <g mask="url(#almacenes-borde)">
-            {/* La máscara va por fuera del filtro: dentro, la sombra dejaba una franja azulada en el borde de abajo */}
-            <g mask="url(#almacenes-borde-v)">
-              <path d={mapa.fondo} fill="#0c0f13" transform={`translate(0 ${2.5 * u})`} filter="url(#almacenes-sombra)" />
-            </g>
-            <g filter="url(#almacenes-sombra)">
-              {planos.map((iso) => (
-                <path key={iso} d={REGIONES[iso].d} fill="#0c0f13" transform={`translate(0 ${2.5 * u})`} />
-              ))}
-            </g>
-            <path d={mapa.fondo} fill="#171b21" stroke="#22272f" strokeWidth={0.6 * u} mask="url(#almacenes-borde-v)" />
+          <g filter="url(#almacenes-sombra)">
+            <path d={mapa.fondo} fill="#0c0f13" transform={`translate(0 ${2.5 * u})`} />
             {planos.map((iso) => (
-              <path key={iso} d={REGIONES[iso].d} fill={pais ? '#15191e' : '#1b2027'} stroke="#29303a" strokeWidth={0.7 * u} />
+              <path key={iso} d={REGIONES[iso].d} fill="#0c0f13" transform={`translate(0 ${2.5 * u})`} />
             ))}
           </g>
+          <path d={mapa.fondo} fill="#171b21" stroke="#22272f" strokeWidth={0.6 * u} />
+          {planos.map((iso) => (
+            <path key={iso} d={REGIONES[iso].d} fill={pais ? '#15191e' : '#1b2027'} stroke="#29303a" strokeWidth={0.7 * u} />
+          ))}
+          <BordesDifuminados ancho={mapa.lienzo.ancho} alto={mapa.lienzo.alto} u={u} />
 
           {/* Los países con stock, levantados */}
           {levantados.map((iso) => {
