@@ -184,6 +184,10 @@ export interface FacturaAbierta {
 
 /** La cuenta puente de los cambios entre dos monedas que no son la base («Divisas en tránsito», en AED): no es un banco, no se enseña ni se repasa */
 export const esCuentaPuente = (nombre: string) => /divisas en tr[aá]nsito/i.test(nombre)
+/** Los Saving Spaces de la empresa en Wio (el Space se llama «Marius Bank»): solo se apuntan los pasos desde y hacia la cuenta corriente, sin
+ *  seguir su saldo (Raúl, 24 dic 2026). No salen en los paneles ni cuentan como destino de los envíos de Payset */
+export const esSavingSpace = (nombre: string) => /saving space/i.test(nombre)
+const A_SPACE = /marius bank|saving space/i
 
 export interface Aprendido {
   /** nombreNormalizado del pagador o del concepto */
@@ -219,6 +223,8 @@ export interface Contexto {
   cuentaComisiones: string
   /** El id de «Salarios y remuneraciones a los empleados»: los pagos «Pago dic 2026» del pago masivo de Payset van ahí aunque la persona sea nueva */
   cuentaSalarios?: string | null
+  /** «Wio Saving Spaces» (ver esSavingSpace) */
+  cuentaSpaces?: CuentaDeBanco | null
 }
 
 /** El concepto que pone el pago masivo de Payset del ERP («Pago dic 2026») y las liquidaciones */
@@ -296,6 +302,15 @@ export function decidir(lineas: readonly Linea[], ctx: Contexto): Accion[] {
     if (pata && l.entrada) {
       patasUsadas.add(pata.id)
       dar({ tipo: 'casar', linea: l, pata, porque: 'Llegada de una transferencia entre cuentas propias' }, l.id)
+    }
+  }
+
+  // 3b · Pasos entre la cuenta corriente de Wio y su Saving Space («… to Marius Bank» al ir, «Marius Bank to …» al volver)
+  const space = ctx.cuentaSpaces
+  if (space) {
+    for (const l of libres()) {
+      const c = cuenta.get(l.cuentaId)
+      if (c && !c.esPayset && c.moneda === space.moneda && A_SPACE.test(texto(l))) dar({ tipo: 'envio', linea: l, destino: space, porque: l.entrada ? 'Vuelve del Saving Space' : 'Al Saving Space' }, l.id)
     }
   }
 

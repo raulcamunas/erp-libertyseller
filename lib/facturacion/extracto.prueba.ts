@@ -43,6 +43,7 @@ const ctx: Contexto = {
   cuentas,
   cuentaComisiones: 'COM',
   cuentaSalarios: 'SAL',
+  cuentaSpaces: { id: 'wSP', nombre: 'Wio Saving Spaces', moneda: 'AED', esPayset: false },
   facturas: [
     fac('f1', 'Tapas Party | Noviembre 2026', 'cGFY', 'GFY Logis tic S.L (Jamones Tapas Party + Pokershop)', 261.5),
     fac('f2', 'Eduardo | Noviembre 2026', 'cEDU', 'Eduardo Gómez', 550),
@@ -88,6 +89,10 @@ const lineas = [
   L('u', 'wAED', 165.24, '', 'Hubstaff com', '2026-12-21'),
   L('v', 'pUSD', -500, 'Persona Nueva', 'Pago dic 2026', '2026-12-22'),
   L('w', 'wAED', -500, '', 'Pago dic 2026', '2026-12-22'),
+  // 24 dic 2026: a la hucha de la empresa en Wio, y una vuelta
+  L('x', 'wAED', -6132.18, '', 'LIBERTY SELLER MARKETING MANAGEMENT - FZCO to Marius Bank', '2026-12-24'),
+  L('y', 'wAED', 1000, '', 'Marius Bank to LIBERTY SELLER MARKETING MANAGEMENT - FZCO', '2026-12-26'),
+  L('z', 'pAED', -3000, 'LIBERTY SELLER MARKETING MANAGEMENT - FZCO', 'Traspaso a Wio', '2026-12-26'),
 ]
 const acc = decidir(lineas, ctx)
 const de = (id: string) => acc.find((a) => ('linea' in a ? a.linea.id === id : a.sale.id === id || a.entra.id === id))
@@ -116,6 +121,9 @@ ok('un cambio sin su otra pata no es un envío a Wio: espera', t('t') === 'revis
 ok('Hubstaff devuelve dinero: devolución de su gasto', t('u') === 'devolucion' && (de('u') as { cuentaGasto: string }).cuentaGasto === 'IT', JSON.stringify(de('u')))
 ok('«Pago dic 2026» desde Payset a alguien nuevo: sueldo', t('v') === 'gasto' && (de('v') as { cuentaGasto: string }).cuentaGasto === 'SAL', JSON.stringify(de('v')))
 ok('fuera de Payset no se da por sueldo', t('w') === 'revisar')
+ok('a Marius Bank: al Saving Space', t('x') === 'envio' && (de('x') as { destino: { id: string } }).destino.id === 'wSP', JSON.stringify(de('x')))
+ok('desde Marius Bank: vuelve del Saving Space (no es un cobro)', t('y') === 'envio' && (de('y') as { destino: { id: string } }).destino.id === 'wSP', JSON.stringify(de('y')))
+ok('con el Saving Space creado, Payset AED sigue yendo a Wio AED', t('z') === 'envio' && (de('z') as { destino: { id: string } }).destino.id === 'wAED', JSON.stringify(de('z')))
 ok('cada línea tiene una sola decisión', new Set(acc.flatMap((a) => ('linea' in a ? [a.linea.id] : [a.sale.id, a.entra.id]))).size === lineas.length)
 ok('Solter (1.900) no se ha tocado', !acc.some((a) => a.tipo === 'cobro' && a.factura.id === 'f5'))
 

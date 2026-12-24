@@ -29,7 +29,7 @@
  */
 
 import { tipoDeCambio, zoho, zohoTodo } from '@/lib/zoho/books'
-import { decidir, descripcionParaZoho, esCuentaPuente, nombreNormalizado, type Accion, type Aprendido, type CuentaDeBanco, type FacturaAbierta, type FilaPayset, type Linea, type PataPendiente } from './extracto'
+import { decidir, descripcionParaZoho, esCuentaPuente, esSavingSpace, nombreNormalizado, type Accion, type Aprendido, type CuentaDeBanco, type FacturaAbierta, type FilaPayset, type Linea, type PataPendiente } from './extracto'
 
 interface BancoZoho {
   account_id: string
@@ -81,7 +81,7 @@ export async function bancos(): Promise<{ crudos: BancoZoho[]; cuentas: CuentaDe
     crudos,
     // La puente tiene que estar a cero: si no, un cambio EUR → USD se quedó a medias (la pantalla avisa)
     puente: p ? { saldo: Number(p.balance ?? 0), moneda: p.currency_code } : null,
-    cuentas: crudos.filter((b) => !esCuentaPuente(b.account_name)).map((b) => ({
+    cuentas: crudos.filter((b) => !esCuentaPuente(b.account_name) && !esSavingSpace(b.account_name)).map((b) => ({
       id: b.account_id,
       nombre: b.account_name,
       moneda: b.currency_code,
@@ -256,6 +256,8 @@ export async function repasar(soloVer = false): Promise<{ hechos: Hecho[]; pendi
   if (!comisiones) throw new Error('No encuentro en Zoho la cuenta «Cargos y tasas bancarias».')
   const idDeCuentaGasto = new Map(plan.map((a) => [a.account_name, a.account_id]))
   const deCuenta = new Map(crudos.map((b) => [b.account_id, b]))
+  const sp = crudos.find((b) => esSavingSpace(b.account_name))
+  const cuentaSpaces: CuentaDeBanco | null = sp ? { id: sp.account_id, nombre: sp.account_name, moneda: sp.currency_code, esPayset: false } : null
 
   // Las líneas sin casar, lo aprendido (cobros y gastos ya clasificados) y las patas de transferencia que esperan
   const sinCasar: Linea[] = []
@@ -283,7 +285,7 @@ export async function repasar(soloVer = false): Promise<{ hechos: Hecho[]; pendi
     .filter((f) => !vistas.has(f.invoice_id) && Boolean(vistas.add(f.invoice_id)))
     .map((f) => ({ id: f.invoice_id, numero: f.invoice_number, clienteId: f.customer_id, cliente: f.customer_name, moneda: f.currency_code, saldo: Number(f.balance), fecha: f.date }))
 
-  const acciones = decidir(sinCasar, { cuentas: cuentas.map<CuentaDeBanco>((c) => ({ id: c.id, nombre: c.nombre, moneda: c.moneda, esPayset: c.esPayset })), facturas, aprendido, patas, cuentaComisiones: comisiones, cuentaSalarios: salarios })
+  const acciones = decidir(sinCasar, { cuentas: cuentas.map<CuentaDeBanco>((c) => ({ id: c.id, nombre: c.nombre, moneda: c.moneda, esPayset: c.esPayset })), facturas, aprendido, patas, cuentaComisiones: comisiones, cuentaSalarios: salarios, cuentaSpaces })
 
   const tipos = new Map<string, number>()
   const tipo = async (moneda: string, fecha: string) => {
@@ -360,7 +362,10 @@ export async function repasar(soloVer = false): Promise<{ hechos: Hecho[]; pendi
       } else if (a.tipo === 'envio') {
         await zoho(`banktransactions/uncategorized/${a.linea.id}/categorize`, {
           metodo: 'POST',
-          cuerpo: { transaction_type: 'transfer_fund', from_account_id: a.linea.cuentaId, to_account_id: a.destino.id, amount: a.linea.importe, exchange_rate: await tipo(a.linea.moneda, a.linea.fecha), date: a.linea.fecha, description: limpio(`Envio a ${a.destino.nombre}`) },
+          // Una entrada (lo que vuelve del Saving Space) es la misma transferencia al revés
+          cuerpo: a.linea.entrada
+            ? { transaction_type: 'transfer_fund', from_account_id: a.destino.id, to_account_id: a.linea.cuentaId, amount: a.linea.importe, exchange_rate: await tipo(a.linea.moneda, a.linea.fecha), date: a.linea.fecha, description: limpio(`Desde ${a.destino.nombre}`) }
+            : { transaction_type: 'transfer_fund', from_account_id: a.linea.cuentaId, to_account_id: a.destino.id, amount: a.linea.importe, exchange_rate: await tipo(a.linea.moneda, a.linea.fecha), date: a.linea.fecha, description: limpio(`Envio a ${a.destino.nombre}`) },
         })
       } else if (a.tipo === 'devolucion') {
         await zoho(`banktransactions/uncategorized/${a.linea.id}/categorize`, {
