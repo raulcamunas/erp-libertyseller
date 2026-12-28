@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { BookOpenText, Calculator, FileSpreadsheet, HandCoins, Landmark, Receipt, Scale, type LucideIcon } from 'lucide-react'
+import { BookOpenText, CalendarRange, Calculator, FileSpreadsheet, HandCoins, Landmark, Receipt, Scale, type LucideIcon } from 'lucide-react'
 
 /**
  * CONTABILIDAD: UN SOLO PANEL CON SUS APARTADOS.
@@ -31,6 +31,8 @@ const APARTADOS: Apartado[] = [
   { id: 'empleados', nombre: 'Pagos a empleados', ruta: '/dashboard/empleados', icono: HandCoins, soloAdmin: true },
   { id: 'comisiones', nombre: 'Comisiones', ruta: '/dashboard/commissions', icono: Calculator },
   { id: 'tax', nombre: 'Tax Reports', ruta: '/dashboard/tax-reports', icono: FileSpreadsheet },
+  // Solo aquí, no en el menú de la izquierda (Raúl, 28 dic 2026): cada uno apunta SUS días
+  { id: 'residencia', nombre: 'Contador residencia', ruta: '/dashboard/residencia', icono: CalendarRange },
 ]
 
 /** useSearchParams pide un Suspense alrededor (si no, Next deja la página entera sin prerender) */
