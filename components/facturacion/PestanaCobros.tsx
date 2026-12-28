@@ -29,6 +29,7 @@ import { candidatasDeCobro, DIAS_LABORABLES_PARA_RECORDAR, diasDesde, TRAMOS_VEN
 import type { CuentaBancaria, DatosDeCobros, FacturaPendiente, MovimientoSinCategorizar } from '@/lib/facturacion/tipos'
 import { DialogoRecordatorio } from './DialogoRecordatorio'
 import { TarjetaFacturasGastos } from './TarjetaFacturasGastos'
+import { ACEPTA_FACTURA, prepararFactura } from '@/lib/facturacion/foto-factura'
 import { Aviso, BarraDeReparto, CabeceraDeTarjeta, CasillaDeResumen, Cuenta, Dialogo, dinero, EsqueletoDePestana, fechaCorta, hoyISO, pedir, seguirAlRaton, tonoComoEstilo } from './comun'
 
 /**
@@ -745,6 +746,8 @@ function DialogoGasto({
   async function guardar() {
     setGuardando(true)
     try {
+      // La foto se prepara ANTES de crear el gasto: si no se puede leer, no queda un gasto a medias
+      const ficheroFactura = factura ? await prepararFactura(factura) : null
       const r = await pedir<{ gastoId?: string | null }>('/api/facturacion/movimientos', {
         metodo: 'POST',
         cuerpo: {
@@ -759,10 +762,10 @@ function DialogoGasto({
         },
       })
       // La factura va después, al gasto ya creado: si falla la subida, el gasto ya está y se puede subir luego desde «Facturas de los gastos»
-      if (factura && r.gastoId) {
+      if (ficheroFactura && r.gastoId) {
         const forma = new FormData()
         forma.append('gasto', r.gastoId)
-        forma.append('fichero', factura)
+        forma.append('fichero', ficheroFactura)
         const res = await fetch('/api/facturacion/gastos', { method: 'POST', body: forma }).catch(() => null)
         const subida = (await res?.json().catch(() => null)) as { error?: string } | null
         if (res?.ok) toast.success('Gasto registrado en Zoho con su factura')
@@ -823,7 +826,7 @@ function DialogoGasto({
         <label className={CAMPO.etiqueta}>Factura del proveedor (PDF o foto, opcional)</label>
         <input
           type="file"
-          accept=".pdf,.png,.jpg,.jpeg"
+          accept={ACEPTA_FACTURA}
           onChange={(e) => setFactura(e.target.files?.[0] ?? null)}
           className={`${CAMPO.input} py-1 text-[12px] file:mr-2 file:rounded file:border-0 file:bg-[var(--ls-sup2)] file:px-2 file:py-0.5 file:text-[12px] file:text-[var(--ls-t2)]`}
         />

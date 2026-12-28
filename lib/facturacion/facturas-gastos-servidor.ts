@@ -248,7 +248,7 @@ export async function pasadaDeFacturas({ dias = 45, soloVer = false }: { dias?: 
         const motivo = `No se ha podido adjuntar: ${e instanceof Error ? e.message : String(e)}`
         salida.errores.push(`${f.proveedor.nombre} ${f.fecha}: ${motivo}`)
         salida.revisar++
-        await sb.from('gastos_facturas').upsert({ ...fila, estado: 'revisar', motivo: motivo.slice(0, 300) }, { onConflict: 'gmail_id' })
+        await sb.from('gastos_facturas').upsert({ ...fila, estado: 'revisar', motivo: motivo.slice(0, 300), expense_id: g.id }, { onConflict: 'gmail_id' })
       }
     } else if (v?.tipo === 'ya_tiene') {
       await sb.from('gastos_facturas').upsert({ ...fila, estado: 'descartada', motivo: v.motivo.slice(0, 300), expense_id: v.gastoId }, { onConflict: 'gmail_id' })
@@ -256,7 +256,13 @@ export async function pasadaDeFacturas({ dias = 45, soloVer = false }: { dias?: 
       const estado = v?.tipo === 'revisar' ? 'revisar' : 'sin_gasto'
       if (estado === 'revisar') salida.revisar++
       else salida.sinGasto++
-      await sb.from('gastos_facturas').upsert({ ...fila, estado, motivo: v?.tipo === 'revisar' || v?.tipo === 'sin_gasto' ? v.motivo.slice(0, 300) : null }, { onConflict: 'gmail_id' })
+      // En «revisar», expense_id guarda el gasto propuesto (la pantalla lo deja elegido); solo cuenta como adjunta con estado 'adjuntada'
+      await sb
+        .from('gastos_facturas')
+        .upsert(
+          { ...fila, estado, motivo: v?.tipo === 'revisar' || v?.tipo === 'sin_gasto' ? v.motivo.slice(0, 300) : null, expense_id: v?.tipo === 'revisar' ? (v.gastoId ?? null) : null },
+          { onConflict: 'gmail_id' }
+        )
     }
   }
   return salida

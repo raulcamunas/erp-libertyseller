@@ -200,7 +200,8 @@ export function diasEntre(a: string, b: string): number {
 export type Veredicto =
   | { tipo: 'adjuntar'; gastoId: string }
   | { tipo: 'sin_gasto'; motivo: string }
-  | { tipo: 'revisar'; motivo: string }
+  /** `gastoId`: el gasto que seguramente es, para dejarlo elegido en la pantalla */
+  | { tipo: 'revisar'; motivo: string; gastoId?: string }
   /** Su gasto ya tiene una factura (subida a mano o de antes): no se toca y no se pide nada */
   | { tipo: 'ya_tiene'; gastoId: string; motivo: string }
 
@@ -246,8 +247,23 @@ export function emparejar(facturas: readonly FacturaDeCorreo[], gastos: readonly
   for (const g of elegido.values()) if (g) veces.set(g.id, (veces.get(g.id) ?? 0) + 1)
   for (const [gmailId, g] of elegido) {
     if (!g) continue
-    if ((veces.get(g.id) ?? 0) > 1) motivo.set(gmailId, { tipo: 'revisar', motivo: `Hay más de una factura para el gasto «${g.concepto}» del ${g.fecha}: elige cuál es` })
+    if ((veces.get(g.id) ?? 0) > 1) motivo.set(gmailId, { tipo: 'revisar', gastoId: g.id, motivo: `Hay más de una factura para el gasto «${g.concepto}» del ${g.fecha}: elige cuál es` })
     else motivo.set(gmailId, { tipo: 'adjuntar', gastoId: g.id })
   }
   return motivo
+}
+
+/**
+ * EL NOMBRE DEL PROVEEDOR PARA LA PANTALLA, a partir del texto del banco: «Paddle net sellerbrd» → «Sellerboard»,
+ * «Google Workspace_libert» → «Google Workspace», «Metricool com» → «Metricool». Lo que no se reconoce va limpio de colas del banco.
+ */
+export function nombreDelGasto(concepto: string): string {
+  const c = (concepto ?? '').trim()
+  for (const r of [...REGLAS, ...Object.values(ALIAS_STRIPE)]) if (r.banco.test(c)) return r.nombre.replace(/ \(Anthropic\)$/, '')
+  const limpio = c
+    .replace(/_[a-z0-9]*$/i, '')
+    .replace(/\s+(com|net|ltd|llc|inc)\b\.?/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return limpio ? limpio[0].toUpperCase() + limpio.slice(1) : '—'
 }

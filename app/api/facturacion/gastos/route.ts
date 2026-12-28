@@ -80,10 +80,12 @@ export async function POST(request: NextRequest) {
       if (!ID.test(gasto)) return NextResponse.json({ error: 'Falta el gasto' }, { status: 400 })
       if (!(fichero instanceof File) || fichero.size === 0) return NextResponse.json({ error: 'Falta el fichero' }, { status: 400 })
       if (fichero.size > TAMANO_MAXIMO) return NextResponse.json({ error: 'El fichero pasa de 8 MB' }, { status: 400 })
+      // Por la extensión o, si no la trae (fotos de Android), por el tipo que manda el navegador
       const extension = (/\.([a-z0-9]+)$/i.exec(fichero.name)?.[1] ?? '').toLowerCase()
-      const tipo = TIPOS_ADMITIDOS[extension]
+      const tipo = TIPOS_ADMITIDOS[extension] ?? Object.values(TIPOS_ADMITIDOS).find((t) => t === fichero.type)
       if (!tipo) return NextResponse.json({ error: 'Tiene que ser un PDF o una foto (JPG o PNG)' }, { status: 400 })
-      const nombre = fichero.name.replace(/[^\w.\- ()áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 120)
+      const limpio = fichero.name.replace(/[^\w.\- ()áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 120) || 'factura'
+      const nombre = TIPOS_ADMITIDOS[extension] ? limpio : `${limpio}.${tipo === 'application/pdf' ? 'pdf' : tipo === 'image/png' ? 'png' : 'jpg'}`
       await adjuntarAGasto(gasto, nombre, new Uint8Array(await fichero.arrayBuffer()), tipo)
       const { error } = await sb.from('gastos_facturas').insert({ origen: 'manual', adjunto_nombre: nombre, estado: 'adjuntada', expense_id: gasto, subido_por: permiso.userId, fecha: new Date().toISOString().slice(0, 10) })
       if (error && !faltaLaTabla(error)) console.error('No se ha podido apuntar la factura subida:', error.message)

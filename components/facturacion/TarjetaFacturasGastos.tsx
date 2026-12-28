@@ -1,17 +1,19 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { CheckCircle2, ExternalLink, Loader2, Mail, Paperclip, RefreshCw, Upload, X } from 'lucide-react'
-import { BOTON, CAMPO, COLOR_ESTADO, TABLA, TARJETA, TEXTO, TIPO } from '@/lib/estilo/denso'
-import { CabeceraDeTarjeta, dinero, fechaCorta, pedir, tonoComoEstilo } from './comun'
+import { AlertCircle, Camera, Check, CheckCircle2, ChevronDown, ExternalLink, Loader2, Paperclip, RefreshCw, X } from 'lucide-react'
+import { BOTON, COLOR_ESTADO, TARJETA, TEXTO } from '@/lib/estilo/denso'
+import { nombreDelGasto } from '@/lib/facturacion/facturas-gastos'
+import { ACEPTA_FACTURA, prepararFactura } from '@/lib/facturacion/foto-factura'
+import { CabeceraDeTarjeta, dinero, pedir } from './comun'
 
 /**
- * LAS FACTURAS DE LOS GASTOS (Raúl, 28 dic 2026).
+ * LAS FACTURAS DE LOS GASTOS (Raúl, 28 dic 2026; rehecha sencilla el mismo día).
  *
- * Los gastos de los últimos 60 días que llevan factura de proveedor (no los sueldos ni las comisiones del banco), con la suya si ya la
- * tienen en Zoho. Cada mañana el ERP busca en el Gmail de business@ las facturas en PDF y las adjunta solo; aquí se sube a mano lo que no
- * llega por correo (Helium 10, Keepa, Supabase…) y se decide qué hacer con las facturas de Gmail que no han casado solas.
+ * Arriba, cuántos gastos de los últimos 60 días tienen ya su factura. Debajo, las facturas de Gmail que esperan un sí (con su gasto ya
+ * propuesto cuando se sabe), y la lista de los gastos a los que les falta: un botón por fila, o arrastrar el PDF encima. Los que ya la
+ * tienen van plegados al final. Cada mañana el ERP adjunta solo lo que llega a business@; aquí se sube lo demás (en el móvil, con la cámara).
  */
 
 interface Gasto {
@@ -31,12 +33,13 @@ interface Pendiente {
   adjunto_nombre: string
   adjunto_parte: string | null
   proveedor: string | null
-  asunto: string | null
   fecha: string | null
   importe: number | null
   moneda: string | null
   estado: 'sin_gasto' | 'revisar'
   motivo: string | null
+  /** En «revisar», el gasto que seguramente es */
+  expense_id: string | null
 }
 
 interface Datos {
@@ -47,21 +50,39 @@ interface Datos {
   ultimaPasada: { iniciado_at: string; ok: boolean | null } | null
 }
 
+const NARANJA = '#F26212'
+const PRIMEROS = 6
+const FECHA = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+const fechaBonita = (iso: string | null) => (iso ? FECHA.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`)).replace('.', '') : '')
 const diasEntre = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000
 
 function haceCuanto(iso: string): string {
   const min = Math.round((Date.now() - Date.parse(iso)) / 60_000)
   if (min < 60) return `hace ${Math.max(1, min)} min`
   const h = Math.round(min / 60)
-  if (h < 24) return `hace ${h} h`
-  return `el ${fechaCorta(iso.slice(0, 10))}`
+  return h < 24 ? `hace ${h} h` : `el ${fechaBonita(iso)}`
+}
+
+function Inicial({ nombre }: { nombre: string }) {
+  return (
+    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-[var(--ls-linea)] bg-[var(--ls-sup2)] text-[11.5px] font-semibold text-[var(--ls-t2)]">
+      {(/[\p{L}\d]/u.exec(nombre)?.[0] ?? '·').toUpperCase()}
+    </span>
+  )
+}
+
+function Rotulo({ children }: { children: ReactNode }) {
+  return <p className={`px-3 pb-1 pt-3 text-[10.5px] font-semibold uppercase tracking-[0.06em] ${TEXTO.t4}`}>{children}</p>
 }
 
 export function TarjetaFacturasGastos({ indice = 4, refresco = 0 }: { indice?: number; refresco?: number }) {
   const [datos, setDatos] = useState<Datos | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState<string | null>(null)
-  const [verTodos, setVerTodos] = useState(false)
+  const [verTodas, setVerTodas] = useState(false)
+  const [verHechas, setVerHechas] = useState(false)
+  const [encima, setEncima] = useState<string | null>(null)
   const fichero = useRef<HTMLInputElement>(null)
   const destino = useRef<string | null>(null)
 
@@ -79,14 +100,16 @@ export function TarjetaFacturasGastos({ indice = 4, refresco = 0 }: { indice?: n
   }, [traer, refresco])
 
   const faltan = useMemo(() => datos?.gastos.filter((g) => !g.tieneFactura) ?? [], [datos])
-  const visibles = useMemo(() => (verTodos ? (datos?.gastos ?? []) : faltan.length > 0 ? faltan : (datos?.gastos ?? []).slice(0, 8)), [datos, faltan, verTodos])
+  const hechas = useMemo(() => datos?.gastos.filter((g) => g.tieneFactura) ?? [], [datos])
+  const total = datos?.gastos.length ?? 0
+  const pct = total > 0 ? Math.round((hechas.length / total) * 100) : 100
 
   async function buscar() {
     setOcupado('buscar')
     try {
-      const r = await pedir<{ adjuntadas: unknown[]; sinGasto: number; revisar: number }>('/api/facturacion/gastos', { metodo: 'POST', cuerpo: { accion: 'buscar' } })
+      const r = await pedir<{ adjuntadas: unknown[] }>('/api/facturacion/gastos', { metodo: 'POST', cuerpo: { accion: 'buscar' } })
       const n = r.adjuntadas.length
-      toast.success(n > 0 ? `${n} ${n === 1 ? 'factura adjuntada' : 'facturas adjuntadas'} desde Gmail` : 'No hay facturas nuevas que adjuntar')
+      toast.success(n > 0 ? `${n} ${n === 1 ? 'factura adjuntada' : 'facturas adjuntadas'} desde Gmail` : 'No hay facturas nuevas en Gmail')
       await traer()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se ha podido buscar en Gmail')
@@ -100,24 +123,22 @@ export function TarjetaFacturasGastos({ indice = 4, refresco = 0 }: { indice?: n
     fichero.current?.click()
   }
 
-  async function subir(f: File) {
-    const gastoId = destino.current
-    if (!gastoId) return
+  async function subir(f: File, gastoId: string) {
     setOcupado(gastoId)
     try {
       const forma = new FormData()
       forma.append('gasto', gastoId)
-      forma.append('fichero', f)
+      // Una foto del móvil se reduce y pasa a JPEG antes de subirla
+      forma.append('fichero', await prepararFactura(f))
       const res = await fetch('/api/facturacion/gastos', { method: 'POST', body: forma })
       const r = (await res.json().catch(() => null)) as { error?: string } | null
       if (!res.ok) throw new Error(r?.error ?? `Error ${res.status}`)
-      toast.success('Factura adjuntada al gasto en Zoho')
+      toast.success('Factura adjuntada en Zoho')
       await traer()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se ha podido subir la factura')
     } finally {
       setOcupado(null)
-      destino.current = null
     }
   }
 
@@ -125,7 +146,7 @@ export function TarjetaFacturasGastos({ indice = 4, refresco = 0 }: { indice?: n
     setOcupado(cuerpo.correo)
     try {
       await pedir('/api/facturacion/gastos', { metodo: 'POST', cuerpo })
-      toast.success(cuerpo.accion === 'asignar' ? 'Factura adjuntada al gasto en Zoho' : 'Factura descartada')
+      toast.success(cuerpo.accion === 'asignar' ? 'Factura adjuntada en Zoho' : 'Factura descartada')
       await traer()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se ha podido hacer')
@@ -134,150 +155,193 @@ export function TarjetaFacturasGastos({ indice = 4, refresco = 0 }: { indice?: n
     }
   }
 
+  // Arrastrar un PDF o una foto encima de un gasto
+  const arrastre = (gastoId: string) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!e.dataTransfer.types.includes('Files')) return
+      e.preventDefault()
+      setEncima(gastoId)
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEncima(null)
+    },
+    onDrop: (e: DragEvent) => {
+      e.preventDefault()
+      setEncima(null)
+      const f = e.dataTransfer.files?.[0]
+      if (f && ocupado === null) void subir(f, gastoId)
+    },
+  })
+
+  const visibles = verTodas ? faltan : faltan.slice(0, PRIMEROS)
+
   return (
     <section className={`${TARJETA.base} fac-entra overflow-hidden`} style={{ '--d': indice } as CSSProperties}>
       <CabeceraDeTarjeta
         tono="cian"
         icono={Paperclip}
         titulo="Facturas de los gastos"
-        cantidad={datos ? faltan.length : undefined}
         derecha={
-          <>
-            {datos?.ultimaPasada && (
-              <span className={`hidden text-[11px] sm:inline ${TEXTO.t4}`} title="El ERP busca en Gmail cada mañana">
-                Gmail revisado {haceCuanto(datos.ultimaPasada.iniciado_at)}
-              </span>
-            )}
-            <button type="button" disabled={ocupado !== null || !datos?.gmail || datos.faltaMigracion} onClick={() => void buscar()} className={`${BOTON.base} ${BOTON.secundario}`} title="Buscar ahora en el Gmail de business@ las facturas de los proveedores">
+          datos?.gmail && !datos.faltaMigracion ? (
+            <button
+              type="button"
+              disabled={ocupado !== null}
+              onClick={() => void buscar()}
+              className={`flex items-center gap-1.5 text-[11.5px] ${TEXTO.t3} hover:text-[var(--ls-t1)] disabled:opacity-50`}
+              title={datos.ultimaPasada ? `Gmail revisado ${haceCuanto(datos.ultimaPasada.iniciado_at)}` : 'Buscar las facturas en el Gmail de business@'}
+            >
               <RefreshCw className={`h-3 w-3 ${ocupado === 'buscar' ? 'animate-spin' : ''}`} />
               Buscar en Gmail
             </button>
-          </>
+          ) : null
         }
       />
       <input
         ref={fichero}
         type="file"
-        accept=".pdf,.png,.jpg,.jpeg"
+        accept={ACEPTA_FACTURA}
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0]
           e.target.value = ''
-          if (f) void subir(f)
+          const gastoId = destino.current
+          destino.current = null
+          if (f && gastoId) void subir(f, gastoId)
         }}
       />
 
       {error ? (
-        <p className={`${TARJETA.cuerpo} ${TIPO.s}`} style={{ color: COLOR_ESTADO.rojo }}>
+        <p className="px-3 py-4 text-[12px]" style={{ color: COLOR_ESTADO.rojo }}>
           {error}
         </p>
       ) : !datos ? (
-        <p className={`flex items-center gap-2 ${TARJETA.cuerpo} ${TIPO.s} ${TEXTO.t3}`}>
+        <p className={`flex items-center gap-2 px-3 py-4 text-[12px] ${TEXTO.t3}`}>
           <Loader2 className="h-3.5 w-3.5 animate-spin" /> Leyendo los gastos de Zoho…
         </p>
       ) : (
         <>
-          {datos.faltaMigracion && (
-            <p className={`${TARJETA.cuerpo} ${TIPO.s}`} style={{ color: COLOR_ESTADO.ambar }}>
-              Falta lanzar la migración 409 en Supabase: hasta entonces se pueden subir facturas a mano, pero el ERP no las busca en Gmail.
-            </p>
-          )}
-
-          {faltan.length === 0 && !verTodos && (
-            <p className={`flex items-center gap-2 border-b border-[var(--ls-linea)] ${TARJETA.cuerpo} ${TIPO.s} ${TEXTO.t3}`}>
-              <CheckCircle2 className="h-3.5 w-3.5" style={{ color: COLOR_ESTADO.verde }} /> Todos los gastos de los últimos 60 días tienen su factura.
-            </p>
-          )}
-
-          {visibles.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className={TABLA.tabla}>
-                <thead>
-                  <tr>
-                    <th className={TABLA.cabecera}>Gasto</th>
-                    <th className={`${TABLA.cabecera} max-sm:hidden`}>Fecha</th>
-                    <th className={`${TABLA.cabecera} ${TABLA.derecha}`}>Importe</th>
-                    <th className={TABLA.cabecera}>Factura</th>
-                    <th className={`${TABLA.cabecera} max-sm:hidden`} />
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibles.map((g, i) => (
-                    <tr key={g.id} className={`fac-fila ${TABLA.fila}`} style={{ ...tonoComoEstilo(g.tieneFactura ? 'verde' : 'ambar'), '--i': i } as CSSProperties}>
-                      <td className={TABLA.celda}>
-                        <span className="flex min-w-0 flex-col">
-                          <span className={`${TABLA.corta} max-w-[230px] max-sm:max-w-[125px] ${TEXTO.t1}`} title={g.concepto}>
-                            {g.concepto || '—'}
-                          </span>
-                          <span className={`${TABLA.corta} max-w-[230px] text-[11px] max-sm:max-w-[125px] ${TEXTO.t4}`} title={g.cuenta}>
-                            <span className="sm:hidden">{fechaCorta(g.fecha)} · </span>
-                            {g.cuenta}
-                          </span>
-                        </span>
-                      </td>
-                      <td className={`${TABLA.celda} max-sm:hidden`}>{fechaCorta(g.fecha)}</td>
-                      <td className={`${TABLA.celda} ${TABLA.numero} ${TEXTO.t1}`}>{dinero(g.total, g.moneda)}</td>
-                      <td className={TABLA.celda}>
-                        {g.tieneFactura ? (
-                          <a href={`/api/facturacion/gastos?ver=${encodeURIComponent(g.id)}`} target="_blank" rel="noreferrer" className="inline-flex max-w-[220px] items-center gap-1.5 hover:underline" title={g.nombreFactura ?? 'Ver la factura'}>
-                            <CheckCircle2 className="h-3 w-3 shrink-0" style={{ color: COLOR_ESTADO.verde }} />
-                            <span className={`truncate ${TEXTO.t2}`}>{g.origen?.origen === 'gmail' ? `De Gmail · ${g.origen.proveedor ?? ''}` : g.origen?.origen === 'manual' ? 'Subida a mano' : (g.nombreFactura ?? 'Adjunta')}</span>
-                            <ExternalLink className={`h-3 w-3 shrink-0 ${TEXTO.t4}`} />
-                          </a>
-                        ) : (
-                          <>
-                            <span className="text-[12px] font-medium max-sm:hidden" style={{ color: COLOR_ESTADO.ambar }}>
-                              Falta
-                            </span>
-                            {/* En el móvil no cabe la última columna: «Falta» es el botón de subir */}
-                            <button type="button" disabled={ocupado !== null} onClick={() => elegirFichero(g.id)} className="inline-flex items-center gap-1 text-[12px] font-medium sm:hidden" style={{ color: COLOR_ESTADO.ambar }}>
-                              {ocupado === g.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
-                              Subir
-                            </button>
-                          </>
-                        )}
-                      </td>
-                      <td className={`${TABLA.celda} ${TABLA.derecha} max-sm:hidden`}>
-                        {!g.tieneFactura && (
-                          <button type="button" disabled={ocupado !== null} onClick={() => elegirFichero(g.id)} className={`${BOTON.base} ${BOTON.secundario}`}>
-                            {ocupado === g.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
-                            Subir factura
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {/* Cuántos tienen ya su factura */}
+          <div className="px-3 pb-1 pt-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <p className={`text-[13px] ${TEXTO.t2}`}>
+                <span className={`font-semibold ${TEXTO.t1}`}>{hechas.length}</span> de {total} gastos con factura
+              </p>
+              <span className={`text-[11px] ${TEXTO.t4}`}>Últimos 60 días</span>
             </div>
+            <div className="mt-2 h-[3px] overflow-hidden rounded-full bg-[var(--ls-sup3)]">
+              <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${pct}%`, background: pct === 100 ? COLOR_ESTADO.verde : NARANJA }} />
+            </div>
+          </div>
+
+          {datos.faltaMigracion && (
+            <p className={`mx-3 mt-2 flex items-center gap-1.5 text-[11.5px] ${TEXTO.t3}`}>
+              <AlertCircle className="h-3 w-3 shrink-0" style={{ color: COLOR_ESTADO.ambar }} />
+              Falta lanzar la migración 409: hasta entonces no busca en Gmail.
+            </p>
           )}
 
           {datos.pendientes.length > 0 && (
-            <div className="border-t border-[var(--ls-linea)]">
-              <p className={`px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide ${TEXTO.t3}`}>Facturas de Gmail que no han casado solas · {datos.pendientes.length}</p>
+            <>
+              <Rotulo>De Gmail, por confirmar</Rotulo>
               <ul>
                 {datos.pendientes.map((p) => (
-                  <FilaPendiente key={p.gmail_id} p={p} gastos={faltan} ocupado={ocupado} onAccion={(c) => void accion(c)} />
+                  <FilaDeGmail key={p.gmail_id} p={p} gastos={faltan} ocupado={ocupado} onAccion={(c) => void accion(c)} />
                 ))}
               </ul>
+            </>
+          )}
+
+          {faltan.length > 0 ? (
+            <>
+              <Rotulo>Les falta la factura · {faltan.length}</Rotulo>
+              <ul>
+                {visibles.map((g) => {
+                  const nombre = nombreDelGasto(g.concepto)
+                  return (
+                    <li
+                      key={g.id}
+                      {...arrastre(g.id)}
+                      className={`flex items-center gap-3 border-t border-[var(--ls-linea)] px-3 py-2 first:border-t-0 ${
+                        encima === g.id ? 'bg-[var(--ls-sup2)] outline-dashed outline-1 -outline-offset-2 outline-[var(--ls-acc)]' : 'hover:bg-[var(--ls-sup2)]'
+                      }`}
+                    >
+                      <Inicial nombre={nombre} />
+                      <span className="min-w-0 flex-1">
+                        <span className={`block truncate text-[12.5px] font-medium ${TEXTO.t1}`} title={g.concepto}>
+                          {nombre}
+                        </span>
+                        <span className={`block truncate text-[11px] ${TEXTO.t4}`}>
+                          {fechaBonita(g.fecha)}
+                          <span className="max-sm:hidden"> · {g.cuenta}</span>
+                        </span>
+                      </span>
+                      <span className={`shrink-0 text-[12.5px] tabular-nums ${TEXTO.t1}`}>{dinero(g.total, g.moneda)}</span>
+                      <button type="button" disabled={ocupado !== null} onClick={() => elegirFichero(g.id)} className={`${BOTON.base} ${BOTON.secundario} shrink-0`}>
+                        {ocupado === g.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <>
+                            <Paperclip className="h-3 w-3 max-sm:hidden" />
+                            <Camera className="h-3 w-3 sm:hidden" />
+                          </>
+                        )}
+                        Adjuntar
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+              {faltan.length > PRIMEROS && (
+                <button type="button" onClick={() => setVerTodas((v) => !v)} className={`w-full border-t border-[var(--ls-linea)] px-3 py-2 text-left text-[12px] ${TEXTO.t3} hover:text-[var(--ls-t1)]`}>
+                  {verTodas ? 'Ver menos' : `Ver los ${faltan.length - PRIMEROS} restantes`}
+                </button>
+              )}
+            </>
+          ) : (
+            <p className={`flex items-center gap-2 px-3 py-4 text-[12.5px] ${TEXTO.t2}`}>
+              <CheckCircle2 className="h-4 w-4" style={{ color: COLOR_ESTADO.verde }} />
+              {total > 0 ? 'Todos los gastos tienen su factura.' : 'No hay gastos en los últimos 60 días.'}
+            </p>
+          )}
+
+          {hechas.length > 0 && (
+            <div className="border-t border-[var(--ls-linea)]">
+              <button type="button" onClick={() => setVerHechas((v) => !v)} className={`flex w-full items-center gap-2 px-3 py-2 text-[12px] ${TEXTO.t3} hover:text-[var(--ls-t1)]`}>
+                <CheckCircle2 className="h-3.5 w-3.5" style={{ color: COLOR_ESTADO.verde }} />
+                {hechas.length} con factura
+                <ChevronDown className={`ml-auto h-3.5 w-3.5 transition-transform ${verHechas ? 'rotate-180' : ''}`} />
+              </button>
+              {verHechas && (
+                <ul className="pb-1">
+                  {hechas.map((g) => (
+                    <li key={g.id} className="flex items-center gap-3 px-3 py-1.5">
+                      <span className={`min-w-0 flex-1 truncate text-[12px] ${TEXTO.t2}`} title={g.concepto}>
+                        {nombreDelGasto(g.concepto)} <span className={TEXTO.t4}>· {fechaBonita(g.fecha)}</span>
+                      </span>
+                      <span className={`shrink-0 text-[11px] max-sm:hidden ${TEXTO.t4}`}>{g.origen?.origen === 'gmail' ? 'De Gmail' : g.origen?.origen === 'manual' ? 'Subida a mano' : 'En Zoho'}</span>
+                      <span className={`shrink-0 text-[12px] tabular-nums ${TEXTO.t2}`}>{dinero(g.total, g.moneda)}</span>
+                      <a href={`/api/facturacion/gastos?ver=${encodeURIComponent(g.id)}`} target="_blank" rel="noreferrer" className={`flex shrink-0 items-center gap-1 text-[11.5px] ${TEXTO.t3} hover:text-[var(--ls-t1)]`} title={g.nombreFactura ?? 'Ver la factura'}>
+                        Ver <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 
-          <div className={`flex flex-wrap items-center gap-2 border-t border-[var(--ls-linea)] px-2.5 py-1.5 text-[11px] ${TEXTO.t4}`}>
-            <span>Cada mañana el ERP busca las facturas en el Gmail de business@ y las adjunta solo. No se piden de sueldos ni de comisiones del banco.</span>
-            {datos.gastos.length > visibles.length || verTodos ? (
-              <button type="button" onClick={() => setVerTodos((v) => !v)} className={`ml-auto font-medium hover:underline ${TEXTO.t2}`}>
-                {verTodos ? 'Ver solo los que faltan' : `Ver los ${datos.gastos.length} gastos`}
-              </button>
-            ) : null}
-          </div>
+          <p className={`border-t border-[var(--ls-linea)] px-3 py-2 text-[11px] leading-[1.5] ${TEXTO.t4}`}>
+            Sellerboard, Google, Claude, Rinkel y los recibos de Stripe llegan solos cada mañana desde Gmail.
+            <span className="max-sm:hidden"> Para el resto, arrastra el PDF encima del gasto.</span>
+            <span className="sm:hidden"> Para el resto, «Adjuntar» abre la cámara.</span>
+          </p>
         </>
       )}
     </section>
   )
 }
 
-function FilaPendiente({
+function FilaDeGmail({
   p,
   gastos,
   ocupado,
@@ -288,40 +352,56 @@ function FilaPendiente({
   ocupado: string | null
   onAccion: (c: { accion: 'asignar' | 'descartar'; correo: string; gasto?: string }) => void
 }) {
-  const [gasto, setGasto] = useState('')
-  // Primero los gastos de fecha más cercana a la factura
+  // Primero los gastos de fecha más cercana a la factura; el propuesto, ya elegido
   const opciones = useMemo(() => (p.fecha ? [...gastos].sort((a, b) => diasEntre(a.fecha, p.fecha!) - diasEntre(b.fecha, p.fecha!)) : gastos).slice(0, 30), [gastos, p.fecha])
+  const propuesto = p.expense_id && opciones.some((g) => g.id === p.expense_id) ? p.expense_id : ''
+  const [gasto, setGasto] = useState(propuesto)
+  const elegido = opciones.find((g) => g.id === gasto) ?? null
+  const nombre = p.proveedor ?? 'Proveedor'
+  const enlace = p.adjunto_parte ? `/api/facturacion/gastos?correo=${encodeURIComponent(p.gmail_id)}&parte=${encodeURIComponent(p.adjunto_parte)}` : null
+
   return (
-    <li className="flex flex-wrap items-center gap-2 border-b border-[var(--ls-linea)] px-2.5 py-1.5 last:border-b-0">
-      <Mail className={`h-3.5 w-3.5 shrink-0 ${TEXTO.t4}`} />
-      <span className="flex min-w-[200px] flex-1 flex-col">
-        <span className={`truncate ${TIPO.s} ${TEXTO.t1}`} title={p.asunto ?? ''}>
-          {p.proveedor ?? 'Proveedor'} · {fechaCorta(p.fecha)}
-          {p.importe ? ` · ${dinero(p.importe, p.moneda ?? 'USD')}` : ''}
+    <li className="flex items-center gap-3 border-t border-[var(--ls-linea)] px-3 py-2 first:border-t-0">
+      <Inicial nombre={nombre} />
+      <span className="min-w-0 flex-1">
+        <span className={`flex items-center gap-1.5 text-[12.5px] font-medium ${TEXTO.t1}`}>
+          <span className="truncate">
+            {nombre} · {fechaBonita(p.fecha)}
+            {p.importe ? ` · ${dinero(p.importe, p.moneda ?? 'USD')}` : ''}
+          </span>
+          {enlace && (
+            <a href={enlace} target="_blank" rel="noreferrer" className={`shrink-0 ${TEXTO.t4} hover:text-[var(--ls-t1)]`} title={`Ver ${p.adjunto_nombre}`}>
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
         </span>
-        <span className={`truncate text-[11px] ${TEXTO.t4}`} title={p.motivo ?? ''}>
-          {p.motivo}
+        {/* El texto se ve pequeño; encima va el desplegable de verdad, invisible y a 16 px (así el iPhone no amplía la pantalla al tocarlo) */}
+        <span className={`relative mt-0.5 flex max-w-[300px] items-center gap-1 text-[11.5px] ${gasto ? TEXTO.t2 : TEXTO.t4} hover:text-[var(--ls-t1)]`}>
+          <span className="truncate">{elegido ? `Va con: ${nombreDelGasto(elegido.concepto)} · ${fechaBonita(elegido.fecha)} · ${dinero(elegido.total, elegido.moneda)}` : p.estado === 'sin_gasto' ? 'Aún no hay su gasto · elegir otro' : 'Elegir el gasto'}</span>
+          <ChevronDown className="h-3 w-3 shrink-0" />
+          <select value={gasto} onChange={(e) => setGasto(e.target.value)} aria-label="Gasto al que adjuntarla" className="absolute inset-0 h-full w-full cursor-pointer text-[16px] opacity-0">
+            <option value="">Elegir el gasto…</option>
+            {opciones.map((g) => (
+              <option key={g.id} value={g.id}>
+                {nombreDelGasto(g.concepto)} · {fechaBonita(g.fecha)} · {dinero(g.total, g.moneda)}
+              </option>
+            ))}
+          </select>
         </span>
       </span>
-      {p.adjunto_parte && (
-        <a href={`/api/facturacion/gastos?correo=${encodeURIComponent(p.gmail_id)}&parte=${encodeURIComponent(p.adjunto_parte)}`} target="_blank" rel="noreferrer" className={`${BOTON.base} ${BOTON.secundario}`} title={p.adjunto_nombre}>
-          <ExternalLink className="h-3 w-3" /> PDF
-        </a>
-      )}
-      <select value={gasto} onChange={(e) => setGasto(e.target.value)} className={`${CAMPO.input} !h-7 max-w-[220px] text-[12px] max-sm:max-w-none max-sm:basis-full`} aria-label="Gasto al que adjuntarla">
-        <option value="">Adjuntar a…</option>
-        {opciones.map((g) => (
-          <option key={g.id} value={g.id}>
-            {fechaCorta(g.fecha)} · {g.concepto.slice(0, 28)} · {dinero(g.total, g.moneda)}
-          </option>
-        ))}
-      </select>
-      <button type="button" disabled={!gasto || ocupado !== null} onClick={() => onAccion({ accion: 'asignar', correo: p.gmail_id, gasto })} className={`${BOTON.base} ${BOTON.secundario}`}>
-        {ocupado === p.gmail_id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Paperclip className="h-3 w-3" />}
-        Adjuntar
+      <button type="button" disabled={!gasto || ocupado !== null} onClick={() => onAccion({ accion: 'asignar', correo: p.gmail_id, gasto })} className={`${BOTON.base} ${BOTON.secundario} shrink-0`} aria-label="Adjuntar" title="Adjuntar a ese gasto">
+        {ocupado === p.gmail_id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+        <span className="max-sm:hidden">Adjuntar</span>
       </button>
-      <button type="button" disabled={ocupado !== null} onClick={() => onAccion({ accion: 'descartar', correo: p.gmail_id })} className={`${BOTON.base} ${BOTON.secundario}`} title="No es la factura de ningún gasto nuestro (p. ej. se pagó con otra tarjeta)">
-        <X className="h-3 w-3" /> Descartar
+      <button
+        type="button"
+        disabled={ocupado !== null}
+        onClick={() => onAccion({ accion: 'descartar', correo: p.gmail_id })}
+        className={`shrink-0 rounded-[6px] p-1 ${TEXTO.t4} hover:bg-[var(--ls-sup3)] hover:text-[var(--ls-t1)] disabled:opacity-45`}
+        title="Descartar: no es de ningún gasto nuestro"
+        aria-label="Descartar"
+      >
+        <X className="h-3.5 w-3.5" />
       </button>
     </li>
   )

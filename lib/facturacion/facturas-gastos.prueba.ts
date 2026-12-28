@@ -1,4 +1,4 @@
-import { adjuntoBueno, emparejar, importeCuadra, importeDelCorreo, necesitaFactura, numeroDe, proveedorDe, type FacturaDeCorreo, type GastoZoho } from './facturas-gastos'
+import { adjuntoBueno, emparejar, nombreDelGasto, importeCuadra, importeDelCorreo, necesitaFactura, numeroDe, proveedorDe, type FacturaDeCorreo, type GastoZoho } from './facturas-gastos'
 
 let fallos = 0
 const ok = (nombre: string, cond: boolean, extra = '') => {
@@ -90,6 +90,18 @@ ok('dos cargos de Paddle: el del mismo día', JSON.stringify(r7.get('m-sb')) ===
 const empate = [gasto('a', '2026-12-23', 617.72, 'Paddle net sellerbrd'), gasto('b', '2026-12-25', 617.72, 'Paddle net sellerbrd')]
 ok('dos cargos a la misma distancia: a revisar', emparejar([factura('m', 'help@paddle.com', 'Payment confirmed', '2026-12-24', 166.95)], empate).get('m')?.tipo === 'revisar')
 ok('la comisión del banco nunca recibe la factura', [...r1.values()].every((v) => v.tipo !== 'adjuntar' || v.gastoId !== 'g-fee'))
+
+console.log('\n=== nombres para la pantalla ===')
+ok('Paddle → Sellerboard', nombreDelGasto('Paddle net sellerbrd') === 'Sellerboard')
+ok('Google Workspace_libert', nombreDelGasto('Google Workspace_libert') === 'Google Workspace')
+ok('Claude sin «(Anthropic)»', nombreDelGasto('Anthropic claude sub') === 'Claude')
+ok('Hubstaff com', nombreDelGasto('Hubstaff com') === 'Hubstaff')
+ok('Keepa price tracker', nombreDelGasto('Keepa price tracker') === 'Keepa')
+ok('desconocido: limpio', nombreDelGasto('Figma com') === 'Figma', nombreDelGasto('Figma com'))
+ok('con paréntesis, tal cual', nombreDelGasto('Parking (viaje de trabajo)') === 'Parking (viaje de trabajo)')
+ok('vacío', nombreDelGasto('') === '—')
+const r8 = emparejar([factura('m-g1', 'payments-noreply@google.com', 'Google Workspace: tu factura', '2026-12-02'), factura('m-g2', 'payments-noreply@google.com', 'Tus documentos de Google Workspace', '2026-12-02')], gastos)
+ok('a revisar, pero con su gasto propuesto', (r8.get('m-g1') as { gastoId?: string }).gastoId === 'g-goo')
 
 console.log(fallos === 0 ? '\nTODO OK' : `\n${fallos} FALLOS`)
 process.exit(fallos === 0 ? 0 : 1)
