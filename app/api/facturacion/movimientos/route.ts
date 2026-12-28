@@ -67,7 +67,8 @@ export async function POST(request: NextRequest) {
       moneda: banco.currency_code,
       detalle: { fecha: c.fecha, cuenta: banco.account_name, tipo: c.cuentaGastoNombre ?? null, movimientoId: c.movimientoId ?? null },
     })
-    return NextResponse.json({ ok: true })
+    // El id del gasto, para subirle la factura justo después (Registrar gasto → «Factura»)
+    return NextResponse.json({ ok: true, gastoId: r.expense?.expense_id ?? null })
   } catch (error) {
     const { mensaje, estado } = errorComoRespuesta(error)
     return NextResponse.json({ error: mensaje }, { status: estado })

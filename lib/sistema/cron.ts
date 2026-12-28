@@ -591,6 +591,21 @@ export const TAREAS_CRON = [
   },
   {
     /**
+     * UNA VEZ AL DÍA, POR LA MAÑANA (DE 8 A 21 H DE ESPAÑA).
+     *
+     * Repasa los movimientos del banco sin categorizar (como el botón «Repasar sin casar» de Bancos) y busca en el Gmail de business@ las
+     * facturas en PDF de los proveedores para adjuntarlas a su gasto en Zoho (Raúl, 28 dic 2026). lib/facturacion/facturas-gastos-servidor.ts
+     */
+    id: 'contabilidad-diaria',
+    nombre: 'Banco y facturas de gastos',
+    ruta: '/api/facturacion/cron-diaria',
+    cadaMinutos: 1440,
+    que:
+      'Una vez al día, por la mañana: categoriza en Zoho los movimientos del banco que el ERP reconoce y adjunta a cada gasto la factura en PDF que el proveedor mandó a business@. ' +
+      'Lo que no reconoce lo deja para revisar.',
+  },
+  {
+    /**
      * CADA MINUTO, Y SIN SALDO EN KEEPA CONTESTA AL MOMENTO.
      *
      * Analiza con Keepa la siguiente tienda de la cola (bucket `analisis-keepa` de Storage) cuando hay saldo para una entera (~150 tokens; el
@@ -686,6 +701,7 @@ export const POLITICA_DE_CARGA: Record<TareaCron, { prioridad: PrioridadDeTarea;
   'push-avisos': { prioridad: 'normal' },
   'chat-avisos': { prioridad: 'normal' },
   'facturas-impagadas': { prioridad: 'normal' },
+  'contabilidad-diaria': { prioridad: 'normal' },
   'cuentas-avisos': { prioridad: 'normal' },
   // Casi todo es esperar a Keepa; en la base, unas pocas consultas por tienda
   'analisis-keepa': { prioridad: 'baja', ayunoMaxMin: 30 },

@@ -28,6 +28,7 @@ import { BOTON, CAMPO, COLOR_ESTADO, TABLA, TARJETA, TEXTO, TEXTO_ESTADO, TIPO, 
 import { candidatasDeCobro, DIAS_LABORABLES_PARA_RECORDAR, diasDesde, TRAMOS_VENCIMIENTO, tramoDeVencimiento, type IdVencimiento } from '@/lib/facturacion/logica'
 import type { CuentaBancaria, DatosDeCobros, FacturaPendiente, MovimientoSinCategorizar } from '@/lib/facturacion/tipos'
 import { DialogoRecordatorio } from './DialogoRecordatorio'
+import { TarjetaFacturasGastos } from './TarjetaFacturasGastos'
 import { Aviso, BarraDeReparto, CabeceraDeTarjeta, CasillaDeResumen, Cuenta, Dialogo, dinero, EsqueletoDePestana, fechaCorta, hoyISO, pedir, seguirAlRaton, tonoComoEstilo } from './comun'
 
 /**
@@ -147,9 +148,12 @@ export function PestanaCobros({
     }
   }
 
+  // Al registrar un gasto (o un cobro) se vuelven a leer también las facturas de los gastos
+  const [refrescoGastos, setRefrescoGastos] = useState(0)
   const alTerminar = () => {
     setVentana(null)
     void traer()
+    setRefrescoGastos((n) => n + 1)
     onCambio()
   }
 
@@ -445,6 +449,8 @@ export function PestanaCobros({
               </div>
             )}
           </section>
+
+          <TarjetaFacturasGastos indice={4} refresco={refrescoGastos} />
         </div>
 
         <aside className="flex min-w-0 flex-col gap-2">
@@ -732,13 +738,14 @@ function DialogoGasto({
   const [fecha, setFecha] = useState(movimiento?.fecha ?? hoyISO())
   const [referencia, setReferencia] = useState(movimiento?.referencia ?? '')
   const [concepto, setConcepto] = useState(movimiento?.concepto ?? '')
+  const [factura, setFactura] = useState<File | null>(null)
   const [guardando, setGuardando] = useState(false)
   const moneda = datos.cuentas.find((c) => c.id === cuentaPagoId)?.moneda
 
   async function guardar() {
     setGuardando(true)
     try {
-      await pedir('/api/facturacion/movimientos', {
+      const r = await pedir<{ gastoId?: string | null }>('/api/facturacion/movimientos', {
         metodo: 'POST',
         cuerpo: {
           cuentaGastoId,
@@ -751,7 +758,16 @@ function DialogoGasto({
           movimientoId: movimiento?.id ?? null,
         },
       })
-      toast.success('Gasto registrado en Zoho')
+      // La factura va después, al gasto ya creado: si falla la subida, el gasto ya está y se puede subir luego desde «Facturas de los gastos»
+      if (factura && r.gastoId) {
+        const forma = new FormData()
+        forma.append('gasto', r.gastoId)
+        forma.append('fichero', factura)
+        const res = await fetch('/api/facturacion/gastos', { method: 'POST', body: forma }).catch(() => null)
+        const subida = (await res?.json().catch(() => null)) as { error?: string } | null
+        if (res?.ok) toast.success('Gasto registrado en Zoho con su factura')
+        else toast.warning(`Gasto registrado, pero la factura no se ha podido subir: ${subida?.error ?? 'sin conexión'}. Súbela desde «Facturas de los gastos».`)
+      } else toast.success('Gasto registrado en Zoho')
       onHecho()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se ha podido registrar el gasto')
@@ -802,6 +818,15 @@ function DialogoGasto({
           <label className={CAMPO.etiqueta}>Referencia</label>
           <input value={referencia} maxLength={100} onChange={(e) => setReferencia(e.target.value)} className={CAMPO.input} />
         </div>
+      </div>
+      <div className={CAMPO.contenedor}>
+        <label className={CAMPO.etiqueta}>Factura del proveedor (PDF o foto, opcional)</label>
+        <input
+          type="file"
+          accept=".pdf,.png,.jpg,.jpeg"
+          onChange={(e) => setFactura(e.target.files?.[0] ?? null)}
+          className={`${CAMPO.input} py-1 text-[12px] file:mr-2 file:rounded file:border-0 file:bg-[var(--ls-sup2)] file:px-2 file:py-0.5 file:text-[12px] file:text-[var(--ls-t2)]`}
+        />
       </div>
       <div>
         <button

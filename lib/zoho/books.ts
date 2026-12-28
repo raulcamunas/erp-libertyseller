@@ -135,6 +135,34 @@ export async function zohoTodo<T>(ruta: string, clave: string, query: Record<str
   return filas
 }
 
+/**
+ * SUBIR UN FICHERO A ZOHO (multipart): la factura de un gasto va a `expenses/{id}/receipt` con el campo `receipt`.
+ * El Content-Type lo pone fetch con su frontera; ponerlo a mano rompe la subida.
+ */
+export async function zohoSubirArchivo<T = Record<string, unknown>>(ruta: string, campo: string, nombre: string, bytes: ArrayBuffer | Uint8Array, tipo: string): Promise<T> {
+  if (!zohoConfigurado()) throw new ErrorZoho('Faltan las claves de Zoho en el servidor.', 503)
+  const forma = new FormData()
+  // Copia a un ArrayBuffer propio: Blob no acepta una vista sobre un SharedArrayBuffer
+  const copia = new Uint8Array(bytes.byteLength)
+  copia.set(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))
+  forma.append(campo, new Blob([copia], { type: tipo }), nombre)
+  const res = await llamar(direccion(ruta), { method: 'POST', body: forma })
+  const datos = (await res.json().catch(() => null)) as ({ code?: number; message?: string } & T) | null
+  if (!res.ok || !datos || (datos.code !== undefined && datos.code !== 0)) {
+    throw new ErrorZoho(mensajeDe(res.status, datos?.code, datos?.message), res.ok ? 502 : res.status, datos?.code)
+  }
+  return datos
+}
+
+/** Un fichero tal cual lo guarda Zoho (la factura adjunta a un gasto), con su tipo y su nombre */
+export async function zohoDescargar(ruta: string): Promise<{ bytes: ArrayBuffer; tipo: string; nombre: string | null }> {
+  if (!zohoConfigurado()) throw new ErrorZoho('Faltan las claves de Zoho en el servidor.', 503)
+  const res = await llamar(direccion(ruta), { method: 'GET' })
+  if (!res.ok) throw new ErrorZoho(mensajeDe(res.status, undefined, undefined), res.status)
+  const nombre = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? null
+  return { bytes: await res.arrayBuffer(), tipo: res.headers.get('content-type') ?? 'application/octet-stream', nombre: nombre ? decodeURIComponent(nombre) : null }
+}
+
 /** El PDF de una factura, tal como lo genera Zoho con su plantilla */
 export async function zohoPdfDeFactura(id: string): Promise<ArrayBuffer> {
   if (!zohoConfigurado()) throw new ErrorZoho('Faltan las claves de Zoho en el servidor.', 503)

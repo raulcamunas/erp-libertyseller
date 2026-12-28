@@ -103,6 +103,7 @@ RUN { \
       echo "* * * * * /app/scripts/push-avisos.sh"; \
       echo "* * * * * /app/scripts/chat-avisos.sh"; \
       echo "* * * * * /app/scripts/facturas-impagadas.sh"; \
+      echo "* * * * * /app/scripts/contabilidad-diaria.sh"; \
       echo "* * * * * /app/scripts/analisis-keepa.sh"; \
       echo "* * * * * /app/scripts/cuentas-avisos.sh"; \
       echo "* * * * * /app/scripts/buybox.sh"; \
