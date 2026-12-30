@@ -21,6 +21,7 @@ import {
   periodoEnTexto,
   porcentaje,
   variacion,
+  ventaSinAnuncio,
   type Enfoque,
   type InformeCliente,
   type ProductoInforme,
@@ -869,8 +870,8 @@ export function InformeClienteDoc({ d, excelHref, alVerAcciones }: { d: InformeC
   const propias = vendidos.filter((p) => p.propia !== false)
   const reventas = vendidos.filter((p) => p.propia === false)
   const estrella = (enfoque === 'reventa' ? vendidos : propias.length ? propias : vendidos)[0] ?? null
-  const organica = a.ventas > 0 && a.ventasPublicidad > 0 ? 1 - a.ventasPublicidad / a.ventas : null
-  const organicaAntes = b.ventas > 0 && b.ventasPublicidad > 0 ? 1 - b.ventasPublicidad / b.ventas : null
+  const organica = ventaSinAnuncio(a.ventas, pa.ventas, a.ventasPublicidad)
+  const organicaAntes = ventaSinAnuncio(b.ventas, pb.ventas, b.ventasPublicidad)
   let n = 0
   const sig = () => String(++n).padStart(2, '0')
 
@@ -1488,8 +1489,15 @@ export function InformeClienteDoc({ d, excelHref, alVerAcciones }: { d: InformeC
       return (
         <Seccion key="buybox" n={sig()} kicker="Buy Box y precios" titulo="La Buy Box y los precios" entradilla="En los productos que se revenden, lo que decide la venta es tener la Buy Box. El motor de precios la vigila y ajusta el precio de cada oferta, sin bajar nunca del mínimo rentable.">
           <div className="lsi-kpis">
-            <Kpi hero etiqueta="Buy Box ahora" valor={bb.pct != null ? porcentaje(bb.pct, 0) : '—'} nota={`${entero(bb.nuestras)} de ${entero(bb.ofertas)} ofertas`} />
-            <Kpi etiqueta="Veces recuperada" valor={entero(bb.ganadas)} nota="en el periodo" />
+            {/* El porcentaje de Buy Box solo si pasa de la mitad: un «26 %» grande se lee como un problema (Shoplamp, diciembre; 30 dic 2026) */}
+            {bb.pct != null && bb.pct >= 0.5 ? (
+              <>
+                <Kpi hero etiqueta="Buy Box ahora" valor={porcentaje(bb.pct, 0)} nota={`${entero(bb.nuestras)} de ${entero(bb.ofertas)} ofertas`} />
+                <Kpi etiqueta="Veces recuperada" valor={entero(bb.ganadas)} nota="en el periodo" />
+              </>
+            ) : (
+              <Kpi hero etiqueta="Veces recuperada" valor={entero(bb.ganadas)} nota="la Buy Box, en el periodo" />
+            )}
             <Kpi etiqueta="Subidas de precio" valor={entero(bb.subidas)} nota="donde había margen para ganar más" />
             <Kpi etiqueta="Bajadas para recuperarla" valor={entero(bb.bajadas)} nota="sin pasar del mínimo rentable" />
           </div>
@@ -2011,7 +2019,9 @@ export function InformeClienteDoc({ d, excelHref, alVerAcciones }: { d: InformeC
                   <span>{titulo}</span>
                 </h1>
                 <div className="lsi-cab-periodo">
-                  {capital(periodoEnTexto(d.desde, d.hasta))} · Amazon {mercadosTxt}
+                  {/* El periodo solo si el título no lo dice ya (el semanal y el quincenal se titulan con él: salía dos veces seguidas) */}
+                  {mesNatural ? `${capital(periodoEnTexto(d.desde, d.hasta))} · ` : ''}
+                  {mercadosTxt ? `Amazon ${mercadosTxt}` : 'Amazon'}
                 </div>
                 <div className="lsi-cab-cifras">
                   {cabecera.map(([v, t]) => (
@@ -2155,7 +2165,7 @@ const CSS = `
 .lsi-trabajo{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .lsi-trabajo-item{border:1px solid var(--linea);border-radius:14px;padding:14px 16px;break-inside:avoid}
 .lsi-trabajo-cab{display:flex;gap:12px;align-items:flex-start}
-.lsi-trabajo-n{font-family:Sora,Inter,sans-serif;font-weight:700;font-size:24px;color:var(--naranja);line-height:1;min-width:34px}
+.lsi-trabajo-n{font-family:Sora,Inter,sans-serif;font-weight:700;font-size:24px;color:var(--naranja);line-height:1;min-width:34px;flex-shrink:0;white-space:nowrap}
 .lsi-trabajo-titulo{font-family:Sora,Inter,sans-serif;font-weight:600;font-size:14px}.lsi-trabajo-porque{color:var(--gris);font-size:12px;margin-top:2px}
 .lsi-trabajo-ej{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.lsi-trabajo-ej span{background:var(--soft);border-radius:999px;padding:3px 10px;font-size:11.5px}
 .lsi-trabajo-res{margin-top:10px;background:#FEF3EC;border-left:3px solid var(--naranja);padding:8px 10px;border-radius:0 8px 8px 0;font-size:12px}

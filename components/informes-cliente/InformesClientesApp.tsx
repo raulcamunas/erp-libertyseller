@@ -34,6 +34,8 @@ interface Inicio {
   clientes: ClienteFila[]
   citas: Cita[]
   informes: FichaInforme[]
+  /** Clientes sin cuenta de Amazon conectada: no salen en el calendario (su informe saldría vacío) */
+  sinCuenta?: string[]
   falta307: boolean
   falta375: boolean
   esAdmin: boolean
@@ -140,6 +142,11 @@ export function InformesClientesApp() {
         </Aviso>
       )}
       {datos?.falta307 && <Aviso>Falta la migración 307 (Cuentas de clientes): sin ella no hay ciclos ni responsables.</Aviso>}
+      {pestana === 'calendario' && datos?.sinCuenta && datos.sinCuenta.length > 0 && (
+        <Aviso>
+          Sin informe hasta que conecten su cuenta de Amazon: <b>{datos.sinCuenta.join(', ').replace(/, ([^,]*)$/, ' y $1')}</b>. Sin ella no hay ventas que contar y el informe saldría vacío.
+        </Aviso>
+      )}
 
       {!datos ? (
         <div className="flex items-center gap-2 py-16 text-[13px] text-[var(--ls-t3)]">

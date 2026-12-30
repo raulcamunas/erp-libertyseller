@@ -10,7 +10,8 @@
  */
 import { createServiceClient } from '@/lib/supabase/service'
 import { cuentasDeCliente } from '@/lib/ads/cuenta'
-import { consultasGuardadas, cuentasSeoDeClientes, historialDeConsultas, type ConsultaHistorica } from '@/lib/seo/datos'
+import { consultasGuardadas, cuentasSeoDeClientes, historialDeConsultas, periodoMostrado, type ConsultaHistorica } from '@/lib/seo/datos'
+import { ultimaSemanaEntera, ultimoMesEntero } from './calculos'
 import { diagnosticarTodas } from '@/lib/seo/embudo'
 import { resultadoDelCambio, type ResultadoDelCambio } from '@/lib/seo/resultado-cambio'
 import { sinVentasPorAsin } from '@/lib/seo/sin-stock-servidor'
@@ -59,7 +60,14 @@ const DIA = 86_400_000
 const n = (v: unknown) => Number(v ?? 0) || 0
 const masDias = (d: string, k: number) => new Date(Date.parse(`${d}T00:00:00Z`) + k * DIA).toISOString().slice(0, 10)
 
+/** El ahorro de las exclusiones solo se cuenta si luce: «460 búsquedas excluidas… habían gastado 14 €» resta más que suma (Abril, diciembre; 30 dic 2026) */
+const AHORRO_MINIMO = 50
+
 export const NOMBRE_MERCADO: Record<string, string> = {
+  ATVPDKIKX0DER: 'Estados Unidos',
+  A2EUQ1WTGCTBG2: 'Canadá',
+  A1AM78C64UM0Y8: 'México',
+  A2Q3Y263D00KWC: 'Brasil',
   A1RKKUPIHCS9HS: 'España',
   APJ6JRA9NG5V4: 'Italia',
   A1PA6795UKMFR9: 'Alemania',
@@ -405,6 +413,23 @@ async function resenasDe(s: ReturnType<typeof createServiceClient>, amazonClient
     nuevas: lista.reduce((a, x) => a + (x.nuevas ?? 0), 0),
     productos: lista.slice(0, 8),
   }
+}
+
+/**
+ * Las búsquedas de Brand Analytics del último periodo de Amazon que cabe ENTERO en el informe. La de SEO es la última que haya: al generar o recalcular
+ * un informe pasado, el quincenal del 30 nov al 13 dic salía con la semana del 20 al 26 dic (30 dic 2026). Semanas de domingo a sábado; meses naturales.
+ */
+async function consultasDelPeriodo(connectionId: string, marketplaceId: string, periodo: 'WEEK' | 'MONTH', hasta: string) {
+  const mostrado = await periodoMostrado(connectionId, marketplaceId, periodo)
+  if (!mostrado) return []
+  const ultimo = periodo === 'WEEK' ? ultimaSemanaEntera(hasta) : ultimoMesEntero(hasta)
+  if (mostrado <= ultimo) return consultasGuardadas(connectionId, marketplaceId, periodo, mostrado)
+  // El último que cabe y, si Amazon aún no lo tenía leído, el de antes
+  for (const desde of [ultimo, periodo === 'WEEK' ? masDias(ultimo, -7) : `${masDias(ultimo, -1).slice(0, 7)}-01`]) {
+    const filas = await consultasGuardadas(connectionId, marketplaceId, periodo, desde)
+    if (filas.length) return filas
+  }
+  return []
 }
 
 /** Los envíos a Amazon con fecha de salida en el periodo (Remesas) */
@@ -788,7 +813,7 @@ export async function informeCliente(
     let ahorro: number | null = null
     if (bq.clave === 'recorte') {
       // Solo si es una cifra que diga algo (10 € o más): «4 € que ya no se gastan» no suma
-      if (ahorroExcl && ahorroExcl.gasto >= 10) {
+      if (ahorroExcl && ahorroExcl.gasto >= AHORRO_MINIMO) {
         const totalExcl = new Set(exclusiones.map((x) => `${x.campaignId}|${x.termino}`)).size
         ahorro = ahorroExcl.gasto
         impacto = ahorroExcl.gasto
@@ -847,7 +872,26 @@ export async function informeCliente(
     ]
     const nombreDeAsin = new Map<string, string>()
     for (const p of productos.values()) if (/^B0[A-Z0-9]{8}$/i.test(p.asin) && p.nombre && p.nombre !== p.asin && !nombreDeAsin.has(p.asin.toUpperCase())) nombreDeAsin.set(p.asin.toUpperCase(), p.nombre)
+    // El producto de las campañas que monta el ERP aunque su nombre no lleve el ASIN (ads_estructuras → ads_productos)
+    const asinDeCampana = new Map<string, string>()
+    try {
+      const estructuras = await todas<{ campaign_id: string | number | null; producto_id: string | null }>((i) =>
+        s.from('ads_estructuras').select('campaign_id, producto_id').in('perfil_id', perfiles).not('campaign_id', 'is', null).order('id').range(i, i + 999),
+      )
+      const ids = [...new Set(estructuras.map((e) => e.producto_id).filter((x): x is string => !!x))]
+      const prods = ids.length ? ((await s.from('ads_productos').select('id, asin, titulo').in('id', ids)).data ?? []) as Array<{ id: string; asin: string | null; titulo: string | null }> : []
+      const porId = new Map(prods.map((p) => [p.id, p]))
+      for (const e of estructuras) {
+        const p = e.producto_id ? porId.get(e.producto_id) : undefined
+        if (!p?.asin || e.campaign_id == null) continue
+        asinDeCampana.set(String(e.campaign_id), p.asin.toUpperCase())
+        if (p.titulo && !nombreDeAsin.has(p.asin.toUpperCase())) nombreDeAsin.set(p.asin.toUpperCase(), p.titulo)
+      }
+    } catch {
+      // Sin la tabla o sin permiso: las campañas se quedan con el producto de su nombre
+    }
     const todasC = campanasDelPeriodo({
+      asinDeCampana,
       filas: filasCampana,
       lecturas,
       desde,
@@ -963,7 +1007,7 @@ export async function informeCliente(
     const cuentasSeo = (await cuentasSeoDeClientes([c.amazonClientId])).get(c.amazonClientId) ?? []
     const cuentaSeo = cuentasSeo.find((x) => x.marketplaceId === ES) ?? cuentasSeo[0]
     if (cuentaSeo) {
-      const filas = await consultasGuardadas(cuentaSeo.connectionId, cuentaSeo.marketplaceId, tipo === 'mensual' ? 'MONTH' : 'WEEK')
+      const filas = await consultasDelPeriodo(cuentaSeo.connectionId, cuentaSeo.marketplaceId, tipo === 'mensual' ? 'MONTH' : 'WEEK', hasta)
       // Las búsquedas que alguien ya marcó en SEO como de otro producto («ajena»)
       const { data: decididas } = await s.from('seo_busquedas_decididas').select('consulta, decision').eq('connection_id', cuentaSeo.connectionId)
       const ajenas = new Set(((decididas ?? []) as Array<{ consulta: string; decision: string }>).filter((x) => x.decision === 'ajena').map((x) => x.consulta.toLowerCase()))
@@ -1345,12 +1389,12 @@ export async function informeCliente(
       clave: 'precios',
       titulo: 'Precios ajustados',
       singular: 'precio ajustado',
-      porque: `El motor de precios sigue la Buy Box: sube cuando hay margen (${bbx.subidas}) y baja para recuperarla (${bbx.bajadas}), sin pasar nunca del precio mínimo rentable`,
+      porque: `El motor de precios sigue la Buy Box: sube cuando hay margen (${entero(bbx.subidas)}) y baja para recuperarla (${entero(bbx.bajadas)}), sin pasar nunca del precio mínimo rentable`,
       cantidad: bbx.cambiosPrecio,
       ejemplos: bbx.ejemplos.slice(0, 3).map((e) => `${e.producto.length > 40 ? `${e.producto.slice(0, 38).trim()}…` : e.producto}: de ${euros(e.antes, 2)} a ${euros(e.despues, 2)}`),
       desglose: [`${entero(bbx.subidas)} ${bbx.subidas === 1 ? 'subida' : 'subidas'} donde había margen`, `${entero(bbx.bajadas)} ${bbx.bajadas === 1 ? 'bajada' : 'bajadas'} para recuperar la Buy Box`].filter((t) => !t.startsWith('0 ')),
       impacto: null,
-      resultado: bbx.ganadas > 0 ? `La Buy Box se recuperó ${bbx.ganadas} ${bbx.ganadas === 1 ? 'vez' : 'veces'} en el periodo.` : null,
+      resultado: bbx.ganadas > 0 ? `La Buy Box se recuperó ${entero(bbx.ganadas)} ${bbx.ganadas === 1 ? 'vez' : 'veces'} en el periodo.` : null,
       ahorro: null,
     })
   }

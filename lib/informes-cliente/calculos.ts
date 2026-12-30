@@ -5,6 +5,20 @@ import type { ResultadoDelCambio } from '@/lib/seo/resultado-cambio'
 import { entero, porcentaje, type BusquedaMercado, type ProductoInforme } from './tipos'
 
 const n = (v: unknown) => Number(v ?? 0) || 0
+const sumarDias = (d: string, k: number) => new Date(Date.parse(`${d}T00:00:00Z`) + k * 86_400_000).toISOString().slice(0, 10)
+
+/** PURO. El domingo que empieza la última semana de Brand Analytics (de domingo a sábado) que acaba como tarde en `hasta` */
+export function ultimaSemanaEntera(hasta: string): string {
+  const dia = new Date(`${hasta}T00:00:00Z`).getUTCDay() // 0 = domingo … 6 = sábado
+  // Hasta el último sábado (0 días si ya lo es) y de ahí, 6 atrás
+  return sumarDias(hasta, -(((dia + 1) % 7) + 6))
+}
+
+/** PURO. El día 1 del último mes natural que acaba como tarde en `hasta` */
+export function ultimoMesEntero(hasta: string): string {
+  const esFinDeMes = sumarDias(hasta, 1).slice(8, 10) === '01'
+  return esFinDeMes ? `${hasta.slice(0, 7)}-01` : `${sumarDias(`${hasta.slice(0, 7)}-01`, -1).slice(0, 7)}-01`
+}
 
 /**
  * LO QUE GASTABAN SIN VENDER LAS BÚSQUEDAS EXCLUIDAS, cada una con SU gasto: el de la búsqueda en esa campaña en la última foto de 30 días del informe de búsquedas

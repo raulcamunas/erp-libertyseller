@@ -69,13 +69,15 @@ export function campanasDelPeriodo(o: {
   paisDePerfil: ReadonlyMap<string, string | null>
   /** Las campañas creadas en el periodo */
   nuevas: ReadonlySet<string>
+  /** El ASIN de cada campaña que no lo lleva en el nombre (las que monta el ERP: ads_estructuras → ads_productos). Opcional */
+  asinDeCampana?: ReadonlyMap<string, string>
 }): CampanaInforme[] {
   const { desde, hasta } = o
   const porCampana = new Map<string, CampanaInforme & { perfilId: string }>()
   for (const f of o.filas) {
     let c = porCampana.get(f.campaignId)
     if (!c) {
-      const asin = ASIN_RE.exec(f.nombre)?.[1]?.toUpperCase() ?? null
+      const asin = ASIN_RE.exec(f.nombre)?.[1]?.toUpperCase() ?? o.asinDeCampana?.get(f.campaignId)?.toUpperCase() ?? null
       const deFicha = asin ? o.nombreDeAsin.get(asin) : undefined
       c = {
         id: f.campaignId,
@@ -171,12 +173,23 @@ export function presupuestoDeLaCuenta(campanas: readonly CampanaInforme[], gasto
   }
 }
 
-/** La publicidad por producto, de las campañas: cuántas tiene cada uno, lo invertido, lo vendido y su presupuesto diario (de las activas). Solo con dos productos o más */
+/** Las campañas sin producto identificado van juntas en una fila con este nombre */
+export const OTRAS_CAMPANAS = 'Otras campañas'
+
+/**
+ * La publicidad por producto, de las campañas: cuántas tiene cada uno, lo invertido, lo vendido y su presupuesto diario (de las activas). Solo con dos productos o más.
+ * Solo cuentan como producto las campañas con su ASIN (en el nombre o montadas por el ERP); el resto va junto en «Otras campañas». Si menos de la mitad del gasto
+ * tiene producto, la tabla no sale: con los nombres de campaña de antes («CBB DE», «ES - SBB-VERDE - auto cerc - h10») salían 35 «productos» que eran
+ * campañas sueltas, con nombres internos (Abril, diciembre; 30 dic 2026).
+ */
 export function porProductoDeCampanas(campanas: readonly CampanaInforme[]): NonNullable<InformeCliente['publicidad']['porProducto']> {
+  const gastoTotal = campanas.reduce((t, c) => t + c.gasto, 0)
+  const gastoConProducto = campanas.filter((c) => c.asin).reduce((t, c) => t + c.gasto, 0)
+  if (!(gastoTotal > 0) || gastoConProducto < gastoTotal * 0.5) return []
   const m = new Map<string, { producto: string; asin: string | null; campanas: number; gasto: number; ventas: number; pedidos: number; presupuesto: number }>()
   for (const c of campanas) {
-    const k = c.asin ?? c.producto.toLowerCase()
-    const x = m.get(k) ?? { producto: c.producto, asin: c.asin, campanas: 0, gasto: 0, ventas: 0, pedidos: 0, presupuesto: 0 }
+    const k = c.asin ?? ''
+    const x = m.get(k) ?? { producto: c.asin ? c.producto : OTRAS_CAMPANAS, asin: c.asin, campanas: 0, gasto: 0, ventas: 0, pedidos: 0, presupuesto: 0 }
     x.campanas++
     x.gasto += c.gasto
     x.ventas += c.ventas
@@ -184,8 +197,9 @@ export function porProductoDeCampanas(campanas: readonly CampanaInforme[]): NonN
     if (c.estado === 'activa' && c.presupuesto) x.presupuesto += c.presupuesto
     m.set(k, x)
   }
-  const filas = [...m.values()].filter((x) => x.gasto > 0).sort((a, b) => b.gasto - a.gasto)
-  return filas.length >= 2 ? filas.map((x) => ({ ...x, gasto: Math.round(x.gasto * 100) / 100, ventas: Math.round(x.ventas * 100) / 100, presupuesto: Math.round(x.presupuesto * 100) / 100 })) : []
+  // «Otras campañas», al final
+  const filas = [...m.values()].filter((x) => x.gasto > 0).sort((a, b) => (a.asin ? 0 : 1) - (b.asin ? 0 : 1) || b.gasto - a.gasto)
+  return filas.filter((x) => x.asin).length >= 2 ? filas.map((x) => ({ ...x, gasto: Math.round(x.gasto * 100) / 100, ventas: Math.round(x.ventas * 100) / 100, presupuesto: Math.round(x.presupuesto * 100) / 100 })) : []
 }
 
 /* ------------------------------------------------------------------ */

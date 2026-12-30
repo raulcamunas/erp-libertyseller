@@ -8,7 +8,7 @@
  *   · Nada que abra preguntas innecesarias: sin «lo que señalan los datos» ni avisos (se quitaron el 4 dic 2026).
  *   · Sin jerga: ni ACoS, ni TACOS, ni «negativizar», ni nombres de campaña internos.
  */
-import { diasEspeciales, entero, euros, fecha, motorDePrecios, porcentaje, variacion, mesLargo, type InformeCliente } from './tipos'
+import { diasEspeciales, entero, euros, fecha, motorDePrecios, porcentaje, variacion, mesLargo, ventaSinAnuncio, type InformeCliente } from './tipos'
 
 const pctAbs = (v: number | null) => (v == null ? '—' : porcentaje(Math.abs(v), 0))
 const lista = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`)
@@ -52,7 +52,9 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
   const n = optimizaciones.reduce((t, h) => t + h.cantidad, 0)
   const reventa = d.enfoque === 'reventa' || d.enfoque === 'mixto'
   const donde = reventa ? 'en la cuenta' : 'en la publicidad'
-  const trabajoTxt = n > 0 ? `${n} ${n === 1 ? 'optimización aplicada' : 'optimizaciones aplicadas'} ${donde}` : null
+  // Reventa con solo el motor de precios (Shoplamp): son ajustes de precio, no «optimizaciones» (30 dic 2026)
+  const soloPrecios = optimizaciones.length > 0 && optimizaciones.every((h) => h.clave === 'precios')
+  const trabajoTxt = n > 0 ? (soloPrecios ? `${entero(n)} ${n === 1 ? 'ajuste de precio' : 'ajustes de precio'}` : `${entero(n)} ${n === 1 ? 'optimización aplicada' : 'optimizaciones aplicadas'} ${donde}`) : null
   let titular: string
   // Sin ventas leídas (cuenta sin datos del periodo): nunca un «0 € vendidos» de titular; se abre con lo que sí hay
   if (!(a.ventas > 0)) {
@@ -75,13 +77,15 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
   const ademas = [montajeTxt ? `hemos puesto en marcha ${montajeTxt}` : null, nFichas ? `hemos actualizado ${nFichas} ${nFichas === 1 ? 'ficha' : 'fichas'}` : null].filter((x): x is string => Boolean(x))
   if (n > 0) {
     // Los bloques (7 dic 2026) traen su desglose («312 búsquedas excluidas», «7 pujas bajadas»): hasta cuatro líneas, de lo más numeroso
-    const partes = [...optimizaciones]
+    // Primero la línea principal de cada bloque y luego el resto: así se ve lo que se impulsa y lo que se capta, no solo lo que se recorta
+    // (Abril, diciembre: salían «88 pujas bajadas, 32 búsquedas excluidas, 13 presupuestos bajados…», todo recortes; 30 dic 2026)
+    const lineas = [...optimizaciones]
       .sort((x, y) => y.cantidad - x.cantidad)
-      .flatMap((h) => (h.desglose?.length ? h.desglose : [h.cantidad === 1 ? `1 ${h.singular}` : `${h.cantidad} ${h.titulo.charAt(0).toLowerCase()}${h.titulo.slice(1)}`]))
-      .slice(0, 4)
+      .map((h) => (h.desglose?.length ? h.desglose : [h.cantidad === 1 ? `1 ${h.singular}` : `${entero(h.cantidad)} ${h.titulo.charAt(0).toLowerCase()}${h.titulo.slice(1)}`]))
+    const partes = [...lineas.map((l) => l[0]), ...lineas.flatMap((l) => l.slice(1))].filter(Boolean).slice(0, 4)
     const ahorro = optimizaciones.find((h) => h.ahorro != null)?.ahorro ?? null
     puntos.push(
-      `Hemos ${reventa ? 'vigilado la cuenta' : 'analizado la publicidad'} a diario y hemos aplicado ${n} ${n === 1 ? 'optimización' : 'optimizaciones'}${partes.length ? ` (${lista(partes)})` : ''}${ademas.length ? `; además, ${lista(ademas)}` : ''}.${ahorro ? ` Las búsquedas excluidas habían gastado ${euros(ahorro)} en el mes anterior sin traer ninguna venta: ese dinero queda para lo que vende.` : ''}`,
+      `Hemos ${reventa ? 'vigilado la cuenta' : 'analizado la publicidad'} a diario y hemos aplicado ${entero(n)} ${soloPrecios ? (n === 1 ? 'ajuste de precio' : 'ajustes de precio') : n === 1 ? 'optimización' : 'optimizaciones'}${partes.length ? ` (${lista(partes)})` : ''}${ademas.length ? `; además, ${lista(ademas)}` : ''}.${ahorro ? ` Las búsquedas excluidas habían gastado ${euros(ahorro)} en el mes anterior sin traer ninguna venta: ese dinero queda para lo que vende.` : ''}`,
     )
   } else if (ademas.length) puntos.push(`${capital(lista(ademas))}.`)
   // Sin optimizaciones no se dice nada: «no ha hecho falta aplicar cambios» suena a que no se ha hecho nada (Raúl, 7 dic 2026: «la 1 no la ponemos»)
@@ -150,14 +154,14 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
   if (vUds != null && vUds >= 0.03) logros.push({ peso: 60, texto: `Se han vendido ${entero(a.unidades)} unidades, un ${pctAbs(vUds)} más que ${anteriorTxt}.` })
   for (const m of d.negocio.mercados) {
     const v = variacion(m.actual.ventas, m.anterior.ventas)
-    if (v != null && v >= 0.05 && m.actual.ventas >= 100 && d.negocio.mercados.length > 1) logros.push({ peso: 55, texto: `${m.nombre} crece un ${pctAbs(v)}, hasta ${euros(m.actual.ventas)}.` })
+    if (v != null && v >= 0.05 && m.actual.ventas >= Math.max(100, a.ventas * 0.05) && d.negocio.mercados.length > 1) logros.push({ peso: 55, texto: `${m.nombre} crece un ${pctAbs(v)}, hasta ${euros(m.actual.ventas)}.` })
   }
   // Reventa: la Buy Box, SOLO si la mueve nuestro motor de precios (si no, lo que se gana o se pierde no es trabajo nuestro: ShoesF, 7 dic 2026).
   // Del stock no se dice nada: lo que falta se lee como un problema (Raúl, 7 dic 2026: «no poner que hay cosas sin stock»)
   const bb = d.reventa?.buybox
   if (motorDePrecios(bb) && bb) {
     if (bb.pct != null && bb.pct >= 0.5) logros.push({ peso: 92, texto: `La cuenta tiene la Buy Box en el ${porcentaje(bb.pct, 0)} de sus ofertas (${entero(bb.nuestras)} de ${entero(bb.ofertas)}).` })
-    if (bb.cambiosPrecio > 0)
+    if (bb.cambiosPrecio > 0 && !optimizaciones.some((h) => h.clave === 'precios'))
       logros.push({
         peso: 86,
         texto: `Nuestro motor de precios ha ajustado ${entero(bb.cambiosPrecio)} ${bb.cambiosPrecio === 1 ? 'precio' : 'precios'} en el periodo${bb.subidas > 0 && bb.bajadas > 0 ? ` (${entero(bb.subidas)} ${bb.subidas === 1 ? 'subida' : 'subidas'} donde había margen y ${entero(bb.bajadas)} ${bb.bajadas === 1 ? 'bajada' : 'bajadas'} para recuperar la Buy Box)` : ''}.`,
@@ -166,7 +170,7 @@ export function construirLectura(d: Omit<InformeCliente, 'lectura'>): InformeCli
   // El beneficio, cuando sube (lo que baja no se destaca)
   const vBen = a.beneficio != null && a.beneficio > 0 && b.beneficio != null && b.beneficio > 0 ? variacion(a.beneficio, b.beneficio) : null
   if (vBen != null && vBen >= 0.05 && a.beneficio != null) logros.push({ peso: 88, texto: `El beneficio neto sube un ${pctAbs(vBen)}, hasta ${euros(a.beneficio)}.` })
-  const organica = a.ventas > 0 && a.ventasPublicidad > 0 ? 1 - a.ventasPublicidad / a.ventas : null
+  const organica = ventaSinAnuncio(a.ventas, pa.ventas, a.ventasPublicidad)
   if (!reventa && organica != null && organica >= 0.5) logros.push({ peso: 50, texto: `El ${porcentaje(organica, 0)} de la venta llega sin anuncio, de forma orgánica.` })
   const vGasto = variacion(pa.gasto, pb.gasto)
   if (vGasto != null && vGasto <= -0.05) logros.push({ peso: 45, texto: `La inversión en publicidad se ha ajustado a ${euros(pa.gasto)}, un ${pctAbs(vGasto)} menos que ${anteriorTxt}, concentrada en lo que vende.` })

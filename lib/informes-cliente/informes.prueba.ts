@@ -4,7 +4,8 @@ import { aplicarEdiciones, esMesNatural, limpiarEdiciones, limpiarModulos, modul
 import { dentroDelPeriodo, mismoCliente, ordenarCandidatas, type TareaCandidata } from './tareas'
 import { clasificarAccion, desgloseDe, motivoParaElCliente, type FilaDelRegistro } from './acciones'
 import { diasEspeciales, type BusquedaMercado } from './tipos'
-import { ahorroDeExclusiones, precioFrenteAlMercado, seoSinCambio, textoSeoParaCliente, textoDeSeo, textoDelResultadoSeo } from './calculos'
+import { ahorroDeExclusiones, precioFrenteAlMercado, seoSinCambio, textoSeoParaCliente, textoDeSeo, textoDelResultadoSeo, ultimaSemanaEntera, ultimoMesEntero } from './calculos'
+import { ventaSinAnuncio } from './tipos'
 
 let fallos = 0
 const ok = (que: string, v: boolean) => {
@@ -176,6 +177,17 @@ const rs = (estado: string, medida: 'compras' | 'impresiones' | null) =>
   textoDelResultadoSeo({ estado, medida, antes: { cuotaCompras: 0.05, cuotaImpresiones: 0.02 }, despues: { cuotaCompras: 0.12, cuotaImpresiones: 0.04 } } as unknown as Parameters<typeof textoDelResultadoSeo>[0])
 ok('resultado de SEO: solo si mejora', rs('empeora', 'compras') === null && rs('igual', 'compras') === null)
 ok('resultado de SEO: la frase de compras', rs('mejora', 'compras')?.replace(/\s/g, ' ') === 'En sus búsquedas, su parte de las compras pasa del 5,0 % al 12 % en las tres semanas siguientes.')
+
+// Brand Analytics: el último periodo de Amazon que cabe entero en el informe (30 dic 2026)
+ok('semana entera: el semanal del 21 al 27 dic usa la del 20 al 26', ultimaSemanaEntera('2026-12-27') === '2026-12-20')
+ok('semana entera: el quincenal que acaba el 13 dic usa la del 6 al 12', ultimaSemanaEntera('2026-12-13') === '2026-12-06')
+ok('semana entera: si acaba en sábado, esa misma', ultimaSemanaEntera('2026-12-26') === '2026-12-20')
+ok('mes entero: diciembre cerrado', ultimoMesEntero('2026-12-31') === '2026-12-01')
+ok('mes entero: a medias, el anterior', ultimoMesEntero('2026-12-29') === '2026-11-01' && ultimoMesEntero('2027-01-15') === '2026-12-01')
+// Venta sin anuncio con la misma cifra de publicidad que el resto del informe
+ok('venta sin anuncio: con la de las campañas', Math.abs((ventaSinAnuncio(1000, 300, 250) ?? 0) - 0.7) < 1e-9)
+ok('venta sin anuncio: sin campañas, la de los SKU', Math.abs((ventaSinAnuncio(1000, 0, 250) ?? 0) - 0.75) < 1e-9)
+ok('venta sin anuncio: si la publicidad se atribuye más que lo vendido, nada', ventaSinAnuncio(100, 120, 0) === null && ventaSinAnuncio(0, 10, 0) === null)
 
 if (fallos) {
   console.error(`${fallos} fallos`)

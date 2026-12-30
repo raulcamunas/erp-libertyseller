@@ -121,7 +121,14 @@ export async function GET(request: NextRequest) {
     })
     // Cada cliente, solo los informes que recibe (configuración, 377): un cliente apagado o sin semanales no sale esas semanas
     const { porCliente: config } = await configuraciones(lista.map((c) => c.amazonClientId))
-    const citas = citasDelMes(lista, mes).filter((c) => recibe(config.get(c.amazonClientId), c.tipo))
+    // Sin cuenta de Amazon conectada, el informe sale vacío («Resumen del periodo» y nada más): esos clientes no salen en el calendario hasta conectarla
+    // (30 dic 2026: Agrobull, GustoPharma, Naelpa y Workome). Si la lectura falla, salen todos, como antes
+    const { data: conexiones, error: errConexiones } = lista.length
+      ? await createServiceClient().from('amazon_connections').select('client_id').eq('is_active', true).in('client_id', lista.map((c) => c.amazonClientId))
+      : { data: [], error: null }
+    const conectados = errConexiones ? null : new Set(((conexiones ?? []) as Array<{ client_id: string }>).map((x) => x.client_id))
+    const sinCuenta = conectados ? lista.filter((c) => !conectados.has(c.amazonClientId)).map((c) => c.nombre) : []
+    const citas = citasDelMes(lista, mes).filter((c) => recibe(config.get(c.amazonClientId), c.tipo) && (!conectados || conectados.has(c.amazonClientId)))
     let informes: Awaited<ReturnType<typeof listarInformes>> = []
     let falta375 = false
     try {
@@ -135,7 +142,7 @@ export async function GET(request: NextRequest) {
       if (!isMissingSchema(e)) throw e
       falta375 = true
     }
-    return NextResponse.json({ mes, rejilla, clientes: lista.map((c) => ({ ...c, enfoque: config.get(c.amazonClientId)?.enfoqueEfectivo ?? null })), citas, informes, falta307, falta375, esAdmin: sesion.role === 'admin', hoy: hoyIso() })
+    return NextResponse.json({ mes, rejilla, clientes: lista.map((c) => ({ ...c, enfoque: config.get(c.amazonClientId)?.enfoqueEfectivo ?? null })), citas, informes, sinCuenta, falta307, falta375, esAdmin: sesion.role === 'admin', hoy: hoyIso() })
   } catch (error) {
     return errorDe(error, 'leer')
   }

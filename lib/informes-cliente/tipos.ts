@@ -761,6 +761,17 @@ export function euros(n: number | null | undefined, decimales = 0, moneda = 'EUR
   return `${s} ${moneda === 'USD' ? '$' : moneda === 'GBP' ? '£' : '€'}`
 }
 
+/**
+ * PURO. La parte de la venta que llega sin anuncio. Con la MISMA cifra de publicidad que «Vendido con anuncio» y «La publicidad ha traído…» (la de las
+ * campañas); sin campañas leídas, la de las ventas de cada SKU. null si no hay o si la publicidad se atribuye más que lo vendido (ventanas de Amazon).
+ * Antes salían dos cifras distintas en la misma página (Abril, diciembre: «71 % sin anuncio» junto a 11.396 € de 33.186 € con anuncio; 30 dic 2026).
+ */
+export function ventaSinAnuncio(ventas: number, publicidadCampanas: number, publicidadSkus: number): number | null {
+  const conAnuncio = publicidadCampanas > 0 ? publicidadCampanas : publicidadSkus
+  if (!(ventas > 0) || !(conAnuncio > 0) || conAnuncio >= ventas) return null
+  return 1 - conAnuncio / ventas
+}
+
 export function porcentaje(n: number | null | undefined, decimales = 1): string {
   if (n == null || !Number.isFinite(n)) return '—'
   return `${(n * 100).toFixed(decimales).replace('.', ',')} %`

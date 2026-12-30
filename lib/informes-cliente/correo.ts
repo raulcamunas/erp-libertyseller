@@ -10,7 +10,7 @@
  * Recibe el informe YA EDITADO (aplicarEdiciones), así el correo dice lo mismo que el informe.
  */
 import { cifrasDeEstrella } from './calculos'
-import { conAccionesDeMarketing, entero, euros, mesLargo, periodoEnTexto, porcentaje, TITULO, variacion, type InformeCliente, type Seccion, type TextosDelCorreo } from './tipos'
+import { conAccionesDeMarketing, entero, euros, mesLargo, motorDePrecios, periodoEnTexto, porcentaje, TITULO, variacion, ventaSinAnuncio, type InformeCliente, type Seccion, type TextosDelCorreo } from './tipos'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const parrafos = (t: string) =>
@@ -59,16 +59,23 @@ export function correoDelInforme(d: InformeCliente, enlace: string | null, t: Pi
   const vs = frenteA(d)
   const semanal = d.tipo === 'semanal'
   const periodo = periodoEnTexto(d.desde, d.hasta)
-  // La parte de la venta que NO llega por un clic de anuncio (sin anuncios no se cuenta: sería un 100 % que no dice nada)
-  const org = (x: typeof a) => (x.ventas > 0 && x.ventasPublicidad > 0 ? 1 - x.ventasPublicidad / x.ventas : null)
+  // La parte de la venta que NO llega por un clic de anuncio, con la misma cifra de publicidad que el informe (sin anuncios no se cuenta: sería un 100 % que no dice nada)
+  const orgA = ventaSinAnuncio(a.ventas, pa.ventas, a.ventasPublicidad)
+  const orgB = ventaSinAnuncio(b.ventas, pb.ventas, b.ventasPublicidad)
+  // Sin anuncios en la cuenta, nada de publicidad en el correo (ShoesF, 30 dic 2026: le salía «Ventas por anuncio 0 €»)
+  const anuncia = pa.gasto > 0 || pb.gasto > 0
   // Las ventas siempre; las otras tres, primero las que mejoran (de más a menos) y luego las de siempre, en este orden
   const pool: Array<{ k: string; valor: string; a: number | null; b: number | null; f: (n: number) => string; menor?: boolean }> = [
     { k: 'Unidades', valor: entero(a.unidades), a: a.unidades, b: b.unidades, f: entero },
-    { k: 'Ventas por anuncio', valor: euros(pa.ventas), a: pa.ventas, b: pb.ventas, f: (x) => euros(x) },
-    { k: 'Inversión en publicidad', valor: euros(pa.gasto), a: pa.gasto, b: pb.gasto, f: (x) => euros(x), menor: true },
+    ...(anuncia
+      ? [
+          { k: 'Ventas por anuncio', valor: euros(pa.ventas), a: pa.ventas, b: pb.ventas, f: (x: number) => euros(x) },
+          { k: 'Inversión en publicidad', valor: euros(pa.gasto), a: pa.gasto, b: pb.gasto, f: (x: number) => euros(x), menor: true },
+        ]
+      : []),
     { k: 'Pedidos', valor: entero(a.pedidos), a: a.pedidos, b: b.pedidos, f: entero },
     { k: 'Ticket medio', valor: euros(a.ticketMedio, 2), a: a.ticketMedio, b: b.ticketMedio, f: (x) => euros(x, 2) },
-    { k: 'Venta sin anuncio', valor: porcentaje(org(a), 0), a: org(a), b: org(b), f: (x) => porcentaje(x, 0) },
+    ...(orgA != null ? [{ k: 'Venta sin anuncio', valor: porcentaje(orgA, 0), a: orgA, b: orgB, f: (x: number) => porcentaje(x, 0) }] : []),
     ...(a.beneficio != null && a.beneficio > 0 ? [{ k: 'Beneficio neto', valor: euros(a.beneficio), a: a.beneficio, b: b.beneficio ?? null, f: (x: number) => euros(x) }] : []),
   ]
   const mejora = (x: (typeof pool)[number]) => {
@@ -77,8 +84,10 @@ export function correoDelInforme(d: InformeCliente, enlace: string | null, t: Pi
   }
   const buenas = pool.filter((x) => mejora(x) > 0.02).sort((x, y) => mejora(y) - mejora(x))
   // En reventa, la Buy Box va siempre la segunda: es la cifra que más importa en esas cuentas
-  const bbPct = d.reventa?.buybox?.pct
-  const buyBox: typeof pool = bbPct != null ? [{ k: 'Buy Box ganada', valor: porcentaje(bbPct, 0), a: null, b: null, f: (x: number) => porcentaje(x, 0) }] : []
+  // Solo si el precio lo mueve NUESTRO motor y la tiene más de la mitad de las ofertas: un «26 %» se lee como un problema, y en ShoesF (motor en
+  // simulación) la Buy Box no es trabajo nuestro (30 dic 2026; la misma regla que el informe)
+  const bbPct = motorDePrecios(d.reventa?.buybox) ? d.reventa?.buybox?.pct : null
+  const buyBox: typeof pool = bbPct != null && bbPct >= 0.5 ? [{ k: 'Buy Box ganada', valor: porcentaje(bbPct, 0), a: null, b: null, f: (x: number) => porcentaje(x, 0) }] : []
   const elegidas = [...buyBox, ...buenas, ...pool.filter((x) => !buenas.includes(x))].slice(0, 3)
   const cifras: Array<[string, string, string]> = [['Ventas totales', euros(a.ventas), flecha(a.ventas, b.ventas, (x) => euros(x), vs)], ...elegidas.map((x): [string, string, string] => [x.k, x.valor, flecha(x.a, x.b, x.f, vs, x.menor)])]
   const celda = (c: [string, string, string], i: number) =>
@@ -125,9 +134,7 @@ export function correoDelInforme(d: InformeCliente, enlace: string | null, t: Pi
             }${h.resultado ? `<div style="margin-top:6px;background:#FEF3EC;border-left:3px solid #F26212;padding:6px 10px;font-size:13px">${esc(h.resultado)}</div>` : ''}</td></tr>`,
         )
         .join('')}</table>`
-    : semanal
-      ? '<div style="color:#5E5852;margin-top:8px">La cuenta se ha revisado a diario y la publicidad no ha necesitado cambios esta semana.</div>'
-      : ''
+    : '' // Sin trabajo que contar no se dice nada: «no ha necesitado cambios» suena a que no se ha hecho nada (Raúl, 7 dic 2026), y en una cuenta sin anuncios no tiene sentido
 
   // 4 · Las fichas trabajadas (SEO): las más explicadas, con su porqué; el antes y después de todas, en el informe
   const fichas = d.seo && ve('seo') ? d.seo.fichas : []
@@ -190,8 +197,8 @@ ${enlace ? `<tr><td style="padding:20px 28px 6px"><a href="${esc(enlace)}" style
     ...cifras.map((c) => `${c[0]}: ${c[1]}`),
     ...(comoHaIdo ? ['', 'Cómo ha ido:', ...d.lectura.puntos.map((p) => `· ${p}`)] : []),
     ...(estrella && top ? ['', `Producto estrella: ${top.nombre} · ${euros(top.ventas)}${a.ventas > 0 ? ` (el ${porcentaje(top.ventas / a.ventas, 0)} de la venta)` : ''}`, ...cifrasDeEstrella(top, etiquetaAnterior).map(([v, x]) => `· ${v} ${x}`)] : []),
-    ...(trabajo.length ? ['', semanal ? 'El trabajo de esta semana:' : mesNatural ? 'El trabajo del mes:' : 'El trabajo del periodo:', ...trabajo.map((h) => `· ${h.cantidad} ${nombreDe(h).toLowerCase()}: ${h.porque}${!semanal && h.desglose?.length ? ` (${h.desglose.join(' · ')})` : ''}${h.resultado ? `. ${h.resultado}` : ''}`)] : []),
-    ...(bloqueSeo ? ['', nFichas === 1 ? 'La ficha que hemos trabajado:' : `Las ${nFichas} fichas que hemos trabajado:`, ...fichasCorreo.map((f) => `· ${f.producto}${f.porque ? `: ${porqueCorto(f.porque)}` : ''}`)] : []),
+    ...(trabajo.length ? ['', semanal ? 'El trabajo de esta semana:' : mesNatural ? 'El trabajo del mes:' : 'El trabajo del periodo:', ...trabajo.map((h) => `· ${entero(h.cantidad)} ${nombreDe(h).toLowerCase()}: ${h.porque}${!semanal && h.desglose?.length ? ` (${h.desglose.join(' · ')})` : ''}${h.resultado ? `. ${h.resultado}` : ''}`)] : []),
+    ...(bloqueSeo ? ['', nFichas === 1 ? 'La ficha que hemos trabajado:' : `Las ${entero(nFichas)} fichas que hemos trabajado:`, ...fichasCorreo.map((f) => `· ${f.producto}${f.porque ? `: ${porqueCorto(f.porque)}` : ''}`)] : []),
     ...(d.nota?.texto ? ['', d.nota.titulo || 'Nota de tu gestor', d.nota.texto] : []),
     ...(enlace ? ['', `Informe completo: ${enlace}`, ...(conAcciones ? [`Las ${entero(d.acciones?.total ?? 0)} acciones de marketing, una a una: ${enlace}#acciones`] : [])] : []),
     '',

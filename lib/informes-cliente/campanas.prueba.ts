@@ -52,6 +52,22 @@ ok('presupuesto diario = activas', pr.diario === 15 && pr.campanas === 2, JSON.s
 ok('gasto medio al día', pr.gastoDia === 1.2)
 ok('campañas al tope', pr.agotadas === 1 && pr.diasAgotada === 2, JSON.stringify(pr))
 ok('por producto: dos o más', porProductoDeCampanas(cs).length === 0)
+{
+  // Campañas montadas por el ERP (su ASIN en ads_estructuras) y una suelta de las de antes: la suelta va a «Otras campañas», al final
+  const base = { tipo: 'x', red: 'sp' as const, pais: null, pedidos: 1, clics: 1, impresiones: 1, gastoAntes: 0, ventasAntes: 0, pedidosAntes: 0, presupuesto: 5, estado: 'activa' as const, diasAgotada: null, nueva: false }
+  const c3 = [
+    { ...base, id: '1', producto: 'Producto Uno', asin: 'B000000001', gasto: 50, ventas: 200 },
+    { ...base, id: '2', producto: 'Producto Dos', asin: 'B000000002', gasto: 30, ventas: 90 },
+    { ...base, id: '3', producto: 'CBB DE', asin: null, gasto: 20, ventas: 40 },
+    { ...base, id: '4', producto: 'Cb Fr', asin: null, gasto: 5, ventas: 0 },
+  ]
+  const pp = porProductoDeCampanas(c3)
+  ok('por producto: las sueltas, juntas y al final', pp.length === 3 && pp[2].producto === 'Otras campañas' && pp[2].gasto === 25 && pp[2].campanas === 2, JSON.stringify(pp))
+  ok('por producto: sin nombres de campaña', !pp.some((x) => /CBB|Cb Fr/.test(x.producto)))
+  ok('por producto: con menos de la mitad del gasto identificado, no sale', porProductoDeCampanas(c3.map((c) => (c.id === '1' ? { ...c, asin: null } : c))).length === 0)
+  const cAsin = campanasDelPeriodo({ filas: [{ fecha: '2026-11-03', campaignId: 'z', perfilId: 'p1', nombre: 'CBB DE', red: 'sp', gasto: 3, ventas: 9, pedidos: 1, clics: 2, impresiones: 9 }], lecturas: [], desde: '2026-11-01', hasta: '2026-11-30', nombreDeAsin: new Map([['B0FK5X28D6', 'Juego Uno']]), paisDePerfil: new Map(), nuevas: new Set(), asinDeCampana: new Map([['z', 'b0fk5x28d6']]) })
+  ok('el ASIN de la campaña montada por el ERP pone el nombre del producto', cAsin[0]?.asin === 'B0FK5X28D6' && cAsin[0]?.producto === 'Juego Uno', JSON.stringify(cAsin[0]))
+}
 
 console.log('Emplazamientos')
 const inf = { desde: '2026-11-24', hasta: '2026-12-07', filas: [{ ubicacion: 'PLACEMENT_TOP', gasto: 10, ventas: 50 }, { ubicacion: 'PLACEMENT_PRODUCT_PAGE', gasto: 5, ventas: 0 }, { ubicacion: 'PLACEMENT_REST_OF_SEARCH', gasto: 2, ventas: 4 }] }
