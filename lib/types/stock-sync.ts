@@ -293,6 +293,11 @@ export interface StockReadProfile {
   /** Tope de unidades por producto. null = sin tope (migración 146) */
   max_unidades: number | null
   /**
+   * DIVIDIR POR EL PACK DEL TÍTULO (migración 410). Shoplamp cuenta unidades sueltas y vende «Lote de 5»: el stock se publica
+   * entre cinco. Apagado por defecto: en Solter el artículo del ERP ya es el blíster que se vende. Ver lib/stock-sync/packs.ts
+   */
+  packs_por_titulo?: boolean
+  /**
    * true = el fichero trae SOLO lo que ha cambiado, no el catálogo entero.
    * Apaga los tres frenos de volumen (migración 147). Ver frenos.ts.
    */

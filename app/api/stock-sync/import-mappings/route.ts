@@ -75,6 +75,8 @@ const COLUMNS = {
   situacion_erp: ['SITUACION_ERP', 'SITUACION ERP', 'Situacion'],
   titulo_amazon: ['TITULO_AMAZON', 'TITULO AMAZON', 'Titulo', 'Nombre del producto'],
   notes: ['notes', 'Notas', 'Observaciones'],
+  // Opcional (migración 410): unidades del ERP en cada unidad del SKU («Lote de 5» = 5). Sin la columna no se toca lo que hubiera
+  unidades_pack: ['UNIDADES_PACK', 'UNIDADES PACK', 'Unidades por pack'],
 } as const
 
 type ColumnKey = keyof typeof COLUMNS
@@ -127,6 +129,7 @@ interface MappingRow {
   situacion_erp: string | null
   titulo_amazon: string | null
   notes: string | null
+  unidades_pack?: number | null
 }
 
 export async function POST(request: NextRequest) {
@@ -240,6 +243,11 @@ interface SkipGroup {
  *     opacas («05-NDKE-740Z») y normalizarlas generaría un fichero que Amazon
  *     rechaza porque ese SKU no existiría en la cuenta.
  */
+function unidadesPack(valor: unknown): number | null {
+  const n = Number(String(valor ?? '').trim().replace(',', '.'))
+  return Number.isInteger(n) && n >= 1 && n <= 1000 ? n : null
+}
+
 function buildRows(
   table: Table,
   index: ColumnIndex,
@@ -304,6 +312,8 @@ function buildRows(
       situacion_erp: text(cell(row, 'situacion_erp')),
       titulo_amazon: text(cell(row, 'titulo_amazon')),
       notes: text(cell(row, 'notes')),
+      // Vacía = lo dice el título; un número entre 1 y 1000 manda sobre el título (1 = se vende suelto aunque el título diga «Pack»)
+      ...(index.unidades_pack === -1 ? {} : { unidades_pack: unidadesPack(cell(row, 'unidades_pack')) }),
     })
   }
 

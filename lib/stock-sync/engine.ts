@@ -83,6 +83,8 @@ export interface CrossMapping {
   todos_ean_erp?: string | null
   /** De dónde salió EAN_FINAL: «ERP» o «Helium 10». Decide si ese EAN vale como prueba del almacén o solo del listing */
   origen_ean?: string | null
+  /** Unidades del ERP que lleva cada unidad del SKU, puesto a mano (migración 410). null = lo dice el título. Ver packs.ts */
+  unidades_pack?: number | null
 }
 
 /** Una fila del fichero que se sube a Amazon, con el rastro de cómo se obtuvo */

@@ -57,6 +57,7 @@ import { SIGUIENTE_PASO, type FaseRegistrada } from '@/lib/types/stock-sync'
 import { aplicarReglas, reglasDesdeFila, type ResultadoReglas } from './reglas'
 import { umbralesDesdeFila } from './frenos'
 import { simular, type Simulacro } from './simulacro'
+import { aplicarPacks, avisoDePacks } from './packs'
 
 /**
  * Tope de tamaño por fichero, venga de donde venga.
@@ -483,10 +484,33 @@ export async function procesarPerfil(opciones: OpcionesProceso): Promise<Resulta
       }
     }
 
+    /**
+     * ---------- 6 ter) LOS PACKS ----------
+     *
+     * Solo en los perfiles que lo tienen encendido (Shoplamp): el SKU que vende un
+     * «Lote de 5» publica las bombillas sueltas del ERP entre cinco. Va después de
+     * leer Amazon en vivo porque el título recién leído también cuenta. Ver packs.ts.
+     */
+    let cruceFinal = cruce
+    if (perfil.packs_por_titulo && destino && cruce.rows.length > 0) {
+      const skus = [...new Set(cruce.rows.map((r) => r.sku))]
+      const titulos = await titulosDeTodosLosPaises(destino.connectionId, skus)
+      for (const l of listingsFrescos) {
+        const lista = titulos.get(l.sku)
+        if (lista) lista.push(l.title)
+        else if (skus.includes(l.sku)) titulos.set(l.sku, [l.title])
+      }
+      const manual = new Map(mapeo.filas.filter((m) => m.unidades_pack != null).map((m) => [m.sku_amazon, m.unidades_pack ?? null]))
+      const packs = aplicarPacks(cruce.rows, titulos, manual)
+      cruceFinal = { ...cruce, rows: packs.filas }
+      const aviso = avisoDePacks(packs.cambios)
+      if (aviso) aplicadas.avisos.push(aviso)
+    }
+
     // ---------- 7) El simulacro ----------
     const simulacro = simular({
       lineas: aplicadas.lineas,
-      cruce,
+      cruce: cruceFinal,
       listings: listingsFrescos,
       skusDelMapeo: new Set(mapeo.filas.map((m) => m.sku_amazon)),
       reglas,
@@ -1395,15 +1419,40 @@ export async function cruceParaCostes(
 }
 
 /** Las filas de mapeo activas del cliente, que es el diccionario referencia -> SKU */
+/**
+ * Todos los títulos de esos SKU en la cuenta, de todos los países: el pack lo puede decir solo uno (el mismo ASIN es «Lote de 5
+ * bombillas» en España y «lampadine alogene» en Italia). Si falla, vacío: se sigue con el título del país del perfil.
+ */
+async function titulosDeTodosLosPaises(connectionId: string, skus: string[]): Promise<Map<string, Array<string | null>>> {
+  const service = createServiceClient()
+  const out = new Map<string, Array<string | null>>()
+  for (let i = 0; i < skus.length; i += 200) {
+    const { data, error } = await service
+      .from('amazon_listings')
+      .select('sku, title')
+      .eq('connection_id', connectionId)
+      .in('sku', skus.slice(i, i + 200))
+    if (error) return out
+    for (const f of (data ?? []) as Array<{ sku: string; title: string | null }>) {
+      const lista = out.get(f.sku)
+      if (lista) lista.push(f.title)
+      else out.set(f.sku, [f.title])
+    }
+  }
+  return out
+}
+
 async function cargarMapeo(clientId: string): Promise<CrossMapping[]> {
   const service = createServiceClient()
   const out: CrossMapping[] = []
   const PAGE = 1000
+  // `unidades_pack` es de la migración 410: hasta que se lance, se lee sin ella
+  let columnas = 'sku_amazon, ref_erp, asin, ean_amazon, ean_erp, ean_final, todos_ean_erp, origen_ean, unidades_pack'
 
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await service
+    let { data, error } = await service
       .from('stock_mappings')
-      .select('sku_amazon, ref_erp, asin, ean_amazon, ean_erp, ean_final, todos_ean_erp, origen_ean')
+      .select(columnas)
       .eq('client_id', clientId)
       .eq('is_active', true)
       // El orden termina en columna única: .range() sobre un orden con empates
@@ -1412,8 +1461,18 @@ async function cargarMapeo(clientId: string): Promise<CrossMapping[]> {
       .order('id')
       .range(from, from + PAGE - 1)
 
+    if (error && from === 0 && /unidades_pack/.test(error.message)) {
+      columnas = 'sku_amazon, ref_erp, asin, ean_amazon, ean_erp, ean_final, todos_ean_erp, origen_ean'
+      ;({ data, error } = await service
+        .from('stock_mappings')
+        .select(columnas)
+        .eq('client_id', clientId)
+        .eq('is_active', true)
+        .order('id')
+        .range(from, from + PAGE - 1))
+    }
     if (error) throw error
-    const chunk = (data ?? []) as CrossMapping[]
+    const chunk = (data ?? []) as unknown as CrossMapping[]
     out.push(...chunk)
     if (chunk.length < PAGE) break
   }
